@@ -59,6 +59,7 @@ function prep({ repository, pr, issue, repo, registry, root }) {
       url: pull.html_url,
       base,
       head,
+      root: repo,
       slots: at(dir, "slots.json"),
       diff: at(dir, "unified0.diff"),
       violations: at(dir, "violations.json"),

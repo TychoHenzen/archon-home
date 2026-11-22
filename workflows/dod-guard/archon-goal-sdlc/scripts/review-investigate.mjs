@@ -11,6 +11,7 @@ import {
   inputs,
   readJson,
   readStage,
+  rootOf,
   stage,
   stageFile,
   step,
@@ -21,7 +22,13 @@ import { nextBatch, oneLine, rejectBatches, STAGES, sendBatch } from "./review-s
 function pendingBatches(dir) {
   const answersDir = at(dir, "answers");
   mkdirSync(answersDir, { recursive: true });
-  return findings(["pending", inputs(dir).plan, `--head=${headOf(dir)}`, `--answers-dir=${answersDir}`]).pending;
+  return findings([
+    "pending",
+    inputs(dir).plan,
+    `--head=${headOf(dir)}`,
+    `--answers-dir=${answersDir}`,
+    `--root=${rootOf(dir)}`,
+  ]).pending;
 }
 
 export function batchNext({ dir }) {
@@ -78,6 +85,7 @@ export function answers({ dir, repo }) {
       inputs(dir).plan,
       `--head=${headOf(dir)}`,
       `--answers-dir=${answersDir}`,
+      `--root=${rootOf(dir)}`,
       `--out=${at(dir, "answers.json")}`,
     ]);
     const dirty = git(repo, ["status", "--porcelain"]);

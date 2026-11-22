@@ -60,4 +60,6 @@ export const inputs = (dir) => ({
 });
 
 export const headOf = (dir) => readJson(at(dir, "brief.json")).head;
+// The checkout under review; review-findings.mjs resolves cited files against it.
+export const rootOf = (dir) => readJson(at(dir, "brief.json")).root;
 export const attemptsOf = (dir) => readOr(at(dir, "attempts.json"), {});

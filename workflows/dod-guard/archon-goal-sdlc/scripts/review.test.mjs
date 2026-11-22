@@ -223,7 +223,7 @@ test("a rejected batch is dispatched again with the verifier's gap, then verific
   const repo = initRepo(t, "goal-sdlc-review-repo-");
   const dir = scratch(t, "goal-sdlc-review-");
   cpSync(join(FIXTURE, "plan.json"), join(dir, "plan.json"));
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD }));
+  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
   writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
   review(["plan-check", `--dir=${dir}`]);
   assert.equal(stageOf(dir, "plan").state, "ready");
@@ -260,7 +260,7 @@ test("answers refuses an investigator that wrote in the checkout", (t) => {
   writeFileSync(join(repo, "stray.txt"), "x\n");
   const dir = scratch(t, "goal-sdlc-review-");
   cpSync(join(FIXTURE, "plan.json"), join(dir, "plan.json"));
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD }));
+  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
   writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
   review(["plan-check", `--dir=${dir}`]);
   for (
