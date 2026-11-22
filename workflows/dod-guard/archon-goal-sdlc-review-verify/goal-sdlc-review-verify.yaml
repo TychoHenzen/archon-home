@@ -1,0 +1,70 @@
+name: goal-sdlc-review-verify
+description: |
+  One investigate-and-verify round of goal-sdlc's review-pr: one
+  goal-sdlc-review-batch per open investigator batch, then review.mjs checks
+  the answers, the verifier reads them against the head, and every batch it
+  rejects goes back up its ladder for the next round. A building block of
+  goal-sdlc-root, not a workflow to run on its own.
+
+inputs:
+  dir:
+    description: The review folder review.mjs prep made for this pull request.
+  head:
+    description: The pull request's head commit the review reads.
+
+model: small
+
+nodes:
+  - id: investigate
+    loop_group:
+      max_iterations: 60
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'node "$PACK_DIR/archon-goal-sdlc/scripts/review.mjs" batch-left --dir=$INPUTS.dir'
+      nodes:
+        - id: batch
+          include: goal-sdlc-review-batch
+          with:
+            dir: "$INPUTS.dir"
+            head: "$INPUTS.head"
+
+  - id: review-answers
+    depends_on: [investigate]
+    bash: |
+      node "$PACK_DIR/archon-goal-sdlc/scripts/review.mjs" answers --dir=$INPUTS.dir --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [ready, blocked, halt] }
+      required: [state]
+
+  - id: verify
+    depends_on: [review-answers]
+    when: "$review-answers.output.state == 'ready'"
+    command: verify
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob]
+    settingSources: [project]
+    with:
+      dir: "$INPUTS.dir"
+      head: "$INPUTS.head"
+    output_format:
+      type: object
+      properties:
+        failed:
+          type: array
+          items:
+            type: object
+            properties:
+              batch: { type: string, pattern: '\S' }
+              gap: { type: string, pattern: '\S' }
+            required: [batch, gap]
+        summary: { type: string }
+      required: [failed]
+
+  - id: reject
+    depends_on: [verify]
+    bash: |
+      node "$PACK_DIR/archon-goal-sdlc/scripts/review.mjs" reject --dir=$INPUTS.dir --failed=$verify.output.failed

@@ -1,0 +1,94 @@
+name: goal-sdlc-task
+description: |
+  One next-ticket task of goal-sdlc: goal.mjs picks the next task and the tier
+  its ladder has reached, one fresh session on that tier carries out the task's
+  step plan, and goal.mjs records the result. A building block of
+  goal-sdlc-root, not a workflow to run on its own.
+
+inputs:
+  dir:
+    description: The task-state folder goal.mjs tasks wrote for this issue.
+  branch:
+    description: The issue branch next-ticket-start prepared.
+
+model: small
+
+nodes:
+  - id: next
+    bash: |
+      node "$PACK_DIR/archon-goal-sdlc/scripts/goal.mjs" next --dir=$INPUTS.dir
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [run, done, blocked] }
+        task: { type: string }
+        model: { type: string }
+        agent: { type: string }
+        plan: { type: string }
+        failures: { type: string }
+      required: [state, model, plan, failures]
+
+  - id: task-small
+    depends_on: [next]
+    when: "$next.output.state == 'run' && $next.output.model == 'small'"
+    command: task
+    model: small
+    context: fresh
+    allowed_tools: &task-tools [Read, Grep, Glob, Bash, Edit, Write]
+    settingSources: [project]
+    with: &task-with
+      plan: "$next.output.plan"
+      task: "$next.output.task"
+      agent: "$next.output.agent"
+      failures: "$next.output.failures"
+      branch: "$INPUTS.branch"
+    output_format: &task-result
+      type: object
+      properties:
+        outcome: { type: string, enum: [done, failed] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  - id: task-medium
+    depends_on: [next]
+    when: "$next.output.state == 'run' && $next.output.model == 'medium'"
+    command: task
+    model: medium
+    context: fresh
+    allowed_tools: *task-tools
+    settingSources: [project]
+    with: *task-with
+    output_format: *task-result
+
+  - id: task-large
+    depends_on: [next]
+    when: "$next.output.state == 'run' && $next.output.model == 'large'"
+    command: task
+    model: large
+    context: fresh
+    allowed_tools: *task-tools
+    settingSources: [project]
+    with: *task-with
+    output_format: *task-result
+
+  - id: attempt
+    depends_on: [next, task-small, task-medium, task-large]
+    trigger_rule: none_failed_min_one_success
+    when: "$next.output.state == 'run'"
+    runtime: bun
+    script: |
+      const results = [process.env.INPUTS_SMALL, process.env.INPUTS_MEDIUM, process.env.INPUTS_LARGE];
+      console.log(JSON.stringify(results.map((value) => JSON.parse(value)).find((value) => value !== null)));
+    with:
+      small: { from: "$task-small.output", if_skipped: null }
+      medium: { from: "$task-medium.output", if_skipped: null }
+      large: { from: "$task-large.output", if_skipped: null }
+
+  - id: record
+    depends_on: [next, attempt]
+    when: "$next.output.state == 'run'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-goal-sdlc/scripts/goal.mjs" record \
+        --dir=$INPUTS.dir --repo="$(pwd)" \
+        --task=$next.output.task --model=$next.output.model --result=$attempt.output

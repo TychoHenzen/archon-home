@@ -56,8 +56,32 @@ Left out of the skill on purpose: peer-session checks, agent retirement,
 plugin reload between stages, and the friction log. Archon's run log and fresh
 sessions cover the first three, and the report replaces the fourth.
 
-A dry run of goal-sdlc needs a stubs file (`--stubs`), because the default stub
-generator cannot fill the `queue` node's `integer|null` field.
+Every loop body is its own workflow, because the Archon editor shows a loop or
+include node only as read-only YAML. Each loop holds a single include, and the
+workflow it names opens in the editor as a full graph:
+
+| Workflow | One run of it is |
+| --- | --- |
+| `goal-sdlc` | preflight, the loop over roots, the report |
+| `goal-sdlc-root` | one root: queue, owner routing, every owner's stages, settle |
+| `goal-sdlc-task` | one next-ticket task on its ladder's tier |
+| `goal-sdlc-review-verify` | one investigate-and-verify round of review-pr |
+| `goal-sdlc-review-batch` | one investigator batch |
+| `goal-sdlc-review-judge` | one round of the four lens judges |
+| `goal-sdlc-review-merge` | one merge-and-build round |
+
+Only `goal-sdlc` is meant to be run. Archon allows at most three levels of
+include, which is why review-pr's own steps sit in `goal-sdlc-root` rather
+than in a block of their own. A block's commands live in its own `commands/`
+folder, because Archon resolves a command from the folder of the workflow that
+uses it, and a folder may hold only one workflow file.
+
+The fixtures in `archon-goal-sdlc/fixtures/` dry-run the empty-queue,
+next-ticket and review-pr paths through every block:
+
+```bash
+archon workflow test goal-sdlc
+```
 
 ## blind-rewrite
 

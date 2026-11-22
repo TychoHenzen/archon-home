@@ -1,0 +1,64 @@
+name: goal-sdlc-review-batch
+description: |
+  One investigator batch of goal-sdlc's review-pr: review.mjs picks the next open
+  batch and the rung its ladder has reached, and one fresh read-only session on
+  that tier answers the batch's questions. A building block of
+  goal-sdlc-review-verify, not a workflow to run on its own.
+
+inputs:
+  dir:
+    description: The review folder review.mjs prep made for this pull request.
+  head:
+    description: The pull request's head commit the investigator reads.
+
+model: small
+
+nodes:
+  - id: batch-next
+    bash: |
+      node "$PACK_DIR/archon-goal-sdlc/scripts/review.mjs" batch-next --dir=$INPUTS.dir
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [run, done, blocked, halt] }
+        batch: { type: string }
+        batch_file: { type: string }
+        answers_file: { type: string }
+        model: { type: string }
+        agent: { type: string }
+        failures: { type: string }
+      required: [state]
+
+  - id: batch-small
+    depends_on: [batch-next]
+    when: "$batch-next.output.state == 'run' && $batch-next.output.model == 'small'"
+    command: investigate
+    model: small
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: &investigate-tools [Read, Grep, Glob, Write]
+    settingSources: [project]
+    with: &investigate-with
+      agent: "$batch-next.output.agent"
+      batch_file: "$batch-next.output.batch_file"
+      answers_file: "$batch-next.output.answers_file"
+      failures: "$batch-next.output.failures"
+      head: "$INPUTS.head"
+    output_format: &investigated
+      type: object
+      properties:
+        outcome: { type: string, enum: [done, failed] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  - id: batch-medium
+    depends_on: [batch-next]
+    when: "$batch-next.output.state == 'run' && $batch-next.output.model == 'medium'"
+    command: investigate
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: *investigate-tools
+    settingSources: [project]
+    with: *investigate-with
+    output_format: *investigated
