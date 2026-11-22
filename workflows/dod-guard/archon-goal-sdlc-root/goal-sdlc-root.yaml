@@ -176,14 +176,15 @@ nodes:
         --branch=$start.output.branch --tasks=$start.output.tasks
 
   # One goal-sdlc-task per iteration: the next task's session on its tier,
-  # until no task is left to run.
+  # until no task is left to run. until_bash substitutes a node output
+  # shell-quoted even inside double quotes, so the issue number stays outside them.
   - id: tasks
     depends_on: [plans]
     loop_group:
       max_iterations: 60
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-goal-sdlc/scripts/goal.mjs" left --dir="$ARTIFACTS_DIR/goal-sdlc/tasks/$pick.output.issue"'
+      until_bash: 'node "$PACK_DIR/archon-goal-sdlc/scripts/goal.mjs" left --dir="$ARTIFACTS_DIR/goal-sdlc/tasks/"$pick.output.issue'
       nodes:
         - id: task
           include: goal-sdlc-task
