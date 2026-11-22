@@ -1,0 +1,11 @@
+# --input issue=12, in Backlog: no interview or filing, but the issue is
+# refined with the person on hand before the pinned root delivers it.
+preflight: { repository: o/r, issue: "12" }
+file: { state: given, issue: 12, refine: true, url: u12, reason: "#12 is in Backlog, so it is refined first" }
+pass__round: { answers: 0, final: false, transcript: "" }
+pass__refine: { state: done, questions: "", blocked: "", unblocks_when: "", summary: moved to Todo }
+pass__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: moved to Todo }
+target: { deliver: true, issue: 12, why: "#12 is refined" }
+root__queue: { action: stop, issue: 12, reason: "#12 is complete" }
+root__pick: { owner: stop, issue: 12, pull_request: 0, branch: "", finding_ids: "", reason: "#12 is complete", blocked: "", unblocks_when: "" }
+report: { delivered: true, ended: merged, reason: "#12 is closed as completed", issue: 12, url: u12, steps: [] }

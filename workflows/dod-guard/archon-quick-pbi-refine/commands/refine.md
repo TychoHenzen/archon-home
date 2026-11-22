@@ -1,4 +1,4 @@
-# Refine the captured issue
+# Refine the run's issue
 
 Read `$PACK_DIR/archon-quick-pbi/stage-rules.md` and follow it. Then read
 `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`
@@ -10,10 +10,17 @@ Final pass: $INPUTS.final
 Transcript of this refinement's answer round, empty on the first pass:
 $INPUTS.transcript
 
-- The issue's `## Context` holds quick-pbi's interview contract. The
-  decisions it quotes as the person's are user decisions. The rest is
-  interview research and a proposed plan: evidence you check against the
-  code like any other, not requirements you must keep.
+- When quick-pbi filed the issue, its `## Context` holds the interview
+  contract. The decisions it quotes as the person's are user decisions,
+  including how each requirement is proven and what live state the run may
+  touch. The rest is interview research and a proposed plan: evidence you
+  check against the code like any other, not requirements you must keep.
+- The whole issue is one PBI, delivered by one pull request. Sub-issues
+  inside it are fine. Never move part of its scope to a non-goal or a later
+  PBI unless the person decided so, and never split it into separately
+  deliverable issues: when the whole scope is more than one pull request can
+  deliver (Effort 13), leave the issue in Backlog and declare `blocked` with
+  that finding.
 - Carry out "Research and discovery triage" yourself, in its order: plan the
   questions, investigate code, callers and tests, then decide the
   classification and criteria.

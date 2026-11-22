@@ -4,7 +4,8 @@ description: |
   workflow to run on its own.
 
   The interview researches the request against the repository, then either
-  writes the behavioral contract or asks the person one batched round of
+  writes the whole request as one PBI, its behavioral contract in the issue
+  layout the filing reads, or asks the person one batched round of
   questions. A round is a wait, the last node of the pass, so the run pauses
   until the person answers; the answer starts the next pass. After two answered
   rounds the pass is final and may not ask again: questions it still has are
@@ -50,13 +51,14 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [state, questions, blocked, unblocks_when, summary]
 
-  # Holds the pass to the round cap and to the contract file it owes.
+  # Holds the pass to the round cap and to the PBI file it owes, in the
+  # issue layout the filing reads.
   - id: settle
     depends_on: [round, interview]
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" settle --stage=interview \
         --dir="$ARTIFACTS_DIR/quick-pbi" --final=$round.output.final --result=$interview.output \
-        --requires="$ARTIFACTS_DIR/quick-pbi/contract.md"
+        --pbi="$ARTIFACTS_DIR/quick-pbi/pbi.md"
     output_format: *pass
 
   - id: ask

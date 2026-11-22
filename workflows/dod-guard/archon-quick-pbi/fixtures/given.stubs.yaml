@@ -1,7 +1,8 @@
-# --input issue=12: no interview, capture or refinement round. The pinned root
+# --input issue=12, in Todo: no interview, filing or refinement. The pinned root
 # runs one owner, then reads complete.
 preflight: { repository: o/r, issue: "12" }
-target: { deliver: true, issue: 12, why: "delivering the given issue #12" }
+file: { state: given, issue: 12, refine: false, url: u12, reason: "#12 is in Todo" }
+target: { deliver: true, issue: 12, why: "#12 is in Todo" }
 root__queue: { action: next-ticket, issue: 12, reason: Todo }
 root__pick: { owner: next-ticket, issue: 12, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "" }
 root__start: { outcome: advanced, branch: codex/12-x, tasks: [], blocked: "", unblocks_when: "", summary: already pushed }

@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { captureVerdict, deliveryTarget, nextRound, settled, stoppedStage, summary } from "./quick.mjs";
+import { deliveryTarget, nextRound, settled, stoppedStage, summary } from "./quick.mjs";
 
 const QUICK = fileURLToPath(new URL("./quick.mjs", import.meta.url));
 const quick = (...args) => spawnSync(process.execPath, [QUICK, ...args], { encoding: "utf8" });
@@ -18,7 +18,7 @@ test("nextRound counts a round only when the previous pass asked, and turns fina
   assert.equal(nextRound({ answers: 0, asked: "", cap: 0 }).final, true);
 });
 
-test("settled blocks a final pass that still asks, and a done pass without its file", () => {
+test("settled blocks a final pass that still asks, and a done pass whose file has a problem", () => {
   const asking = { state: "questions", questions: "1. Which store?\n2. How big?", summary: "s" };
   assert.equal(settled({ stage: "interview", final: false, result: asking }).state, "questions");
   const forced = settled({ stage: "interview", final: true, result: asking });
@@ -26,48 +26,53 @@ test("settled blocks a final pass that still asks, and a done pass without its f
   assert.equal(forced.questions, "");
   assert.match(forced.blocked, /after its last answer round: 1\. Which store\?$/u);
   const done = { state: "done", questions: "", summary: "s" };
-  assert.equal(settled({ stage: "interview", final: false, result: done, produced: false }).state, "blocked");
-  assert.equal(settled({ stage: "interview", final: false, result: done, produced: true }).state, "done");
+  const unwritten = settled({ stage: "interview", final: false, result: done, problem: "it wrote no PBI file" });
+  assert.deepEqual([unwritten.state, unwritten.blocked], ["blocked", "the interview finished, but it wrote no PBI file"]);
+  assert.equal(settled({ stage: "interview", final: false, result: done }).state, "done");
   const empty = settled({ stage: "refine", final: false, result: { state: "questions", questions: " ", summary: "s" } });
   assert.match(empty.blocked, /declared questions but wrote none/u);
 });
 
-test("captureVerdict delivers only a capture of exactly one issue with nothing left over", () => {
-  const one = { issues: [{ number: 7 }], remainder: "" };
-  assert.deepEqual(captureVerdict(one), { state: "one", issue: 7, reason: "captured as #7" });
-  const split = captureVerdict({ issues: [{ number: 7 }, { number: 8 }], remainder: "" });
-  assert.deepEqual(split, { state: "split", issue: null, reason: "capture filed #7, #8" });
-  const rest = captureVerdict({ issues: [{ number: 7 }], remainder: "also a dark mode\nmore" });
-  assert.equal(rest.reason, "capture filed #7; text that fits no feature: also a dark mode");
-  assert.equal(captureVerdict({ issues: [], remainder: "" }).state, "failed");
-});
-
 const done = { state: "done", blocked: "" };
-const captured = { state: "one", issue: 7, reason: "captured as #7" };
+const filed = { state: "filed", issue: 7, refine: true, url: "u7", reason: "filed as #7 in Backlog" };
+const todo = { state: "given", issue: 12, refine: false, url: "u12", reason: "#12 is in Todo" };
+const backlog = { state: "given", issue: 12, refine: true, url: "u12", reason: "#12 is in Backlog, so it is refined first" };
 
 test("stoppedStage names the first front-half stage that did not finish", () => {
   assert.deepEqual(stoppedStage({}), { stage: "interview", reason: "the interview did not settle" });
   const blocked = { state: "blocked", blocked: "two answers were not enough" };
   assert.deepEqual(stoppedStage({ interview: blocked }), { stage: "interview", reason: "two answers were not enough" });
-  const split = { state: "split", issue: null, reason: "capture filed #7, #8" };
-  assert.equal(stoppedStage({ interview: done, capture: split }).reason, "capture filed #7, #8");
-  assert.deepEqual(stoppedStage({ interview: done, capture: captured }), {
+  assert.deepEqual(stoppedStage({ interview: done }), { stage: "filing", reason: "the filing did not finish" });
+  const failed = { state: "failed", issue: 7, refine: false, url: "", reason: "HTTP 403" };
+  assert.equal(stoppedStage({ interview: done, filing: failed }).reason, "HTTP 403");
+  assert.deepEqual(stoppedStage({ interview: done, filing: filed }), {
     stage: "refinement",
     reason: "refinement of #7 did not finish",
   });
-  assert.equal(stoppedStage({ interview: done, capture: captured, refine: done }), null);
+  assert.equal(stoppedStage({ interview: done, filing: filed, refine: done }), null);
 });
 
-test("deliveryTarget delivers a given issue, or the captured one once it is refined", () => {
-  assert.deepEqual(deliveryTarget({ given: "12" }), { deliver: true, issue: 12, why: "delivering the given issue #12" });
-  const ready = deliveryTarget({ given: "", interview: done, capture: captured, refine: done });
+test("stoppedStage skips the interview for a given issue, and refinement for one past Backlog", () => {
+  assert.equal(stoppedStage({ given: "12" }).stage, "filing");
+  assert.equal(stoppedStage({ given: "12", filing: todo }), null);
+  assert.equal(stoppedStage({ given: "12", filing: backlog }).stage, "refinement");
+  assert.equal(stoppedStage({ given: "12", filing: backlog, refine: done }), null);
+});
+
+test("deliveryTarget delivers the run's issue once it is filed and refined, or given past Backlog", () => {
+  assert.deepEqual(deliveryTarget({ given: "12", filing: todo }), { deliver: true, issue: 12, why: "#12 is in Todo" });
+  const refined = deliveryTarget({ given: "12", filing: backlog, refine: done });
+  assert.deepEqual(refined, { deliver: true, issue: 12, why: "#12 is refined" });
+  const ready = deliveryTarget({ given: "", interview: done, filing: filed, refine: done });
   assert.deepEqual(ready, { deliver: true, issue: 7, why: "#7 is refined" });
-  const blocked = deliveryTarget({ given: "", interview: done, capture: captured, refine: { state: "blocked", blocked: "no labels" } });
+  const blocked = deliveryTarget({ given: "", interview: done, filing: filed, refine: { state: "blocked", blocked: "no labels" } });
   assert.deepEqual(blocked, { deliver: false, issue: 7, why: "refinement: no labels" });
+  const unread = deliveryTarget({ given: "12" });
+  assert.deepEqual(unread, { deliver: false, issue: 12, why: "filing: the filing did not finish" });
 });
 
 test("summary reports a closed-as-completed issue as delivered, and otherwise the last step", () => {
-  const stages = { interview: done, capture: captured, refine: done };
+  const stages = { interview: done, filing: filed, refine: done };
   const checked = { repository: "o/r", issue: "", problem: "" };
   const merged = summary({
     checked,
@@ -84,8 +89,10 @@ test("summary reports a closed-as-completed issue as delivered, and otherwise th
     issueState: { number: 7, url: "u", state: "OPEN", stateReason: null },
   });
   assert.deepEqual([parked.delivered, parked.ended, parked.reason], [false, "delivery", "review-pr blocked: checks red"]);
-  const given = summary({ checked: { ...checked, issue: "12" }, stages: {}, steps: [], issueState: null });
-  assert.deepEqual([given.ended, given.issue, given.reason], ["delivery", 12, "no step ran"]);
+  const given = summary({ checked: { ...checked, issue: "12" }, stages: { filing: todo }, steps: [], issueState: null });
+  assert.deepEqual([given.ended, given.issue, given.reason, given.url], ["delivery", 12, "no step ran", "u12"]);
+  const unfiled = summary({ checked, stages: { interview: done, filing: { ...filed, state: "failed", reason: "HTTP 403" } }, steps: [], issueState: null });
+  assert.deepEqual([unfiled.ended, unfiled.issue, unfiled.reason], ["filing", 7, "HTTP 403"]);
 });
 
 test("summary ends at preflight when preflight recorded a problem or wrote no record", () => {
@@ -128,11 +135,12 @@ test("round and settle keep the transcript across passes and settle the last pas
   const round = JSON.parse(second.stdout);
   assert.deepEqual([round.answers, round.final], [1, true]);
   assert.match(readFileSync(round.transcript, "utf8"), /## Round 1\n\n### Questions\n\n1\. Which\?\n\n### Answer\n\n1A/u);
-  const contract = join(dir, "contract.md");
-  writeFileSync(contract, "# Contract\n");
+  const pbi = join(dir, "pbi.md");
   const result = JSON.stringify({ state: "done", questions: "", blocked: "", summary: "settled" });
-  const settle = quick("settle", "--stage=interview", `--dir=${dir}`, "--final=true", `--result=${result}`, `--requires=${contract}`);
-  assert.equal(settle.status, 0, settle.stderr);
+  const settle = () => quick("settle", "--stage=interview", `--dir=${dir}`, "--final=true", `--result=${result}`, `--pbi=${pbi}`);
+  assert.equal(JSON.parse(settle().stdout).blocked, "the interview finished, but it wrote no PBI file");
+  writeFileSync(pbi, "# Add dark mode\n\n## Idea\n\nA dark theme.\n\n## Context\n\n### Request\n\n> dark mode\n");
+  assert.equal(settle().status, 0);
   assert.equal(JSON.parse(readFileSync(join(dir, "interview.json"), "utf8")).state, "done");
 });
 

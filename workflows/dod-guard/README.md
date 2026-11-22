@@ -96,23 +96,29 @@ archon workflow run quick-pbi --branch quick-pbi/run "<request>"
 ```
 
 It is the Archon form of dod-guard's quick-pbi skill, with two differences.
-An interview runs before add-backlog-idea. And a capture that files more than
-one issue stops the run, where the skill delivers each issue in turn: the
-interview settles one intent, so a split means the request was not one PBI.
-Delivery runs goal-sdlc's owners, whose routing keeps the skill's rules: one
-review-pr review, then fixes, check repair and complete-pr's merge, with
+An interview runs first. And the whole request is one PBI, never split: where
+the skill captures with add-backlog-idea and delivers each issue it files in
+turn, this run files exactly one issue with a script. Delivery runs
+goal-sdlc's owners, whose routing keeps the skill's rules: one review-pr
+review, then fixes, check repair and complete-pr's merge, with
 step-plan-missing sent back to refinement once.
 
-An interview session follows the interview skill and writes a behavioral
-contract. Each requirement `R-n` is one observable behavior stated with SHALL
-or MUST, with at least one named GIVEN / WHEN / THEN scenario, and each
-acceptance criterion `AC-n` cites the requirements it proves. That is
-OpenSpec's requirement form, kept in the GitHub issue instead of a `specs/`
-folder in the repository. add-backlog-idea files the contract word for word
-under the issue's `## Context`, and refine-backlog-item turns the issue into
-an implementation-ready PBI in Todo. From there `goal-sdlc-root` runs
-unattended, pinned to that issue, through next-ticket, the draft pull request,
-review, fixes and complete-pr's merge.
+An interview session follows the interview skill and writes the request as
+one PBI with a behavioral contract. Each requirement `R-n` is one observable
+behavior stated with SHALL or MUST, with at least one named GIVEN / WHEN /
+THEN scenario, and each acceptance criterion `AC-n` cites the requirements it
+proves. That is OpenSpec's requirement form, kept in the GitHub issue instead
+of a `specs/` folder in the repository. Because nobody watches the delivery,
+the interview also settles how each requirement is proven with nobody at a
+screen, and what live state the run may touch, such as a running server.
+
+The `file` step creates the issue from that PBI word for word, with the
+contract under `## Context`, adds it to the linked Project and sets it to
+Backlog, reading the Status back. It records the issue before anything else,
+so a resumed run never files a second one. refine-backlog-item then turns the
+issue into an implementation-ready PBI in Todo, without splitting it. From
+there `goal-sdlc-root` runs unattended, pinned to that issue, through
+next-ticket, the draft pull request, review, fixes and complete-pr's merge.
 
 Questions come in rounds. A stage that needs answers returns them, and the run
 pauses on one attention item. Reply in the format the questions end with, such
@@ -121,12 +127,15 @@ most two rounds and refinement one. A final pass asks nothing: it records what
 is still open as an assumption, or stops when the gap is material.
 
 The run stops early, and its report says where, when the interview or
-refinement is blocked, when the capture filed more than one issue, or when
-delivery parks the issue. A blocked refinement is parked on its issue with
+refinement is blocked, when the filing fails, or when delivery parks the
+issue. Refinement also stops when the whole scope is more than one pull
+request can deliver. A blocked refinement is parked on its issue with
 `park.mjs`, like goal-sdlc's holds.
 
 To deliver an issue that is already on the linked Project, name it. The run
-skips the interview, capture and refinement, and nothing pauses:
+skips the interview and filing. An issue in Backlog, or with no Status, is
+refined first with you on hand; one in Todo or later goes straight to
+delivery:
 
 ```bash
 archon workflow run quick-pbi --branch quick-pbi/run --input issue=<number>
@@ -134,13 +143,14 @@ archon workflow run quick-pbi --branch quick-pbi/run --input issue=<number>
 
 | Workflow | One run of it is |
 | --- | --- |
-| `quick-pbi` | preflight, the interview loop, capture, the refinement loop, the delivery loop, the report |
+| `quick-pbi` | preflight, the interview loop, filing, the refinement loop, the delivery loop, the report |
 | `quick-pbi-interview` | one interview pass and, when it asks, its round of questions |
 | `quick-pbi-refine` | one refinement pass and, when it asks, its round of questions |
 | `goal-sdlc-root` | one delivery step on the pinned issue |
 
 The fixtures in `archon-quick-pbi/fixtures/` dry-run a settled cycle, a round
-of questions, a split capture, a parked refinement and a given issue:
+of questions, a failed filing, a parked refinement, a given issue in Todo and
+a given issue in Backlog:
 
 ```bash
 archon workflow test quick-pbi

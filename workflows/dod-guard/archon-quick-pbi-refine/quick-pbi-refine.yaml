@@ -3,7 +3,7 @@ description: |
   One pass of quick-pbi's refinement: a building block of quick-pbi, not a
   workflow to run on its own.
 
-  refine-backlog-item turns the captured issue into an implementation-ready
+  refine-backlog-item turns the run's issue into an implementation-ready
   PBI and moves it to Todo. Where a material user decision is still missing,
   the pass asks the person once, as a wait at the end of the pass, and the
   answer starts the next pass. That is refine-backlog-item's single batched
@@ -12,7 +12,7 @@ description: |
 inputs:
   issue:
     required: true
-    description: The issue the capture filed.
+    description: The run's issue, filed by quick-pbi or given to it in Backlog.
 
 returns: settle
 

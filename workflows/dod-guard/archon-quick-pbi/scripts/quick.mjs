@@ -1,15 +1,16 @@
 // The quick-pbi workflow's script nodes. The interview and refinement loops
 // each ask a person in rounds: round and settle keep the transcript and hold
 // each loop to its round cap. The other commands join the stages: preflight
-// before anyone is asked anything, captured, target and park between them,
-// and report at the end. Each prints JSON for its node's output_format.
+// before anyone is asked anything, file, target and park between them, and
+// report at the end. Each prints JSON for its node's output_format.
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { preflight } from "../../archon-goal-sdlc/scripts/goal.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { createdOf, fileStep, firstLine, linkedProject, pbiProblem } from "./filing.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 
@@ -18,23 +19,7 @@ const readIfAny = (path) => (existsSync(path) ? readJson(path) : null);
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const transcriptOf = (dir, stage) => join(dir, `${stage}-rounds.md`);
 const countOf = (dir, stage) => join(dir, `${stage}-rounds.json`);
-const firstLine = (text) =>
-  String(text ?? "")
-    .split("\n")
-    .find((line) => line.trim() !== "")
-    ?.trim() ?? "";
-
-// add-backlog-idea stops when the repository has no single linked Project.
-// Checking first means nobody answers interview questions for a run that
-// cannot file its issue.
-function linkedProjectProblem(repository) {
-  const script = dodGuardPath("skills", "complete-pr", "scripts", "linked-project.mjs");
-  const read = spawnSync(process.execPath, [script, `--repository=${repository}`], { encoding: "utf8" });
-  if (read.status === 0) {
-    return "";
-  }
-  return `${repository} has no single linked GitHub Project: ${firstLine(read.stdout) || firstLine(read.stderr)}`;
-}
+const runProcess = (command, args) => spawnSync(command, args, { encoding: "utf8" });
 
 const preflightOf = (dir) => join(dir, "preflight.json");
 
@@ -50,10 +35,9 @@ function preflightCommand({ dir, issue = "" }) {
   mkdirSync(own, { recursive: true });
   try {
     const { repository } = preflight({ dir });
-    const problem = linkedProjectProblem(repository);
-    if (problem) {
-      throw new Error(problem);
-    }
+    // Filing needs the Project, so nobody answers interview questions for a
+    // run that could not file its issue.
+    linkedProject(runProcess, repository);
     writeJson(preflightOf(own), { repository, issue, problem: "" });
     return JSON.stringify({ repository, issue });
   } catch (error) {
@@ -92,9 +76,9 @@ function roundCommand({ stage, cap, dir, asked = "", answer = "" }) {
 }
 
 // A pass may return questions only while it is allowed to ask. One that asks
-// anyway, or ends without the file it owed, is blocked here, whatever the
-// agent said.
-export function settled({ stage, final, result, produced }) {
+// anyway, or ends with a `problem` in the file it owed, is blocked here,
+// whatever the agent said.
+export function settled({ stage, final, result, problem = "" }) {
   const base = { questions: "", blocked: "", unblocks_when: "", ...result };
   if (base.state === "questions" && base.questions.trim() === "") {
     return { ...base, state: "blocked", blocked: `the ${stage} declared questions but wrote none` };
@@ -108,69 +92,67 @@ export function settled({ stage, final, result, produced }) {
       unblocks_when: base.unblocks_when || "the owner settles those questions and runs quick-pbi again",
     };
   }
-  if (base.state === "done" && produced === false) {
-    return { ...base, state: "blocked", blocked: `the ${stage} finished without writing its result file` };
+  if (base.state === "done" && problem !== "") {
+    return { ...base, state: "blocked", blocked: `the ${stage} finished, but ${problem}` };
   }
   return base;
 }
 
-function settleCommand({ stage, dir, final, result, requires = "" }) {
-  const produced = requires === "" ? undefined : existsSync(requires) && statSync(requires).size > 0;
-  const verdict = settled({ stage, final: final === "true", result: JSON.parse(result), produced });
+// `pbi` is the PBI file the interview owes; refinement owes none.
+function settleCommand({ stage, dir, final, result, pbi = "" }) {
+  const problem = pbi === "" ? "" : pbiProblem(pbi);
+  const verdict = settled({ stage, final: final === "true", result: JSON.parse(result), problem });
   writeJson(join(dir, `${stage}.json`), verdict);
   return JSON.stringify(verdict);
 }
 
-// One cycle delivers one PBI. The interview settles one intent, so a capture
-// that files several issues, or leaves text that fits none, disagrees with the
-// contract, and only a person can say which is right.
-export function captureVerdict({ issues, remainder }) {
-  if (issues.length === 1 && remainder.trim() === "") {
-    return { state: "one", issue: issues[0].number, reason: `captured as #${issues[0].number}` };
+// The run's issue: the given one, or the interview's PBI filed in Backlog.
+// A failure is the stage's verdict, not a crash, so the report can say why.
+function fileCommand({ dir, repository, given = "" }) {
+  let verdict;
+  try {
+    const interview = readIfAny(join(dir, "interview.json"));
+    verdict = fileStep(runProcess, { dir, repository, given, interview });
+  } catch (error) {
+    const issue = readIfAny(createdOf(dir))?.issue ?? (given === "" ? null : Number(given));
+    verdict = { state: "failed", issue, refine: false, url: "", reason: error.message };
   }
-  const filed = issues.map(({ number }) => `#${number}`).join(", ") || "no issue";
-  const rest = remainder.trim() === "" ? "" : `; text that fits no feature: ${firstLine(remainder)}`;
-  return { state: issues.length === 0 ? "failed" : "split", issue: null, reason: `capture filed ${filed}${rest}` };
-}
-
-function capturedCommand({ dir, result }) {
-  const parsed = JSON.parse(result);
-  const verdict = { ...captureVerdict(parsed), issues: parsed.issues };
-  writeJson(join(dir, "capture.json"), verdict);
+  writeJson(join(dir, "filing.json"), verdict);
   return JSON.stringify(verdict);
 }
 
-// The first front-half stage that did not finish, or null when the request is
-// a refined issue. A stage with no file never settled: it failed or was cut off.
-export function stoppedStage({ interview, capture, refine }) {
-  if (interview?.state !== "done") {
+// The first front-half stage that did not finish, or null when the run's
+// issue is ready to deliver. A given issue skips the interview. A stage with
+// no file never settled: it failed or was cut off.
+export function stoppedStage({ given = "", interview, filing, refine }) {
+  if (given === "" && interview?.state !== "done") {
     return { stage: "interview", reason: interview?.blocked || "the interview did not settle" };
   }
-  if (capture?.state !== "one") {
-    return { stage: "capture", reason: capture?.reason || "the capture did not finish" };
+  if (!["filed", "given"].includes(filing?.state)) {
+    return { stage: "filing", reason: filing?.reason || "the filing did not finish" };
   }
-  if (refine?.state !== "done") {
-    return { stage: "refinement", reason: refine?.blocked || `refinement of #${capture.issue} did not finish` };
+  if (filing.refine && refine?.state !== "done") {
+    return { stage: "refinement", reason: refine?.blocked || `refinement of #${filing.issue} did not finish` };
   }
   return null;
 }
 
-// Delivery starts from the issue the run was given, or from the one the
-// capture filed once refinement made it ready.
+const issueOf = (given, filing) => filing?.issue ?? (given === "" ? null : Number(given));
+
+// Delivery starts once the run's issue is ready: refined here, or given in
+// Todo or a later Status.
 export function deliveryTarget({ given, ...stages }) {
-  if (given !== "") {
-    return { deliver: true, issue: Number(given), why: `delivering the given issue #${given}` };
-  }
-  const stopped = stoppedStage(stages);
+  const issue = issueOf(given, stages.filing);
+  const stopped = stoppedStage({ given, ...stages });
   if (stopped) {
-    return { deliver: false, issue: stages.capture?.issue ?? null, why: `${stopped.stage}: ${stopped.reason}` };
+    return { deliver: false, issue, why: `${stopped.stage}: ${stopped.reason}` };
   }
-  return { deliver: true, issue: stages.capture.issue, why: `#${stages.capture.issue} is refined` };
+  return { deliver: true, issue, why: stages.filing.refine ? `#${issue} is refined` : stages.filing.reason };
 }
 
 const stagesOf = (dir) => ({
   interview: readIfAny(join(dir, "interview.json")),
-  capture: readIfAny(join(dir, "capture.json")),
+  filing: readIfAny(join(dir, "filing.json")),
   refine: readIfAny(join(dir, "refine.json")),
 });
 
@@ -210,7 +192,7 @@ export function summary({ checked, stages, steps, issueState }) {
     };
   }
   const delivered = issueState?.state === "CLOSED" && issueState?.stateReason === "COMPLETED";
-  const stopped = given === "" ? stoppedStage(stages) : null;
+  const stopped = stoppedStage({ given, ...stages });
   const last = steps.at(-1);
   let ended = { stage: "delivery", reason: last ? `${last.owner} ${last.outcome}: ${last.blocked || last.summary}` : "no step ran" };
   if (stopped) {
@@ -222,8 +204,8 @@ export function summary({ checked, stages, steps, issueState }) {
     delivered,
     ended: ended.stage,
     reason: ended.reason,
-    issue: given === "" ? (stages.capture?.issue ?? null) : Number(given),
-    url: issueState?.url ?? "",
+    issue: issueOf(given, stages.filing),
+    url: issueState?.url ?? stages.filing?.url ?? "",
     steps,
   };
 }
@@ -240,8 +222,7 @@ function issueStateOf(repository, issue) {
 function reportCommand({ dir, history }) {
   const checked = readIfAny(preflightOf(dir));
   const stages = stagesOf(dir);
-  const given = checked?.issue ?? "";
-  const issue = given === "" ? stages.capture?.issue : Number(given);
+  const issue = issueOf(checked?.issue ?? "", stages.filing);
   const repository = checked?.repository ?? "";
   return JSON.stringify(
     summary({
@@ -260,7 +241,7 @@ runCli({
     preflight: preflightCommand,
     round: roundCommand,
     settle: settleCommand,
-    captured: capturedCommand,
+    file: fileCommand,
     target: targetCommand,
     park: parkCommand,
     report: reportCommand,

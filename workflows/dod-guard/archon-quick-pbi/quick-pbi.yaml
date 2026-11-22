@@ -1,21 +1,23 @@
 name: quick-pbi
 description: |
   Take one request through one full dod-guard SDLC cycle on the repository's
-  linked GitHub Project: interview, capture, refinement, implementation,
-  draft pull request, review, fixes, and complete-pr's guarded merge. The
-  specification lives in the GitHub issue, never in files in the repository.
-  This is dod-guard's quick-pbi skill with an interview first, and a capture
-  that files more than one issue ends the run.
+  linked GitHub Project: interview, filing, refinement, implementation, draft
+  pull request, review, fixes, and complete-pr's guarded merge. The whole
+  request is one PBI, never split. The specification lives in the GitHub
+  issue, never in files in the repository.
 
   The interview researches the request and settles a behavioral contract with
-  the person who started the run, in at most two rounds of questions.
-  add-backlog-idea files it as one Backlog issue with the person's decisions
-  word for word. refine-backlog-item turns that issue into an
-  implementation-ready PBI, with at most one more round of questions, and
-  moves it to Todo. From there goal-sdlc's owners, pinned to that one issue,
-  run unattended: next-ticket, submit-draft-pr, review-pr, fix-pr-review and
-  complete-pr, with conflict triage and check repair when they are needed.
-  A root that cannot advance is parked on its issue, and the run ends.
+  the person who started the run, in at most two rounds of questions. It also
+  settles what the unattended delivery would otherwise stop on: how each
+  requirement is proven with nobody at a screen, and what live state the run
+  may touch. It writes the contract as one PBI, with the person's decisions
+  word for word, and a script files that PBI as one Backlog issue on the
+  Project. refine-backlog-item turns the issue into an implementation-ready
+  PBI, with at most one more round of questions, and moves it to Todo. From
+  there goal-sdlc's owners, pinned to that one issue, run unattended:
+  next-ticket, submit-draft-pr, review-pr, fix-pr-review and complete-pr,
+  with conflict triage and check repair when they are needed. A root that
+  cannot advance is parked on its issue, and the run ends.
 
   Each loop body is its own workflow: quick-pbi-interview and
   quick-pbi-refine are one pass each, and goal-sdlc-root is one delivery step.
@@ -31,18 +33,18 @@ description: |
   with no GitHub remote and a run in the checkout itself.
 
   Run with: archon workflow run quick-pbi --branch quick-pbi/run "<request>"
-  To deliver an issue that is already captured, add --input issue=<number>:
-  the run skips the interview, capture and refinement rounds, and delivers it
-  unattended.
+  To deliver an issue that is already on the Project, add --input
+  issue=<number>: the run skips the interview and filing. An issue in Backlog
+  is refined first, with the person on hand; one in Todo or later goes
+  straight to delivery.
 
 inputs:
   issue:
     default: ""
     description: >-
       An issue already on the linked Project to deliver, skipping the
-      interview, capture and refinement rounds. goal-sdlc's own refinement
-      still runs, unattended, when the issue is in Backlog. Empty starts from
-      the request in the run's message.
+      interview and filing. In Backlog it is refined first, with the person on
+      hand. Empty starts from the request in the run's message.
 
 returns: report
 outcome_field: delivered
@@ -50,10 +52,10 @@ outcome_field: delivered
 model: small
 
 nodes:
-  # goal-sdlc "Tool availability", plus the linked Project add-backlog-idea
-  # files into, all checked before anyone is asked anything. A run's own
-  # inputs reach bash only as INPUTS_* variables, unset when not supplied:
-  # Archon rewrites $INPUTS.<name> in an included block's bash, not here.
+  # goal-sdlc "Tool availability", plus the linked Project the filing writes
+  # to, all checked before anyone is asked anything. A run's own inputs reach
+  # bash only as INPUTS_* variables, unset when not supplied: Archon rewrites
+  # $INPUTS.<name> in an included block's bash, not here.
   - id: preflight
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" preflight --dir="$ARTIFACTS_DIR" --issue="${INPUTS_ISSUE:-}"
@@ -79,51 +81,29 @@ nodes:
         - id: talk
           include: quick-pbi-interview
 
-  - id: capture
-    depends_on: [interview]
-    when: "$interview.output.state == 'done'"
-    command: capture
-    context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
-    settingSources: [project]
-    with:
-      repository: "$preflight.output.repository"
-    output_format:
-      type: object
-      additionalProperties: false
-      properties:
-        issues:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            properties:
-              number: { type: integer, minimum: 1 }
-              url: { type: string }
-              title: { type: string }
-              existing: { type: boolean }
-            required: [number, url, title, existing]
-        remainder: { type: string }
-        summary: { type: string, pattern: '\S' }
-      required: [issues, remainder, summary]
-
-  # One cycle is one PBI: a capture that split the contract stops here.
-  - id: captured
-    depends_on: [capture]
+  # The run's issue: the interview's PBI filed in Backlog, or the given issue
+  # read on the Project. It decides from the stage files, so it runs on both
+  # paths, and a filing that fails is its verdict rather than a crash.
+  - id: file
+    depends_on: [preflight, interview]
+    trigger_rule: none_failed_min_one_success
     bash: |
-      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" captured --dir="$ARTIFACTS_DIR/quick-pbi" --result=$capture.output
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" file --dir="$ARTIFACTS_DIR/quick-pbi" \
+        --repository=$preflight.output.repository --given=$preflight.output.issue
     output_format:
       type: object
       properties:
-        state: { type: string, enum: [one, split, failed] }
+        state: { type: string, enum: [filed, given, skipped, failed] }
         issue: { type: [integer, 'null'] }
+        refine: { type: boolean }
+        url: { type: string }
         reason: { type: string }
-      required: [state, issue, reason]
+      required: [state, issue, refine, url, reason]
 
   # One answer round: quick-pbi-refine's second pass may not ask.
   - id: refinement
-    depends_on: [captured]
-    when: "$captured.output.state == 'one'"
+    depends_on: [file]
+    when: "$file.output.refine == true"
     loop_group:
       max_iterations: 1
       on_exhausted: complete
@@ -133,7 +113,7 @@ nodes:
         - id: pass
           include: quick-pbi-refine
           with:
-            issue: "$captured.output.issue"
+            issue: "$file.output.issue"
 
   # goal-sdlc "Blockers": the stopped refinement is the issue's parked record.
   - id: park
@@ -141,13 +121,12 @@ nodes:
     when: "$refinement.output.state == 'blocked'"
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" park --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --repository=$preflight.output.repository --issue=$captured.output.issue
+        --repository=$preflight.output.repository --issue=$file.output.issue
 
-  # Joins the given issue and the captured one. A stage that was skipped or
-  # cut off left no settled file, and the first such stage is where the run
-  # stopped.
+  # A stage that was skipped or cut off left no settled file, and the first
+  # such stage is where the run stopped.
   - id: target
-    depends_on: [preflight, interview, captured, refinement, park]
+    depends_on: [preflight, interview, file, refinement, park]
     trigger_rule: none_failed_min_one_success
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" target --dir="$ARTIFACTS_DIR/quick-pbi" --given=$preflight.output.issue
@@ -189,7 +168,7 @@ nodes:
       properties:
         delivered: { type: boolean }
         # merged, or the stage the run stopped in: preflight, interview,
-        # capture, refinement or delivery.
+        # filing, refinement or delivery.
         ended: { type: string }
         reason: { type: string }
         issue: { type: [integer, 'null'] }
