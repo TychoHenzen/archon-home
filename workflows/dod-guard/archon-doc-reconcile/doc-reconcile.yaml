@@ -68,16 +68,21 @@ nodes:
 
   # One fresh session per pair. After each one the script records the reply,
   # re-queues a malformed pair once, and stops after 20 dispatches.
+  # A loop_group, not a loop node: a loop node cannot load project settings.
   - id: judge
     depends_on: [prep]
     when: "$prep.output != '0'"
-    model: small
-    allowed_tools: [Read, Write]
-    loop:
-      command: judge
-      fresh_context: true
+    loop_group:
       max_iterations: 20
+      fresh_context: true
       until_bash: 'node "$PACK_DIR/archon-doc-reconcile/scripts/reconcile.mjs" advance --dir="$ARTIFACTS_DIR"'
+      nodes:
+        - id: pair
+          command: judge
+          context: fresh
+          model: small
+          allowed_tools: [Read, Write]
+          settingSources: [project]
 
   - id: plan
     depends_on: [prep, judge]

@@ -114,16 +114,20 @@ nodes:
       required: [count]
 
   # One accepted finding per fresh session, one edit each.
+  # A loop_group, not a loop node: a loop node ignores settingSources.
   - id: apply
     depends_on: [approve]
     when: "$approve.output.count != '0'"
-    allowed_tools: [Read, Grep, Glob, Edit]
-    settingSources: [project]
-    loop:
-      command: apply-finding
-      fresh_context: true
+    loop_group:
       max_iterations: 20
+      fresh_context: true
       until_bash: 'node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" advance --dir="$ARTIFACTS_DIR" --repo="$(pwd)"'
+      nodes:
+        - id: finding
+          command: apply-finding
+          context: fresh
+          allowed_tools: [Read, Grep, Glob, Edit]
+          settingSources: [project]
 
   - id: report
     depends_on: [list, approve, apply]

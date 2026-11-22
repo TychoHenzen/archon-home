@@ -205,15 +205,20 @@ nodes:
       fi
       if bash -c "$cmd" > "$ARTIFACTS_DIR/checks.txt" 2>&1; then echo PASS; else echo FAIL; fi
 
+  # A loop_group, not a loop node: a loop node cannot load project settings.
   - id: fix
     depends_on: [checks]
     when: "$checks.output == 'FAIL'"
-    loop:
-      command: fix
-      fresh_context: true
+    loop_group:
       max_iterations: 3
+      fresh_context: true
       until_bash: 'cmd=$contract.output.checks; bash -c "$cmd" > /dev/null 2>&1'
-    allowed_tools: [Read, Grep, Glob, Write, Edit, Bash]
+      nodes:
+        - id: fixer
+          command: fix
+          context: fresh
+          allowed_tools: [Read, Grep, Glob, Write, Edit, Bash]
+          settingSources: [project]
 
   # The auditor is the one later session that may read the original. It is
   # brought out for the audit and removed again whatever the audit does.
