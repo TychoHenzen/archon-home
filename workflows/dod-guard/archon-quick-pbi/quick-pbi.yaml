@@ -123,10 +123,25 @@ nodes:
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" park --dir="$ARTIFACTS_DIR/quick-pbi" \
         --repository=$preflight.output.repository --issue=$file.output.issue
 
+  # A refinement that reached Todo lifts the park an earlier blocked refinement
+  # left, such as goal-sdlc's unattended one, so delivery is not held by it.
+  - id: release
+    depends_on: [refinement]
+    when: "$refinement.output.state == 'done'"
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" release \
+        --repository=$preflight.output.repository --issue=$file.output.issue
+    output_format:
+      type: object
+      properties:
+        released: { type: boolean }
+        problem: { type: string }
+      required: [released, problem]
+
   # A stage that was skipped or cut off left no settled file, and the first
   # such stage is where the run stopped.
   - id: target
-    depends_on: [preflight, interview, file, refinement, park]
+    depends_on: [preflight, interview, file, refinement, park, release]
     trigger_rule: none_failed_min_one_success
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" target --dir="$ARTIFACTS_DIR/quick-pbi" --given=$preflight.output.issue

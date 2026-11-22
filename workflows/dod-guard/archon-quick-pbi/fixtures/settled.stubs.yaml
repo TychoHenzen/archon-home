@@ -9,6 +9,7 @@ file: { state: filed, issue: 7, refine: true, url: "https://github.com/o/r/issue
 pass__round: { answers: 0, final: false, transcript: "" }
 pass__refine: { state: done, questions: "", blocked: "", unblocks_when: "", summary: moved to Todo }
 pass__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: moved to Todo }
+release: { released: true, problem: "" }
 target: { deliver: true, issue: 7, why: "#7 is refined" }
 root__queue: { action: stop, issue: 7, reason: "#7 is complete" }
 root__pick: { owner: stop, issue: 7, pull_request: 0, branch: "", finding_ids: "", reason: "#7 is complete", blocked: "", unblocks_when: "" }

@@ -130,7 +130,8 @@ The run stops early, and its report says where, when the interview or
 refinement is blocked, when the filing fails, or when delivery parks the
 issue. Refinement also stops when the whole scope is more than one pull
 request can deliver. A blocked refinement is parked on its issue with
-`park.mjs`, like goal-sdlc's holds.
+`park.mjs`, like goal-sdlc's holds. A refinement that later reaches Todo, in a
+rerun with `--input issue=<number>`, lifts that park again before delivery.
 
 To deliver an issue that is already on the linked Project, name it. The run
 skips the interview and filing. An issue in Backlog, or with no Status, is

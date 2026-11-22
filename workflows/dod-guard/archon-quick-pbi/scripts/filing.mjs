@@ -25,33 +25,41 @@ export const firstLine = (text) =>
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const replyLine = (reply) => firstLine(reply.stderr) || firstLine(reply.stdout) || `exit ${reply.status}`;
 
-function topHeadings(body) {
-  const found = [];
+// The layout's sections found outside code fences, and the body with every
+// other top-level heading demoted to ###, so it stays inside the section above
+// it. A contract part headed ## would otherwise break the layout, and blocking
+// on it would throw away the person's interview answers.
+function layoutOf(text) {
+  const headings = [];
   let fenced = false;
-  for (const line of body.split("\n")) {
+  const lines = text.split("\n").map((line) => {
     if (FENCE.test(line)) {
       fenced = !fenced;
-    } else if (!fenced && TOP_HEADING.test(line)) {
-      found.push(line.trim());
+      return line;
     }
-  }
-  return found;
+    if (fenced || !TOP_HEADING.test(line)) {
+      return line;
+    }
+    if (SECTIONS.includes(line.trim())) {
+      headings.push(line.trim());
+      return line;
+    }
+    return `###${line.slice(line.indexOf(" "))}`;
+  });
+  return { headings, body: lines.join("\n") };
 }
 
 // The interview's pbi.md as an issue: line 1 is "# <title>", and the rest is
-// the body. A file that breaks the layout gets a problem instead, because
-// refinement looks for the contract under ## Context.
+// the body. A file with no title or no ## Idea and ## Context gets a problem
+// instead, because refinement looks for the contract under ## Context.
 export function pbiIssue(text) {
   const [first = "", ...rest] = text.replace(/\r\n/gu, "\n").split("\n");
   const title = first.startsWith("# ") ? first.slice(2).trim() : "";
-  const body = rest.join("\n").trim();
-  const headings = topHeadings(body);
-  const stray = headings.find((line) => !SECTIONS.includes(line));
+  const { headings, body } = layoutOf(rest.join("\n").trim());
   const checks = [
     [title === "", "pbi.md does not start with a '# <title>' line"],
     [title.length > TITLE_LIMIT, `the title is ${title.length} characters, over GitHub's ${TITLE_LIMIT}`],
     [!(headings.includes("## Idea") && headings.includes("## Context")), "pbi.md lacks its ## Idea or ## Context"],
-    [stray !== undefined, `pbi.md has a top-level heading outside the issue layout: ${stray}`],
     [body.length > BODY_LIMIT, `the body is ${body.length} characters, over GitHub's ${BODY_LIMIT}`],
   ];
   const broken = checks.find(([failed]) => failed);

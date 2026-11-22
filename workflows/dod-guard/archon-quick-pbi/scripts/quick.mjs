@@ -176,6 +176,21 @@ function parkCommand({ dir, repository, issue }) {
   return { out: JSON.stringify({ parked: parked.ok, problem: parked.problem ?? "" }), code: parked.ok ? 0 : 1 };
 }
 
+// A refinement that reached Todo settles the park an earlier blocked
+// refinement left on the issue, which would otherwise hold its delivery.
+// ASSUMPTION: only a Backlog issue is refined, and only a refinement stop
+// parks a Backlog issue, so this never lifts a hold that delivery set. A
+// release that fails leaves the park in place, and the delivery's first step
+// reports the hold, so it is not a crash.
+function releaseCommand({ repository, issue }) {
+  try {
+    const released = parkIssue({ action: "unpark", repository, issue: Number(issue) });
+    return JSON.stringify({ released: released.ok, problem: released.problem ?? "" });
+  } catch (error) {
+    return JSON.stringify({ released: false, problem: error.message });
+  }
+}
+
 // Where the run ended and why. complete-pr closes the issue as completed only
 // after its guarded merge, so that state is the delivery's proof. `checked` is
 // preflight's record, absent when preflight stopped before writing it.
@@ -244,6 +259,7 @@ runCli({
     file: fileCommand,
     target: targetCommand,
     park: parkCommand,
+    release: releaseCommand,
     report: reportCommand,
   },
 });
