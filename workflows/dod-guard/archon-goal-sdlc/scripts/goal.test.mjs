@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths, guardProblem } from "./goal.mjs";
+import { changedPaths, guardProblem, inPlaceProblem } from "./goal.mjs";
 import { pinnedRoute, route, settle } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
@@ -262,6 +262,21 @@ test("record fails an attempt that touched a path the plan does not name and com
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
   const next = JSON.parse(goal(["next", `--dir=${dir}`]).stdout);
   assert.match(next.failures, /stray\.txt/u);
+});
+
+test("inPlaceProblem refuses the main checkout and accepts a linked worktree", (t) => {
+  const repo = initRepo(t, "goal-sdlc-place-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const dirsOf = (cwd) => ({
+    repo: cwd,
+    gitDir: git(cwd, ["rev-parse", "--absolute-git-dir"]),
+    commonDir: git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+  });
+  assert.match(inPlaceProblem(dirsOf(repo)), /start it with --branch <name>/u);
+  const tree = join(scratch(t, "goal-sdlc-tree-"), "wt");
+  git(repo, ["worktree", "add", "-q", "-b", "run", tree]);
+  assert.equal(inPlaceProblem(dirsOf(tree)), "");
 });
 
 test("changedPaths reports both sides of a staged rename and each untracked file", (t) => {

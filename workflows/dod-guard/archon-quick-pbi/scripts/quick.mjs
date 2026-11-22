@@ -36,18 +36,30 @@ function linkedProjectProblem(repository) {
   return `${repository} has no single linked GitHub Project: ${firstLine(read.stdout) || firstLine(read.stderr)}`;
 }
 
+const preflightOf = (dir) => join(dir, "preflight.json");
+
 // `dir` is the run's $ARTIFACTS_DIR; `issue` is the workflow's issue input.
+// The result, or the problem that stopped it, is also written to
+// quick-pbi/preflight.json: the report reads that file, because a failed
+// node's output cannot be referenced.
 function preflightCommand({ dir, issue = "" }) {
   if (issue !== "" && !/^[1-9]\d*$/u.test(issue)) {
     throw new Error(`--input issue must be an issue number, not ${issue}`);
   }
-  const { repository } = preflight({ dir });
-  const problem = linkedProjectProblem(repository);
-  if (problem) {
-    throw new Error(problem);
+  const own = join(dir, "quick-pbi");
+  mkdirSync(own, { recursive: true });
+  try {
+    const { repository } = preflight({ dir });
+    const problem = linkedProjectProblem(repository);
+    if (problem) {
+      throw new Error(problem);
+    }
+    writeJson(preflightOf(own), { repository, issue, problem: "" });
+    return JSON.stringify({ repository, issue });
+  } catch (error) {
+    writeJson(preflightOf(own), { repository: "", issue, problem: error.message });
+    throw error;
   }
-  mkdirSync(join(dir, "quick-pbi"), { recursive: true });
-  return JSON.stringify({ repository, issue });
 }
 
 // Waits that were answered each grant one more loop pass, so the loop's own
@@ -183,8 +195,20 @@ function parkCommand({ dir, repository, issue }) {
 }
 
 // Where the run ended and why. complete-pr closes the issue as completed only
-// after its guarded merge, so that state is the delivery's proof.
-export function summary({ given, stages, steps, issueState }) {
+// after its guarded merge, so that state is the delivery's proof. `checked` is
+// preflight's record, absent when preflight stopped before writing it.
+export function summary({ checked, stages, steps, issueState }) {
+  const given = checked?.issue ?? "";
+  if (!checked?.repository) {
+    return {
+      delivered: false,
+      ended: "preflight",
+      reason: checked?.problem || "preflight stopped before it checked the repository",
+      issue: given === "" ? null : Number(given),
+      url: "",
+      steps,
+    };
+  }
   const delivered = issueState?.state === "CLOSED" && issueState?.stateReason === "COMPLETED";
   const stopped = given === "" ? stoppedStage(stages) : null;
   const last = steps.at(-1);
@@ -213,15 +237,18 @@ function issueStateOf(repository, issue) {
   return JSON.parse(raw);
 }
 
-function reportCommand({ dir, history, repository, given = "" }) {
+function reportCommand({ dir, history }) {
+  const checked = readIfAny(preflightOf(dir));
   const stages = stagesOf(dir);
+  const given = checked?.issue ?? "";
   const issue = given === "" ? stages.capture?.issue : Number(given);
+  const repository = checked?.repository ?? "";
   return JSON.stringify(
     summary({
-      given,
+      checked,
       stages,
       steps: readIfAny(history) ?? [],
-      issueState: issue ? issueStateOf(repository, issue) : null,
+      issueState: repository && issue ? issueStateOf(repository, issue) : null,
     }),
   );
 }

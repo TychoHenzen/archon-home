@@ -1,9 +1,9 @@
 // The goal-sdlc workflow's script nodes. Each command reads the files and
 // flags its node passes, decides through route.mjs, step.mjs or tasks.mjs, and
 // prints JSON for the node's output_format.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { pinnedRoute, route, settle } from "./route.mjs";
@@ -31,11 +31,49 @@ export function guardProblem(plugins) {
   return guard.enabled ? "" : `quality-guard is disabled; run: claude plugin enable ${guard.id}`;
 }
 
+// gh names the repository from the checkout's remotes, so a folder with no
+// GitHub remote has nowhere to read a queue from or deliver an issue to.
+function repositoryOf(repo) {
+  const args = ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"];
+  const view = spawnSync("gh", args, { cwd: repo, encoding: "utf8" });
+  if (view.status === 0) {
+    return view.stdout.trim();
+  }
+  const said = view.stderr?.trim().split("\n")[0] || view.error?.message || `exit ${view.status}`;
+  throw new Error(
+    `${repo} is not a checkout of a GitHub repository (gh repo view: ${said}); ` +
+      "start the run from a checkout of the repository the work belongs to",
+  );
+}
+
+// Every stage switches branches in the checkout, so a run in the person's own
+// checkout would move it off their branch. Only a linked worktree, such as the
+// one `archon workflow run --branch` makes, has a git dir apart from the
+// common one.
+export function inPlaceProblem({ repo, gitDir, commonDir }) {
+  if (resolve(gitDir) !== resolve(commonDir)) {
+    return "";
+  }
+  return (
+    `this run works in ${repo} itself, and every stage switches branches there; ` +
+    "start it with --branch <name> so it runs in a worktree of its own"
+  );
+}
+
 // goal-sdlc "Tool availability", for every workflow that runs goal-sdlc-root:
-// a clean checkout, the plugin list review-prep reads, and the repository.
-// `dir` is the run's $ARTIFACTS_DIR.
+// a GitHub repository, a worktree of the run's own, a clean checkout, and the
+// plugin list review-prep reads. `dir` is the run's $ARTIFACTS_DIR.
 export function preflight({ dir }) {
   const repo = process.cwd();
+  const repository = repositoryOf(repo);
+  const placed = inPlaceProblem({
+    repo,
+    gitDir: run("git", ["rev-parse", "--absolute-git-dir"], repo),
+    commonDir: run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repo),
+  });
+  if (placed) {
+    throw new Error(placed);
+  }
   const dirty = changedPaths(repo);
   if (dirty.length > 0) {
     throw new Error(`checkout is not clean; every stage switches branches in it: ${dirty.join(", ")}`);
@@ -47,7 +85,7 @@ export function preflight({ dir }) {
     throw new Error(problem);
   }
   mkdirSync(join(dir, "goal-sdlc"), { recursive: true });
-  return { repository: run("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], repo) };
+  return { repository };
 }
 
 function writes({ plan }) {

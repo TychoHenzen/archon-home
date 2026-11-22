@@ -25,6 +25,11 @@ description: |
   NOT for: delivering the whole queue unattended (goal-sdlc), or capturing
   ideas for later (/add-backlog-idea).
 
+  Start it from a checkout of the GitHub repository the work belongs to, which
+  needs one linked Project, and in a worktree of its own: --branch from the
+  CLI, or a repository project in the dashboard. Preflight refuses a folder
+  with no GitHub remote and a run in the checkout itself.
+
   Run with: archon workflow run quick-pbi --branch quick-pbi/run "<request>"
   To deliver an issue that is already captured, add --input issue=<number>:
   the run skips the interview, capture and refinement rounds, and delivers it
@@ -171,19 +176,20 @@ nodes:
             repository: "$preflight.output.repository"
             issue: "$target.output.issue"
 
+  # Reads preflight's record file, not its output: Archon refuses a reference
+  # to a failed node's output, and the report still has to say why it stopped.
   - id: report
     depends_on: [target, deliver]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" report --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --history="$ARTIFACTS_DIR/goal-sdlc/history.json" \
-        --repository=$preflight.output.repository --given=$preflight.output.issue
+        --history="$ARTIFACTS_DIR/goal-sdlc/history.json"
     output_format:
       type: object
       properties:
         delivered: { type: boolean }
-        # merged, or the stage the run stopped in: interview, capture,
-        # refinement or delivery.
+        # merged, or the stage the run stopped in: preflight, interview,
+        # capture, refinement or delivery.
         ended: { type: string }
         reason: { type: string }
         issue: { type: [integer, 'null'] }

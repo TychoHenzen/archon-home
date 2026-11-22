@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { scratch } from "../../archon-shared/scripts/testing.mjs";
+import { initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { captureVerdict, deliveryTarget, nextRound, settled, stoppedStage, summary } from "./quick.mjs";
 
 const QUICK = fileURLToPath(new URL("./quick.mjs", import.meta.url));
@@ -68,8 +68,9 @@ test("deliveryTarget delivers a given issue, or the captured one once it is refi
 
 test("summary reports a closed-as-completed issue as delivered, and otherwise the last step", () => {
   const stages = { interview: done, capture: captured, refine: done };
+  const checked = { repository: "o/r", issue: "", problem: "" };
   const merged = summary({
-    given: "",
+    checked,
     stages,
     steps: [{ owner: "complete-pr", outcome: "advanced", blocked: "", summary: "merged" }],
     issueState: { number: 7, url: "u", state: "CLOSED", stateReason: "COMPLETED" },
@@ -77,14 +78,46 @@ test("summary reports a closed-as-completed issue as delivered, and otherwise th
   assert.equal(merged.delivered, true);
   assert.equal(merged.ended, "merged");
   const parked = summary({
-    given: "",
+    checked,
     stages,
     steps: [{ owner: "review-pr", outcome: "blocked", blocked: "checks red", summary: "s" }],
     issueState: { number: 7, url: "u", state: "OPEN", stateReason: null },
   });
   assert.deepEqual([parked.delivered, parked.ended, parked.reason], [false, "delivery", "review-pr blocked: checks red"]);
-  const given = summary({ given: "12", stages: {}, steps: [], issueState: null });
+  const given = summary({ checked: { ...checked, issue: "12" }, stages: {}, steps: [], issueState: null });
   assert.deepEqual([given.ended, given.issue, given.reason], ["delivery", 12, "no step ran"]);
+});
+
+test("summary ends at preflight when preflight recorded a problem or wrote no record", () => {
+  const refused = summary({
+    checked: { repository: "", issue: "12", problem: "no GitHub remote" },
+    stages: {},
+    steps: [],
+    issueState: null,
+  });
+  assert.deepEqual(
+    [refused.delivered, refused.ended, refused.reason, refused.issue],
+    [false, "preflight", "no GitHub remote", 12],
+  );
+  const unwritten = summary({ checked: null, stages: {}, steps: [], issueState: null });
+  assert.deepEqual([unwritten.ended, unwritten.issue], ["preflight", null]);
+  assert.match(unwritten.reason, /preflight stopped/u);
+});
+
+test("preflight in a folder with no GitHub remote says so, and the report ends there", (t) => {
+  const repo = initRepo(t, "quick-pbi-noremote-");
+  const dir = scratch(t, "quick-pbi-artifacts-");
+  const run = spawnSync(process.execPath, [QUICK, "preflight", `--dir=${dir}`, "--issue="], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /is not a checkout of a GitHub repository/u);
+  const report = quick("report", `--dir=${join(dir, "quick-pbi")}`, `--history=${join(dir, "none.json")}`);
+  assert.equal(report.status, 0, report.stderr);
+  const ended = JSON.parse(report.stdout);
+  assert.deepEqual([ended.delivered, ended.ended], [false, "preflight"]);
+  assert.match(ended.reason, /is not a checkout of a GitHub repository/u);
 });
 
 test("round and settle keep the transcript across passes and settle the last pass", (t) => {
