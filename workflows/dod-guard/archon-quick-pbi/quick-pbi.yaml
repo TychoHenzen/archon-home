@@ -1,0 +1,190 @@
+name: quick-pbi
+description: |
+  Take one request through one full dod-guard SDLC cycle on the repository's
+  linked GitHub Project: interview, capture, refinement, implementation,
+  draft pull request, review, fixes, and complete-pr's guarded merge. The
+  specification lives in the GitHub issue, never in files in the repository.
+
+  The interview researches the request and settles a behavioral contract with
+  the person who started the run, in at most two rounds of questions.
+  add-backlog-idea files it as one Backlog issue with the person's decisions
+  word for word. refine-backlog-item turns that issue into an
+  implementation-ready PBI, with at most one more round of questions, and
+  moves it to Todo. From there goal-sdlc's owners, pinned to that one issue,
+  run unattended: next-ticket, submit-draft-pr, review-pr, fix-pr-review and
+  complete-pr, with conflict triage and check repair when they are needed.
+  A root that cannot advance is parked on its issue, and the run ends.
+
+  Each loop body is its own workflow: quick-pbi-interview and
+  quick-pbi-refine are one pass each, and goal-sdlc-root is one delivery step.
+
+  Use when: one feature, fix or change should go from idea to merged, with a
+  person on hand to answer the interview.
+  NOT for: delivering the whole queue unattended (goal-sdlc), or capturing
+  ideas for later (/add-backlog-idea).
+
+  Run with: archon workflow run quick-pbi --branch quick-pbi/run "<request>"
+  To deliver an issue that is already captured, add --input issue=<number>:
+  the run skips the interview, capture and refinement rounds, and delivers it
+  unattended.
+
+inputs:
+  issue:
+    default: ""
+    description: >-
+      An issue already on the linked Project to deliver, skipping the
+      interview, capture and refinement rounds. goal-sdlc's own refinement
+      still runs, unattended, when the issue is in Backlog. Empty starts from
+      the request in the run's message.
+
+returns: report
+outcome_field: delivered
+
+model: small
+
+nodes:
+  # goal-sdlc "Tool availability", plus the linked Project add-backlog-idea
+  # files into, all checked before anyone is asked anything. A run's own
+  # inputs reach bash only as INPUTS_* variables, unset when not supplied:
+  # Archon rewrites $INPUTS.<name> in an included block's bash, not here.
+  - id: preflight
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" preflight --dir="$ARTIFACTS_DIR" --issue="${INPUTS_ISSUE:-}"
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+        issue: { type: string }
+      required: [repository, issue]
+
+  # One pass per round. An answered question grants the next pass, and
+  # quick-pbi-interview ends the rounds after two answers. The loop's output
+  # is its last pass's settle.
+  - id: interview
+    depends_on: [preflight]
+    when: "$preflight.output.issue == ''"
+    loop_group:
+      max_iterations: 1
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'state=$talk.output.state; test "$state" != questions'
+      nodes:
+        - id: talk
+          include: quick-pbi-interview
+
+  - id: capture
+    depends_on: [interview]
+    when: "$interview.output.state == 'done'"
+    command: capture
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      repository: "$preflight.output.repository"
+    output_format:
+      type: object
+      additionalProperties: false
+      properties:
+        issues:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              number: { type: integer, minimum: 1 }
+              url: { type: string }
+              title: { type: string }
+              existing: { type: boolean }
+            required: [number, url, title, existing]
+        remainder: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [issues, remainder, summary]
+
+  # One cycle is one PBI: a capture that split the contract stops here.
+  - id: captured
+    depends_on: [capture]
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" captured --dir="$ARTIFACTS_DIR/quick-pbi" --result=$capture.output
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [one, split, failed] }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+      required: [state, issue, reason]
+
+  # One answer round: quick-pbi-refine's second pass may not ask.
+  - id: refinement
+    depends_on: [captured]
+    when: "$captured.output.state == 'one'"
+    loop_group:
+      max_iterations: 1
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'state=$pass.output.state; test "$state" != questions'
+      nodes:
+        - id: pass
+          include: quick-pbi-refine
+          with:
+            issue: "$captured.output.issue"
+
+  # goal-sdlc "Blockers": the stopped refinement is the issue's parked record.
+  - id: park
+    depends_on: [refinement]
+    when: "$refinement.output.state == 'blocked'"
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" park --dir="$ARTIFACTS_DIR/quick-pbi" \
+        --repository=$preflight.output.repository --issue=$captured.output.issue
+
+  # Joins the given issue and the captured one. A stage that was skipped or
+  # cut off left no settled file, and the first such stage is where the run
+  # stopped.
+  - id: target
+    depends_on: [preflight, interview, captured, refinement, park]
+    trigger_rule: none_failed_min_one_success
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" target --dir="$ARTIFACTS_DIR/quick-pbi" --given=$preflight.output.issue
+    output_format:
+      type: object
+      properties:
+        deliver: { type: boolean }
+        issue: { type: [integer, 'null'] }
+        why: { type: string }
+      required: [deliver, issue, why]
+
+  # One iteration is one owner on the pinned issue. goal-sdlc-root stops once
+  # the issue is complete or held, and a parked issue is held.
+  - id: deliver
+    depends_on: [target]
+    when: "$target.output.deliver == true"
+    loop_group:
+      max_iterations: 20
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'action=$root.output.action; test "$action" = stop'
+      nodes:
+        - id: root
+          include: goal-sdlc-root
+          with:
+            repository: "$preflight.output.repository"
+            issue: "$target.output.issue"
+
+  - id: report
+    depends_on: [target, deliver]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" report --dir="$ARTIFACTS_DIR/quick-pbi" \
+        --history="$ARTIFACTS_DIR/goal-sdlc/history.json" \
+        --repository=$preflight.output.repository --given=$preflight.output.issue
+    output_format:
+      type: object
+      properties:
+        delivered: { type: boolean }
+        # merged, or the stage the run stopped in: interview, capture,
+        # refinement or delivery.
+        ended: { type: string }
+        reason: { type: string }
+        issue: { type: [integer, 'null'] }
+        url: { type: string }
+        steps: { type: array }
+      required: [delivered, ended, reason, issue, url, steps]

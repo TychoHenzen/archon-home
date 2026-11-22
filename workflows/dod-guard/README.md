@@ -9,8 +9,10 @@ If dod-guard moves, change both.
 
 The workflows run whatever branch that checkout has out. Keep it on `master`.
 
-Each workflow is the Archon form of the dod-guard skill of the same name. The
-skill stays the one source of the method. Archon supplies fresh read-only
+Each workflow is the Archon form of the dod-guard skill of the same name,
+except quick-pbi, which chains the interview skill, add-backlog-idea,
+refine-backlog-item and goal-sdlc's owners into one cycle. The skill stays the
+one source of the method. Archon supplies fresh read-only
 sessions, scripts that check their output, multi-select forms for a
 maintainer's choices, and draft pull requests. Every workflow's YAML
 description says when to use it and how to answer its form.
@@ -70,7 +72,10 @@ workflow it names opens in the editor as a full graph:
 | `goal-sdlc-review-judge` | one round of the four lens judges |
 | `goal-sdlc-review-merge` | one merge-and-build round |
 
-Only `goal-sdlc` is meant to be run. Archon allows at most three levels of
+Only `goal-sdlc` is meant to be run. quick-pbi also includes `goal-sdlc-root`,
+and its `issue` input pins the root to that one issue: the root then ignores
+select-next's ranking and stops once the issue is complete or held. Archon
+allows at most three levels of
 include, which is why review-pr's own steps sit in `goal-sdlc-root` rather
 than in a block of their own. A block's commands live in its own `commands/`
 folder, because Archon resolves a command from the folder of the workflow that
@@ -82,6 +87,61 @@ next-ticket and review-pr paths through every block:
 ```bash
 archon workflow test goal-sdlc
 ```
+
+## quick-pbi
+
+Takes one request from idea to merged pull request in one cycle, with the
+person who started the run on hand to answer questions:
+
+```bash
+archon workflow run quick-pbi --branch quick-pbi/run "<request>"
+```
+
+An interview session follows the interview skill and writes a behavioral
+contract. Each requirement `R-n` is one observable behavior stated with SHALL
+or MUST, with at least one named GIVEN / WHEN / THEN scenario, and each
+acceptance criterion `AC-n` cites the requirements it proves. That is
+OpenSpec's requirement form, kept in the GitHub issue instead of a `specs/`
+folder in the repository. add-backlog-idea files the contract word for word
+under the issue's `## Context`, and refine-backlog-item turns the issue into
+an implementation-ready PBI in Todo. From there `goal-sdlc-root` runs
+unattended, pinned to that issue, through next-ticket, the draft pull request,
+review, fixes and complete-pr's merge.
+
+Questions come in rounds. A stage that needs answers returns them, and the run
+pauses on one attention item. Reply in the format the questions end with, such
+as `1A, 2C`, and a fresh session picks up the answer. The interview gets at
+most two rounds and refinement one. A final pass asks nothing: it records what
+is still open as an assumption, or stops when the gap is material.
+
+The run stops early, and its report says where, when the interview or
+refinement is blocked, when the capture filed more than one issue, or when
+delivery parks the issue. A blocked refinement is parked on its issue with
+`park.mjs`, like goal-sdlc's holds.
+
+To deliver an issue that is already on the linked Project, name it. The run
+skips the interview, capture and refinement, and nothing pauses:
+
+```bash
+archon workflow run quick-pbi --branch quick-pbi/run --input issue=<number>
+```
+
+| Workflow | One run of it is |
+| --- | --- |
+| `quick-pbi` | preflight, the interview loop, capture, the refinement loop, the delivery loop, the report |
+| `quick-pbi-interview` | one interview pass and, when it asks, its round of questions |
+| `quick-pbi-refine` | one refinement pass and, when it asks, its round of questions |
+| `goal-sdlc-root` | one delivery step on the pinned issue |
+
+The fixtures in `archon-quick-pbi/fixtures/` dry-run a settled cycle, a round
+of questions, a split capture, a parked refinement and a given issue:
+
+```bash
+archon workflow test quick-pbi
+```
+
+The simulator runs one pass of each loop even when a stubbed question is
+answered, so a question shows in a fixture only as the pause.
 
 ## blind-rewrite
 

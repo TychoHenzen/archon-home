@@ -71,6 +71,30 @@ export function route(selection, history) {
   return { action: "stop", issue: null, reason: `queue ${selection.queueState}` };
 }
 
+// A run pinned to one issue (quick-pbi) routes that root alone. Its own queue
+// decision says which stage is next; select-next's ranking, and the hold it puts
+// on new work while another root has an unfinished branch, are about choosing
+// between roots, so they do not apply. `queue` is the classifier's groups,
+// summarized, and the evidence it could not read.
+export function pinnedRoute(queue, history, issue) {
+  const group = queue.groups.find((candidate) => candidate.rootIssueNumber === issue);
+  if (!group) {
+    const unread = queue.missingEvidence.length > 0 ? `: ${queue.missingEvidence.join("; ")}` : "";
+    return { action: "stop", issue, reason: `#${issue} is not a root in the queue${unread}` };
+  }
+  if (group.kind === "complete") {
+    return { action: "stop", issue, reason: `#${issue} is complete` };
+  }
+  // A parked root is held too, so a pinned run ends on the step that parked it.
+  if (group.kind === "hold") {
+    return { action: "stop", issue, reason: `#${issue} is held: ${group.reasons.join("; ")}` };
+  }
+  if (group.kind === "needs-refinement") {
+    return refineRoot(group, history);
+  }
+  return selectedRoot(group, history);
+}
+
 // The same stage advancing the same root twice in a row moved nothing the
 // queue can see, so a third run would only repeat it.
 function repeated(step, previous) {

@@ -13,6 +13,12 @@ description: |
 inputs:
   repository:
     description: The owner/name of the repository whose linked Project queue goal-sdlc delivers.
+  issue:
+    default: ""
+    description: >-
+      One root issue to deliver, as quick-pbi pins it: every iteration routes
+      that root by its own queue decision and stops once it is complete or held.
+      Empty routes the whole queue, the way goal-sdlc runs it.
 
 # goal-sdlc's loop reads the queue's action: "stop" ends it.
 returns: queue
@@ -25,6 +31,7 @@ nodes:
     bash: |
       set -euo pipefail
       repository=$INPUTS.repository
+      issue=$INPUTS.issue
       d="$ARTIFACTS_DIR/goal-sdlc"
       closure="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/complete-pr/scripts/closure.mjs"
       goal="$PACK_DIR/archon-goal-sdlc/scripts/goal.mjs"
@@ -36,7 +43,8 @@ nodes:
       fi
       node "$closure" annotate --snapshot="$d/snapshot.json" --output="$d/annotated.json" >&2
       node "C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/goal-sdlc/scripts/select-next.mjs" --snapshot="$d/annotated.json" > "$d/selection.json"
-      node "$goal" route --selection="$d/selection.json" --history="$d/history.json"
+      node "$goal" route --issue="$issue" --selection="$d/selection.json" \
+        --snapshot="$d/annotated.json" --history="$d/history.json"
     output_format:
       type: object
       properties:

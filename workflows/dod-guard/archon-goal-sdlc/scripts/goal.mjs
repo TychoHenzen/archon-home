@@ -6,12 +6,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { route, settle } from "./route.mjs";
+import { pinnedRoute, route, settle } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
 const { parseStepPlans } = await importDodGuard("lib", "step-plan-parse.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
+const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
+const { localDate } = await importDodGuard("lib", "friction-log.mjs");
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -19,13 +21,66 @@ const historyOf = (path) => (existsSync(path) ? readJson(path) : []);
 const statePath = (dir) => join(dir, "state.json");
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
 
+// review-pr scans with quality-guard, so a missing or disabled one would stop
+// the first review after every earlier stage had already spent.
+export function guardProblem(plugins) {
+  const guard = plugins.find((plugin) => String(plugin.id).startsWith("quality-guard@"));
+  if (!guard) {
+    return "claude plugin list shows no quality-guard@ entry; review-pr cannot scan";
+  }
+  return guard.enabled ? "" : `quality-guard is disabled; run: claude plugin enable ${guard.id}`;
+}
+
+// goal-sdlc "Tool availability", for every workflow that runs goal-sdlc-root:
+// a clean checkout, the plugin list review-prep reads, and the repository.
+// `dir` is the run's $ARTIFACTS_DIR.
+export function preflight({ dir }) {
+  const repo = process.cwd();
+  const dirty = changedPaths(repo);
+  if (dirty.length > 0) {
+    throw new Error(`checkout is not clean; every stage switches branches in it: ${dirty.join(", ")}`);
+  }
+  const listing = run("claude", ["plugin", "list", "--json"], repo);
+  writeFileSync(join(dir, "plugins.json"), `${listing}\n`);
+  const problem = guardProblem(JSON.parse(listing));
+  if (problem) {
+    throw new Error(problem);
+  }
+  mkdirSync(join(dir, "goal-sdlc"), { recursive: true });
+  return { repository: run("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], repo) };
+}
+
 function writes({ plan }) {
   const { closes, statusRepairs } = readJson(plan);
   return String(closes.length + statusRepairs.length);
 }
 
-function routeCommand({ selection, history }) {
-  return JSON.stringify(route(readJson(selection), historyOf(history)));
+// select-next keeps a group's status only for the root it selects, so a pinned
+// route classifies the annotated snapshot itself, the way select-next does.
+function pinnedQueue(path) {
+  const snapshot = { items: [], issues: [], pullRequests: [], ...readJson(path) };
+  const { groups, missingEvidence } = classifyQueue(snapshot, { today: snapshot.today ?? localDate(new Date()) });
+  return {
+    groups: groups.map(({ rootIssueNumber, decision }) => ({
+      rootIssueNumber,
+      kind: decision.kind,
+      status: decision.status ?? null,
+      reasons: decision.reasons,
+    })),
+    missingEvidence,
+  };
+}
+
+// An empty --issue is goal-sdlc's whole queue; a number pins the run to that root.
+function routeCommand({ selection, history, issue = "", snapshot }) {
+  if (issue === "") {
+    return JSON.stringify(route(readJson(selection), historyOf(history)));
+  }
+  const pinned = Number(issue);
+  if (!Number.isInteger(pinned) || pinned < 1 || !snapshot) {
+    throw new Error(`a pinned route needs --issue=<number> and --snapshot, not --issue=${issue}`);
+  }
+  return JSON.stringify(pinnedRoute(pinnedQueue(snapshot), historyOf(history), pinned));
 }
 
 // goal-sdlc never discards dirty work. A stage that stopped with edits in the
@@ -146,6 +201,7 @@ runCli({
   url: import.meta.url,
   name: "goal.mjs",
   commands: {
+    preflight: (args) => JSON.stringify(preflight(args)),
     writes,
     route: routeCommand,
     settle: settleCommand,

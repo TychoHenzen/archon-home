@@ -1,0 +1,69 @@
+name: quick-pbi-refine
+description: |
+  One pass of quick-pbi's refinement: a building block of quick-pbi, not a
+  workflow to run on its own.
+
+  refine-backlog-item turns the captured issue into an implementation-ready
+  PBI and moves it to Todo. Where a material user decision is still missing,
+  the pass asks the person once, as a wait at the end of the pass, and the
+  answer starts the next pass. That is refine-backlog-item's single batched
+  clarification round: the next pass is final and may not ask again.
+
+inputs:
+  issue:
+    required: true
+    description: The issue the capture filed.
+
+returns: settle
+
+nodes:
+  - id: round
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" round --stage=refine --cap=1 \
+        --dir="$ARTIFACTS_DIR/quick-pbi" \
+        --asked=$LOOP_PREV.settle.output.questions --answer=$LOOP_PREV.ask.output.text
+    output_format:
+      type: object
+      properties:
+        answers: { type: integer }
+        final: { type: boolean }
+        transcript: { type: string }
+      required: [answers, final, transcript]
+
+  - id: refine
+    depends_on: [round]
+    command: refine
+    model: medium
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write, WebSearch, WebFetch]
+    settingSources: [project]
+    with:
+      issue: "$INPUTS.issue"
+      final: "$round.output.final"
+      transcript: "$round.output.transcript"
+    output_format: &pass
+      type: object
+      additionalProperties: false
+      properties:
+        state: { type: string, enum: [questions, done, blocked] }
+        questions: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [state, questions, blocked, unblocks_when, summary]
+
+  - id: settle
+    depends_on: [round, refine]
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" settle --stage=refine \
+        --dir="$ARTIFACTS_DIR/quick-pbi" --final=$round.output.final --result=$refine.output
+    output_format: *pass
+
+  - id: ask
+    depends_on: [settle]
+    when: "$settle.output.state == 'questions'"
+    wait:
+      attention: "$settle.output.questions"
+      labels:
+        stage: quick-pbi
+        kind: refinement

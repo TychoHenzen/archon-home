@@ -6,8 +6,8 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths } from "./goal.mjs";
-import { route, settle } from "./route.mjs";
+import { changedPaths, guardProblem } from "./goal.mjs";
+import { pinnedRoute, route, settle } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -48,6 +48,71 @@ test("route refines once after step-plan-missing and parks on the second", () =>
 
 test("route stops with the queue state when nothing is selected", () => {
   assert.deepEqual(route(selection({ queueState: "held" }), []), { action: "stop", issue: null, reason: "queue held" });
+});
+
+test("guardProblem accepts only an enabled quality-guard plugin", () => {
+  assert.equal(guardProblem([{ id: "quality-guard@dod-guard", enabled: true }]), "");
+  assert.match(guardProblem([{ id: "other@x", enabled: true }]), /no quality-guard@ entry/u);
+  assert.equal(
+    guardProblem([{ id: "quality-guard@dod-guard", enabled: false }]),
+    "quality-guard is disabled; run: claude plugin enable quality-guard@dod-guard",
+  );
+});
+
+const queue = (groups, missingEvidence = []) => ({ groups, missingEvidence });
+const group = (rootIssueNumber, kind, status = null, reasons = []) => ({ rootIssueNumber, kind, status, reasons });
+
+test("pinnedRoute routes the pinned root by its own status, not by what select-next would pick", () => {
+  const groups = [group(9, "needs-refinement", null, ["no refinement record"]), group(3, "eligible", "Todo")];
+  assert.deepEqual(pinnedRoute(queue(groups), [], 3), { action: "next-ticket", issue: 3, reason: "Todo" });
+  assert.equal(pinnedRoute(queue([group(3, "eligible", "Backlog")]), [], 3).action, "refine");
+  assert.equal(pinnedRoute(queue([group(3, "in-progress", "In Progress")]), [], 3).action, "assess");
+});
+
+test("pinnedRoute stops once the pinned root is complete or held", () => {
+  const done = queue([group(3, "complete", "Done")]);
+  assert.deepEqual(pinnedRoute(done, [], 3), { action: "stop", issue: 3, reason: "#3 is complete" });
+  const parked = queue([group(3, "hold", null, ["issue #3 is parked: a; unblocks when: b"])]);
+  assert.deepEqual(pinnedRoute(parked, [], 3), {
+    action: "stop",
+    issue: 3,
+    reason: "#3 is held: issue #3 is parked: a; unblocks when: b",
+  });
+});
+
+test("pinnedRoute refines a pinned root once, then parks it if it still needs refinement", () => {
+  const needs = queue([group(3, "needs-refinement", null, ["ids disagree"])]);
+  assert.equal(pinnedRoute(needs, [], 3).action, "refine");
+  assert.equal(pinnedRoute(needs, [{ issue: 3, owner: "refine", outcome: "advanced" }], 3).action, "park");
+});
+
+function routeCli(t, args, files) {
+  const dir = scratch(t, "goal-sdlc-route-");
+  for (const [name, value] of Object.entries(files)) {
+    writeFileSync(join(dir, name), `${JSON.stringify(value)}\n`);
+  }
+  const named = args.map((arg) => arg.replace("<dir>", dir));
+  return spawnSync(process.execPath, [GOAL, "route", ...named, `--history=${join(dir, "history.json")}`], {
+    encoding: "utf8",
+  });
+}
+
+test("route with an empty --issue routes goal-sdlc's whole queue from the selection", (t) => {
+  const result = routeCli(t, ["--issue=", "--selection=<dir>/selection.json"], {
+    "selection.json": selection({ queueState: "exhausted" }),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { action: "stop", issue: null, reason: "queue exhausted" });
+});
+
+test("route --issue classifies the snapshot and stops when the pinned root is not in the queue", (t) => {
+  const result = routeCli(t, ["--issue=5", "--snapshot=<dir>/annotated.json"], { "annotated.json": {} });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    action: "stop",
+    issue: 5,
+    reason: "#5 is not a root in the queue: target repository identity missing",
+  });
 });
 
 test("settle parks a blocked step with its reasons on one line each", () => {

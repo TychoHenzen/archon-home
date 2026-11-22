@@ -1,0 +1,11 @@
+# The interview's first pass asks, and the wait shows its questions. The
+# simulator grants no pass for an answer, so the loop ends after this one and
+# the run stops at the interview; a real run starts the next pass with the
+# reply in its transcript (quick.test.mjs covers the transcript and the cap).
+preflight: { repository: o/r, issue: "" }
+talk__round: { answers: 0, final: false, transcript: "" }
+talk__interview: { state: questions, questions: "1. (High) Which store? A (Recommended) ...", blocked: "", unblocks_when: "", summary: asked one round }
+talk__settle: { state: questions, questions: "1. (High) Which store? A (Recommended) ...", blocked: "", unblocks_when: "", summary: asked one round }
+talk__ask: { text: "1A" }
+target: { deliver: false, issue: null, why: "interview: the interview did not settle" }
+report: { delivered: false, ended: interview, reason: the interview did not settle, issue: null, url: "", steps: [] }

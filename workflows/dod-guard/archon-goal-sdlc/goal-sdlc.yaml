@@ -30,19 +30,7 @@ nodes:
   # goal-sdlc "Tool availability": review-pr cannot scan without quality-guard.
   - id: preflight
     bash: |
-      set -euo pipefail
-      [ -z "$(git status --porcelain)" ] \
-        || { echo "checkout is not clean; every stage switches branches in it" >&2; git status --porcelain >&2; exit 1; }
-      claude plugin list --json > "$ARTIFACTS_DIR/plugins.json"
-      node -e '
-        const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-        const guard = list.find((p) => String(p.id).startsWith("quality-guard@"));
-        if (!guard) { console.error("claude plugin list shows no quality-guard@ entry; review-pr cannot scan"); process.exit(1); }
-        if (!guard.enabled) { console.error(`quality-guard is disabled; run: claude plugin enable ${guard.id}`); process.exit(1); }
-      ' "$ARTIFACTS_DIR/plugins.json"
-      repository=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-      mkdir -p "$ARTIFACTS_DIR/goal-sdlc"
-      printf '{"repository":"%s"}\n' "$repository"
+      node "$PACK_DIR/archon-goal-sdlc/scripts/goal.mjs" preflight --dir="$ARTIFACTS_DIR"
     output_format:
       type: object
       properties:
@@ -76,7 +64,7 @@ nodes:
         console.log(JSON.stringify({
           queueState: selection?.queueState ?? "unread",
           counts: selection?.counts ?? null,
-          holds: (selection?.groups ?? []).filter((g) => g.kind !== "ready"),
+          holds: (selection?.groups ?? []).filter((g) => g.kind === "hold" || g.kind === "needs-refinement"),
           unlinkedPullRequests: selection?.unlinkedPullRequests ?? [],
           steps: history ?? [],
         }, null, 2));

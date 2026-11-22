@@ -1,0 +1,10 @@
+# The capture files two issues for one contract. One cycle is one PBI, so
+# refinement and delivery never start.
+preflight: { repository: o/r, issue: "" }
+talk__round: { answers: 0, final: false, transcript: "" }
+talk__interview: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
+talk__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
+capture: { issues: [{ number: 7, url: u7, title: a, existing: false }, { number: 8, url: u8, title: b, existing: false }], remainder: "", summary: filed two }
+captured: { state: split, issue: null, reason: "capture filed #7, #8" }
+target: { deliver: false, issue: null, why: "capture: capture filed #7, #8" }
+report: { delivered: false, ended: capture, reason: "capture filed #7, #8", issue: null, url: "", steps: [] }

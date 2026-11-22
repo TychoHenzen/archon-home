@@ -1,0 +1,15 @@
+# The interview settles on its first pass, refinement reaches Todo without a
+# question, and the pinned root reads complete, so delivery stops at once.
+preflight: { repository: o/r, issue: "" }
+talk__round: { answers: 0, final: false, transcript: "" }
+talk__interview: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
+talk__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
+capture: { issues: [{ number: 7, url: "https://github.com/o/r/issues/7", title: t, existing: false }], remainder: "", summary: filed in Backlog }
+captured: { state: one, issue: 7, reason: "captured as #7" }
+pass__round: { answers: 0, final: false, transcript: "" }
+pass__refine: { state: done, questions: "", blocked: "", unblocks_when: "", summary: moved to Todo }
+pass__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: moved to Todo }
+target: { deliver: true, issue: 7, why: "#7 is refined" }
+root__queue: { action: stop, issue: 7, reason: "#7 is complete" }
+root__pick: { owner: stop, issue: 7, pull_request: 0, branch: "", finding_ids: "", reason: "#7 is complete", blocked: "", unblocks_when: "" }
+report: { delivered: true, ended: merged, reason: "#7 is closed as completed", issue: 7, url: "https://github.com/o/r/issues/7", steps: [] }

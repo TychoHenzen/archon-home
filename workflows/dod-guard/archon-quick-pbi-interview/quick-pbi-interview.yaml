@@ -1,0 +1,69 @@
+name: quick-pbi-interview
+description: |
+  One pass of quick-pbi's interview: a building block of quick-pbi, not a
+  workflow to run on its own.
+
+  The interview researches the request against the repository, then either
+  writes the behavioral contract or asks the person one batched round of
+  questions. A round is a wait, the last node of the pass, so the run pauses
+  until the person answers; the answer starts the next pass. After two answered
+  rounds the pass is final and may not ask again: questions it still has are
+  a blocker, not a third round.
+
+returns: settle
+
+nodes:
+  # The previous pass's questions and the person's reply go into the
+  # transcript every later pass reads. Both are empty on the first pass.
+  - id: round
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" round --stage=interview --cap=2 \
+        --dir="$ARTIFACTS_DIR/quick-pbi" \
+        --asked=$LOOP_PREV.settle.output.questions --answer=$LOOP_PREV.ask.output.text
+    output_format:
+      type: object
+      properties:
+        answers: { type: integer }
+        final: { type: boolean }
+        transcript: { type: string }
+      required: [answers, final, transcript]
+
+  - id: interview
+    depends_on: [round]
+    command: interview
+    model: large
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Bash, Write, WebSearch, WebFetch]
+    settingSources: [project]
+    with:
+      final: "$round.output.final"
+      transcript: "$round.output.transcript"
+    output_format: &pass
+      type: object
+      additionalProperties: false
+      properties:
+        state: { type: string, enum: [questions, done, blocked] }
+        questions: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [state, questions, blocked, unblocks_when, summary]
+
+  # Holds the pass to the round cap and to the contract file it owes.
+  - id: settle
+    depends_on: [round, interview]
+    bash: |
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" settle --stage=interview \
+        --dir="$ARTIFACTS_DIR/quick-pbi" --final=$round.output.final --result=$interview.output \
+        --requires="$ARTIFACTS_DIR/quick-pbi/contract.md"
+    output_format: *pass
+
+  - id: ask
+    depends_on: [settle]
+    when: "$settle.output.state == 'questions'"
+    wait:
+      attention: "$settle.output.questions"
+      labels:
+        stage: quick-pbi
+        kind: interview

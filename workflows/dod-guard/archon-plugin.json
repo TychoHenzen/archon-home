@@ -2,11 +2,12 @@
   "schemaVersion": 1,
   "kind": "workflow-pack",
   "name": "dod-guard",
-  "description": "dod-guard workflows for Archon: goal-sdlc delivery of the linked Project queue, blind rewrite, doc reconcile, clean house, codex migrate, skill debug, skill migrate, wiring audit and usability review",
+  "description": "dod-guard workflows for Archon: goal-sdlc delivery of the linked Project queue, quick-pbi's one interviewed cycle from idea to merge, blind rewrite, doc reconcile, clean house, codex migrate, skill debug, skill migrate, wiring audit and usability review",
   "compatibility": { "archon": ">=0.14.0" },
   "entrypoints": {
     "blind-rewrite": "archon-blind-rewrite/blind-rewrite.yaml",
     "goal-sdlc": "archon-goal-sdlc/goal-sdlc.yaml",
+    "quick-pbi": "archon-quick-pbi/quick-pbi.yaml",
     "doc-reconcile": "archon-doc-reconcile/doc-reconcile.yaml",
     "clean-house": "archon-clean-house/clean-house.yaml",
     "codex-migrate": "archon-codex-migrate/codex-migrate.yaml",
