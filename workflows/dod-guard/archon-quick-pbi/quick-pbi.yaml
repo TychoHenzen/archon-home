@@ -4,6 +4,8 @@ description: |
   linked GitHub Project: interview, capture, refinement, implementation,
   draft pull request, review, fixes, and complete-pr's guarded merge. The
   specification lives in the GitHub issue, never in files in the repository.
+  This is dod-guard's quick-pbi skill with an interview first, and a capture
+  that files more than one issue ends the run.
 
   The interview researches the request and settles a behavioral contract with
   the person who started the run, in at most two rounds of questions.

@@ -9,10 +9,8 @@ If dod-guard moves, change both.
 
 The workflows run whatever branch that checkout has out. Keep it on `master`.
 
-Each workflow is the Archon form of the dod-guard skill of the same name,
-except quick-pbi, which chains the interview skill, add-backlog-idea,
-refine-backlog-item and goal-sdlc's owners into one cycle. The skill stays the
-one source of the method. Archon supplies fresh read-only
+Each workflow is the Archon form of the dod-guard skill of the same name. The
+skill stays the one source of the method. Archon supplies fresh read-only
 sessions, scripts that check their output, multi-select forms for a
 maintainer's choices, and draft pull requests. Every workflow's YAML
 description says when to use it and how to answer its form.
@@ -96,6 +94,14 @@ person who started the run on hand to answer questions:
 ```bash
 archon workflow run quick-pbi --branch quick-pbi/run "<request>"
 ```
+
+It is the Archon form of dod-guard's quick-pbi skill, with two differences.
+An interview runs before add-backlog-idea. And a capture that files more than
+one issue stops the run, where the skill delivers each issue in turn: the
+interview settles one intent, so a split means the request was not one PBI.
+Delivery runs goal-sdlc's owners, whose routing keeps the skill's rules: one
+review-pr review, then fixes, check repair and complete-pr's merge, with
+step-plan-missing sent back to refinement once.
 
 An interview session follows the interview skill and writes a behavioral
 contract. Each requirement `R-n` is one observable behavior stated with SHALL
