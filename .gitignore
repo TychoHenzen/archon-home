@@ -1,0 +1,5 @@
+# Only the Archon workflows are source. Everything else here is Archon runtime state:
+# the database, credentials, .env, logs, run workspaces, caches and binaries.
+/*
+!/.gitignore
+!/workflows/
