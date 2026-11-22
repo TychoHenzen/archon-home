@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths, guardProblem, inPlaceProblem } from "./goal.mjs";
+import { changedPaths, guardProblem, inPlaceProblem, pushProblem, repositoryProblem } from "./goal.mjs";
 import { pinnedRoute, route, settle } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
@@ -277,6 +277,28 @@ test("inPlaceProblem refuses the main checkout and accepts a linked worktree", (
   const tree = join(scratch(t, "goal-sdlc-tree-"), "wt");
   git(repo, ["worktree", "add", "-q", "-b", "run", tree]);
   assert.equal(inPlaceProblem(dirsOf(tree)), "");
+});
+
+test("repositoryProblem tells a folder with no remote apart from a token that cannot see the repository", () => {
+  assert.match(
+    repositoryProblem({ repo: "C:/r", remotes: [], said: "no git remotes found" }),
+    /C:\/r has no git remote, so it is not a checkout of a GitHub repository/u,
+  );
+  const unseen = repositoryProblem({ repo: "C:/r", remotes: ["origin"], said: "Could not resolve to a Repository" });
+  assert.match(unseen, /gh cannot read the repository behind C:\/r's remote \(gh repo view: Could not resolve/u);
+  assert.match(unseen, /GH_TOKEN when it is set, needs access/u);
+});
+
+test("pushProblem passes a remote that accepts the push and names one that refuses it", (t) => {
+  const repo = initRepo(t, "goal-sdlc-push-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const bare = join(scratch(t, "goal-sdlc-bare-"), "remote.git");
+  git(repo, ["init", "-q", "--bare", bare]);
+  git(repo, ["remote", "add", "origin", bare]);
+  assert.equal(pushProblem(repo), "");
+  git(repo, ["remote", "set-url", "origin", join(bare, "missing.git")]);
+  assert.match(pushProblem(repo), /cannot push to origin \(git push --dry-run: /u);
 });
 
 test("changedPaths reports both sides of a staged rename and each untracked file", (t) => {

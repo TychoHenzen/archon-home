@@ -31,18 +31,52 @@ export function guardProblem(plugins) {
   return guard.enabled ? "" : `quality-guard is disabled; run: claude plugin enable ${guard.id}`;
 }
 
-// gh names the repository from the checkout's remotes, so a folder with no
-// GitHub remote has nowhere to read a queue from or deliver an issue to.
+const firstLineOf = (result) =>
+  result.stderr?.trim().split("\n")[0] || result.error?.message || `exit ${result.status}`;
+const remotesOf = (repo) => run("git", ["remote"], repo).split("\n").filter(Boolean);
+
+// gh names the repository from the checkout's remotes. With no remote there is
+// nowhere to deliver to; with one that gh cannot read, the GitHub token the run
+// uses lacks access, and Archon hands its runs the GH_TOKEN from its .env.
+export function repositoryProblem({ repo, remotes, said }) {
+  if (remotes.length === 0) {
+    return (
+      `${repo} has no git remote, so it is not a checkout of a GitHub repository; ` +
+      "start the run from a checkout of the repository the work belongs to"
+    );
+  }
+  return (
+    `gh cannot read the repository behind ${repo}'s remote (gh repo view: ${said}); ` +
+    "the GitHub token this run uses, GH_TOKEN when it is set, needs access to that repository"
+  );
+}
+
 function repositoryOf(repo) {
   const args = ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"];
   const view = spawnSync("gh", args, { cwd: repo, encoding: "utf8" });
   if (view.status === 0) {
     return view.stdout.trim();
   }
-  const said = view.stderr?.trim().split("\n")[0] || view.error?.message || `exit ${view.status}`;
-  throw new Error(
-    `${repo} is not a checkout of a GitHub repository (gh repo view: ${said}); ` +
-      "start the run from a checkout of the repository the work belongs to",
+  throw new Error(repositoryProblem({ repo, remotes: remotesOf(repo), said: firstLineOf(view) }));
+}
+
+// A token that can read but not push lets a run interview, file and implement,
+// and then fail at its first push. A dry-run push asks the remote for write
+// access and changes nothing there.
+export function pushProblem(repo) {
+  const remotes = remotesOf(repo);
+  const remote = remotes.includes("origin") ? "origin" : remotes[0];
+  const probe = spawnSync("git", ["push", "--dry-run", "--quiet", remote, "HEAD:refs/heads/archon-preflight-probe"], {
+    cwd: repo,
+    encoding: "utf8",
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
+  if (probe.status === 0) {
+    return "";
+  }
+  return (
+    `the GitHub token this run uses cannot push to ${remote} (git push --dry-run: ${firstLineOf(probe)}); ` +
+    "give that token write access to the repository's contents"
   );
 }
 
@@ -61,18 +95,21 @@ export function inPlaceProblem({ repo, gitDir, commonDir }) {
 }
 
 // goal-sdlc "Tool availability", for every workflow that runs goal-sdlc-root:
-// a GitHub repository, a worktree of the run's own, a clean checkout, and the
-// plugin list review-prep reads. `dir` is the run's $ARTIFACTS_DIR.
+// a GitHub repository the run's token can read and push to, a worktree of the
+// run's own, a clean checkout, and the plugin list review-prep reads. `dir` is
+// the run's $ARTIFACTS_DIR.
 export function preflight({ dir }) {
   const repo = process.cwd();
   const repository = repositoryOf(repo);
-  const placed = inPlaceProblem({
-    repo,
-    gitDir: run("git", ["rev-parse", "--absolute-git-dir"], repo),
-    commonDir: run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repo),
-  });
-  if (placed) {
-    throw new Error(placed);
+  const blocked =
+    pushProblem(repo) ||
+    inPlaceProblem({
+      repo,
+      gitDir: run("git", ["rev-parse", "--absolute-git-dir"], repo),
+      commonDir: run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repo),
+    });
+  if (blocked) {
+    throw new Error(blocked);
   }
   const dirty = changedPaths(repo);
   if (dirty.length > 0) {
