@@ -92,6 +92,13 @@ still waits for refinement after its pass, or when the run ends still holding
 it. A stage that stops with uncommitted work has it kept as a pushed commit on
 the issue's own branch first. Delete the park comment to release the root.
 
+A stage the provider's usage or rate limit stops parks nothing. Archon pauses
+the run, which other runs of the queue see as busy, and at the reset it
+resumes the run and routes the same root again. `limit.mjs` finds the stop in
+the run's own log, counting only failures since the run last started or
+resumed. Its leftovers are still kept as a commit, so the resumed stages start
+from a clean checkout.
+
 Only the merge queue applies dod-guard's closure plan, which closes delivered
 issues and sets them Done, even ones merged by hand. `--input pick_only=true`
 on any queue reports which root it would take, runs no step and writes nothing

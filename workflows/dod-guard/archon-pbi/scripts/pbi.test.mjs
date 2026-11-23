@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
@@ -283,6 +283,61 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
   writeFileSync(join(dir, "pick.json"), picked({ state: "preview", issue: 7, reason: "Todo" }));
   const preview = JSON.parse(pbi(["close", `--dir=${dir}`], dir).stdout);
   assert.deepEqual([preview.parked, preview.issue, preview.reason], [false, 7, "preview: Todo"]);
+});
+
+const RUN = "run-1";
+
+// Archon's run log, as LOG_DIR and WORKFLOW_ID name it, with one node the
+// provider's usage limit stopped.
+function limitedRun(t) {
+  const logs = scratch(t, "pbi-logs-");
+  const failure = { class: "quota_exhausted", resetAt: "2026-11-23T19:10:00.000Z", evidence: "out of credits" };
+  const lines = [
+    { type: "workflow_start", workflow_name: "pbi-build-queue" },
+    { type: "node_error", step: "task__task-small", execution: { lifecycle: { status: "failed", providerFailure: failure } } },
+  ];
+  writeFileSync(join(logs, `${RUN}.jsonl`), lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  return { ...process.env, LOG_DIR: logs, WORKFLOW_ID: RUN };
+}
+
+function pbiIn(args, cwd, env) {
+  return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8", env });
+}
+
+test("settle leaves a root the usage limit stopped unparked and out of the history, keeping its leftovers", (t) => {
+  const { repo } = taskRepo(t);
+  const bare = join(scratch(t, "pbi-settle-bare-"), "remote.git");
+  git(repo, ["init", "-q", "--bare", bare]);
+  git(repo, ["remote", "add", "origin", bare]);
+  writeFileSync(join(repo, "a.txt"), "half done\n");
+  const history = join(scratch(t, "pbi-settle-"), "history.json");
+  const step = JSON.stringify({ pick: pick("next-ticket"), start: { outcome: "ready" }, tasks: null, finish: null });
+  const args = ["settle", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
+  const result = pbiIn(args, repo, limitedRun(t));
+  assert.equal(result.status, 0, result.stderr);
+  const settled = JSON.parse(result.stdout);
+  const kept = git(repo, ["rev-parse", "HEAD"]);
+  assert.equal(settled.parked, false);
+  assert.match(settled.waiting, /^task__task-small hit the provider's usage or rate limit, which resets at /u);
+  assert.match(settled.waiting, new RegExp(`; its leftovers are kept as ${kept} on codex/3-x$`, "u"));
+  assert.equal(existsSync(history), false);
+  assert.equal(git(repo, ["status", "--porcelain"]), "");
+  assert.equal(git(bare, ["rev-parse", "refs/heads/codex/3-x"]), kept);
+});
+
+test("close leaves a root the usage limit stopped unparked, without reading GitHub", (t) => {
+  const repo = initRepo(t, "pbi-close-limit-repo-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  git(repo, ["switch", "-q", "-c", "codex/5-x"]);
+  const dir = scratch(t, "pbi-close-limit-");
+  writeFileSync(join(dir, "pick.json"), picked({ state: "picked", issue: 5, reason: "In Progress" }));
+  writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "next-ticket", issue: 5, reason: "In Progress" }));
+  const result = pbiIn(["close", `--dir=${dir}`], repo, limitedRun(t));
+  assert.equal(result.status, 0, result.stderr);
+  const closed = JSON.parse(result.stdout);
+  assert.deepEqual([closed.parked, closed.issue, closed.released], [false, 5, "codex/5-x"]);
+  assert.match(closed.reason, /^task__task-small hit the provider's usage or rate limit, .*so the root stays unparked$/u);
 });
 
 test("pick refuses to run outside an Archon run, and names an unknown queue", (t) => {

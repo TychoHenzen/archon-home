@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
+import { runLimitStop, waitReason } from "./limit.mjs";
 import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
 import { capped, misfit, ownersOf, pickRoot, routeRoot, settle } from "./route.mjs";
 import { stepOf } from "./step.mjs";
@@ -231,6 +232,10 @@ function settleRoot({ queue, repository, dir, past, number }) {
   if (existsSync(last) && readJson(last).action === "stop") {
     return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
   }
+  const limit = runLimitStop();
+  if (limit) {
+    return { fields: { parked: false, issue: number, reason: waitReason(limit) }, code: 0 };
+  }
   const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
   const fresh = routeRoot(queue, classified, verdicts, past, number);
   const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length);
@@ -305,10 +310,19 @@ function keepLeftovers(repo, step) {
   return { sha: run("git", ["rev-parse", "HEAD"], repo), branch };
 }
 
+// A step a provider limit cut off did not finish, so it stays out of the
+// history, and Archon runs it again at the reset. Its leftovers are still
+// kept, so the resumed stages start from a clean checkout.
 function settleCommand({ step: raw, history, repository, repo }) {
   const step = stepOf(JSON.parse(raw));
+  const kept = keepLeftovers(repo, step);
+  const limit = runLimitStop();
+  if (limit) {
+    const leftovers = kept ? `; its leftovers are kept as ${kept.sha} on ${kept.branch}` : "";
+    return { out: JSON.stringify({ step, parked: false, waiting: `${waitReason(limit)}${leftovers}` }), code: 0 };
+  }
   const past = historyOf(history);
-  const decision = settle(step, past, keepLeftovers(repo, step));
+  const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
   if (!decision.park) {
     return { out: JSON.stringify({ step, parked: false }), code: 0 };
