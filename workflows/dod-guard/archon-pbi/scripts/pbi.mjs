@@ -375,7 +375,10 @@ function commitTask({ repo, state, task, summary, plan }) {
     return verdict.problem ?? "";
   }
   const headline = `${task} for #${state.issue}: ${summary.split("\n")[0]}`.slice(0, 72);
-  run("git", ["add", "-A", "--", ...verdict.paths], repo);
+  // commitPlan has checked that every changed path is the plan's, so this stages
+  // only those. Naming them would fail: git refuses a path the worker already
+  // moved or removed with git mv or git rm, as it is in neither the tree nor the index.
+  run("git", ["add", "-A"], repo);
   run("git", ["commit", "-q", "-m", headline], repo);
   return "";
 }

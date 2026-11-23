@@ -130,6 +130,26 @@ test("record commits the files the plan names and marks the task done", (t) => {
   assert.equal(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).tasks[0].done, true);
 });
 
+test("record commits a move and a delete the worker already staged", (t) => {
+  const { repo, dir } = taskRepo(t);
+  writeFileSync(join(repo, "gone.txt"), "x\n");
+  commitAll(repo);
+  writeFileSync(join(dir, "task-1.md"), "## Step plan: task-1\nFile: a.txt\nFile: b.txt\nFile: gone.txt\n");
+  git(repo, ["mv", "a.txt", "b.txt"]);
+  git(repo, ["rm", "-q", "gone.txt"]);
+  const result = pbi([
+    "record",
+    `--dir=${dir}`,
+    `--repo=${repo}`,
+    "--task=task-1",
+    "--model=small",
+    `--result=${done}`,
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(repo, ["status", "--porcelain"]), "");
+  assert.equal(git(repo, ["ls-files"]), "b.txt");
+});
+
 test("record fails an attempt that touched a path the plan does not name and commits nothing", (t) => {
   const { repo, dir } = taskRepo(t);
   writeFileSync(join(repo, "a.txt"), "two\n");
