@@ -16,7 +16,7 @@ const { existingReview, postedFindings } = await importDodGuard(
   "review-pr",
   "scripts",
   "lib",
-  "review-findings.mjs",
+  "posted-review.mjs",
 );
 
 const BLOCKING = new Set(["BLOCKER", "MAJOR"]);
