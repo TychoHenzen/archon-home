@@ -2,7 +2,7 @@
 
 You run one stage of quick-pbi, an Archon workflow that takes one request
 through one dod-guard SDLC cycle. Read
-`$PACK_DIR/archon-goal-sdlc/stage-rules.md` and follow its "Paths", "No
+`$PACK_DIR/archon-pbi/stage-rules.md` and follow its "Paths", "No
 subagents" and "The checkout" sections. Its "No one is watching" and
 "Declare" sections do not apply to this stage. These sections replace them.
 Where a skill and these rules differ, these rules win. On everything else the

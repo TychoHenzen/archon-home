@@ -1,0 +1,108 @@
+name: pbi-upkeep-queue
+description: |
+  File the repository's open Dependabot alerts as Backlog PBIs on its linked
+  GitHub Project, so pbi-refine-queue, pbi-build-queue and pbi-merge-queue
+  refine, build and merge each upgrade. One issue covers one package in one
+  manifest, with each alert's advisory, severity, vulnerable range and first
+  patched version under ## Context. A new alert on a package whose issue
+  still waits in Backlog goes to that issue as a comment instead; once the
+  issue has left Backlog, the alert gets an issue of its own that names it.
+
+  Every filed alert is marked on its issue, in the body and in a
+  "## Dependabot alerts" comment the queue posts, which stays when
+  refinement rewrites the body. An alert marked on any issue, open or
+  closed, is never filed again; the report names the ones still open behind
+  a closed issue. Dismiss an alert on GitHub to drop it for good.
+
+  No model session runs: scripts read the alerts, plan and write. Each run
+  takes the most severe packages first, then the oldest, up to the limit.
+
+  Use when: a repository uses the pbi queues and Dependabot alerts, from a
+  daily timer binding. NOT for: the upgrades themselves (the pbi queues do
+  that), or Dependabot's own pull requests, which this queue leaves alone.
+
+  The run's token needs read access to Dependabot alerts: a classic token
+  needs the security_events scope (gh auth refresh -s security_events).
+  Preflight stops with GitHub's message when it cannot read them.
+
+  Run with: archon workflow run pbi-upkeep-queue --branch pbi-upkeep/run
+  Add --input pick_only=true to see what the run would file, with nothing
+  written on GitHub.
+
+inputs:
+  pick_only:
+    default: "false"
+    description: >-
+      true reports what the run would file and stops: nothing is written on
+      GitHub.
+  limit:
+    default: "10"
+    description: >-
+      The most packages one run files or comments on. The rest wait for the
+      next run.
+
+returns: report
+
+nodes:
+  # A token that can read the repository and its Dependabot alerts, a
+  # worktree of the run's own and a clean checkout, as every pbi queue
+  # checks, and the linked Project a filed issue goes to. No push: this queue
+  # writes only issues and comments.
+  - id: preflight
+    bash: |
+      node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" preflight --dir="$ARTIFACTS_DIR/upkeep"
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+      required: [repository]
+
+  # What this run files, or why it files nothing: another live run of this
+  # queue, or no alert waiting. It writes nothing on GitHub.
+  - id: collect
+    depends_on: [preflight]
+    bash: |
+      node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" collect \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/upkeep" \
+        --workflow=pbi-upkeep-queue --pick-only="${INPUTS_PICK_ONLY:-false}" \
+        --limit="${INPUTS_LIMIT:-10}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, ready, preview] }
+        count: { type: integer }
+        reason: { type: string }
+      required: [state, count, reason]
+
+  # Reads the filed issues again and writes what that plan says, so a run
+  # that repeats writes nothing twice.
+  - id: file
+    depends_on: [preflight, collect]
+    when: "$collect.output.state == 'ready'"
+    bash: |
+      node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" file \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/upkeep"
+    output_format:
+      type: object
+      properties:
+        filed: { type: array }
+        commented: { type: array }
+        repaired: { type: array }
+      required: [filed, commented, repaired]
+
+  # Reads the files the other nodes wrote, not their outputs: Archon refuses
+  # a reference to a failed node's output.
+  - id: report
+    depends_on: [preflight, collect, file]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" report --dir="$ARTIFACTS_DIR/upkeep"
+    output_format:
+      type: object
+      properties:
+        state: { type: string }
+        reason: { type: string }
+        filed: { type: array }
+        commented: { type: array }
+        repaired: { type: array }
+      required: [state, reason, filed, commented, repaired]

@@ -1,0 +1,4 @@
+# --input pick_only=true: the run says what it would file and writes nothing.
+preflight: { repository: o/r }
+collect: { state: preview, count: 1, reason: "would file lodash (alert #5, #6)" }
+report: { state: preview, reason: "would file lodash (alert #5, #6)", filed: [], commented: [], repaired: [] }

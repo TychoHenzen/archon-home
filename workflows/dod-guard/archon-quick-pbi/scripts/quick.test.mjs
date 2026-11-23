@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { deliveryTarget, nextRound, settled, stoppedStage, summary } from "./quick.mjs";
+import { nextRound, settled, endedEarly, summary } from "./quick.mjs";
 
 const QUICK = fileURLToPath(new URL("./quick.mjs", import.meta.url));
 const quick = (...args) => spawnSync(process.execPath, [QUICK, ...args], { encoding: "utf8" });
@@ -38,75 +38,65 @@ const filed = { state: "filed", issue: 7, refine: true, url: "u7", reason: "file
 const todo = { state: "given", issue: 12, refine: false, url: "u12", reason: "#12 is in Todo" };
 const backlog = { state: "given", issue: 12, refine: true, url: "u12", reason: "#12 is in Backlog, so it is refined first" };
 
-test("stoppedStage names the first front-half stage that did not finish", () => {
-  assert.deepEqual(stoppedStage({}), { stage: "interview", reason: "the interview did not settle" });
+test("endedEarly names the first front-half stage that did not finish", () => {
+  assert.deepEqual(endedEarly({}), { ended: "interview", reason: "the interview did not settle" });
   const blocked = { state: "blocked", blocked: "two answers were not enough" };
-  assert.deepEqual(stoppedStage({ interview: blocked }), { stage: "interview", reason: "two answers were not enough" });
-  assert.deepEqual(stoppedStage({ interview: done }), { stage: "filing", reason: "the filing did not finish" });
+  assert.deepEqual(endedEarly({ interview: blocked }), { ended: "interview", reason: "two answers were not enough" });
+  assert.deepEqual(endedEarly({ interview: done }), { ended: "filing", reason: "the filing did not finish" });
   const failed = { state: "failed", issue: 7, refine: false, url: "", reason: "HTTP 403" };
-  assert.equal(stoppedStage({ interview: done, filing: failed }).reason, "HTTP 403");
-  assert.deepEqual(stoppedStage({ interview: done, filing: filed }), {
-    stage: "refinement",
+  assert.equal(endedEarly({ interview: done, filing: failed }).reason, "HTTP 403");
+  assert.deepEqual(endedEarly({ interview: done, filing: filed }), {
+    ended: "refinement",
     reason: "refinement of #7 did not finish",
   });
-  assert.equal(stoppedStage({ interview: done, filing: filed, refine: done }), null);
+  assert.equal(endedEarly({ interview: done, filing: filed, refine: done }), null);
 });
 
-test("stoppedStage skips the interview for a given issue, and refinement for one past Backlog", () => {
-  assert.equal(stoppedStage({ given: "12" }).stage, "filing");
-  assert.equal(stoppedStage({ given: "12", filing: todo }), null);
-  assert.equal(stoppedStage({ given: "12", filing: backlog }).stage, "refinement");
-  assert.equal(stoppedStage({ given: "12", filing: backlog, refine: done }), null);
+test("endedEarly skips the interview for a given issue, and refinement for one past Backlog", () => {
+  assert.equal(endedEarly({ given: "12" }).ended, "filing");
+  assert.equal(endedEarly({ given: "12", filing: todo }), null);
+  assert.equal(endedEarly({ given: "12", filing: backlog }).ended, "refinement");
+  assert.equal(endedEarly({ given: "12", filing: backlog, refine: done }), null);
 });
 
-test("deliveryTarget delivers the run's issue once it is filed and refined, or given past Backlog", () => {
-  assert.deepEqual(deliveryTarget({ given: "12", filing: todo }), { deliver: true, issue: 12, why: "#12 is in Todo" });
-  const refined = deliveryTarget({ given: "12", filing: backlog, refine: done });
-  assert.deepEqual(refined, { deliver: true, issue: 12, why: "#12 is refined" });
-  const ready = deliveryTarget({ given: "", interview: done, filing: filed, refine: done });
-  assert.deepEqual(ready, { deliver: true, issue: 7, why: "#7 is refined" });
-  const blocked = deliveryTarget({ given: "", interview: done, filing: filed, refine: { state: "blocked", blocked: "no labels" } });
-  assert.deepEqual(blocked, { deliver: false, issue: 7, why: "refinement: no labels" });
-  const unread = deliveryTarget({ given: "12" });
-  assert.deepEqual(unread, { deliver: false, issue: 12, why: "filing: the filing did not finish" });
+// refine-backlog-item may close the issue as done, a duplicate or obsolete
+// once the person agrees. That is an ending of its own: the run hands nothing
+// to the queues, and the report says what refinement found.
+test("a refinement that closed the issue ends the run as closed, with what it found", () => {
+  const closed = { state: "closed", blocked: "", summary: "closed as done: src/cli.ts:40 parses --retries\nmore" };
+  assert.equal(settled({ stage: "refine", final: true, result: closed }).state, "closed");
+  assert.deepEqual(endedEarly({ interview: done, filing: filed, refine: closed }), {
+    ended: "closed",
+    reason: "#7 was closed by refinement: closed as done: src/cli.ts:40 parses --retries",
+  });
+  const report = summary({
+    checked: { repository: "o/r", issue: "12", problem: "" },
+    stages: { filing: backlog, refine: closed },
+    place: null,
+  });
+  assert.deepEqual([report.queued, report.ended, report.issue, report.url], [false, "closed", 12, "u12"]);
 });
 
-test("summary reports a closed-as-completed issue as delivered, and otherwise the last step", () => {
+test("summary counts the run queued once the build or merge queue holds its issue", () => {
   const stages = { interview: done, filing: filed, refine: done };
   const checked = { repository: "o/r", issue: "", problem: "" };
-  const merged = summary({
-    checked,
-    stages,
-    steps: [{ owner: "complete-pr", outcome: "advanced", blocked: "", summary: "merged" }],
-    issueState: { number: 7, url: "u", state: "CLOSED", stateReason: "COMPLETED" },
-  });
-  assert.equal(merged.delivered, true);
-  assert.equal(merged.ended, "merged");
-  const parked = summary({
-    checked,
-    stages,
-    steps: [{ owner: "review-pr", outcome: "blocked", blocked: "checks red", summary: "s" }],
-    issueState: { number: 7, url: "u", state: "OPEN", stateReason: null },
-  });
-  assert.deepEqual([parked.delivered, parked.ended, parked.reason], [false, "delivery", "review-pr blocked: checks red"]);
-  const given = summary({ checked: { ...checked, issue: "12" }, stages: { filing: todo }, steps: [], issueState: null });
-  assert.deepEqual([given.ended, given.issue, given.reason, given.url], ["delivery", 12, "no step ran", "u12"]);
-  const unfiled = summary({ checked, stages: { interview: done, filing: { ...filed, state: "failed", reason: "HTTP 403" } }, steps: [], issueState: null });
-  assert.deepEqual([unfiled.ended, unfiled.issue, unfiled.reason], ["filing", 7, "HTTP 403"]);
+  const queued = summary({ checked, stages, place: { at: "build", why: "Todo" } });
+  assert.deepEqual(queued, { queued: true, ended: "queued", reason: "#7 waits for the build queue: Todo", issue: 7, url: "u7" });
+  const held = summary({ checked, stages, place: { at: "held", why: "parked: no Effort label" } });
+  assert.deepEqual([held.queued, held.ended], [false, "handoff"]);
+  assert.equal(held.reason, "#7 is held, so no queue takes it: parked: no Effort label");
+  const unrefined = summary({ checked, stages, place: { at: "refine", why: "no acceptance criteria" } });
+  assert.match(unrefined.reason, /^#7 still waits for refinement, so the refine queue takes it/u);
+  const given = summary({ checked: { ...checked, issue: "12" }, stages: { filing: todo }, place: { at: "merge", why: "reviewed" } });
+  assert.deepEqual([given.queued, given.issue, given.reason, given.url], [true, 12, "#12 waits for the merge queue: reviewed", "u12"]);
+  const unfiled = summary({ checked, stages: { interview: done, filing: { ...filed, state: "failed", reason: "HTTP 403" } }, place: null });
+  assert.deepEqual([unfiled.queued, unfiled.ended, unfiled.issue, unfiled.reason], [false, "filing", 7, "HTTP 403"]);
 });
 
 test("summary ends at preflight when preflight recorded a problem or wrote no record", () => {
-  const refused = summary({
-    checked: { repository: "", issue: "12", problem: "no GitHub remote" },
-    stages: {},
-    steps: [],
-    issueState: null,
-  });
-  assert.deepEqual(
-    [refused.delivered, refused.ended, refused.reason, refused.issue],
-    [false, "preflight", "no GitHub remote", 12],
-  );
-  const unwritten = summary({ checked: null, stages: {}, steps: [], issueState: null });
+  const refused = summary({ checked: { repository: "", issue: "12", problem: "no GitHub remote" }, stages: {}, place: null });
+  assert.deepEqual([refused.queued, refused.ended, refused.reason, refused.issue], [false, "preflight", "no GitHub remote", 12]);
+  const unwritten = summary({ checked: null, stages: {}, place: null });
   assert.deepEqual([unwritten.ended, unwritten.issue], ["preflight", null]);
   assert.match(unwritten.reason, /preflight stopped/u);
 });
@@ -120,10 +110,10 @@ test("preflight in a folder with no GitHub remote says so, and the report ends t
   });
   assert.equal(run.status, 2);
   assert.match(run.stderr, /is not a checkout of a GitHub repository/u);
-  const report = quick("report", `--dir=${join(dir, "quick-pbi")}`, `--history=${join(dir, "none.json")}`);
+  const report = quick("report", `--dir=${join(dir, "quick-pbi")}`);
   assert.equal(report.status, 0, report.stderr);
   const ended = JSON.parse(report.stdout);
-  assert.deepEqual([ended.delivered, ended.ended], [false, "preflight"]);
+  assert.deepEqual([ended.queued, ended.ended], [false, "preflight"]);
   assert.match(ended.reason, /is not a checkout of a GitHub repository/u);
 });
 

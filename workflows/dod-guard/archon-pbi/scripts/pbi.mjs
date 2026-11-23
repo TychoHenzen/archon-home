@@ -1,0 +1,420 @@
+// The script nodes of the pbi queues and the blocks they include. Each
+// command reads the files and flags its node passes, decides through
+// route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
+// output_format.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { publishDiscoveries, runProcess } from "./discoveries.mjs";
+import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
+import { capped, misfit, ownersOf, pickRoot, routeRoot, settle } from "./route.mjs";
+import { stepOf } from "./step.mjs";
+import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+
+const { parseStepPlans } = await importDodGuard("lib", "step-plan-parse.mjs");
+const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
+
+const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+const statePath = (dir) => join(dir, "state.json");
+const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
+
+// review-pr scans with quality-guard, so a missing or disabled one would stop
+// the first review after every earlier stage had already spent.
+export function guardProblem(plugins) {
+  const guard = plugins.find((plugin) => String(plugin.id).startsWith("quality-guard@"));
+  if (!guard) {
+    return "claude plugin list shows no quality-guard@ entry; review-pr cannot scan";
+  }
+  return guard.enabled ? "" : `quality-guard is disabled; run: claude plugin enable ${guard.id}`;
+}
+
+const firstLineOf = (result) =>
+  result.stderr?.trim().split("\n")[0] || result.error?.message || `exit ${result.status}`;
+const remotesOf = (repo) => run("git", ["remote"], repo).split("\n").filter(Boolean);
+
+// gh names the repository from the checkout's remotes. With no remote there is
+// nowhere to deliver to; with one that gh cannot read, the GitHub token the run
+// uses lacks access, and Archon hands its runs the GH_TOKEN from its .env.
+export function repositoryProblem({ repo, remotes, said }) {
+  if (remotes.length === 0) {
+    return (
+      `${repo} has no git remote, so it is not a checkout of a GitHub repository; ` +
+      "start the run from a checkout of the repository the work belongs to"
+    );
+  }
+  return (
+    `gh cannot read the repository behind ${repo}'s remote (gh repo view: ${said}); ` +
+    "the GitHub token this run uses, GH_TOKEN when it is set, needs access to that repository"
+  );
+}
+
+function repositoryOf(repo) {
+  const args = ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"];
+  const view = spawnSync("gh", args, { cwd: repo, encoding: "utf8" });
+  if (view.status === 0) {
+    return view.stdout.trim();
+  }
+  throw new Error(repositoryProblem({ repo, remotes: remotesOf(repo), said: firstLineOf(view) }));
+}
+
+// A token that can read but not push lets a run interview, file and implement,
+// and then fail at its first push. A dry-run push asks the remote for write
+// access and changes nothing there.
+export function pushProblem(repo) {
+  const remotes = remotesOf(repo);
+  const remote = remotes.includes("origin") ? "origin" : remotes[0];
+  const probe = spawnSync("git", ["push", "--dry-run", "--quiet", remote, "HEAD:refs/heads/archon-preflight-probe"], {
+    cwd: repo,
+    encoding: "utf8",
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
+  if (probe.status === 0) {
+    return "";
+  }
+  return (
+    `the GitHub token this run uses cannot push to ${remote} (git push --dry-run: ${firstLineOf(probe)}); ` +
+    "give that token write access to the repository's contents"
+  );
+}
+
+// A step switches branches and keeps whatever it leaves uncommitted, so a run
+// in the person's own checkout would move it off their branch or take their
+// edits for its own. Only a linked worktree, such as the one
+// `archon workflow run --branch` makes, has a git dir apart from the common one.
+export function inPlaceProblem({ repo, gitDir, commonDir }) {
+  if (resolve(gitDir) !== resolve(commonDir)) {
+    return "";
+  }
+  return (
+    `this run works in ${repo} itself, where its steps switch branches and keep what they leave; ` +
+    "start it with --branch <name> so it runs in a worktree of its own"
+  );
+}
+
+// goal-sdlc "Tool availability", for every queue: a GitHub repository the
+// run's token can read, a worktree of the run's own, and a clean checkout,
+// because settle reads every path a step leaves as that step's. A queue that
+// pushes checks push access too. Returns the repository's owner/name.
+export function checkoutReady({ push }) {
+  const repo = process.cwd();
+  const repository = repositoryOf(repo);
+  const blocked =
+    (push ? pushProblem(repo) : "") ||
+    inPlaceProblem({
+      repo,
+      gitDir: run("git", ["rev-parse", "--absolute-git-dir"], repo),
+      commonDir: run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repo),
+    });
+  if (blocked) {
+    throw new Error(blocked);
+  }
+  const dirty = changedPaths(repo);
+  if (dirty.length > 0) {
+    throw new Error(`checkout is not clean; a step would take these paths for its own: ${dirty.join(", ")}`);
+  }
+  return repository;
+}
+
+// The build and merge queues also push and review, so they check push access
+// and the plugin list review-prep reads. `dir` is the run's $ARTIFACTS_DIR.
+export function preflight({ dir, queue }) {
+  ownersOf(queue);
+  const repo = process.cwd();
+  const repository = checkoutReady({ push: queue !== "refine" });
+  mkdirSync(join(dir, "pbi"), { recursive: true });
+  if (queue === "refine") {
+    return { repository };
+  }
+  const listing = run("claude", ["plugin", "list", "--json"], repo);
+  writeFileSync(join(dir, "plugins.json"), `${listing}\n`);
+  const problem = guardProblem(JSON.parse(listing));
+  if (problem) {
+    throw new Error(problem);
+  }
+  return { repository };
+}
+
+function issueOf(issue) {
+  const number = Number(issue);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error(`--issue must be an issue number, not ${issue}`);
+  }
+  return number;
+}
+
+// A queue run takes one root. It goes idle when another run of the same
+// queue is live, or when no root waits for it; `workflow` is the queue's
+// workflow name and WORKFLOW_ID this run's id, which Archon gives every node.
+// With --pick-only=true it says which root it would take and changes nothing
+// on GitHub, so the merge queue does not apply the closure plan either.
+function choose({ queue, workflow, repository, dir, pickOnly }) {
+  const self = process.env.WORKFLOW_ID;
+  if (!self) {
+    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
+  }
+  const busy = busyWith(liveRuns(process.cwd()), workflow, self);
+  if (busy.length > 0) {
+    const ids = busy.map(({ id }) => id).join(", ");
+    return { state: "busy", issue: null, reason: `${workflow} is already running (${ids})` };
+  }
+  const preview = pickOnly === "true";
+  const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview });
+  const picked = pickRoot(queue, classified, verdicts, heldElsewhere(process.cwd()));
+  const taken = preview ? "preview" : "picked";
+  return { state: picked.issue === null ? "idle" : taken, ...picked };
+}
+
+// The choice is also written to pick.json for close, which runs even when
+// this node fails and so cannot read its output.
+function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly = "false" }) {
+  ownersOf(queue);
+  const picked = choose({ queue, workflow, repository, dir, pickOnly });
+  writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
+  return JSON.stringify(picked);
+}
+
+// One step's route for the root the run holds. It is written beside the
+// history so close can tell a run that stopped from one that did not.
+function routeCommand({ queue, repository, dir, issue, history }) {
+  const number = issueOf(issue);
+  const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
+  const routed = routeRoot(queue, classified, verdicts, historyOf(history), number);
+  writeJson(join(dir, "route.json"), routed);
+  return JSON.stringify(routed);
+}
+
+// assess picks among every In Progress owner; the queue runs only its own.
+function fitCommand({ queue, issue, assess }) {
+  const picked = JSON.parse(assess);
+  if (picked.owner === "blocked" || ownersOf(queue).includes(picked.owner)) {
+    return JSON.stringify(picked);
+  }
+  return JSON.stringify({ ...picked, owner: "blocked", ...misfit(queue, issueOf(issue), picked.owner, picked.reason) });
+}
+
+function parkOn(repository, issue, { blocked, unblocks_when: unblocksWhen }) {
+  return parkIssue({ action: "park", repository, issue, blocked, unblocksWhen });
+}
+
+// Archon keeps a run's worktree after the run, and git lets no other worktree
+// switch to a branch this one has checked out, so a delivery branch left here
+// would stop the next queue's step on that root. Detaching keeps every file
+// and commit where it is. Returns the branch let go, or "".
+export function releaseBranch(repo) {
+  const branch = run("git", ["branch", "--show-current"], repo);
+  if (!branch.startsWith("codex/")) {
+    return "";
+  }
+  run("git", ["switch", "--detach", "-q"], repo);
+  return branch;
+}
+
+// A branch that will not let go must not cost the run its report or its
+// park, so its error becomes a problem in the report instead.
+function letGo(repo) {
+  try {
+    return { released: releaseBranch(repo), problem: "" };
+  } catch (error) {
+    return { released: "", problem: `the delivery branch stayed checked out here: ${error.message.trim()}` };
+  }
+}
+
+// A run whose last route was not stop either used every step it had or
+// failed in one; a fresh route says whether the root still waits for this
+// queue, and parks it if so, so the next run does not repeat what this one
+// could not finish.
+function settleRoot({ queue, repository, dir, past, number }) {
+  const last = join(dir, "route.json");
+  if (existsSync(last) && readJson(last).action === "stop") {
+    return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
+  }
+  const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
+  const fresh = routeRoot(queue, classified, verdicts, past, number);
+  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length);
+  if (!decision.park) {
+    return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
+  }
+  const parked = parkOn(repository, number, decision);
+  const fields = { parked: parked.ok, issue: number, reason: decision.blocked, problem: parked.problem ?? "" };
+  return { fields, code: parked.ok ? 0 : 1 };
+}
+
+// The stages' discovery records go to the root as one comment, even when
+// settling failed. A post that fails is a problem in the report, and the
+// records stay in the run's artifacts.
+function share({ queue, repository, dir, number }) {
+  const folder = join(dir, "discoveries");
+  const runId = process.env.WORKFLOW_ID ?? "unknown";
+  try {
+    const shared = publishDiscoveries(runProcess, { repository, issue: number, queue, runId, folder, scratch: dir });
+    return { discoveries: shared.discoveries, problem: "" };
+  } catch (error) {
+    return { discoveries: 0, problem: `the discoveries stayed in ${folder}: ${error.message.trim()}` };
+  }
+}
+
+// After the step loop: settle the root, then let its branch go and post its
+// discoveries, even when settling throws. Prints the run's steps. It reads
+// what pick chose from pick.json, so it also reports a run that took no root.
+function closeCommand({ dir }) {
+  const chosen = join(dir, "pick.json");
+  const past = historyOf(join(dir, "history.json"));
+  const done = (fields, code = 0, released = "") => ({
+    out: JSON.stringify({ discoveries: 0, ...fields, released, steps: past }, null, 2),
+    code,
+  });
+  if (!existsSync(chosen)) {
+    return done({ parked: false, issue: null, reason: "the run chose no root; its log says why" });
+  }
+  const { queue, repository, state, issue: number, reason } = readJson(chosen);
+  if (state !== "picked") {
+    return done({ parked: false, issue: number, reason: `${state}: ${reason}` });
+  }
+  let settled;
+  let freed;
+  let shared;
+  try {
+    settled = settleRoot({ queue, repository, dir, past, number });
+  } finally {
+    freed = letGo(process.cwd());
+    shared = share({ queue, repository, dir, number });
+  }
+  const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");
+  const fields = { ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };
+  return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released);
+}
+
+// A queue never discards dirty work. A stage that stopped with edits in the
+// checkout keeps them on its own issue branch, pushed so they outlive the run.
+function keepLeftovers(repo, step) {
+  if (changedPaths(repo).length === 0) {
+    return null;
+  }
+  const branch = run("git", ["branch", "--show-current"], repo);
+  if (!branch.startsWith(`codex/${step.issue}-`)) {
+    throw new Error(
+      `${step.owner} left uncommitted paths on ${branch || "a detached HEAD"}, not #${step.issue}'s branch`,
+    );
+  }
+  run("git", ["add", "-A"], repo);
+  run("git", ["commit", "-q", "-m", `Keep the unfinished work on #${step.issue} after ${step.owner} stopped`], repo);
+  run("git", ["push", "-q", "origin", `HEAD:refs/heads/${branch}`], repo);
+  return { sha: run("git", ["rev-parse", "HEAD"], repo), branch };
+}
+
+function settleCommand({ step: raw, history, repository, repo }) {
+  const step = stepOf(JSON.parse(raw));
+  const past = historyOf(history);
+  const decision = settle(step, past, keepLeftovers(repo, step));
+  writeJson(history, [...past, step]);
+  if (!decision.park) {
+    return { out: JSON.stringify({ step, parked: false }), code: 0 };
+  }
+  const parked = parkIssue({
+    action: "park",
+    repository,
+    issue: step.issue,
+    blocked: decision.blocked,
+    unblocksWhen: decision.unblocks_when,
+  });
+  return { out: JSON.stringify({ step, parked: parked.ok, problem: parked.problem }), code: parked.ok ? 0 : 1 };
+}
+
+function commentBody(repository, id) {
+  return JSON.parse(run("gh", ["api", `repos/${repository}/issues/comments/${id}`])).body;
+}
+
+function tasksCommand({ dir, repository, issue, branch, tasks }) {
+  mkdirSync(dir, { recursive: true });
+  const plans = JSON.parse(tasks).map(({ id, comment_id: commentId }) => {
+    const body = commentBody(repository, commentId);
+    writeFileSync(join(dir, `${id}.md`), body);
+    return planOf(id, body);
+  });
+  const state = newState({ issue: Number(issue), branch, tasks: plans });
+  writeJson(statePath(dir), state);
+  return JSON.stringify({ issue: state.issue, branch, tasks: plans.map(({ id, tier }) => ({ id, tier })) });
+}
+
+function nextCommand({ dir }) {
+  const next = nextTask(readJson(statePath(dir)));
+  const plan = next.state === "run" ? join(dir, `${next.task}.md`) : "";
+  return JSON.stringify({ model: "", agent: "", failures: "", ...next, plan });
+}
+
+// A porcelain status of R (renamed) or C (copied) carries a second path field.
+const TWO_PATHS = /[RC]/u;
+
+// Every path git reports changed, untracked files one by one, and both sides of a rename.
+export function changedPaths(repo) {
+  const fields = execFileSync("git", ["status", "--porcelain=v1", "-z", "-uall"], { cwd: repo, encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean);
+  const paths = [];
+  for (let index = 0; index < fields.length; index += 1) {
+    paths.push(fields[index].slice(3));
+    if (TWO_PATHS.test(fields[index].slice(0, 2))) {
+      index += 1;
+      paths.push(fields[index]);
+    }
+  }
+  return paths;
+}
+
+function commitTask({ repo, state, task, summary, plan }) {
+  const verdict = commitPlan({
+    branch: run("git", ["branch", "--show-current"], repo),
+    expected: state.branch,
+    changed: changedPaths(repo),
+    planFiles: parseStepPlans(readFileSync(plan, "utf8")).flatMap(({ files }) => files),
+  });
+  if (verdict.problem || verdict.paths.length === 0) {
+    return verdict.problem ?? "";
+  }
+  const headline = `${task} for #${state.issue}: ${summary.split("\n")[0]}`.slice(0, 72);
+  run("git", ["add", "-A", "--", ...verdict.paths], repo);
+  run("git", ["commit", "-q", "-m", headline], repo);
+  return "";
+}
+
+// The worker never commits (its agent file says so); this commits what it
+// changed once the plan's file list accounts for every path.
+function recordCommand({ dir, repo, task, model, result }) {
+  const state = readJson(statePath(dir));
+  const { outcome, summary } = JSON.parse(result);
+  const plan = join(dir, `${task}.md`);
+  const problem = outcome === "done" ? commitTask({ repo, state, task, summary, plan }) : "";
+  writeJson(statePath(dir), recordAttempt(state, { task, model, outcome, summary, problem }));
+  return JSON.stringify({ task, outcome: problem ? "failed" : outcome, problem });
+}
+
+// The task loop's until_bash: exit 0 once no task is left to run.
+function leftCommand({ dir }) {
+  return { out: "", code: nextTask(readJson(statePath(dir))).state === "run" ? 1 : 0 };
+}
+
+function statusCommand({ dir }) {
+  const next = nextTask(readJson(statePath(dir)));
+  return JSON.stringify({ state: next.state, blocked: next.blocked ?? "" });
+}
+
+runCli({
+  url: import.meta.url,
+  name: "pbi.mjs",
+  commands: {
+    preflight: (args) => JSON.stringify(preflight(args)),
+    pick: pickCommand,
+    route: routeCommand,
+    fit: fitCommand,
+    close: closeCommand,
+    settle: settleCommand,
+    tasks: tasksCommand,
+    next: nextCommand,
+    record: recordCommand,
+    left: leftCommand,
+    status: statusCommand,
+  },
+});

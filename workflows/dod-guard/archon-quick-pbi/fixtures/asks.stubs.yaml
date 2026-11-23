@@ -8,5 +8,4 @@ talk__interview: { state: questions, questions: "1. (High) Which store? A (Recom
 talk__settle: { state: questions, questions: "1. (High) Which store? A (Recommended) ...", blocked: "", unblocks_when: "", summary: asked one round }
 talk__ask: { text: "1A" }
 file: { state: skipped, issue: null, refine: false, url: "", reason: the interview did not settle }
-target: { deliver: false, issue: null, why: "interview: the interview did not settle" }
-report: { delivered: false, ended: interview, reason: the interview did not settle, issue: null, url: "", steps: [] }
+report: { queued: false, ended: interview, reason: the interview did not settle, issue: null, url: "" }

@@ -1,10 +1,10 @@
 name: quick-pbi
 description: |
-  Take one request through one full dod-guard SDLC cycle on the repository's
-  linked GitHub Project: interview, filing, refinement, implementation, draft
-  pull request, review, fixes, and complete-pr's guarded merge. The whole
-  request is one PBI, never split. The specification lives in the GitHub
-  issue, never in files in the repository.
+  Take one request from idea to an implementation-ready PBI in Todo on the
+  repository's linked GitHub Project, with the person on hand: interview,
+  filing and refinement. The whole request is one PBI, never split. The
+  specification lives in the GitHub issue, never in files in the repository.
+  The pbi queues deliver it from there.
 
   The interview researches the request and settles a behavioral contract with
   the person who started the run, in at most two rounds of questions. It also
@@ -13,19 +13,22 @@ description: |
   may touch. It writes the contract as one PBI, with the person's decisions
   word for word, and a script files that PBI as one Backlog issue on the
   Project. refine-backlog-item turns the issue into an implementation-ready
-  PBI, with at most one more round of questions, and moves it to Todo. From
-  there goal-sdlc's owners, pinned to that one issue, run unattended:
-  next-ticket, submit-draft-pr, review-pr, fix-pr-review and complete-pr,
-  with conflict triage and check repair when they are needed. A root that
-  cannot advance is parked on its issue, and the run ends.
+  PBI, with at most one more round of questions, and moves it to Todo. The
+  run then reads where the queues put the issue, and succeeds when the build
+  or merge queue holds it. The build queue (pbi-build-queue) takes it to a
+  reviewed pull request, and the merge queue (pbi-merge-queue) merges it. A
+  refinement that stops is parked on its issue, and the run ends. When
+  refinement finds the issue already done, a duplicate or obsolete, it asks
+  the person, and on their yes closes the issue as not planned and ends the
+  run.
 
   Each loop body is its own workflow: quick-pbi-interview and
-  quick-pbi-refine are one pass each, and goal-sdlc-root is one delivery step.
+  quick-pbi-refine are one pass each.
 
-  Use when: one feature, fix or change should go from idea to merged, with a
+  Use when: one feature, fix or change should become a ready PBI, with a
   person on hand to answer the interview.
-  NOT for: delivering the whole queue unattended (goal-sdlc), or capturing
-  ideas for later (/add-backlog-idea).
+  NOT for: delivering an issue (the pbi queues do that unattended), or
+  capturing ideas for later (/add-backlog-idea).
 
   Start it from a checkout of the GitHub repository the work belongs to, which
   needs one linked Project, and in a worktree of its own: --branch from the
@@ -33,29 +36,30 @@ description: |
   with no GitHub remote and a run in the checkout itself.
 
   Run with: archon workflow run quick-pbi --branch quick-pbi/run "<request>"
-  To deliver an issue that is already on the Project, add --input
+  To refine an issue that is already on the Project, add --input
   issue=<number>: the run skips the interview and filing. An issue in Backlog
-  is refined first, with the person on hand; one in Todo or later goes
-  straight to delivery.
+  is refined with the person on hand; one in Todo or later only has its place
+  in the queues read back.
 
 inputs:
   issue:
     default: ""
     description: >-
-      An issue already on the linked Project to deliver, skipping the
-      interview and filing. In Backlog it is refined first, with the person on
-      hand. Empty starts from the request in the run's message.
+      An issue already on the linked Project, skipping the interview and
+      filing. In Backlog it is refined with the person on hand. Empty starts
+      from the request in the run's message.
 
 returns: report
-outcome_field: delivered
+outcome_field: queued
 
 model: small
 
 nodes:
-  # goal-sdlc "Tool availability", plus the linked Project the filing writes
-  # to, all checked before anyone is asked anything. A run's own inputs reach
-  # bash only as INPUTS_* variables, unset when not supplied: Archon rewrites
-  # $INPUTS.<name> in an included block's bash, not here.
+  # goal-sdlc "Tool availability" for a run that pushes nothing, plus the
+  # linked Project the filing writes to, all checked before anyone is asked
+  # anything. A run's own inputs reach bash only as INPUTS_* variables, unset
+  # when not supplied: Archon rewrites $INPUTS.<name> in an included block's
+  # bash, not here.
   - id: preflight
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" preflight --dir="$ARTIFACTS_DIR" --issue="${INPUTS_ISSUE:-}"
@@ -124,7 +128,7 @@ nodes:
         --repository=$preflight.output.repository --issue=$file.output.issue
 
   # A refinement that reached Todo lifts the park an earlier blocked refinement
-  # left, such as goal-sdlc's unattended one, so delivery is not held by it.
+  # left, such as the refine queue's, so the build queue can take the issue.
   - id: release
     depends_on: [refinement]
     when: "$refinement.output.state == 'done'"
@@ -138,55 +142,24 @@ nodes:
         problem: { type: string }
       required: [released, problem]
 
-  # A stage that was skipped or cut off left no settled file, and the first
-  # such stage is where the run stopped.
-  - id: target
-    depends_on: [preflight, interview, file, refinement, park, release]
-    trigger_rule: none_failed_min_one_success
-    bash: |
-      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" target --dir="$ARTIFACTS_DIR/quick-pbi" --given=$preflight.output.issue
-    output_format:
-      type: object
-      properties:
-        deliver: { type: boolean }
-        issue: { type: [integer, 'null'] }
-        why: { type: string }
-      required: [deliver, issue, why]
-
-  # One iteration is one owner on the pinned issue. goal-sdlc-root stops once
-  # the issue is complete or held, and a parked issue is held.
-  - id: deliver
-    depends_on: [target]
-    when: "$target.output.deliver == true"
-    loop_group:
-      max_iterations: 20
-      on_exhausted: complete
-      fresh_context: true
-      until_bash: 'action=$root.output.action; test "$action" = stop'
-      nodes:
-        - id: root
-          include: goal-sdlc-root
-          with:
-            repository: "$preflight.output.repository"
-            issue: "$target.output.issue"
-
-  # Reads preflight's record file, not its output: Archon refuses a reference
-  # to a failed node's output, and the report still has to say why it stopped.
+  # Reads the stage record files, not their outputs: Archon refuses a
+  # reference to a failed node's output, and the report still has to say why
+  # the run stopped. Once every stage finished, it reads where the queues put
+  # the issue.
   - id: report
-    depends_on: [target, deliver]
+    depends_on: [preflight, interview, file, refinement, park, release]
     trigger_rule: all_done
     bash: |
-      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" report --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --history="$ARTIFACTS_DIR/goal-sdlc/history.json"
+      node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" report --dir="$ARTIFACTS_DIR/quick-pbi"
     output_format:
       type: object
       properties:
-        delivered: { type: boolean }
-        # merged, or the stage the run stopped in: preflight, interview,
-        # filing, refinement or delivery.
+        queued: { type: boolean }
+        # queued, or where the run stopped: preflight, interview, filing,
+        # refinement, closed when refinement closed the issue, or handoff when
+        # no delivery queue holds the issue.
         ended: { type: string }
         reason: { type: string }
         issue: { type: [integer, 'null'] }
         url: { type: string }
-        steps: { type: array }
-      required: [delivered, ended, reason, issue, url, steps]
+      required: [queued, ended, reason, issue, url]

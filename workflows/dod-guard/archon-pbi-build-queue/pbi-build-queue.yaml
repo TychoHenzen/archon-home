@@ -1,0 +1,109 @@
+name: pbi-build-queue
+description: |
+  Take one Todo or In Progress PBI on the repository's linked GitHub Project
+  to a reviewed pull request with nothing BLOCKER or MAJOR unresolved, with
+  dod-guard's lifecycle skills and goal-sdlc's standards. The PBIs are the
+  GitHub issues themselves: every step re-reads the Project, and the run keeps
+  no record of its own beyond its step history.
+
+  pick takes the In Progress root furthest along, then a Todo root, in
+  Project order; no Todo root starts while another root has an unfinished
+  branch. Each step runs one owner as a fresh session on its model-routing
+  tier: next-ticket (one session per step plan, climbing tiers on repeated
+  failure), submit-draft-pr, review-pr (planner, investigators, a verifier,
+  four lens judges and a merge pass as separate sessions), fix-pr-review or
+  conflict triage, and refine-backlog-item once when a step plan is missing.
+  The run stops once the root is merge-ready, which hands it to
+  pbi-merge-queue, or is held. A root that cannot advance is parked on its
+  issue with park.mjs, and nothing pauses for a person.
+
+  Each loop body is its own workflow: pbi-step is one step, pbi-task one
+  step-plan task, and pbi-review-verify, -batch, -judge and -merge are
+  review-pr's rounds.
+
+  Use when: a repository uses dod-guard's GitHub Project workflow and its
+  refined PBIs should be built unattended, usually from a timer binding.
+  NOT for: refining Backlog (pbi-refine-queue), merging a reviewed pull
+  request (pbi-merge-queue), or one request end to end (/quick-pbi).
+
+  Run with: archon workflow run pbi-build-queue --branch pbi-build/run
+  Add --input pick_only=true to see which root the run would take, with no
+  step run and nothing written on GitHub.
+
+inputs:
+  pick_only:
+    default: "false"
+    description: >-
+      true reports which root the run would take and stops: no step runs and
+      nothing is written on GitHub.
+
+returns: close
+
+model: small
+
+nodes:
+  # goal-sdlc "Tool availability": a token that can push, a worktree of the
+  # run's own, a clean checkout, and quality-guard for review-pr's scan.
+  - id: preflight
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=build
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+      required: [repository]
+
+  # The one root this run holds, or why it holds none: another live run of
+  # this queue, or no root waiting for it. A run's own inputs reach bash only
+  # as INPUTS_* variables.
+  - id: pick
+    depends_on: [preflight]
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=build --workflow=pbi-build-queue \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --pick-only="${INPUTS_PICK_ONLY:-false}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, picked, preview] }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+      required: [state, issue, reason]
+
+  # One iteration is one owner on the held root. pbi-step returns its route,
+  # and "stop" (the root moved on, is held, or is complete) ends the loop.
+  - id: steps
+    depends_on: [pick]
+    when: "$pick.output.state == 'picked'"
+    loop_group:
+      max_iterations: 20
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'action=$root.output.action; test "$action" = stop'
+      nodes:
+        - id: root
+          include: pbi-step
+          with:
+            repository: "$preflight.output.repository"
+            queue: build
+            issue: "$pick.output.issue"
+
+  # Reads pick.json and the step history, not pick's output: Archon refuses a
+  # reference to a failed node's output. A run that ended still holding its
+  # root is parked, so the next run does not repeat it.
+  - id: close
+    depends_on: [preflight, pick, steps]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi"
+    output_format:
+      type: object
+      properties:
+        parked: { type: boolean }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+        problem: { type: string }
+        discoveries: { type: integer }
+        released: { type: string }
+        steps: { type: array }
+      required: [parked, issue, reason, steps]

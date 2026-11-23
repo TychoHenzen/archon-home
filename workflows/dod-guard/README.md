@@ -21,21 +21,61 @@ Run the script tests from this folder:
 node --test archon-*/scripts/*.test.mjs
 ```
 
-## goal-sdlc
+## The pbi queues
 
-Works through the repository's linked GitHub Project queue, one parent PBI at a
-time, until nothing eligible remains:
+Three workflows deliver the PBIs on the repository's linked GitHub Project
+unattended, each run holding one root issue:
 
 ```bash
-archon workflow run goal-sdlc --branch goal-sdlc/run
+archon workflow run pbi-refine-queue --branch pbi-refine/run
+archon workflow run pbi-build-queue --branch pbi-build/run
+archon workflow run pbi-merge-queue --branch pbi-merge/run
 ```
 
-Each iteration re-reads GitHub. `closure.mjs` closes what was delivered,
-`select-next.mjs` picks the root, and the one owner whose condition the root
-meets runs as a fresh session: refine-backlog-item, next-ticket,
-submit-draft-pr, review-pr, fix-pr-review, complete-pr, conflict triage, or a
-required-check repair. An In Progress root is first read by an assessment
-session that names its owner from the handoff, the pull request and its review.
+The PBIs are the GitHub issues themselves. No queue keeps a copy or a state
+store: every step re-reads the Project with dod-guard's `closure.mjs` and
+queue classifier, and a run's only memory is its own step history. The
+root's GitHub state alone decides which queue holds it, so no two queues ever
+take the same root:
+
+| Queue | Holds a root that is | Owners it runs |
+| --- | --- | --- |
+| `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item |
+| `pbi-build-queue` | in Todo, or In Progress and not merge-ready | next-ticket, submit-draft-pr, review-pr, fix-pr-review, conflict triage, and refine-backlog-item once for a missing step plan |
+| `pbi-merge-queue` | In Progress and merge-ready | complete-pr, a required-check repair, and after a conflict, triage, submit-draft-pr and review-pr |
+
+A root is merge-ready when it has one open pull request from its own
+`codex/<n>-` branch, a posted review-pr review, and no unresolved BLOCKER or
+MAJOR thread. MINOR never blocks. A conflict triage in the merge queue is
+reviewed again, as the conflict-triage standard says, and new BLOCKER or
+MAJOR findings send the root back to the build queue.
+
+A run has four parts. `preflight` checks the repository, the run's own
+worktree and a clean checkout; the build and merge queues also check push
+access and quality-guard. `pick` takes one root, or says why it takes none:
+another live run of the same queue, or nothing waiting. The build queue
+resumes In Progress work first, the furthest along ahead, and starts no Todo
+root while another root has an unfinished branch. The refine queue mends a
+Todo body before it refines new Backlog. Each iteration of `steps` is one
+`pbi-step`: it routes the root again and runs one owner, and the loop stops
+once the root has moved to another queue, is held, or is complete. `close`
+reports the run and posts the discoveries its stages recorded.
+
+Archon keeps a run's worktree after the run ends, and git checks a branch out
+in only one worktree at a time. So `close` detaches its worktree from the
+root's `codex/<n>-` branch, and `pick` passes over a root whose branch another
+worktree still has checked out, naming that worktree. A run that was cancelled
+or crashed never reaches `close`, so its worktree keeps the branch and that
+root waits. `git -C <path> switch --detach` frees the branch at once and
+removes nothing, and it works in a locked worktree too. Otherwise Archon's age
+sweep, `archon isolation cleanup`, removes the worktree after 7 days without
+activity. `archon-worktree-cleanup` does not help here: it removes merged
+worktrees only.
+
+An In Progress root is first read by an assessment session that names its
+owner from the handoff, the pull request and its review. An owner the queue
+never runs means GitHub's facts and the assessment disagree, so the step
+parks the root instead.
 
 next-ticket runs in three parts. A start session creates the branch and checks
 readiness. Each step plan then runs in its own session on the model-routing
@@ -46,15 +86,137 @@ attempt that touched any other path fails and climbs the ladder. review-pr runs
 its planner, investigators, verifier, four lens judges and merge pass as
 separate sessions, with the scan, batching and posting done by its script.
 
-Nothing pauses for a person. A root that cannot advance, repeats a stage, or
-exhausts a task's ladder is parked on its issue with `park.mjs`, and the queue
-moves on. A stage that stops with uncommitted work has it kept as a pushed
-commit on the issue's own branch first. The final report lists the queue
-state, the holds and every step the run took.
+Nothing pauses for a person. A root is parked on its issue with `park.mjs`
+when a step blocks, when the same owner advances it twice in a row, when it
+still waits for refinement after its pass, or when the run ends still holding
+it. A stage that stops with uncommitted work has it kept as a pushed commit on
+the issue's own branch first. Delete the park comment to release the root.
+
+Only the merge queue applies dod-guard's closure plan, which closes delivered
+issues and sets them Done, even ones merged by hand. `--input pick_only=true`
+on any queue reports which root it would take, runs no step and writes nothing
+on GitHub, not even the closure plan.
+
+Refinement makes the one close outside that plan. When refine-backlog-item's
+research shows a Backlog root is already done on the default branch, a
+duplicate of another open issue, or obsolete, it closes the root as not
+planned, with the evidence in a `## Closed by refinement` comment, and sets it
+Done. The root is then complete, so the build queue never takes it. It never
+closes over a product judgment, nor a root that has sub-issues, a pull request
+or a branch. quick-pbi asks the person on hand before it closes.
 
 Left out of the skill on purpose: peer-session checks, agent retirement,
 plugin reload between stages, and the friction log. Archon's run log and fresh
-sessions cover the first three, and the report replaces the fourth.
+sessions cover the first three, and close's step list replaces the fourth.
+
+### Discoveries
+
+A stage that meets a defect outside its own PBI records it instead of fixing
+it or leaving it unsaid. The stage rules say how: one JSON file per defect in
+the run's `pbi/discoveries` folder, with a title, where, the evidence and its
+effect. The review sessions record nothing, because review-pr reports what
+they find as findings. `close` posts the run's records as one `## Discoveries`
+comment on the root, with a list a person can read and the records as JSON,
+and labels the root `pbi-discoveries`.
+
+`pbi-discovery-queue` decides them:
+
+```bash
+archon workflow run pbi-discovery-queue --branch pbi-discovery/run
+```
+
+It reads every undecided record from the labelled issues, detaches its
+worktree at the default branch, and gives up to 20 records to one session.
+The session checks each record there and decides by `policy.md`: file a
+Backlog issue in add-backlog-idea's layout, track it on an open issue that
+already covers it, or drop it with a reason. A script checks every decision
+before the first GitHub write, then makes the writes and puts each decision
+back into the comment the record came from. An issue with no undecided record
+left loses the label. Nobody answers during the run, so a record the session
+cannot settle is filed with its open questions, and `pbi-refine-queue` asks
+the owner. A filed issue carries one marker per record, so a run that stops
+half way and runs again finds it instead of filing it twice.
+
+### Upkeep
+
+`pbi-upkeep-queue` feeds the repository's open Dependabot alerts into the
+queues, once a day:
+
+```bash
+archon workflow run pbi-upkeep-queue --branch pbi-upkeep/run
+```
+
+It files one Backlog issue per package and manifest, in add-backlog-idea's
+layout, labelled `pbi-upkeep`. `## Context` lists each alert with its
+advisory, severity, vulnerable range and first patched version. A new alert
+on a package whose issue still waits in Backlog goes there as a comment
+instead. Once that issue has left Backlog its scope is settled, so the alert
+gets an issue of its own that names the open one. Each
+run takes the most severe packages first, then the oldest, up to 10. No
+session runs: the alerts and the issues already filed decide everything.
+
+Every filed alert is marked twice on its issue: in the body, and in a
+`## Dependabot alerts` comment the queue posts before the issue reaches
+Backlog. refine-backlog-item rewrites the body but never another comment, so
+the comment is the record that lasts. A run that stopped between the two
+finds the body marker and posts the comment. An alert marked on any issue,
+open or closed, is never filed again. The report names alerts still open
+behind a closed issue; dismiss the alert on GitHub to drop it for good. Only
+comments from the owner, members and collaborators count, so nobody else can
+hide an alert from the queue.
+
+Reading the alerts needs more than gh's default login: a classic token needs
+the `security_events` scope (`gh auth refresh -s security_events`), a
+fine-grained one Dependabot alerts read access. Preflight stops with GitHub's
+message when it cannot read them, rather than reading that as no alerts.
+
+### Timer bindings
+
+Each queue runs from its own binding in `~/.archon/triggers/`. Give each
+queue its own resource, capacity 1, overlap `skip` and worktree isolation, so
+a queue never runs beside itself while the three queues run side by side on
+different roots. `pick` also goes idle when another live run of the same
+queue exists, which covers a run started by hand. For example:
+
+```json
+{
+  "version": 1,
+  "sourceInstanceId": "<repo>-pbi-build-queue",
+  "binding": {
+    "bindingId": "<repo>-pbi-build-queue",
+    "bindingRevision": null,
+    "hostId": "local",
+    "runAsUserId": "<your Archon user id>",
+    "resource": "pbi:github.com/<owner>/<repo>:build",
+    "capacity": 1,
+    "overlap": "skip",
+    "launch": {
+      "cwd": "<the repository's checkout>",
+      "workflowName": "pbi-build-queue",
+      "inputs": {},
+      "isolation": { "kind": "worktree" }
+    }
+  },
+  "schedule": { "intervalSeconds": 1800, "runAtLoad": false }
+}
+```
+
+On Windows a binding fires from a scheduled task that runs
+`archon trigger fire --config <binding file>` on the binding's interval.
+BeeHAIve creates those tasks; `archon trigger schedule install` manages only a
+macOS LaunchAgent. The task reads the binding file each time it fires, so
+pointing an existing binding at a pbi queue means changing its
+`workflowName`, `inputs` and `capacity`, and its task keeps firing it. Check
+the first fire after such a change with `archon trigger list` and
+`archon trigger inspect <receipt>`, since Archon keeps its own record of each
+binding. A new queue, such as refine, needs a binding file and a task of its
+own. `pbi-discovery-queue` takes the same shape with resource
+`pbi:github.com/<owner>/<repo>:discovery` and a longer interval, such as
+14400 seconds, since it only decides what the other three found.
+`pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
+86400 seconds, once a day.
+
+### The workflows
 
 Every loop body is its own workflow, because the Archon editor shows a loop or
 include node only as read-only YAML. Each loop holds a single include, and the
@@ -62,46 +224,56 @@ workflow it names opens in the editor as a full graph:
 
 | Workflow | One run of it is |
 | --- | --- |
-| `goal-sdlc` | preflight, the loop over roots, the report |
-| `goal-sdlc-root` | one root: queue, owner routing, every owner's stages, settle |
-| `goal-sdlc-task` | one next-ticket task on its ladder's tier |
-| `goal-sdlc-review-verify` | one investigate-and-verify round of review-pr |
-| `goal-sdlc-review-batch` | one investigator batch |
-| `goal-sdlc-review-judge` | one round of the four lens judges |
-| `goal-sdlc-review-merge` | one merge-and-build round |
+| `pbi-refine-queue`, `pbi-build-queue`, `pbi-merge-queue` | preflight, pick, the loop of steps on one root, close |
+| `pbi-step` | one step: route, owner, the owner's stages, settle |
+| `pbi-task` | one next-ticket task on its ladder's tier |
+| `pbi-review-verify` | one investigate-and-verify round of review-pr |
+| `pbi-review-batch` | one investigator batch |
+| `pbi-review-judge` | one round of the four lens judges |
+| `pbi-review-merge` | one merge-and-build round |
 
-Only `goal-sdlc` is meant to be run. quick-pbi also includes `goal-sdlc-root`,
-and its `issue` input pins the root to that one issue: the root then ignores
-select-next's ranking and stops once the issue is complete or held. Archon
-allows at most three levels of
-include, which is why review-pr's own steps sit in `goal-sdlc-root` rather
-than in a block of their own. A block's commands live in its own `commands/`
-folder, because Archon resolves a command from the folder of the workflow that
-uses it, and a folder may hold only one workflow file.
+Only the three queues, `pbi-discovery-queue` and `pbi-upkeep-queue` are meant
+to be run. Archon allows at most three levels of include, which is why each
+queue includes `pbi-step` itself rather than
+through a shared queue block, and why review-pr's own steps sit in
+`pbi-step`. A block's commands live in its own `commands/` folder, because
+Archon resolves a command from the folder of the workflow that uses it, and a
+folder may hold only one workflow file. The scripts the queues share live in
+`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs` and `ready.mjs` read
+GitHub, `discoveries.mjs` writes and reads the discoveries comment, and
+`pbi.mjs` is the command line the nodes call.
 
-The fixtures in `archon-goal-sdlc/fixtures/` dry-run the empty-queue,
-next-ticket and review-pr paths through every block:
+Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its
+own steps: a refinement and a refinement that closed its root; next-ticket,
+review-pr and an owner the build queue never runs; complete-pr; for the
+discovery queue, a pass that files, tracks and drops, and one whose session
+stopped; and for the upkeep queue, a pass that files one package and comments
+on another:
 
 ```bash
-archon workflow test goal-sdlc
+archon workflow test pbi-refine-queue
+archon workflow test pbi-build-queue
+archon workflow test pbi-merge-queue
+archon workflow test pbi-discovery-queue
+archon workflow test pbi-upkeep-queue
 ```
 
 ## quick-pbi
 
-Takes one request from idea to merged pull request in one cycle, with the
-person who started the run on hand to answer questions:
+Takes one request from idea to an implementation-ready PBI in Todo, with the
+person who started the run on hand to answer questions, and hands it to the
+pbi queues:
 
 ```bash
 archon workflow run quick-pbi --branch quick-pbi/run "<request>"
 ```
 
-It is the Archon form of dod-guard's quick-pbi skill, with two differences.
-An interview runs first. And the whole request is one PBI, never split: where
-the skill captures with add-backlog-idea and delivers each issue it files in
-turn, this run files exactly one issue with a script. Delivery runs
-goal-sdlc's owners, whose routing keeps the skill's rules: one review-pr
-review, then fixes, check repair and complete-pr's merge, with
-step-plan-missing sent back to refinement once.
+It is the Archon form of dod-guard's quick-pbi skill, with three differences.
+An interview runs first. The whole request is one PBI, never split: where the
+skill captures with add-backlog-idea and delivers each issue it files in
+turn, this run files exactly one issue with a script. And the run ends at
+Todo: the build and merge queues deliver the issue unattended, in Project
+order with the rest.
 
 An interview session follows the interview skill and writes the request as
 one PBI with a behavioral contract. Each requirement `R-n` is one observable
@@ -116,9 +288,7 @@ The `file` step creates the issue from that PBI word for word, with the
 contract under `## Context`, adds it to the linked Project and sets it to
 Backlog, reading the Status back. It records the issue before anything else,
 so a resumed run never files a second one. refine-backlog-item then turns the
-issue into an implementation-ready PBI in Todo, without splitting it. From
-there `goal-sdlc-root` runs unattended, pinned to that issue, through
-next-ticket, the draft pull request, review, fixes and complete-pr's merge.
+issue into an implementation-ready PBI in Todo, without splitting it.
 
 Questions come in rounds. A stage that needs answers returns them, and the run
 pauses on one attention item. Reply in the format the questions end with, such
@@ -126,17 +296,22 @@ as `1A, 2C`, and a fresh session picks up the answer. The interview gets at
 most two rounds and refinement one. A final pass asks nothing: it records what
 is still open as an assumption, or stops when the gap is material.
 
-The run stops early, and its report says where, when the interview or
-refinement is blocked, when the filing fails, or when delivery parks the
-issue. Refinement also stops when the whole scope is more than one pull
-request can deliver. A blocked refinement is parked on its issue with
-`park.mjs`, like goal-sdlc's holds. A refinement that later reaches Todo, in a
-rerun with `--input issue=<number>`, lifts that park again before delivery.
+The report reads where the queues put the issue, with the same classifier and
+merge-readiness check they use. The run succeeds (`queued`) when the build or
+merge queue holds the issue. It stops early, and the report says where, when
+the interview or refinement is blocked or the filing fails. Refinement also
+stops when the whole scope is more than one pull request can deliver. A
+blocked refinement is parked on its issue with `park.mjs`, like the queues'
+holds. A refinement that later reaches Todo, in a rerun with
+`--input issue=<number>`, lifts that park again so the build queue can take
+the issue. When refinement finds the issue already done, a duplicate or
+obsolete, it asks you in its round, and on your yes closes the issue as not
+planned. The run then ends `closed`, with what refinement found.
 
-To deliver an issue that is already on the linked Project, name it. The run
+To refine an issue that is already on the linked Project, name it. The run
 skips the interview and filing. An issue in Backlog, or with no Status, is
-refined first with you on hand; one in Todo or later goes straight to
-delivery:
+refined with you on hand; for one in Todo or later the report only reads back
+which queue holds it:
 
 ```bash
 archon workflow run quick-pbi --branch quick-pbi/run --input issue=<number>
@@ -144,14 +319,13 @@ archon workflow run quick-pbi --branch quick-pbi/run --input issue=<number>
 
 | Workflow | One run of it is |
 | --- | --- |
-| `quick-pbi` | preflight, the interview loop, filing, the refinement loop, the delivery loop, the report |
+| `quick-pbi` | preflight, the interview loop, filing, the refinement loop, the report |
 | `quick-pbi-interview` | one interview pass and, when it asks, its round of questions |
 | `quick-pbi-refine` | one refinement pass and, when it asks, its round of questions |
-| `goal-sdlc-root` | one delivery step on the pinned issue |
 
 The fixtures in `archon-quick-pbi/fixtures/` dry-run a settled cycle, a round
-of questions, a failed filing, a parked refinement, a given issue in Todo and
-a given issue in Backlog:
+of questions, a failed filing, a parked refinement, a given issue in Todo, a
+given issue in Backlog, and a refinement that closed its issue:
 
 ```bash
 archon workflow test quick-pbi

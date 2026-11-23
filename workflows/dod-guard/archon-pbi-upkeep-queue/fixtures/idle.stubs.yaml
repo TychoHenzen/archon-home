@@ -1,0 +1,4 @@
+# Every open alert is marked on an issue already, so the run writes nothing.
+preflight: { repository: o/r }
+collect: { state: idle, count: 0, reason: "all 3 open Dependabot alerts are tracked" }
+report: { state: idle, reason: "all 3 open Dependabot alerts are tracked", filed: [], commented: [], repaired: [] }

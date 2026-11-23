@@ -1,5 +1,5 @@
 # The PBI is filed, then refinement stops on a material gap, so the issue is
-# parked with that reason and delivery never starts.
+# parked with that reason and the run ends at refinement.
 preflight: { repository: o/r, issue: "" }
 talk__round: { answers: 0, final: false, transcript: "" }
 talk__interview: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
@@ -9,5 +9,4 @@ pass__round: { answers: 0, final: false, transcript: "" }
 pass__refine: { state: blocked, questions: "", blocked: no Effort label matches, unblocks_when: the labels are restored, summary: stopped before Todo }
 pass__settle: { state: blocked, questions: "", blocked: no Effort label matches, unblocks_when: the labels are restored, summary: stopped before Todo }
 park: { parked: true, problem: "" }
-target: { deliver: false, issue: 7, why: "refinement: no Effort label matches" }
-report: { delivered: false, ended: refinement, reason: no Effort label matches, issue: 7, url: u7, steps: [] }
+report: { queued: false, ended: refinement, reason: no Effort label matches, issue: 7, url: u7 }

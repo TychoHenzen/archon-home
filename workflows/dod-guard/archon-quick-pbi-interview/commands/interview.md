@@ -22,13 +22,13 @@ settles the questions it replies to.
   the skill's preference for one question at a time. The run allows two
   rounds in all, so ask every independent question you already have now.
 - The whole request is one PBI. Its scope is everything the request asks
-  for, and this run delivers all of it. Never ask the person to pick, rank,
+  for, and its delivery covers all of it. Never ask the person to pick, rank,
   split or defer parts of it, and never move a part to a non-goal or a later
   PBI unless the person said so. A request that seems large is still one PBI:
   the plan orders the work, and refinement sizes it.
 - Nobody watches the delivery. After this interview and refinement, the
-  implementation, review and merge run unattended and stop on any decision
-  they cannot make. Settle these now, as questions when the repository does
+  build and merge queues implement, review and merge it unattended and stop
+  on any decision they cannot make. Settle these now, as questions when the repository does
   not answer them:
   - How the run proves each requirement with nobody at a screen or browser:
     an automated check the run can execute, or a check the person runs after

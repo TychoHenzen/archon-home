@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { capped, misfit, ownersOf, pickRoot, queueOf, routeRoot, settle } from "./route.mjs";
+
+const group = (rootIssueNumber, kind, status = null, extra = {}) => ({
+  rootIssueNumber,
+  order: rootIssueNumber,
+  kind,
+  status,
+  reasons: [],
+  unfinishedBranch: false,
+  openPullRequest: false,
+  ...extra,
+});
+const queue = (groups, missingEvidence = []) => ({ groups, missingEvidence });
+const verdicts = (entries = []) => new Map(entries);
+const ready = (issue) => [issue, { ready: true, pullRequest: 70, reason: "#70 is reviewed" }];
+const notReady = (issue) => [issue, { ready: false, pullRequest: 70, reason: "#70 has no review-pr review" }];
+
+test("queueOf puts each root in exactly one queue by its GitHub state", () => {
+  assert.equal(queueOf(group(1, "complete", "Done")), "done");
+  assert.equal(queueOf(group(1, "hold")), "held");
+  assert.equal(queueOf(group(1, "needs-refinement")), "refine");
+  assert.equal(queueOf(group(1, "eligible", "Backlog")), "refine");
+  assert.equal(queueOf(group(1, "eligible", "Todo")), "build");
+  assert.equal(queueOf(group(1, "in-progress", "In Progress"), false), "build");
+  assert.equal(queueOf(group(1, "in-progress", "In Progress"), true), "merge");
+  assert.equal(queueOf(group(1, "eligible", "Ready")), "none");
+});
+
+test("ownersOf refuses a queue that does not exist", () => {
+  assert.throws(() => ownersOf("ship"), /unknown queue ship/u);
+  assert.ok(!ownersOf("build").includes("complete-pr"));
+  assert.ok(!ownersOf("merge").includes("fix-pr-review"));
+});
+
+// The shape CardCleaner's queue has: one Todo root that fails refinement and Backlog behind it.
+const backlog = queue([
+  group(452, "needs-refinement", null, { order: 0, reasons: ["issue #452 has no refined body"] }),
+  group(476, "eligible", "Backlog", { order: 1 }),
+  group(477, "eligible", "Backlog", { order: 2 }),
+]);
+
+test("the refine queue mends a Todo body before new Backlog, and the other queues go idle", () => {
+  assert.deepEqual(pickRoot("refine", backlog, verdicts()), { issue: 452, reason: "issue #452 has no refined body" });
+  const later = queue(backlog.groups.slice(1));
+  assert.equal(pickRoot("refine", later, verdicts()).issue, 476);
+  assert.deepEqual(pickRoot("build", backlog, verdicts()), { issue: null, reason: "no root waits for the build queue" });
+  assert.equal(pickRoot("merge", backlog, verdicts()).issue, null);
+});
+
+test("the build queue resumes In Progress work first and leaves merge-ready roots alone", () => {
+  const groups = queue([
+    group(1, "eligible", "Todo"),
+    group(2, "in-progress", "In Progress"),
+    group(3, "in-progress", "In Progress", { openPullRequest: true }),
+    group(4, "in-progress", "In Progress", { openPullRequest: true }),
+  ]);
+  const split = verdicts([notReady(2), ready(3), notReady(4)]);
+  assert.equal(pickRoot("build", groups, split).issue, 4);
+  assert.equal(pickRoot("merge", groups, split).issue, 3);
+  assert.equal(pickRoot("build", queue([group(1, "eligible", "Todo")]), verdicts()).issue, 1);
+});
+
+test("the build queue starts no Todo root while another root has an unfinished branch", () => {
+  const unfinished = group(9, "hold", null, { unfinishedBranch: true, reasons: ["codex/9-x has no pull request"] });
+  const held = queue([group(1, "eligible", "Todo"), unfinished]);
+  assert.deepEqual(pickRoot("build", held, verdicts()), {
+    issue: null,
+    reason: "Todo roots wait while #9 has an unfinished branch: codex/9-x has no pull request",
+  });
+  const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
+  assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);
+  assert.equal(pickRoot("refine", queue([group(3, "eligible", "Backlog"), unfinished]), verdicts()).issue, 3);
+});
+
+test("a queue leaves a root whose branch another worktree holds, and says so when that leaves it idle", () => {
+  const groups = queue([
+    group(3, "in-progress", "In Progress", { order: 0, openPullRequest: true }),
+    group(4, "in-progress", "In Progress", { order: 1, openPullRequest: true }),
+  ]);
+  const split = verdicts([ready(3), ready(4)]);
+  const held = new Map([["codex/3-x", "C:/wt/build-run"]]);
+  assert.equal(pickRoot("merge", groups, split, held).issue, 4);
+  const both = new Map([...held, ["codex/4-y", "C:/wt/other"]]);
+  assert.deepEqual(pickRoot("merge", groups, split, both), {
+    issue: null,
+    reason: "#3's branch codex/3-x is checked out in C:/wt/build-run until the run there closes or that worktree is removed",
+  });
+  assert.equal(pickRoot("merge", groups, split, new Map([["codex/30-z", "C:/wt/x"]])).issue, 3);
+});
+
+test("a queue the classifier could not sort says why instead of going quietly idle", () => {
+  const unread = queue([], ["target repository identity missing"]);
+  assert.match(pickRoot("refine", unread, verdicts()).reason, /^held: .*target repository identity missing/u);
+});
+
+test("routeRoot stops once the root has left this queue", () => {
+  const groups = queue([group(5, "in-progress", "In Progress")]);
+  assert.deepEqual(routeRoot("build", groups, verdicts([ready(5)]), [], 5), {
+    action: "stop",
+    issue: 5,
+    reason: "#5 moved to the merge queue",
+  });
+  const parked = queue([group(5, "hold", null, { reasons: ["issue #5 is parked: a; unblocks when: b"] })]);
+  assert.equal(routeRoot("merge", parked, verdicts(), [], 5).reason, "#5 is held: issue #5 is parked: a; unblocks when: b");
+  assert.equal(routeRoot("merge", queue([group(5, "complete", "Done")]), verdicts(), [], 5).reason, "#5 is complete");
+  assert.equal(
+    routeRoot("build", queue([], ["issue missing"]), verdicts(), [], 5).reason,
+    "#5 is not a root in the queue: issue missing",
+  );
+});
+
+test("routeRoot sends an In Progress root to assess with the readiness facts", () => {
+  const groups = queue([group(5, "in-progress", "In Progress")]);
+  assert.deepEqual(routeRoot("merge", groups, verdicts([ready(5)]), [], 5), {
+    action: "assess",
+    issue: 5,
+    reason: "#70 is reviewed",
+  });
+  assert.equal(routeRoot("build", groups, verdicts([notReady(5)]), [], 5).action, "assess");
+});
+
+test("routeRoot refines a root once, then parks it if it still waits for refinement", () => {
+  const groups = queue([group(4, "eligible", "Backlog")]);
+  assert.deepEqual(routeRoot("refine", groups, verdicts(), [], 4), { action: "refine", issue: 4, reason: "Backlog" });
+  const again = routeRoot("refine", groups, verdicts(), [{ issue: 4, owner: "refine", outcome: "advanced" }], 4);
+  assert.equal(again.action, "park");
+  assert.match(again.blocked, /still waits for refinement: Backlog/u);
+});
+
+test("routeRoot refines a Todo root once after step-plan-missing and parks on the second", () => {
+  const todo = queue([group(3, "eligible", "Todo")]);
+  const missing = { issue: 3, owner: "next-ticket", outcome: "step-plan-missing" };
+  const refined = { issue: 3, owner: "refine", outcome: "advanced" };
+  assert.equal(routeRoot("build", todo, verdicts(), [], 3).action, "next-ticket");
+  assert.equal(routeRoot("build", todo, verdicts(), [missing], 3).action, "refine");
+  assert.equal(routeRoot("build", todo, verdicts(), [missing, refined], 3).action, "next-ticket");
+  assert.equal(routeRoot("build", todo, verdicts(), [missing, refined, missing], 3).action, "park");
+});
+
+test("misfit names the queue, the owner assess chose and why", () => {
+  const { blocked, unblocks_when: unblocksWhen } = misfit("build", 5, "complete-pr", "reviewed");
+  assert.match(blocked, /build queue holds #5 .* assess chose complete-pr, which the build queue never runs: reviewed/u);
+  assert.match(unblocksWhen, /delete this comment/u);
+});
+
+test("capped parks a root the run still holds after its last step", () => {
+  assert.deepEqual(capped("build", { action: "stop", issue: 5, reason: "#5 moved to the merge queue" }, 20), {
+    park: false,
+  });
+  const decision = capped("build", { action: "assess", issue: 5 }, 20);
+  assert.equal(decision.park, true);
+  assert.match(decision.blocked, /run ended after 20 steps on #5, and it still waits for assess/u);
+});
+
+test("settle parks a blocked step with its reasons on one line each", () => {
+  const step = { issue: 3, owner: "fix-pr-review", outcome: "blocked", blocked: "a\nb", unblocks_when: "" };
+  const decision = settle(step, []);
+  assert.equal(decision.park, true);
+  assert.equal(decision.blocked, "a b");
+  assert.match(decision.unblocks_when, /delete this comment/u);
+});
+
+test("settle parks the same stage advancing the same root twice in a row", () => {
+  const step = { issue: 3, owner: "fix-pr-review", outcome: "advanced" };
+  assert.equal(settle(step, [{ ...step }]).park, true);
+  assert.equal(settle(step, [{ ...step, owner: "review-pr" }]).park, false);
+  assert.equal(settle(step, [{ ...step, issue: 4 }]).park, false);
+});
+
+test("settle leaves a root refinement closed unparked, so the next route finds it complete", () => {
+  const step = { issue: 5, owner: "refine", outcome: "closed", blocked: "", unblocks_when: "" };
+  assert.deepEqual(settle(step, []), { park: false });
+  assert.deepEqual(settle(step, [{ ...step }]), { park: false });
+});
+
+test("settle parks a root whose stage left work behind, naming the kept commit", () => {
+  const step = { issue: 3, owner: "next-ticket", outcome: "advanced" };
+  const decision = settle(step, [], { sha: "abc123", branch: "codex/3-x" });
+  assert.equal(decision.park, true);
+  assert.match(decision.blocked, /kept as abc123 on codex\/3-x/u);
+});
+

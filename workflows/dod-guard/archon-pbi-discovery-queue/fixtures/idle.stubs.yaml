@@ -1,0 +1,4 @@
+# No record waits: no session runs and nothing is applied.
+preflight: { repository: o/r }
+collect: { state: idle, count: 0, reason: no discovery waits for a decision }
+report: { state: idle, reason: no discovery waits for a decision, filed: [], tracked: [], dropped: [], summary: "" }

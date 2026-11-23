@@ -1,0 +1,6 @@
+# Two packages have untracked alerts: lodash gets a new issue in Backlog,
+# and minimist's issue, still in Backlog, gets a comment for its new alert.
+preflight: { repository: o/r }
+collect: { state: ready, count: 2, reason: "file lodash (alert #5, #6); comment on #12 for minimist (alert #9)" }
+file: { filed: [{ key: npm/lodash/package-lock.json, issue: 40, alerts: [5, 6] }], commented: [{ key: npm/minimist/package-lock.json, issue: 12, alerts: [9] }], repaired: [] }
+report: { state: ready, reason: "file lodash (alert #5, #6); comment on #12 for minimist (alert #9)", filed: [{ key: npm/lodash/package-lock.json, issue: 40, alerts: [5, 6] }], commented: [{ key: npm/minimist/package-lock.json, issue: 12, alerts: [9] }], repaired: [] }

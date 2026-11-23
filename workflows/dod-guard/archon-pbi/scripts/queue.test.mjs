@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
+import { pickRoot, routeRoot } from "./route.mjs";
+
+const REPO = "o/r";
+const item = (number, status) => ({
+  id: `I${number}`,
+  contentType: "Issue",
+  repository: REPO,
+  content: { number, repository: REPO },
+  fields: [
+    { name: "Status", value: status },
+    { name: "Parent issue", value: null },
+    { name: "Linked pull requests", value: [] },
+  ],
+});
+const issue = (number) => ({
+  number,
+  repository: REPO,
+  state: "open",
+  state_reason: null,
+  title: `issue ${number}`,
+  body: "",
+  parent: null,
+  children: [],
+  blockedBy: [],
+  comments: [],
+});
+// A Backlog root, a Todo root with no refined body, and an In Progress root
+// with an open pull request: one root for each queue.
+const snapshot = {
+  repository: REPO,
+  defaultBranch: "main",
+  today: "2026-11-23",
+  items: [item(1, "Backlog"), item(2, "Todo"), item(3, "In Progress")],
+  issues: [issue(1), issue(2), issue(3)],
+  pullRequests: [],
+  branches: [{ name: "codex/3-x", openPullRequest: true }],
+};
+
+test("classify keeps what the queues route on from dod-guard's classifier", () => {
+  const { groups, missingEvidence, branches } = classify(snapshot);
+  assert.deepEqual(missingEvidence, []);
+  assert.deepEqual(branches, snapshot.branches);
+  assert.deepEqual(
+    groups.map(({ rootIssueNumber, kind, status }) => [rootIssueNumber, kind, status]),
+    [
+      [1, "eligible", "Backlog"],
+      [2, "needs-refinement", null],
+      [3, "in-progress", "In Progress"],
+    ],
+  );
+});
+
+test("each queue takes its own root from one classified snapshot", () => {
+  const classified = classify(snapshot);
+  const read = (verdict) => () => [verdict];
+  const pull = (marker) => ({
+    number: 70,
+    isCrossRepository: false,
+    reviews: { pageInfo: { hasNextPage: false }, nodes: marker ? [{ databaseId: 1, body: marker }] : [] },
+    reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+  });
+  const unreviewed = readinessOf(classified, read(pull("")));
+  assert.equal(pickRoot("refine", classified, unreviewed).issue, 2);
+  assert.equal(pickRoot("build", classified, unreviewed).issue, 3);
+  assert.equal(pickRoot("merge", classified, unreviewed).issue, null);
+  const reviewed = readinessOf(classified, read(pull("<!-- dod-guard:review-pr head=abc1234 recommendation=APPROVE -->")));
+  assert.equal(pickRoot("build", classified, reviewed).issue, null);
+  assert.equal(pickRoot("merge", classified, reviewed).issue, 3);
+});
+
+// refine-backlog-item closes a stale, duplicate or obsolete Backlog root as
+// not planned and sets it Done. The classifier must read that as complete, or
+// the refine queue would stop on a held root nobody looks at.
+test("a root refinement closed as not planned is complete once Done, and held until then", () => {
+  const closedAs = (status) => {
+    const closed = { ...issue(4), state: "closed", state_reason: "not_planned" };
+    return classify({ ...snapshot, items: [...snapshot.items, item(4, status)], issues: [...snapshot.issues, closed] });
+  };
+  const done = closedAs("Done");
+  assert.deepEqual(routeRoot("refine", done, new Map(), [], 4), { action: "stop", issue: 4, reason: "#4 is complete" });
+  const routed = routeRoot("refine", closedAs("Backlog"), new Map(), [], 4);
+  assert.equal(routed.action, "stop");
+  assert.match(routed.reason, /^#4 is held: .*closed as not planned but its Project status is Backlog, not Done/u);
+});
+
+test("readinessOf reads only In Progress roots, and only the one asked for", () => {
+  const classified = classify(snapshot);
+  const asked = [];
+  const read = (branch) => {
+    asked.push(branch);
+    return [];
+  };
+  assert.deepEqual([...readinessOf(classified, read).keys()], [3]);
+  assert.deepEqual([...readinessOf(classified, read, 1).keys()], []);
+  assert.deepEqual(asked, ["codex/3-x"]);
+});
+
+test("worktreeBranches maps each other worktree's branch to its path", () => {
+  const porcelain = [
+    "worktree C:/repo\nHEAD 1111\nbranch refs/heads/main",
+    "worktree C:/wt/run-1\nHEAD 2222\nbranch refs/heads/codex/5-x",
+    "worktree C:/wt/run-2\nHEAD 3333\ndetached",
+  ].join("\n\n");
+  assert.deepEqual([...worktreeBranches(`${porcelain}\n`, "C:/repo")], [["codex/5-x", "C:/wt/run-1"]]);
+  assert.deepEqual([...worktreeBranches(porcelain, "C:/wt/run-1")], [["main", "C:/repo"]]);
+});
+
+test("heldElsewhere reads a real repository's other worktrees and leaves this one out", (t) => {
+  const repo = initRepo(t, "pbi-held-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const tree = join(scratch(t, "pbi-held-tree-"), "wt");
+  git(repo, ["worktree", "add", "-q", "-b", "codex/5-x", tree]);
+  const fromRepo = heldElsewhere(repo);
+  assert.deepEqual([...fromRepo.keys()], ["codex/5-x"]);
+  assert.equal(resolve(fromRepo.get("codex/5-x")), resolve(git(tree, ["rev-parse", "--show-toplevel"])));
+  assert.ok(!heldElsewhere(tree).has("codex/5-x"));
+});
+
+test("busyWith counts only other live runs of the same queue", () => {
+  const runs = [
+    { id: "me", workflow_name: "pbi-build-queue", status: "running" },
+    { id: "a", workflow_name: "pbi-build-queue", status: "paused" },
+    { id: "b", workflow_name: "pbi-build-queue", status: "completed" },
+    { id: "c", workflow_name: "pbi-merge-queue", status: "running" },
+  ];
+  assert.deepEqual(
+    busyWith(runs, "pbi-build-queue", "me").map(({ id }) => id),
+    ["a"],
+  );
+});

@@ -37,5 +37,15 @@ $INPUTS.transcript
 - A final pass that still lacks a material answer leaves the issue in
   Backlog with the gap documented, as the skill says, and declares
   `blocked`.
+- When the research meets the skill's "Close instead of refining", the
+  person who asked for this work is on hand, so ask before you close: one
+  question in the round that names the case and the evidence and offers to
+  close the issue. Close it only on the person's yes in the transcript, as
+  that section says, and declare `closed`: `summary` names the case, the
+  evidence, and for a duplicate the issue it duplicates. When they say what
+  is still missing instead, refine the issue with that answer. A final pass
+  that meets a close the person was never asked about declares `blocked`
+  with the finding and leaves the issue in Backlog. A close whose readback
+  disagrees is `blocked`, with what the readback showed.
 
 Declare `done` only after the final Project status reads back `Todo`.

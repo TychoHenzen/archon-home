@@ -1,5 +1,0 @@
-# Empty queue: the first root says stop and the loop ends.
-preflight: { repository: o/r }
-root__queue: { action: stop, issue: null, reason: empty }
-root__pick: { owner: stop, issue: null, pull_request: 0, branch: "", finding_ids: "", reason: empty, blocked: "", unblocks_when: "" }
-report: ok

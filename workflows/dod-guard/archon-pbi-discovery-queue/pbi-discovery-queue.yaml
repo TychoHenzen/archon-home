@@ -1,0 +1,122 @@
+name: pbi-discovery-queue
+description: |
+  Decide what the pbi queues found outside their PBIs. A stage of
+  pbi-refine-queue, pbi-build-queue or pbi-merge-queue records each defect
+  it meets outside its own PBI, and the queue's close posts them as one
+  "## Discoveries" comment on the root it held, labelled pbi-discoveries.
+  This queue reads every undecided record from those comments, checks each
+  one against the default branch, and decides it: file a new issue in
+  Backlog, track it on an open issue that already covers it, or drop it
+  with a reason. Each decision is written back into the comment it came
+  from, and an issue with no undecided record left loses the label.
+
+  Nobody answers during the run. A record the session cannot settle is
+  filed with its open questions, so pbi-refine-queue asks the owner. One
+  fresh session decides; a script checks every decision before the first
+  GitHub write and makes every write itself.
+
+  Use when: a repository uses the pbi queues, usually from a timer binding
+  after them. NOT for: capturing a new idea by hand (/add-backlog-idea or
+  quick-pbi), or refining what it files (pbi-refine-queue does that).
+
+  Run with: archon workflow run pbi-discovery-queue --branch pbi-discovery/run
+  Add --input pick_only=true to see which records the run would decide,
+  with nothing written on GitHub.
+
+inputs:
+  pick_only:
+    default: "false"
+    description: >-
+      true reports which records the run would decide and stops: no session
+      runs and nothing is written on GitHub.
+  limit:
+    default: "20"
+    description: The most records one run decides. The rest wait for the next run.
+
+returns: report
+
+model: small
+
+nodes:
+  # A token that can read the repository, a worktree of the run's own and a
+  # clean checkout, as every pbi queue checks, and the linked Project a
+  # filed discovery goes to. No push: this queue writes only issues.
+  - id: preflight
+    bash: |
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" preflight --dir="$ARTIFACTS_DIR/discovery"
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+      required: [repository]
+
+  # The records this run decides, or why there are none: another live run of
+  # this queue, or none waiting. Ready detaches the worktree at the default
+  # branch, so the session reads the code the records are checked against.
+  - id: collect
+    depends_on: [preflight]
+    bash: |
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" collect \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/discovery" \
+        --workflow=pbi-discovery-queue --pick-only="${INPUTS_PICK_ONLY:-false}" \
+        --limit="${INPUTS_LIMIT:-20}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, ready, preview] }
+        count: { type: integer }
+        reason: { type: string }
+      required: [state, count, reason]
+
+  # One fresh session reads the queue and the policy and writes
+  # decisions.json. It writes nothing on GitHub.
+  - id: decide
+    depends_on: [collect]
+    when: "$collect.output.state == 'ready'"
+    command: decide
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  # Checks every decision, then files, tracks and writes back. A check that
+  # fails writes nothing, and every record waits for the next run.
+  - id: apply
+    depends_on: [preflight, decide]
+    when: "$decide.output.outcome == 'written'"
+    bash: |
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" apply \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/discovery"
+    output_format:
+      type: object
+      properties:
+        filed: { type: array }
+        tracked: { type: array }
+        dropped: { type: array }
+        summary: { type: string }
+      required: [filed, tracked, dropped, summary]
+
+  # Reads the files collect and apply wrote, not their outputs: Archon
+  # refuses a reference to a failed node's output.
+  - id: report
+    depends_on: [preflight, collect, decide, apply]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" report --dir="$ARTIFACTS_DIR/discovery"
+    output_format:
+      type: object
+      properties:
+        state: { type: string }
+        reason: { type: string }
+        filed: { type: array }
+        tracked: { type: array }
+        dropped: { type: array }
+        summary: { type: string }
+      required: [state, reason, filed, tracked, dropped, summary]

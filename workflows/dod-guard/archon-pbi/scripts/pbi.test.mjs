@@ -1,0 +1,271 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { changedPaths, guardProblem, inPlaceProblem, pushProblem, repositoryProblem } from "./pbi.mjs";
+import { stepOf } from "./step.mjs";
+import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+
+const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
+
+test("guardProblem accepts only an enabled quality-guard plugin", () => {
+  assert.equal(guardProblem([{ id: "quality-guard@dod-guard", enabled: true }]), "");
+  assert.match(guardProblem([{ id: "other@x", enabled: true }]), /no quality-guard@ entry/u);
+  assert.equal(
+    guardProblem([{ id: "quality-guard@dod-guard", enabled: false }]),
+    "quality-guard is disabled; run: claude plugin enable quality-guard@dod-guard",
+  );
+});
+
+const pick = (owner) => ({ owner, issue: 3, blocked: "", unblocks_when: "" });
+const advanced = { outcome: "advanced", blocked: "", unblocks_when: "", summary: "done" };
+
+test("stepOf takes next-ticket's result from the stage that ended it", () => {
+  const ready = { outcome: "ready" };
+  const blockedTasks = stepOf({
+    pick: pick("next-ticket"),
+    start: ready,
+    tasks: { state: "blocked", blocked: "task-2 failed" },
+  });
+  assert.deepEqual([blockedTasks.outcome, blockedTasks.blocked], ["blocked", "task-2 failed"]);
+  const missing = stepOf({ pick: pick("next-ticket"), start: { outcome: "step-plan-missing", summary: "task-1" } });
+  assert.equal(missing.outcome, "step-plan-missing");
+  const finished = stepOf({ pick: pick("next-ticket"), start: ready, tasks: { state: "done" }, finish: advanced });
+  assert.equal(finished.outcome, "advanced");
+});
+
+test("stepOf blocks a stage that ended without a result", () => {
+  const step = stepOf({ pick: pick("review-pr"), review: null });
+  assert.equal(step.outcome, "blocked");
+  assert.match(step.blocked, /review-pr ended without a result/u);
+});
+
+test("planOf reads the tier line and refuses a comment for another task", () => {
+  assert.equal(planOf("task-1", "## Step plan: task-1\nTier: standard\n").tier, "standard");
+  assert.equal(planOf("task-1", "## Step plan: task-1\nTier: cheap\n").tier, "cheap");
+  assert.throws(() => planOf("task-1", "## Step plan: task-2\n"), /not headed/u);
+});
+
+function failTimes(state, count) {
+  let current = state;
+  for (let index = 0; index < count; index += 1) {
+    const { task, model } = nextTask(current);
+    current = recordAttempt(current, { task, model, outcome: "failed", summary: `try ${index + 1}` });
+  }
+  return current;
+}
+
+test("nextTask climbs one rung after each send-back and blocks after the strong tier", () => {
+  const cheap = newState({ issue: 3, branch: "codex/3-x", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
+  const models = [0, 1, 2, 3, 4].map((count) => nextTask(failTimes(cheap, count)).model);
+  assert.deepEqual(models, ["small", "small", "medium", "medium", "large"]);
+  const exhausted = nextTask(failTimes(cheap, 5));
+  assert.equal(exhausted.state, "blocked");
+  assert.match(exhausted.blocked, /attempt 5 on large: try 5/u);
+  const standard = newState({
+    issue: 3,
+    branch: "b",
+    tasks: [planOf("task-1", "## Step plan: task-1\nTier: standard\n")],
+  });
+  assert.equal(nextTask(failTimes(standard, 3)).state, "blocked");
+});
+
+test("a done attempt with a workflow problem counts as failed", () => {
+  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
+  const after = recordAttempt(state, {
+    task: "task-1",
+    model: "small",
+    outcome: "done",
+    summary: "ok",
+    problem: "stray",
+  });
+  assert.equal(nextTask(after).model, "small");
+  const done = recordAttempt(state, { task: "task-1", model: "small", outcome: "done", summary: "ok", problem: "" });
+  assert.equal(nextTask(done).state, "done");
+});
+
+test("commitPlan refuses a wrong branch and paths the plan does not own", () => {
+  const base = { branch: "codex/3-x", expected: "codex/3-x", planFiles: ["src/a.mjs"] };
+  assert.deepEqual(commitPlan({ ...base, changed: ["src/a.mjs"] }), { paths: ["src/a.mjs"] });
+  assert.match(commitPlan({ ...base, changed: ["src/a.mjs", "notes.md"] }).problem, /notes\.md/u);
+  assert.match(commitPlan({ ...base, branch: "master", changed: [] }).problem, /not codex\/3-x/u);
+});
+
+function pbi(args, cwd) {
+  return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8" });
+}
+
+function taskRepo(t) {
+  const repo = initRepo(t, "pbi-");
+  writeFileSync(join(repo, "a.txt"), "one\n");
+  commitAll(repo);
+  git(repo, ["switch", "-q", "-c", "codex/3-x"]);
+  const dir = scratch(t, "pbi-tasks-");
+  writeFileSync(join(dir, "task-1.md"), "## Step plan: task-1\nFile: a.txt\n");
+  const state = newState({ issue: 3, branch: "codex/3-x", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
+  writeFileSync(join(dir, "state.json"), JSON.stringify(state));
+  return { repo, dir };
+}
+
+const done = JSON.stringify({ outcome: "done", summary: "change a" });
+
+test("record commits the files the plan names and marks the task done", (t) => {
+  const { repo, dir } = taskRepo(t);
+  writeFileSync(join(repo, "a.txt"), "two\n");
+  const result = pbi([
+    "record",
+    `--dir=${dir}`,
+    `--repo=${repo}`,
+    "--task=task-1",
+    "--model=small",
+    `--result=${done}`,
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(repo, ["status", "--porcelain"]), "");
+  assert.equal(git(repo, ["log", "-1", "--format=%s"]), "task-1 for #3: change a");
+  assert.equal(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).tasks[0].done, true);
+});
+
+test("record fails an attempt that touched a path the plan does not name and commits nothing", (t) => {
+  const { repo, dir } = taskRepo(t);
+  writeFileSync(join(repo, "a.txt"), "two\n");
+  writeFileSync(join(repo, "stray.txt"), "x\n");
+  const result = pbi([
+    "record",
+    `--dir=${dir}`,
+    `--repo=${repo}`,
+    "--task=task-1",
+    "--model=small",
+    `--result=${done}`,
+  ]);
+  assert.equal(JSON.parse(result.stdout).outcome, "failed");
+  assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
+  const next = JSON.parse(pbi(["next", `--dir=${dir}`]).stdout);
+  assert.match(next.failures, /stray\.txt/u);
+});
+
+test("inPlaceProblem refuses the main checkout and accepts a linked worktree", (t) => {
+  const repo = initRepo(t, "pbi-place-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const dirsOf = (cwd) => ({
+    repo: cwd,
+    gitDir: git(cwd, ["rev-parse", "--absolute-git-dir"]),
+    commonDir: git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+  });
+  assert.match(inPlaceProblem(dirsOf(repo)), /start it with --branch <name>/u);
+  const tree = join(scratch(t, "pbi-tree-"), "wt");
+  git(repo, ["worktree", "add", "-q", "-b", "run", tree]);
+  assert.equal(inPlaceProblem(dirsOf(tree)), "");
+});
+
+test("repositoryProblem tells a folder with no remote apart from a token that cannot see the repository", () => {
+  assert.match(
+    repositoryProblem({ repo: "C:/r", remotes: [], said: "no git remotes found" }),
+    /C:\/r has no git remote, so it is not a checkout of a GitHub repository/u,
+  );
+  const unseen = repositoryProblem({ repo: "C:/r", remotes: ["origin"], said: "Could not resolve to a Repository" });
+  assert.match(unseen, /gh cannot read the repository behind C:\/r's remote \(gh repo view: Could not resolve/u);
+  assert.match(unseen, /GH_TOKEN when it is set, needs access/u);
+});
+
+test("pushProblem passes a remote that accepts the push and names one that refuses it", (t) => {
+  const repo = initRepo(t, "pbi-push-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const bare = join(scratch(t, "pbi-bare-"), "remote.git");
+  git(repo, ["init", "-q", "--bare", bare]);
+  git(repo, ["remote", "add", "origin", bare]);
+  assert.equal(pushProblem(repo), "");
+  git(repo, ["remote", "set-url", "origin", join(bare, "missing.git")]);
+  assert.match(pushProblem(repo), /cannot push to origin \(git push --dry-run: /u);
+});
+
+test("changedPaths reports both sides of a staged rename and each untracked file", (t) => {
+  const repo = initRepo(t, "pbi-paths-");
+  writeFileSync(join(repo, "old.txt"), "same\n");
+  commitAll(repo);
+  git(repo, ["mv", "old.txt", "new.txt"]);
+  writeFileSync(join(repo, "loose.txt"), "x\n");
+  assert.deepEqual(changedPaths(repo).sort(), ["loose.txt", "new.txt", "old.txt"]);
+});
+
+const assessed = (owner) =>
+  JSON.stringify({ owner, pull_request: 7, branch: "codex/5-x", finding_ids: "", reason: "reviewed and clean" });
+
+test("fit passes on an owner the queue runs and blocks one it never runs", (t) => {
+  const cwd = scratch(t, "pbi-fit-");
+  const inMerge = pbi(["fit", "--queue=merge", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd);
+  assert.equal(inMerge.status, 0, inMerge.stderr);
+  assert.equal(JSON.parse(inMerge.stdout).owner, "complete-pr");
+  const inBuild = JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd).stdout);
+  assert.equal(inBuild.owner, "blocked");
+  assert.equal(inBuild.pull_request, 7);
+  assert.match(inBuild.blocked, /assess chose complete-pr, which the build queue never runs: reviewed and clean/u);
+});
+
+const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", ...fields });
+
+test("close lets the delivery branch go and leaves a run that stopped on its own alone, without reading GitHub", (t) => {
+  const repo = initRepo(t, "pbi-close-repo-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  git(repo, ["switch", "-q", "-c", "codex/5-x"]);
+  const dir = scratch(t, "pbi-close-");
+  writeFileSync(join(dir, "pick.json"), picked({ state: "picked", issue: 5, reason: "Todo" }));
+  writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is complete" }));
+  const result = pbi(["close", `--dir=${dir}`], repo);
+  assert.equal(result.status, 0, result.stderr);
+  const closed = { discoveries: 0, parked: false, issue: 5, reason: "#5 is complete", released: "codex/5-x", steps: [] };
+  assert.deepEqual(JSON.parse(result.stdout), closed);
+  assert.equal(git(repo, ["branch", "--show-current"]), "");
+  assert.equal(JSON.parse(pbi(["close", `--dir=${dir}`], repo).stdout).released, "");
+});
+
+test("close still reports the run when its branch will not let go, and fails so a person sees it", (t) => {
+  const dir = scratch(t, "pbi-close-stuck-");
+  writeFileSync(join(dir, "pick.json"), picked({ state: "picked", issue: 5, reason: "Todo" }));
+  writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is complete" }));
+  const result = pbi(["close", `--dir=${dir}`], dir);
+  assert.equal(result.status, 1);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual({ ...report, problem: undefined }, {
+    discoveries: 0,
+    parked: false,
+    issue: 5,
+    reason: "#5 is complete",
+    problem: undefined,
+    released: "",
+    steps: [],
+  });
+  assert.match(report.problem, /^the delivery branch stayed checked out here: /u);
+});
+
+test("close reports a run that took no root, from pick.json or its absence", (t) => {
+  const dir = scratch(t, "pbi-close-idle-");
+  const none = JSON.parse(pbi(["close", `--dir=${dir}`], dir).stdout);
+  const unchosen = { discoveries: 0, parked: false, issue: null, reason: "the run chose no root; its log says why", released: "", steps: [] };
+  assert.deepEqual(none, unchosen);
+  writeFileSync(join(dir, "pick.json"), picked({ state: "idle", issue: null, reason: "no root waits for the build queue" }));
+  const idle = JSON.parse(pbi(["close", `--dir=${dir}`], dir).stdout);
+  assert.equal(idle.reason, "idle: no root waits for the build queue");
+  writeFileSync(join(dir, "pick.json"), picked({ state: "preview", issue: 7, reason: "Todo" }));
+  const preview = JSON.parse(pbi(["close", `--dir=${dir}`], dir).stdout);
+  assert.deepEqual([preview.parked, preview.issue, preview.reason], [false, 7, "preview: Todo"]);
+});
+
+test("pick refuses to run outside an Archon run, and names an unknown queue", (t) => {
+  const cwd = scratch(t, "pbi-pick-");
+  const env = { ...process.env };
+  delete env.WORKFLOW_ID;
+  const args = [PBI, "pick", "--queue=build", "--workflow=pbi-build-queue", "--repository=o/r", `--dir=${cwd}`];
+  const outside = spawnSync(process.execPath, args, { cwd, encoding: "utf8", env });
+  assert.equal(outside.status, 2);
+  assert.match(outside.stderr, /WORKFLOW_ID is not set/u);
+  const unknown = spawnSync(process.execPath, [PBI, "pick", "--queue=ship"], { cwd, encoding: "utf8", env });
+  assert.match(unknown.stderr, /unknown queue ship/u);
+});

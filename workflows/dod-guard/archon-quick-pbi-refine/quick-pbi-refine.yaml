@@ -7,7 +7,9 @@ description: |
   PBI and moves it to Todo. Where a material user decision is still missing,
   the pass asks the person once, as a wait at the end of the pass, and the
   answer starts the next pass. That is refine-backlog-item's single batched
-  clarification round: the next pass is final and may not ask again.
+  clarification round: the next pass is final and may not ask again. When the
+  research shows the issue is already done, a duplicate or obsolete, the pass
+  asks the person before it closes the issue.
 
 inputs:
   issue:
@@ -45,7 +47,9 @@ nodes:
       type: object
       additionalProperties: false
       properties:
-        state: { type: string, enum: [questions, done, blocked] }
+        # closed: the person agreed the issue is already done, a duplicate or
+        # obsolete, and refine-backlog-item closed it as not planned.
+        state: { type: string, enum: [questions, done, closed, blocked] }
         questions: { type: string }
         blocked: { type: string }
         unblocks_when: { type: string }

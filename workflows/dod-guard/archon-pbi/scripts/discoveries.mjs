@@ -1,0 +1,226 @@
+// The discoveries record: one issue comment per pbi queue run on the root it
+// held, listing what its stages found outside that PBI. close writes it from
+// the record files the stages left, and pbi-discovery-queue reads it, decides
+// each record, and writes each decision back into the same comment. The
+// comment is the only store, so the pbi line keeps no state off GitHub.
+//
+// Every GitHub call goes through `run(command, args)`, which returns
+// { status, stdout, stderr }, so the tests drive it offline.
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ghJson, replyLine } from "../../archon-shared/scripts/backlog.mjs";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+
+const { isRecordComment, recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
+
+export const LABEL = "pbi-discoveries";
+const KIND = Object.freeze({ heading: "## Discoveries", marker: "<!-- pbi-discoveries -->" });
+// The parked record's rule (dod-guard lib/parked-record.mjs): only a comment by
+// someone with write-level standing on the repository is a record, so a
+// stranger's comment never puts text in front of the deciding session.
+export const TRUSTED_AUTHORS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+// GitHub refuses a longer comment body.
+const BODY_LIMIT = 65_536;
+const LIMITS = { title: 200, places: 10, place: 300, evidence: 1500, effect: 500 };
+// Pretty-printed JSON indents every line inside the object, so the first line
+// that is exactly three backticks closes the block.
+const JSON_BLOCK = /^```json\n([\s\S]*?)\n```$/mu;
+
+const oneLine = (value) => String(value ?? "").replace(/\s+/gu, " ").trim();
+const clip = (text, limit) => (text.length > limit ? `${text.slice(0, limit - 3)}...` : text);
+
+// One record file a stage wrote. A file that is not the agreed shape is kept
+// as text, so a badly written record still reaches the deciding session.
+export function recordOf(name, text) {
+  let raw = null;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    raw = null;
+  }
+  const title = clip(oneLine(raw?.title), LIMITS.title);
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw) || title === "") {
+    const evidence = clip(String(text).trim(), LIMITS.evidence);
+    return { title: `Unreadable discovery record ${name}`, where: [], evidence, effect: "unknown", decision: null };
+  }
+  const where = (Array.isArray(raw.where) ? raw.where : [raw.where])
+    .map((place) => clip(oneLine(place).replaceAll("`", "'"), LIMITS.place))
+    .filter(Boolean)
+    .slice(0, LIMITS.places);
+  return {
+    title,
+    where,
+    evidence: clip(String(raw.evidence ?? "").trim(), LIMITS.evidence),
+    effect: clip(oneLine(raw.effect), LIMITS.effect) || "not stated",
+    decision: null,
+  };
+}
+
+export function readRecordFiles(folder) {
+  if (!existsSync(folder)) {
+    return [];
+  }
+  return readdirSync(folder)
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+    .map((name) => recordOf(name, readFileSync(join(folder, name), "utf8")));
+}
+
+function decisionLine({ decision }) {
+  if (decision === null) {
+    return "waiting for pbi-discovery-queue";
+  }
+  const { outcome, issue, reason } = decision;
+  return { file: `filed as #${issue}`, track: `tracked on #${issue}`, drop: `dropped: ${reason}` }[outcome];
+}
+
+function itemLines(record, index) {
+  const where = record.where.length > 0 ? record.where.map((place) => `\`${place}\``).join(", ") : "not stated";
+  return [
+    `${index + 1}. **${record.title}**`,
+    `   Where: ${where}`,
+    `   Effect: ${record.effect}`,
+    `   Decision: ${decisionLine(record)}`,
+  ];
+}
+
+// The comment: the record heading and marker, a list a person can read, and
+// the records as JSON for pbi-discovery-queue. `data.left` counts records
+// that did not fit and stayed in the run's artifacts.
+export function renderComment(data) {
+  const left = data.left ?? 0;
+  const queue = data.queue ? `pbi-${data.queue}-queue` : "A pbi queue";
+  const lines = [
+    recordPrefix(KIND),
+    "",
+    `${queue} run \`${data.run}\` found these while it worked on #${data.issue}. They are outside what #${data.issue} covers.`,
+    "pbi-discovery-queue decides each one and writes its decision here.",
+    "",
+    ...data.records.flatMap(itemLines),
+  ];
+  if (left > 0) {
+    lines.push("", `${left} more did not fit in one comment and stayed in the run's artifacts.`);
+  }
+  const json = JSON.stringify({ version: 1, ...data }, null, 2);
+  lines.push("", "<details><summary>Records for pbi-discovery-queue</summary>", "", "```json", json, "```", "", "</details>");
+  return lines.join("\n");
+}
+
+const RECORD_FIELDS = ["title", "where", "evidence", "effect", "decision"];
+
+function dataProblem(data) {
+  if (data?.version !== 1 || typeof data.run !== "string" || !Number.isInteger(data.issue)) {
+    return "its records block lacks version 1, run or issue";
+  }
+  if (!Array.isArray(data.records)) {
+    return "its records block has no records list";
+  }
+  const broken = data.records.findIndex((record) => RECORD_FIELDS.some((field) => !Object.hasOwn(record ?? {}, field)));
+  return broken === -1 ? "" : `record ${broken + 1} lacks a field`;
+}
+
+// A trusted discoveries comment as { commentId, data, problem }, or null for
+// any other comment. A record comment whose block does not parse keeps a
+// problem, so the queue reports it instead of skipping it unseen.
+export function discoveriesOf(comment) {
+  if (!(TRUSTED_AUTHORS.has(comment?.author_association) && isRecordComment(comment, KIND))) {
+    return null;
+  }
+  const block = JSON_BLOCK.exec(String(comment.body).replace(/\r\n/gu, "\n"));
+  let data = null;
+  try {
+    data = block ? JSON.parse(block[1]) : null;
+  } catch {
+    data = null;
+  }
+  const problem = data === null ? "its records block is missing or is not JSON" : dataProblem(data);
+  return { commentId: comment.id, data: problem ? null : data, problem };
+}
+
+export const refOf = (issue, commentId, index) => `${issue}/${commentId}/${index}`;
+
+export function parseRef(ref) {
+  const match = /^(\d+)\/(\d+)\/(\d+)$/u.exec(String(ref));
+  if (!match) {
+    throw new Error(`${ref} is not an <issue>/<comment>/<index> reference`);
+  }
+  return { issue: Number(match[1]), commentId: Number(match[2]), index: Number(match[3]) };
+}
+
+// --- GitHub ---
+
+// A root's comment list or an author's issue list can pass Node's 1 MiB default.
+export const runProcess = (command, args) =>
+  spawnSync(command, args, { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+
+export function listComments(run, repository, issue) {
+  const endpoint = `repos/${repository}/issues/${issue}/comments?per_page=100`;
+  const pages = ghJson(run, ["api", "--paginate", "--slurp", endpoint], `reading #${issue}'s comments`);
+  return pages.flat();
+}
+
+export function readComment(run, repository, commentId) {
+  return ghJson(run, ["api", `repos/${repository}/issues/comments/${commentId}`], `reading comment ${commentId}`);
+}
+
+// The body goes in a file, because a long comment passed as an argument
+// passes Windows' command-line limit.
+function sendBody(run, { method, endpoint, body, scratch, what }) {
+  const file = join(scratch, "comment-body.json");
+  writeFileSync(file, JSON.stringify({ body }));
+  return ghJson(run, ["api", "-X", method, endpoint, "--input", file], what);
+}
+
+export function postComment(run, { repository, issue, body, scratch }) {
+  const endpoint = `repos/${repository}/issues/${issue}/comments`;
+  return sendBody(run, { method: "POST", endpoint, body, scratch, what: `commenting on #${issue}` });
+}
+
+export function editComment(run, { repository, commentId, body, scratch }) {
+  const endpoint = `repos/${repository}/issues/comments/${commentId}`;
+  return sendBody(run, { method: "PATCH", endpoint, body, scratch, what: `editing comment ${commentId}` });
+}
+
+function labelCall(run, args, what) {
+  const reply = run("gh", args);
+  if (reply.status !== 0) {
+    throw new Error(`${what} failed: ${replyLine(reply)}`);
+  }
+}
+
+export function markIssue(run, { repository, issue }) {
+  const create = ["label", "create", LABEL, "--repo", repository, "--force", "--color", "5319E7"];
+  const described = [...create, "--description", "A pbi queue run found something outside this PBI"];
+  labelCall(run, described, `creating the ${LABEL} label`);
+  labelCall(run, ["issue", "edit", String(issue), "--repo", repository, "--add-label", LABEL], `labelling #${issue}`);
+}
+
+export function unmarkIssue(run, { repository, issue }) {
+  const args = ["issue", "edit", String(issue), "--repo", repository, "--remove-label", LABEL];
+  labelCall(run, args, `removing the ${LABEL} label from #${issue}`);
+}
+
+// close's half: the run's records as one comment on the root, and the label
+// pbi-discovery-queue looks for. A comment this run already posted is left as
+// it is, because the queue may have written decisions into it since.
+export function publishDiscoveries(run, { repository, issue, queue, runId, folder, scratch }) {
+  const records = readRecordFiles(folder);
+  if (records.length === 0) {
+    return { discoveries: 0 };
+  }
+  const posted = listComments(run, repository, issue)
+    .map(discoveriesOf)
+    .some((found) => found?.data?.run === runId);
+  if (!posted) {
+    let kept = records;
+    let body = renderComment({ run: runId, queue, issue, records: kept, left: 0 });
+    while (body.length > BODY_LIMIT && kept.length > 1) {
+      kept = kept.slice(0, -1);
+      body = renderComment({ run: runId, queue, issue, records: kept, left: records.length - kept.length });
+    }
+    postComment(run, { repository, issue, body, scratch });
+  }
+  markIssue(run, { repository, issue });
+  return { discoveries: records.length };
+}

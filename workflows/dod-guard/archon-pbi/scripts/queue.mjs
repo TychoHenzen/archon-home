@@ -1,0 +1,122 @@
+// What a queue reads before it decides: the Project snapshot dod-guard's
+// closure script takes, the classifier's groups, each In Progress root's
+// merge readiness, and whether another run of the same queue is working.
+// route.mjs decides from what this returns.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { ghPulls, readiness } from "./ready.mjs";
+
+const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
+const { localDate } = await importDodGuard("lib", "friction-log.mjs");
+
+const CLOSURE = dodGuardPath("skills", "complete-pr", "scripts", "closure.mjs");
+const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+
+function closure(args) {
+  return execFileSync(process.execPath, [CLOSURE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+}
+
+// The closure's own report goes to the run's log, not to the node's output.
+function logged(args) {
+  process.stderr.write(closure(args));
+}
+
+// The merge queue alone applies the closure plan: it closes delivered issues
+// and sets them Done, even ones merged by hand, so only one queue ever writes
+// it. The other queues read the same snapshot and leave it alone, and so does
+// a run told not to write (`apply` false).
+export function snapshot({ queue, repository, dir, apply = true }) {
+  const taken = join(dir, "snapshot.json");
+  logged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
+  if (queue === "merge" && apply) {
+    const { closes, statusRepairs } = JSON.parse(closure(["plan", `--snapshot=${taken}`]));
+    if (closes.length + statusRepairs.length > 0) {
+      logged(["apply", `--snapshot=${taken}`]);
+      logged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
+    }
+  }
+  const annotated = join(dir, "annotated.json");
+  logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`]);
+  return readJson(annotated);
+}
+
+// The classifier's groups, cut to what route.mjs reads.
+export function classify(input) {
+  const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
+  const { groups, missingEvidence } = classifyQueue(taken, { today: taken.today ?? localDate(new Date()) });
+  return {
+    groups: groups.map(({ rootIssueNumber, order, decision }) => ({
+      rootIssueNumber,
+      order,
+      kind: decision.kind,
+      status: decision.status ?? null,
+      reasons: decision.reasons,
+      unfinishedBranch: decision.unfinishedBranch === true,
+      openPullRequest: decision.openPullRequest === true,
+    })),
+    missingEvidence,
+    branches: taken.branches,
+  };
+}
+
+// Merge readiness decides between the build and the merge queue, so only
+// In Progress roots need it; `only` limits the reads to one root.
+export function readinessOf(classified, readPulls, only = null) {
+  const verdicts = new Map();
+  for (const group of classified.groups) {
+    const wanted = only === null || group.rootIssueNumber === only;
+    if (wanted && group.kind === "in-progress") {
+      verdicts.set(group.rootIssueNumber, readiness(group.rootIssueNumber, classified.branches, readPulls));
+    }
+  }
+  return verdicts;
+}
+
+export function readQueue({ queue, repository, dir, only = null, apply = true }) {
+  const classified = classify(snapshot({ queue, repository, dir, apply }));
+  return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
+}
+
+const LIVE = new Set(["running", "pending", "paused"]);
+
+// Another live run of the same queue holds a root this run would pick too.
+// A trigger binding's capacity keeps its own runs apart; this keeps a run
+// started by hand from working beside them. `runs` is `archon workflow
+// status --json`'s list, which includes this run.
+export function busyWith(runs, workflow, self) {
+  return runs.filter((run) => run.workflow_name === workflow && run.id !== self && LIVE.has(run.status));
+}
+
+export function liveRuns(cwd) {
+  const result = spawnSync("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(`archon workflow status failed: ${result.stderr.trim()}`);
+  }
+  return JSON.parse(result.stdout).runs;
+}
+
+// Archon's run worktrees outlive their runs, so a branch one of them has
+// checked out stays there until something switches away from it. `porcelain`
+// is `git worktree list --porcelain`; `self` is this worktree, left out.
+export function worktreeBranches(porcelain, self) {
+  const held = new Map();
+  for (const block of porcelain.split(/\n\s*\n/u)) {
+    const path = block.match(/^worktree (.+)$/mu)?.[1];
+    const branch = block.match(/^branch refs\/heads\/(.+)$/mu)?.[1];
+    if (path && branch && resolve(path) !== resolve(self)) {
+      held.set(branch, path);
+    }
+  }
+  return held;
+}
+
+export function heldElsewhere(cwd) {
+  const git = (args) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  return worktreeBranches(git(["worktree", "list", "--porcelain"]), git(["rev-parse", "--show-toplevel"]).trim());
+}
+
+export function historyOf(path) {
+  return existsSync(path) ? readJson(path) : [];
+}

@@ -1,0 +1,105 @@
+name: pbi-merge-queue
+description: |
+  Merge one reviewed PBI on the repository's linked GitHub Project, with
+  dod-guard's complete-pr and goal-sdlc's standards. A root is merge-ready
+  when it is In Progress with one open pull request from its own codex/
+  branch, a posted review-pr review, and no unresolved BLOCKER or MAJOR
+  thread. The PBIs are the GitHub issues themselves: every step re-reads the
+  Project, and the run keeps no record of its own beyond its step history.
+
+  Before it picks, the run applies dod-guard's closure plan: delivered issues
+  are closed and set Done, even ones merged by hand. Only this queue writes
+  it. pick takes merge-ready roots in Project order. Each step runs one owner
+  as a fresh session: complete-pr's guarded merge, a required-check repair,
+  or, after a conflict, conflict triage, submit-draft-pr and a fresh review-pr
+  of the merge commit. New BLOCKER or MAJOR findings send the root back to
+  pbi-build-queue. A root that cannot advance is parked on its issue with
+  park.mjs, and nothing pauses for a person.
+
+  Use when: a repository uses dod-guard's GitHub Project workflow and its
+  reviewed pull requests should be merged unattended, usually from a timer
+  binding.
+  NOT for: refining or building (pbi-refine-queue, pbi-build-queue), or one
+  request end to end (/quick-pbi).
+
+  Run with: archon workflow run pbi-merge-queue --branch pbi-merge/run
+  Add --input pick_only=true to see which root the run would take, with no
+  step run, no closure plan applied, and nothing written on GitHub.
+
+inputs:
+  pick_only:
+    default: "false"
+    description: >-
+      true reports which root the run would take and stops: no step runs and
+      nothing is written on GitHub.
+
+returns: close
+
+model: small
+
+nodes:
+  # goal-sdlc "Tool availability": a token that can push, a worktree of the
+  # run's own, a clean checkout, and quality-guard for review-pr's scan.
+  - id: preflight
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=merge
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+      required: [repository]
+
+  # The one root this run holds, or why it holds none: another live run of
+  # this queue, or no root waiting for it. A run's own inputs reach bash only
+  # as INPUTS_* variables.
+  - id: pick
+    depends_on: [preflight]
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=merge --workflow=pbi-merge-queue \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --pick-only="${INPUTS_PICK_ONLY:-false}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, picked, preview] }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+      required: [state, issue, reason]
+
+  # One iteration is one owner on the held root. pbi-step returns its route,
+  # and "stop" (the root moved on, is held, or is complete) ends the loop.
+  - id: steps
+    depends_on: [pick]
+    when: "$pick.output.state == 'picked'"
+    loop_group:
+      max_iterations: 10
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'action=$root.output.action; test "$action" = stop'
+      nodes:
+        - id: root
+          include: pbi-step
+          with:
+            repository: "$preflight.output.repository"
+            queue: merge
+            issue: "$pick.output.issue"
+
+  # Reads pick.json and the step history, not pick's output: Archon refuses a
+  # reference to a failed node's output. A run that ended still holding its
+  # root is parked, so the next run does not repeat it.
+  - id: close
+    depends_on: [preflight, pick, steps]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi"
+    output_format:
+      type: object
+      properties:
+        parked: { type: boolean }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+        problem: { type: string }
+        discoveries: { type: integer }
+        released: { type: string }
+        steps: { type: array }
+      required: [parked, issue, reason, steps]

@@ -1,0 +1,4 @@
+# Another live run of this queue holds a root, so this run takes none.
+preflight: { repository: o/r }
+pick: { state: busy, issue: null, reason: "pbi-merge-queue is already running (run-1)" }
+close: { parked: false, issue: null, reason: "busy: pbi-merge-queue is already running (run-1)", problem: "", steps: [] }

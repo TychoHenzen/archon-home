@@ -1,0 +1,10 @@
+# --input issue=12, in Backlog: refinement found the request already done,
+# asked, and on the person's yes closed the issue as not planned and set it
+# Done. Shown from that final pass: the simulator grants no pass for an
+# answer. Nothing is parked or released, and the run ends closed, not queued.
+preflight: { repository: o/r, issue: "12" }
+file: { state: given, issue: 12, refine: true, url: u12, reason: "#12 is in Backlog, so it is refined first" }
+pass__round: { answers: 1, final: true, transcript: "C:/a/quick-pbi/refine-rounds.md" }
+pass__refine: { state: closed, questions: "", blocked: "", unblocks_when: "", summary: "closed as done: src/cli.ts:40 parses --retries" }
+pass__settle: { state: closed, questions: "", blocked: "", unblocks_when: "", summary: "closed as done: src/cli.ts:40 parses --retries" }
+report: { queued: false, ended: closed, reason: "#12 was closed by refinement: closed as done: src/cli.ts:40 parses --retries", issue: 12, url: u12 }

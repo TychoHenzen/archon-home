@@ -1,0 +1,104 @@
+name: pbi-refine-queue
+description: |
+  Refine one Backlog PBI, or mend a Todo PBI whose body fails refinement, on
+  the repository's linked GitHub Project, with dod-guard's refine-backlog-item
+  and goal-sdlc's standards. The PBIs are the GitHub issues themselves: every
+  step re-reads the Project, and the run keeps no record of its own beyond
+  its step history.
+
+  pick takes a Todo root that fails refinement first, then Backlog, in
+  Project order. refine-backlog-item runs once as a fresh session. A root it
+  moves to Todo goes to pbi-build-queue. A root its research shows is already
+  done, a duplicate or obsolete is closed as not planned and set Done, which
+  makes it complete. Nobody answers during the run, so a
+  refinement that needs answers records its questions on the issue, and the
+  root is parked with park.mjs until the owner answers there. A root still
+  waiting for refinement after its pass is parked too.
+
+  Use when: a repository uses dod-guard's GitHub Project workflow and its
+  Backlog should be refined unattended, usually from a timer binding.
+  NOT for: building or merging (pbi-build-queue, pbi-merge-queue), or
+  refining with a person on hand (/quick-pbi --input issue=<number>).
+
+  Run with: archon workflow run pbi-refine-queue --branch pbi-refine/run
+  Add --input pick_only=true to see which root the run would take, with no
+  step run and nothing written on GitHub.
+
+inputs:
+  pick_only:
+    default: "false"
+    description: >-
+      true reports which root the run would take and stops: no step runs and
+      nothing is written on GitHub.
+
+returns: close
+
+model: small
+
+nodes:
+  # goal-sdlc "Tool availability" for a queue that edits only issues: a
+  # token that can read the repository, a worktree of the run's own and a
+  # clean checkout, because settle keeps whatever a step leaves.
+  - id: preflight
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=refine
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+      required: [repository]
+
+  # The one root this run holds, or why it holds none: another live run of
+  # this queue, or no root waiting for it. A run's own inputs reach bash only
+  # as INPUTS_* variables.
+  - id: pick
+    depends_on: [preflight]
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --pick-only="${INPUTS_PICK_ONLY:-false}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, picked, preview] }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+      required: [state, issue, reason]
+
+  # One iteration is one owner on the held root. pbi-step returns its route,
+  # and "stop" (the root moved on, is held, or is complete) ends the loop.
+  - id: steps
+    depends_on: [pick]
+    when: "$pick.output.state == 'picked'"
+    loop_group:
+      max_iterations: 3
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'action=$root.output.action; test "$action" = stop'
+      nodes:
+        - id: root
+          include: pbi-step
+          with:
+            repository: "$preflight.output.repository"
+            queue: refine
+            issue: "$pick.output.issue"
+
+  # Reads pick.json and the step history, not pick's output: Archon refuses a
+  # reference to a failed node's output. A run that ended still holding its
+  # root is parked, so the next run does not repeat it.
+  - id: close
+    depends_on: [preflight, pick, steps]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi"
+    output_format:
+      type: object
+      properties:
+        parked: { type: boolean }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+        problem: { type: string }
+        discoveries: { type: integer }
+        released: { type: string }
+        steps: { type: array }
+      required: [parked, issue, reason, steps]

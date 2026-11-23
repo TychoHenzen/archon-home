@@ -1,0 +1,441 @@
+name: pbi-step
+description: |
+  One step of a pbi queue on the root it holds: re-read the Project, route the
+  root, run the one owner whose condition it meets, and record the step. A
+  building block of pbi-refine-queue, pbi-build-queue and pbi-merge-queue,
+  not a workflow to run on its own.
+
+  The owners are refine-backlog-item, next-ticket (start, one pbi-task
+  per step-plan task, finish), submit-draft-pr, review-pr (one
+  pbi-review-verify, -judge and -merge per round),
+  fix-pr-review, complete-pr, conflict triage and a required-check repair.
+  Each queue runs only its own owners (route.mjs). A root that cannot
+  advance is parked on its issue, and the run stops.
+
+inputs:
+  repository:
+    description: The owner/name of the repository whose linked Project the queue works through.
+  queue:
+    description: refine, build or merge, the queue whose run holds the root.
+  issue:
+    description: >-
+      The root issue the run holds. Every step routes it by its GitHub state
+      and stops once it has moved to another queue, is held, or is complete.
+
+# The queue's loop reads the route's action: "stop" ends it.
+returns: route
+
+model: small
+
+nodes:
+  # The root's queue, re-read from GitHub: route.mjs says whether it still
+  # belongs here and which owner, or assess, comes next.
+  - id: route
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" route --queue=$INPUTS.queue \
+        --repository=$INPUTS.repository --issue=$INPUTS.issue \
+        --dir="$ARTIFACTS_DIR/pbi" --history="$ARTIFACTS_DIR/pbi/history.json"
+    output_format:
+      type: object
+      properties:
+        action: { type: string, enum: [refine, next-ticket, assess, park, stop] }
+        issue: { type: integer }
+        reason: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+      required: [action, issue]
+
+  # The In Progress rows of goal-sdlc's Owners table need the issue, its
+  # handoff, the pull request and its review read together.
+  - id: assess
+    depends_on: [route]
+    when: "$route.output.action == 'assess'"
+    command: assess
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Bash]
+    settingSources: [project]
+    with:
+      issue: "$route.output.issue"
+      repository: "$INPUTS.repository"
+    output_format: &assessed
+      type: object
+      properties:
+        owner:
+          type: string
+          enum: [next-ticket, submit-draft-pr, review-pr, fix-pr-review, complete-pr, conflict-triage, repair-check, blocked]
+        pull_request: { type: integer }
+        branch: { type: string }
+        finding_ids: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        reason: { type: string, pattern: '\S' }
+      required: [owner, pull_request, branch, finding_ids, reason]
+
+  # An owner this queue never runs means GitHub's facts and assess disagree:
+  # fit turns it into a blocked step, which parks the root.
+  - id: fit
+    depends_on: [route, assess]
+    when: "$route.output.action == 'assess'"
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" fit --queue=$INPUTS.queue \
+        --issue=$route.output.issue --assess=$assess.output
+    output_format: *assessed
+
+  - id: pick
+    depends_on: [route, fit]
+    trigger_rule: none_failed_min_one_success
+    runtime: bun
+    script: |
+      const routed = JSON.parse(process.env.INPUTS_ROUTED);
+      const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", ...routed };
+      console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
+    with:
+      routed: "$route.output"
+      assessed: { from: "$fit.output", if_skipped: null }
+    output_format:
+      type: object
+      properties:
+        owner: { type: string }
+        issue: { type: integer }
+        pull_request: { type: integer }
+        branch: { type: string }
+        finding_ids: { type: string }
+        reason: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+      required: [owner, issue, pull_request, branch, finding_ids]
+
+  # Stages on an existing pull request work on its head branch.
+  - id: checkout
+    depends_on: [pick]
+    when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
+    bash: |
+      set -euo pipefail
+      branch=$pick.output.branch
+      [ -z "$(git status --porcelain)" ] \
+        || { echo "checkout is not clean before switching to $branch" >&2; git status --porcelain >&2; exit 1; }
+      git fetch -q origin "$branch"
+      if git show-ref --verify -q "refs/heads/$branch"; then git switch -q "$branch"; git merge -q --ff-only "origin/$branch";
+      else git switch -q --track "origin/$branch"; fi
+      [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] \
+        || { echo "$branch is not at origin/$branch" >&2; exit 1; }
+      git rev-parse HEAD
+
+  - id: refine
+    depends_on: [pick]
+    when: "$pick.output.owner == 'refine'"
+    command: refine
+    model: medium
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      reason: "$pick.output.reason"
+    # closed: refine-backlog-item closed the root as done, a duplicate or
+    # obsolete, and set it Done, so the next route finds it complete. Only
+    # refine may declare it.
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [advanced, closed, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
+
+  # next-ticket: start (branch, assignee, In Progress, readiness), one
+  # fresh session per task, then the verified push and handoff.
+  - id: start
+    depends_on: [pick]
+    when: "$pick.output.owner == 'next-ticket'"
+    command: next-ticket-start
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready, advanced, blocked, step-plan-missing] }
+        branch: { type: string }
+        tasks:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, pattern: '\S' }
+              comment_id: { type: integer }
+            required: [id, comment_id]
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, branch, tasks, blocked, unblocks_when, summary]
+
+  - id: plans
+    depends_on: [start]
+    when: "$start.output.outcome == 'ready'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" tasks \
+        --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue" \
+        --repository=$INPUTS.repository --issue=$pick.output.issue \
+        --branch=$start.output.branch --tasks=$start.output.tasks
+
+  # One pbi-task per iteration: the next task's session on its tier,
+  # until no task is left to run. until_bash substitutes a node output
+  # shell-quoted even inside double quotes, so the issue number stays outside them.
+  - id: tasks
+    depends_on: [plans]
+    loop_group:
+      max_iterations: 60
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" left --dir="$ARTIFACTS_DIR/pbi/tasks/"$pick.output.issue'
+      nodes:
+        - id: task
+          include: pbi-task
+          with:
+            dir: "$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue"
+            branch: "$start.output.branch"
+
+  - id: task-state
+    depends_on: [tasks]
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" status --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [run, done, blocked] }
+        blocked: { type: string }
+      required: [state, blocked]
+
+  - id: finish
+    depends_on: [task-state]
+    when: "$task-state.output.state == 'done'"
+    command: next-ticket-finish
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      branch: "$start.output.branch"
+      tasks: "$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue/state.json"
+    output_format: &stage
+      type: object
+      properties:
+        outcome: { type: string, enum: [advanced, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
+
+  - id: submit
+    depends_on: [checkout]
+    when: "$pick.output.owner == 'submit-draft-pr'"
+    command: submit
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+    output_format: *stage
+
+  - id: fix
+    depends_on: [checkout]
+    when: "$pick.output.owner == 'fix-pr-review'"
+    command: fix
+    model: medium
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    settingSources: [project]
+    with:
+      pull_request: "$pick.output.pull_request"
+      finding_ids: "$pick.output.finding_ids"
+    output_format: *stage
+
+  - id: complete
+    depends_on: [checkout]
+    when: "$pick.output.owner == 'complete-pr'"
+    command: complete
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      pull_request: "$pick.output.pull_request"
+    output_format: *stage
+
+  - id: triage
+    depends_on: [checkout]
+    when: "$pick.output.owner == 'conflict-triage'"
+    command: triage
+    model: medium
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    settingSources: [project]
+    with:
+      pull_request: "$pick.output.pull_request"
+    output_format: *stage
+
+  - id: repair
+    depends_on: [checkout]
+    when: "$pick.output.owner == 'repair-check'"
+    command: repair
+    model: medium
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      pull_request: "$pick.output.pull_request"
+    output_format: *stage
+
+  # review-pr: review.mjs runs the skill's deterministic steps. The
+  # planner, each investigator batch, the verifier, the four lens judges
+  # and the merge pass are separate sessions, so no judge sees another
+  # lens's result or an owner's conclusion.
+  - id: review-prep
+    depends_on: [checkout]
+    when: "$pick.output.owner == 'review-pr'"
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" prep \
+        --repository=$INPUTS.repository --pr=$pick.output.pull_request \
+        --issue=$pick.output.issue --repo="$(pwd)" \
+        --registry="$ARTIFACTS_DIR/plugins.json" --root="$ARTIFACTS_DIR/pbi/review"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [ready, exists, blocked] }
+        dir: { type: string }
+        head: { type: string }
+        blocked: { type: string }
+        summary: { type: string }
+      required: [state, dir, head]
+
+  - id: review-plan
+    depends_on: [review-prep]
+    when: "$review-prep.output.state == 'ready'"
+    command: review-plan
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Write]
+    settingSources: [project]
+    with:
+      dir: "$review-prep.output.dir"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  - id: review-batches
+    depends_on: [review-plan]
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir=$review-prep.output.dir
+
+  # Investigate and Verify, one pbi-review-verify per round: a batch
+  # the verifier rejects goes back up the same ladder as a malformed answers file.
+  - id: review-verify
+    depends_on: [review-batches]
+    loop_group:
+      max_iterations: 4
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" verified --dir=$review-prep.output.dir'
+      nodes:
+        - id: verify-round
+          include: pbi-review-verify
+          with:
+            dir: "$review-prep.output.dir"
+            head: "$review-prep.output.head"
+
+  # Judge, one pbi-review-judge per round: one correction round, for
+  # the lenses whose result was refused.
+  - id: review-judging
+    depends_on: [review-verify]
+    loop_group:
+      max_iterations: 2
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" judge-left --dir=$review-prep.output.dir'
+      nodes:
+        - id: judge-round
+          include: pbi-review-judge
+          with:
+            dir: "$review-prep.output.dir"
+
+  # Merge and build, one pbi-review-merge per round: one correction
+  # round when the build refuses the merge file.
+  - id: review-merging
+    depends_on: [review-judging]
+    loop_group:
+      max_iterations: 2
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" build-left --dir=$review-prep.output.dir'
+      nodes:
+        - id: merge-round
+          include: pbi-review-merge
+          with:
+            dir: "$review-prep.output.dir"
+
+  - id: review
+    depends_on: [review-prep, review-plan, review-batches, review-verify, review-judging, review-merging]
+    trigger_rule: all_done
+    # checkout's own gate: without a branch, review-prep never ran, the
+    # join reads null, and the root parks.
+    when: "$pick.output.owner == 'review-pr' && $pick.output.branch != ''"
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" post --prep=$review-prep.output \
+        --repository=$INPUTS.repository --pr=$pick.output.pull_request
+    output_format: *stage
+
+  # Joins the stage that ran into the one step settle records.
+  - id: step
+    depends_on: [pick, refine, start, task-state, finish, submit, review, fix, complete, triage, repair]
+    trigger_rule: all_done
+    when: "$pick.output.owner != 'stop'"
+    runtime: bun
+    script: |
+      const read = (value) => JSON.parse(value);
+      console.log(JSON.stringify({
+        pick: read(process.env.INPUTS_PICK),
+        refine: read(process.env.INPUTS_REFINE),
+        start: read(process.env.INPUTS_START),
+        tasks: read(process.env.INPUTS_TASKS),
+        finish: read(process.env.INPUTS_FINISH),
+        submit: read(process.env.INPUTS_SUBMIT),
+        review: read(process.env.INPUTS_REVIEW),
+        fix: read(process.env.INPUTS_FIX),
+        complete: read(process.env.INPUTS_COMPLETE),
+        triage: read(process.env.INPUTS_TRIAGE),
+        repair: read(process.env.INPUTS_REPAIR),
+      }));
+    with:
+      pick: "$pick.output"
+      refine: { from: "$refine.output", if_skipped: null }
+      start: { from: "$start.output", if_skipped: null }
+      tasks: { from: "$task-state.output", if_skipped: null }
+      finish: { from: "$finish.output", if_skipped: null }
+      submit: { from: "$submit.output", if_skipped: null }
+      review: { from: "$review.output", if_skipped: null }
+      fix: { from: "$fix.output", if_skipped: null }
+      complete: { from: "$complete.output", if_skipped: null }
+      triage: { from: "$triage.output", if_skipped: null }
+      repair: { from: "$repair.output", if_skipped: null }
+
+  # goal-sdlc "Blockers": a root that cannot advance is parked, and the run stops.
+  - id: settle
+    depends_on: [step]
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" settle \
+        --step=$step.output --history="$ARTIFACTS_DIR/pbi/history.json" \
+        --repository=$INPUTS.repository --repo="$(pwd)"

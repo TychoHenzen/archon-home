@@ -1,0 +1,287 @@
+// The queue decisions that need no model: which queue owns a root, which root
+// a queue takes next, what one step of a queue does to the root it holds, and
+// when a step parks its root instead of running again.
+//
+// dod-guard's queue classifier sorts the roots, and each root's GitHub state
+// alone decides its queue, so no two queues ever hold the same root:
+//
+// - refine: a Backlog root, or a Todo root whose body fails refinement.
+// - build: a Todo root, or an In Progress root that is not merge-ready.
+// - merge: an In Progress root that is merge-ready (ready.mjs says when).
+//
+// No queue keeps a record of its own. Every step re-reads GitHub, and the
+// run's history (one entry per finished step) is its only memory.
+
+export const QUEUES = ["refine", "build", "merge"];
+
+// The owners each queue runs on the root it holds. assess picks among the
+// In Progress owners; one outside this list contradicts the facts that put
+// the root in this queue. The build queue reaches refine only through a
+// missing step plan (todoRoot).
+const OWNERS = {
+  refine: ["refine"],
+  build: ["refine", "next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "fix-pr-review"],
+  merge: ["next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "repair-check", "complete-pr"],
+};
+
+export function ownersOf(queue) {
+  const owners = OWNERS[queue];
+  if (!owners) {
+    throw new Error(`unknown queue ${queue}; expected one of ${QUEUES.join(", ")}`);
+  }
+  return owners;
+}
+
+// `ready` is ready.mjs's verdict, read only for In Progress roots.
+export function queueOf({ kind, status }, ready = false) {
+  if (kind === "complete") {
+    return "done";
+  }
+  if (kind === "hold") {
+    return "held";
+  }
+  if (kind === "needs-refinement" || status === "Backlog") {
+    return "refine";
+  }
+  if (status === "Todo") {
+    return "build";
+  }
+  if (status === "In Progress") {
+    return ready ? "merge" : "build";
+  }
+  // ASSUMPTION: the classifier marks every other status eligible only by
+  // mistake; no queue takes such a root, so it waits where a person sees it.
+  return "none";
+}
+
+// The order a queue takes its roots in, before Project order. The build
+// queue resumes In Progress work first, the furthest along ahead of the rest,
+// as dod-guard's classifier ranks them (selectGroup in queue-classifier.mjs).
+// The refine queue mends a Todo root's body before it refines new Backlog.
+const RANK = {
+  refine: ({ kind }) => (kind === "needs-refinement" ? 0 : 1),
+  build: ({ status, openPullRequest }) => {
+    if (status === "In Progress") {
+      return openPullRequest ? 0 : 1;
+    }
+    return 2;
+  },
+  merge: () => 0,
+};
+
+const readyOf = (readiness, group) => readiness.get(group.rootIssueNumber)?.ready === true;
+
+// While any root has an unfinished delivery branch, the build queue starts no
+// Todo root, so new work never buries it; In Progress roots still resume.
+// The other queues start no delivery, so the hold does not apply to them.
+function startable(queue, groups) {
+  const withheld = queue === "build" ? groups.find((group) => group.unfinishedBranch) : undefined;
+  return withheld ? (group) => group.status !== "Todo" : () => true;
+}
+
+function idleReason(queue, groups, missingEvidence, withheld) {
+  if (groups.length === 0 && missingEvidence.length > 0) {
+    return `held: the queue cannot be classified: ${missingEvidence.join("; ")}`;
+  }
+  if (withheld) {
+    return `Todo roots wait while #${withheld.rootIssueNumber} has an unfinished branch: ${withheld.reasons.join("; ")}`;
+  }
+  return `no root waits for the ${queue} queue`;
+}
+
+// Git checks a branch out in one worktree at a time, and a step switches to
+// the root's delivery branch. A root whose branch another worktree holds
+// belongs to the run there until its close lets the branch go.
+const holderOf = (held, group) =>
+  [...held].find(([branch]) => branch.startsWith(`codex/${group.rootIssueNumber}-`));
+
+// The root this queue takes next, or why it takes none. `queue` is the
+// summarized classification (queue.mjs), `readiness` a Map from issue number
+// to ready.mjs's verdict, and `held` a Map from each branch another worktree
+// has checked out to that worktree's path.
+export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map()) {
+  ownersOf(queue);
+  const mine = groups.filter((group) => queueOf(group, readyOf(readiness, group)) === queue);
+  const allowed = mine.filter(startable(queue, groups));
+  const free = allowed.filter((group) => !holderOf(held, group));
+  const [first] = [...free].sort((a, b) => RANK[queue](a) - RANK[queue](b) || a.order - b.order);
+  if (first) {
+    const why = readiness.get(first.rootIssueNumber)?.reason ?? (first.reasons.join("; ") || first.status);
+    return { issue: first.rootIssueNumber, reason: why };
+  }
+  const taken = allowed.find((group) => holderOf(held, group));
+  if (taken) {
+    const [branch, path] = holderOf(held, taken);
+    return {
+      issue: null,
+      reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
+    };
+  }
+  const withheld = mine.length > 0 ? groups.find((group) => group.unfinishedBranch) : undefined;
+  return { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
+}
+
+function stepsOn(history, issue) {
+  return history.filter((entry) => entry.issue === issue);
+}
+
+function park(issue, blocked, unblocksWhen) {
+  return { action: "park", issue, blocked, unblocks_when: unblocksWhen };
+}
+
+function stop(issue, reason) {
+  return { action: "stop", issue, reason };
+}
+
+// refine-backlog-item refines a root in one pass. A root still waiting for
+// refinement after a pass in this run would be refined forever.
+function refineRoot(group, history) {
+  const issue = group.rootIssueNumber;
+  const why = group.reasons.join("; ") || group.status;
+  const refined = stepsOn(history, issue).some((entry) => entry.owner === "refine" && entry.outcome === "advanced");
+  if (!refined) {
+    return { action: "refine", issue, reason: why };
+  }
+  return park(
+    issue,
+    `refined in this run and still waits for refinement: ${why}`,
+    "the issue body passes refinement; delete this comment to release it",
+  );
+}
+
+// A missing step plan sends the root back to refinement once; a second one is final.
+function todoRoot(issue, history) {
+  const mine = stepsOn(history, issue);
+  const missing = mine.filter((entry) => entry.outcome === "step-plan-missing").length;
+  if (missing >= 2) {
+    return park(
+      issue,
+      "next-ticket found a step plan missing again after refinement wrote them",
+      "every task has an accepted step plan; delete this comment to release it",
+    );
+  }
+  if (mine.at(-1)?.outcome === "step-plan-missing") {
+    return {
+      action: "refine",
+      issue,
+      reason: "next-ticket stopped with step-plan-missing; write only the missing step plans",
+    };
+  }
+  return { action: "next-ticket", issue, reason: "Todo" };
+}
+
+function leftReason(issue, at, group) {
+  if (at === "done") {
+    return `#${issue} is complete`;
+  }
+  if (at === "held") {
+    return `#${issue} is held: ${group.reasons.join("; ")}`;
+  }
+  if (at === "none") {
+    return `#${issue} has status ${group.status}, which no queue takes`;
+  }
+  return `#${issue} moved to the ${at} queue`;
+}
+
+// One step of a queue on the root it holds. The step runs while the root
+// stays in this queue; once it moves on, is held (a park is a hold) or is
+// complete, the run stops and the queue that owns it now picks it up.
+export function routeRoot(queue, { groups, missingEvidence }, readiness, history, issue) {
+  ownersOf(queue);
+  const group = groups.find((candidate) => candidate.rootIssueNumber === issue);
+  if (!group) {
+    const unread = missingEvidence.length > 0 ? `: ${missingEvidence.join("; ")}` : "";
+    return stop(issue, `#${issue} is not a root in the queue${unread}`);
+  }
+  const verdict = readiness.get(issue);
+  const at = queueOf(group, verdict?.ready === true);
+  if (at !== queue) {
+    return stop(issue, leftReason(issue, at, group));
+  }
+  if (queue === "refine") {
+    return refineRoot(group, history);
+  }
+  if (group.status === "Todo") {
+    return todoRoot(issue, history);
+  }
+  return { action: "assess", issue, reason: verdict?.reason ?? "In Progress" };
+}
+
+// What the queue says when assess picks an owner outside its list: the facts
+// that put the root here and assess's reading disagree, and only a person can
+// tell which is wrong.
+export function misfit(queue, issue, owner, reason) {
+  return {
+    blocked:
+      `the ${queue} queue holds #${issue} on what GitHub shows, but assess chose ${owner}, ` +
+      `which the ${queue} queue never runs: ${reason}`,
+    unblocks_when:
+      "the review threads, review or pull request show what assess read; delete this comment to release it",
+  };
+}
+
+// The same stage advancing the same root twice in a row moved nothing the
+// queue can see, so a third run would only repeat it.
+function repeated(step, previous) {
+  return (
+    previous !== undefined &&
+    step.outcome === "advanced" &&
+    previous.outcome === "advanced" &&
+    previous.issue === step.issue &&
+    previous.owner === step.owner
+  );
+}
+
+// park.mjs takes each reason as one nonblank line; a stage's prose may span several or be empty.
+function oneLine(text, fallback) {
+  return (
+    String(text ?? "")
+      .replace(/\s+/gu, " ")
+      .trim() || fallback
+  );
+}
+
+// `kept` is the commit that saved what the stage left uncommitted, or null.
+// Leftovers park the root whatever the stage reported: the next root needs a
+// clean checkout, and only a person can tell work from debris.
+export function settle(step, history, kept = null) {
+  if (kept) {
+    const left = `${step.owner} left uncommitted paths on #${step.issue}, kept as ${kept.sha} on ${kept.branch}`;
+    const reason = step.outcome === "blocked" ? `; ${oneLine(step.blocked, "")}` : "";
+    return {
+      park: true,
+      blocked: `${left}${reason}`,
+      unblocks_when: "the owner keeps or reverts that commit; delete this comment to release it",
+    };
+  }
+  if (step.outcome === "blocked") {
+    return {
+      park: true,
+      blocked: oneLine(step.blocked, `${step.owner} stopped on #${step.issue} without naming the blocker`),
+      unblocks_when: oneLine(step.unblocks_when, "the owner clears the blocker; delete this comment to release it"),
+    };
+  }
+  if (repeated(step, history.at(-1))) {
+    return {
+      park: true,
+      blocked: `${step.owner} ran twice in a row on #${step.issue} without moving it to another stage`,
+      unblocks_when: "the owner finds why the stage repeats; delete this comment to release it",
+    };
+  }
+  return { park: false };
+}
+
+// A run that ended still holding its root, out of steps or on a failed one,
+// could not finish it, and the next run would start the same way. `last` is
+// the fresh route after the loop.
+export function capped(queue, last, steps) {
+  if (last.action === "stop") {
+    return { park: false };
+  }
+  const why = last.reason ? `: ${last.reason}` : "";
+  return {
+    park: true,
+    blocked: `the ${queue} queue's run ended after ${steps} steps on #${last.issue}, and it still waits for ${last.action}${why}`,
+    unblocks_when: "the run's log shows why the steps did not finish it; delete this comment to release it",
+  };
+}

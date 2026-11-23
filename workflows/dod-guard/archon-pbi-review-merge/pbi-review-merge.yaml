@@ -1,0 +1,49 @@
+name: pbi-review-merge
+description: |
+  One merge-and-build round of pbi-step's review-pr: review.mjs says whether the
+  merge pass must run, one fresh session merges the lens results into one file,
+  and review.mjs builds the review from it or records why the build refused
+  it. A building block of pbi-step, not a workflow to run on its own.
+
+inputs:
+  dir:
+    description: The review folder review.mjs prep made for this pull request.
+
+model: small
+
+nodes:
+  - id: merge-plan
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" merge-plan --dir=$INPUTS.dir
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [run, skip, halt] }
+        failures: { type: string }
+      required: [state, failures]
+
+  - id: merge
+    depends_on: [merge-plan]
+    when: "$merge-plan.output.state == 'run'"
+    command: merge
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Write]
+    settingSources: [project]
+    with:
+      dir: "$INPUTS.dir"
+      failures: "$merge-plan.output.failures"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  - id: review-build
+    depends_on: [merge-plan, merge]
+    trigger_rule: all_done
+    when: "$merge-plan.output.state != 'halt'"
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" build --dir=$INPUTS.dir --merged=$merge-plan.output.state

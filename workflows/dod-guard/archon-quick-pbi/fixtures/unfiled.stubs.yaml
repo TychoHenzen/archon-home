@@ -1,9 +1,8 @@
 # The interview settles, but the filing cannot put the issue on the Project,
-# so refinement and delivery never start and the report names the filing.
+# so refinement never starts and the report names the filing.
 preflight: { repository: o/r, issue: "" }
 talk__round: { answers: 0, final: false, transcript: "" }
 talk__interview: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
 talk__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
 file: { state: failed, issue: 7, refine: false, url: "", reason: "adding the issue to Project 2 failed: HTTP 403" }
-target: { deliver: false, issue: 7, why: "filing: adding the issue to Project 2 failed: HTTP 403" }
-report: { delivered: false, ended: filing, reason: "adding the issue to Project 2 failed: HTTP 403", issue: 7, url: "", steps: [] }
+report: { queued: false, ended: filing, reason: "adding the issue to Project 2 failed: HTTP 403", issue: 7, url: "" }

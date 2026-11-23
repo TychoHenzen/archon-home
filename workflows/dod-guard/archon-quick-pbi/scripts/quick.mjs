@@ -1,16 +1,19 @@
 // The quick-pbi workflow's script nodes. The interview and refinement loops
 // each ask a person in rounds: round and settle keep the transcript and hold
 // each loop to its round cap. The other commands join the stages: preflight
-// before anyone is asked anything, file, target and park between them, and
+// before anyone is asked anything, file, park and release between them, and
 // report at the end. Each prints JSON for its node's output_format.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { preflight } from "../../archon-goal-sdlc/scripts/goal.mjs";
+import { preflight } from "../../archon-pbi/scripts/pbi.mjs";
+import { readQueue } from "../../archon-pbi/scripts/queue.mjs";
+import { queueOf } from "../../archon-pbi/scripts/route.mjs";
+import { firstLine, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { createdOf, fileStep, firstLine, linkedProject, pbiProblem } from "./filing.mjs";
+import { createdOf, fileStep, pbiProblem } from "./filing.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 
@@ -26,7 +29,9 @@ const preflightOf = (dir) => join(dir, "preflight.json");
 // `dir` is the run's $ARTIFACTS_DIR; `issue` is the workflow's issue input.
 // The result, or the problem that stopped it, is also written to
 // quick-pbi/preflight.json: the report reads that file, because a failed
-// node's output cannot be referenced.
+// node's output cannot be referenced. The run interviews, files and refines,
+// and pushes nothing, so it checks what the refine queue checks: a repository
+// the run's token can read, a worktree of its own and a clean checkout.
 function preflightCommand({ dir, issue = "" }) {
   if (issue !== "" && !/^[1-9]\d*$/u.test(issue)) {
     throw new Error(`--input issue must be an issue number, not ${issue}`);
@@ -34,7 +39,7 @@ function preflightCommand({ dir, issue = "" }) {
   const own = join(dir, "quick-pbi");
   mkdirSync(own, { recursive: true });
   try {
-    const { repository } = preflight({ dir });
+    const { repository } = preflight({ dir, queue: "refine" });
     // Filing needs the Project, so nobody answers interview questions for a
     // run that could not file its issue.
     linkedProject(runProcess, repository);
@@ -121,34 +126,28 @@ function fileCommand({ dir, repository, given = "" }) {
   return JSON.stringify(verdict);
 }
 
-// The first front-half stage that did not finish, or null when the run's
-// issue is ready to deliver. A given issue skips the interview. A stage with
-// no file never settled: it failed or was cut off.
-export function stoppedStage({ given = "", interview, filing, refine }) {
+// How the run ended before its handoff, or null when the run's issue is
+// ready to hand to the queues: the first stage that did not finish, or
+// `closed` when refinement closed the issue as done, a duplicate or obsolete.
+// A given issue skips the interview. A stage with no file never settled: it
+// failed or was cut off.
+export function endedEarly({ given = "", interview, filing, refine }) {
   if (given === "" && interview?.state !== "done") {
-    return { stage: "interview", reason: interview?.blocked || "the interview did not settle" };
+    return { ended: "interview", reason: interview?.blocked || "the interview did not settle" };
   }
   if (!["filed", "given"].includes(filing?.state)) {
-    return { stage: "filing", reason: filing?.reason || "the filing did not finish" };
+    return { ended: "filing", reason: filing?.reason || "the filing did not finish" };
   }
-  if (filing.refine && refine?.state !== "done") {
-    return { stage: "refinement", reason: refine?.blocked || `refinement of #${filing.issue} did not finish` };
+  if (!filing.refine || refine?.state === "done") {
+    return null;
   }
-  return null;
+  if (refine?.state === "closed") {
+    return { ended: "closed", reason: `#${filing.issue} was closed by refinement: ${firstLine(refine.summary)}` };
+  }
+  return { ended: "refinement", reason: refine?.blocked || `refinement of #${filing.issue} did not finish` };
 }
 
 const issueOf = (given, filing) => filing?.issue ?? (given === "" ? null : Number(given));
-
-// Delivery starts once the run's issue is ready: refined here, or given in
-// Todo or a later Status.
-export function deliveryTarget({ given, ...stages }) {
-  const issue = issueOf(given, stages.filing);
-  const stopped = stoppedStage({ given, ...stages });
-  if (stopped) {
-    return { deliver: false, issue, why: `${stopped.stage}: ${stopped.reason}` };
-  }
-  return { deliver: true, issue, why: stages.filing.refine ? `#${issue} is refined` : stages.filing.reason };
-}
 
 const stagesOf = (dir) => ({
   interview: readIfAny(join(dir, "interview.json")),
@@ -156,12 +155,8 @@ const stagesOf = (dir) => ({
   refine: readIfAny(join(dir, "refine.json")),
 });
 
-function targetCommand({ dir, given = "" }) {
-  return JSON.stringify(deliveryTarget({ given, ...stagesOf(dir) }));
-}
-
 // A refinement that stopped after its answer round leaves the issue in
-// Backlog. Parking it keeps goal-sdlc from refining it again unattended
+// Backlog. Parking it keeps the refine queue from refining it again unattended
 // before the owner has read why it stopped.
 function parkCommand({ dir, repository, issue }) {
   const refine = readJson(join(dir, "refine.json"));
@@ -177,11 +172,11 @@ function parkCommand({ dir, repository, issue }) {
 }
 
 // A refinement that reached Todo settles the park an earlier blocked
-// refinement left on the issue, which would otherwise hold its delivery.
-// ASSUMPTION: only a Backlog issue is refined, and only a refinement stop
-// parks a Backlog issue, so this never lifts a hold that delivery set. A
-// release that fails leaves the park in place, and the delivery's first step
-// reports the hold, so it is not a crash.
+// refinement left on the issue, which would otherwise keep the build queue
+// from taking it. ASSUMPTION: only a Backlog issue is refined, and only a
+// refinement stop parks a Backlog issue, so this never lifts a hold that
+// delivery set. A release that fails leaves the park in place, and the report
+// reads the issue as held, so it is not a crash.
 function releaseCommand({ repository, issue }) {
   try {
     const released = parkIssue({ action: "unpark", repository, issue: Number(issue) });
@@ -191,62 +186,67 @@ function releaseCommand({ repository, issue }) {
   }
 }
 
-// Where the run ended and why. complete-pr closes the issue as completed only
-// after its guarded merge, so that state is the delivery's proof. `checked` is
-// preflight's record, absent when preflight stopped before writing it.
-export function summary({ checked, stages, steps, issueState }) {
+const DELIVERY = new Set(["build", "merge"]);
+
+// What the queues would say about the issue now, in the report's words.
+function handoffReason(issue, { at, why }) {
+  if (DELIVERY.has(at)) {
+    return `#${issue} waits for the ${at} queue: ${why}`;
+  }
+  if (at === "refine") {
+    return `#${issue} still waits for refinement, so the refine queue takes it: ${why}`;
+  }
+  if (at === "held") {
+    return `#${issue} is held, so no queue takes it: ${why}`;
+  }
+  if (at === "done") {
+    return `#${issue} is complete`;
+  }
+  return `#${issue} is in no queue: ${why}`;
+}
+
+// Where the run ended and why. The run hands its issue to the queues, so it
+// succeeded when the build or merge queue holds the issue as they read
+// GitHub. `checked` is preflight's record, absent when preflight stopped
+// before writing it; `place` is where the queues put the issue, read only
+// once every stage finished.
+export function summary({ checked, stages, place }) {
   const given = checked?.issue ?? "";
+  const issue = issueOf(given, stages.filing);
+  const url = stages.filing?.url ?? "";
   if (!checked?.repository) {
-    return {
-      delivered: false,
-      ended: "preflight",
-      reason: checked?.problem || "preflight stopped before it checked the repository",
-      issue: given === "" ? null : Number(given),
-      url: "",
-      steps,
-    };
+    const reason = checked?.problem || "preflight stopped before it checked the repository";
+    return { queued: false, ended: "preflight", reason, issue: given === "" ? null : Number(given), url };
   }
-  const delivered = issueState?.state === "CLOSED" && issueState?.stateReason === "COMPLETED";
-  const stopped = stoppedStage({ given, ...stages });
-  const last = steps.at(-1);
-  let ended = { stage: "delivery", reason: last ? `${last.owner} ${last.outcome}: ${last.blocked || last.summary}` : "no step ran" };
-  if (stopped) {
-    ended = stopped;
-  } else if (delivered) {
-    ended = { stage: "merged", reason: `#${issueState.number} is closed as completed` };
+  const early = endedEarly({ given, ...stages });
+  if (early) {
+    return { queued: false, ended: early.ended, reason: early.reason, issue, url };
   }
-  return {
-    delivered,
-    ended: ended.stage,
-    reason: ended.reason,
-    issue: issueOf(given, stages.filing),
-    url: issueState?.url ?? stages.filing?.url ?? "",
-    steps,
-  };
+  const queued = DELIVERY.has(place.at);
+  return { queued, ended: queued ? "queued" : "handoff", reason: handoffReason(issue, place), issue, url };
 }
 
-function issueStateOf(repository, issue) {
-  const raw = execFileSync(
-    "gh",
-    ["issue", "view", String(issue), "--repo", repository, "--json", "number,url,state,stateReason"],
-    { encoding: "utf8" },
-  );
-  return JSON.parse(raw);
+// The issue's place as the queues decide it, from the same snapshot,
+// classifier and merge readiness. ASSUMPTION: the build queue's read applies
+// no closure plan, so the report writes nothing on GitHub.
+function placeOf(repository, dir, issue) {
+  const { classified, verdicts } = readQueue({ queue: "build", repository, dir, only: issue });
+  const group = classified.groups.find((candidate) => candidate.rootIssueNumber === issue);
+  if (!group) {
+    const unread = classified.missingEvidence.join("; ");
+    return { at: "none", why: unread || "it is not a root issue on the Project" };
+  }
+  const why = verdicts.get(issue)?.reason ?? (group.reasons.join("; ") || group.status);
+  return { at: queueOf(group, verdicts.get(issue)?.ready === true), why };
 }
 
-function reportCommand({ dir, history }) {
+function reportCommand({ dir }) {
   const checked = readIfAny(preflightOf(dir));
   const stages = stagesOf(dir);
-  const issue = issueOf(checked?.issue ?? "", stages.filing);
-  const repository = checked?.repository ?? "";
-  return JSON.stringify(
-    summary({
-      checked,
-      stages,
-      steps: readIfAny(history) ?? [],
-      issueState: repository && issue ? issueStateOf(repository, issue) : null,
-    }),
-  );
+  const given = checked?.issue ?? "";
+  const ready = checked?.repository && endedEarly({ given, ...stages }) === null;
+  const place = ready ? placeOf(checked.repository, dir, issueOf(given, stages.filing)) : null;
+  return JSON.stringify(summary({ checked, stages, place }));
 }
 
 runCli({
@@ -257,7 +257,6 @@ runCli({
     round: roundCommand,
     settle: settleCommand,
     file: fileCommand,
-    target: targetCommand,
     park: parkCommand,
     release: releaseCommand,
     report: reportCommand,
