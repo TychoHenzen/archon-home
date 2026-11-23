@@ -17,6 +17,7 @@ import {
   sendBatch,
   stoppedAt,
 } from "./review-steps.mjs";
+import { scanArgs } from "./review.mjs";
 
 const REVIEW = fileURLToPath(new URL("./review.mjs", import.meta.url));
 const FIXTURE = dodGuardPath("skills/review-pr/scripts/fixtures/pr-909/");
@@ -283,4 +284,19 @@ test("post reports an existing review as advanced without touching GitHub", () =
   const prep = { state: "exists", dir: "", head: "", summary: "review u is already posted at abc: APPROVE" };
   const post = review(["post", `--prep=${JSON.stringify(prep)}`, "--repository=o/r", "--pr=7"]);
   assert.deepEqual([post.outcome, post.summary], ["advanced", prep.summary]);
+});
+
+// Exit 3 is review-findings.mjs refusing its flags; with flags it accepts, an
+// empty plugin list fails later, at the quality-guard lookup.
+test("prep's scan hands review-pr the merge base in flags its scan accepts", (t) => {
+  const dir = scratch(t);
+  const registry = join(dir, "plugins.json");
+  writeFileSync(registry, "[]");
+  const base = "b".repeat(40);
+  const args = scanArgs({ registry, repo: dir, dir, base });
+  assert.ok(args.includes(`--base=${base}`), args.join(" "));
+  const findings = dodGuardPath("skills/review-pr/scripts/review-findings.mjs");
+  const scan = spawnSync(process.execPath, [findings, ...args], { encoding: "utf8" });
+  assert.notEqual(scan.status, 3, scan.stderr);
+  assert.match(scan.stderr, /quality-guard/u);
 });

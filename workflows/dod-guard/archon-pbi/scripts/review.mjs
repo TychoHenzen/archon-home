@@ -11,6 +11,20 @@ import { at, exec, findings, gh, git, headOf, inputs, stage, step, writeJson } f
 import { build, judged, judgePlan, mergePlan, settledLoop } from "./review-judge.mjs";
 import { post } from "./review-post.mjs";
 
+// review-pr step 4's scan. `base` is the merge base the diff uses, so the scan
+// marks each finding the code already had before the pull request, and those
+// post as minor notes instead of threads.
+export function scanArgs({ registry, repo, dir, base }) {
+  return [
+    "scan",
+    "--client=claude",
+    `--registry=${registry}`,
+    `--root=${repo}`,
+    `--out=${at(dir, "scan.json")}`,
+    `--base=${base}`,
+  ];
+}
+
 // review-pr steps 1 to 4: resolve the head, refuse a second review, then diff,
 // slots and scan. The directory is this run's own, so a rerun starts it fresh.
 function prep({ repository, pr, issue, repo, registry, root }) {
@@ -52,7 +66,7 @@ function prep({ repository, pr, issue, repo, registry, root }) {
     writeFileSync(at(dir, "sub-issues.json"), gh(["api", "--paginate", "--slurp", subIssues]));
     const files = inputs(dir);
     const slots = findings(["slots", files.diff, files.pbi, files.subIssues, `--out=${at(dir, "slots.json")}`]);
-    findings(["scan", "--client=claude", `--registry=${registry}`, `--root=${repo}`, `--out=${at(dir, "scan.json")}`]);
+    findings(scanArgs({ registry, repo, dir, base }));
     const scanned = findings(["violations", files.scan, files.diff, `--out=${at(dir, "violations.json")}`]);
     writeJson(at(dir, "brief.json"), {
       pullRequest: Number(pr),
