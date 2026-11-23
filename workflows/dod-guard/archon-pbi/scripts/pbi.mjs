@@ -283,11 +283,14 @@ function closeCommand({ dir }) {
   if (state !== "picked") {
     return done({ parked: false, issue: number, reason: `${state}: ${reason}` });
   }
-  const limit = runLimitStop();
+  // A log that cannot be read fails close like a settle that throws: the
+  // branch still lets go, and the discoveries post as if no limit stopped it.
+  let limit = null;
   let settled;
   let freed;
   let shared;
   try {
+    limit = runLimitStop();
     settled = settleRoot({ queue, repository, dir, past, number, limit });
   } finally {
     freed = letGo(process.cwd());
