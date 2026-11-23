@@ -97,7 +97,7 @@ the run, which other runs of the queue see as busy, and at the reset it
 resumes the run and routes the same root again. `limit.mjs` finds the stop in
 the run's own log, counting only failures since the run last started or
 resumed. Its leftovers are still kept as a commit, so the resumed stages start
-from a clean checkout.
+from a clean checkout, and its discoveries post when the resumed run closes.
 
 Only the merge queue applies dod-guard's closure plan, which closes delivered
 issues and sets them Done, even ones merged by hand. `--input pick_only=true`

@@ -227,14 +227,14 @@ function letGo(repo) {
 // failed in one; a fresh route says whether the root still waits for this
 // queue, and parks it if so, so the next run does not repeat what this one
 // could not finish.
-function settleRoot({ queue, repository, dir, past, number }) {
+function settleRoot({ queue, repository, dir, past, number, limit }) {
   const last = join(dir, "route.json");
   if (existsSync(last) && readJson(last).action === "stop") {
     return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
   }
-  const limit = runLimitStop();
   if (limit) {
-    return { fields: { parked: false, issue: number, reason: waitReason(limit) }, code: 0 };
+    const reason = `${waitReason(limit)}; the run's discoveries post when the resumed run closes`;
+    return { fields: { parked: false, issue: number, reason }, code: 0 };
   }
   const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
   const fresh = routeRoot(queue, classified, verdicts, past, number);
@@ -249,8 +249,13 @@ function settleRoot({ queue, repository, dir, past, number }) {
 
 // The stages' discovery records go to the root as one comment, even when
 // settling failed. A post that fails is a problem in the report, and the
-// records stay in the run's artifacts.
-function share({ queue, repository, dir, number }) {
+// records stay in the run's artifacts. A run is posted once, so a run a
+// provider limit paused leaves the post to the close Archon runs again on
+// resume, which then carries the resumed stages' records too.
+function share({ queue, repository, dir, number, limit }) {
+  if (limit) {
+    return { discoveries: 0, problem: "" };
+  }
   const folder = join(dir, "discoveries");
   const runId = process.env.WORKFLOW_ID ?? "unknown";
   try {
@@ -278,14 +283,15 @@ function closeCommand({ dir }) {
   if (state !== "picked") {
     return done({ parked: false, issue: number, reason: `${state}: ${reason}` });
   }
+  const limit = runLimitStop();
   let settled;
   let freed;
   let shared;
   try {
-    settled = settleRoot({ queue, repository, dir, past, number });
+    settled = settleRoot({ queue, repository, dir, past, number, limit });
   } finally {
     freed = letGo(process.cwd());
-    shared = share({ queue, repository, dir, number });
+    shared = share({ queue, repository, dir, number, limit });
   }
   const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");
   const fields = { ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };

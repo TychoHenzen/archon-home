@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
@@ -325,7 +325,7 @@ test("settle leaves a root the usage limit stopped unparked and out of the histo
   assert.equal(git(bare, ["rev-parse", "refs/heads/codex/3-x"]), kept);
 });
 
-test("close leaves a root the usage limit stopped unparked, without reading GitHub", (t) => {
+test("close leaves a root the usage limit stopped unparked and its discoveries to the resumed close, without reading GitHub", (t) => {
   const repo = initRepo(t, "pbi-close-limit-repo-");
   writeFileSync(join(repo, "a.txt"), "a\n");
   commitAll(repo);
@@ -333,11 +333,14 @@ test("close leaves a root the usage limit stopped unparked, without reading GitH
   const dir = scratch(t, "pbi-close-limit-");
   writeFileSync(join(dir, "pick.json"), picked({ state: "picked", issue: 5, reason: "In Progress" }));
   writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "next-ticket", issue: 5, reason: "In Progress" }));
+  mkdirSync(join(dir, "discoveries"));
+  writeFileSync(join(dir, "discoveries", "a.json"), JSON.stringify({ kind: "bug", summary: "found on the way" }));
   const result = pbiIn(["close", `--dir=${dir}`], repo, limitedRun(t));
   assert.equal(result.status, 0, result.stderr);
   const closed = JSON.parse(result.stdout);
-  assert.deepEqual([closed.parked, closed.issue, closed.released], [false, 5, "codex/5-x"]);
-  assert.match(closed.reason, /^task__task-small hit the provider's usage or rate limit, .*so the root stays unparked$/u);
+  assert.deepEqual([closed.parked, closed.issue, closed.released, closed.discoveries], [false, 5, "codex/5-x", 0]);
+  assert.match(closed.reason, /^task__task-small hit the provider's usage or rate limit, .*so the root stays unparked/u);
+  assert.match(closed.reason, /; the run's discoveries post when the resumed run closes$/u);
 });
 
 test("pick refuses to run outside an Archon run, and names an unknown queue", (t) => {
