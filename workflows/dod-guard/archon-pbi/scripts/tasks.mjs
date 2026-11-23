@@ -57,6 +57,15 @@ export function nextTask(state) {
   return { state: "run", task: task.id, model, agent, attempt: task.attempts.length + 1, failures };
 }
 
+const COMMIT = /^[ \t]*Commit:[ \t]*(\S.*?)[ \t]*$/mu;
+
+// refine-backlog-item gives each plan a `Commit: <subject>` line. A plan
+// written before that line existed gets the task and issue alone: the
+// worker's report is evidence, not a commit subject.
+export function commitSubject(body, { task, issue }) {
+  return COMMIT.exec(body)?.[1] ?? `${task} for #${issue}`;
+}
+
 // step-by-step's stray-path rule: a task may change only the files its plan
 // names. Returns the paths to commit, or the problem that fails the attempt.
 export function commitPlan({ branch, expected, changed, planFiles }) {

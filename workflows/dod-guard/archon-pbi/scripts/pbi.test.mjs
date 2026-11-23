@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { changedPaths, guardProblem, inPlaceProblem, pushProblem, repositoryProblem } from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
-import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
 const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
 
@@ -105,7 +105,7 @@ function taskRepo(t) {
   commitAll(repo);
   git(repo, ["switch", "-q", "-c", "codex/3-x"]);
   const dir = scratch(t, "pbi-tasks-");
-  writeFileSync(join(dir, "task-1.md"), "## Step plan: task-1\nFile: a.txt\n");
+  writeFileSync(join(dir, "task-1.md"), "## Step plan: task-1\nCommit: fix: change a (#3)\nFile: a.txt\n");
   const state = newState({ issue: 3, branch: "codex/3-x", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
   writeFileSync(join(dir, "state.json"), JSON.stringify(state));
   return { repo, dir };
@@ -126,8 +126,15 @@ test("record commits the files the plan names and marks the task done", (t) => {
   ]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
-  assert.equal(git(repo, ["log", "-1", "--format=%s"]), "task-1 for #3: change a");
+  assert.equal(git(repo, ["log", "-1", "--format=%s"]), "fix: change a (#3)");
   assert.equal(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).tasks[0].done, true);
+});
+
+test("commitSubject takes the plan's Commit line, else the task and issue, never the report", () => {
+  const plan = "## Step plan: task-2\n\n  Commit: refactor: move tile loading (#476)  \nFile: a.cs\n";
+  assert.equal(commitSubject(plan, { task: "task-2", issue: 476 }), "refactor: move tile loading (#476)");
+  assert.equal(commitSubject("## Step plan: task-2\nCommit:\nFile: a.cs\n", { task: "task-2", issue: 476 }), "task-2 for #476");
+  assert.equal(commitSubject("## Step plan: task-2\nFile: a.cs\n", { task: "task-2", issue: 476 }), "task-2 for #476");
 });
 
 test("record commits a move and a delete the worker already staged", (t) => {

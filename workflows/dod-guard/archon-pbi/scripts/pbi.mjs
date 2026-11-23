@@ -11,7 +11,7 @@ import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
 import { capped, misfit, ownersOf, pickRoot, routeRoot, settle } from "./route.mjs";
 import { stepOf } from "./step.mjs";
-import { commitPlan, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
 const { parseStepPlans } = await importDodGuard("lib", "step-plan-parse.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -364,17 +364,18 @@ export function changedPaths(repo) {
   return paths;
 }
 
-function commitTask({ repo, state, task, summary, plan }) {
+function commitTask({ repo, state, task, plan }) {
+  const body = readFileSync(plan, "utf8");
   const verdict = commitPlan({
     branch: run("git", ["branch", "--show-current"], repo),
     expected: state.branch,
     changed: changedPaths(repo),
-    planFiles: parseStepPlans(readFileSync(plan, "utf8")).flatMap(({ files }) => files),
+    planFiles: parseStepPlans(body).flatMap(({ files }) => files),
   });
   if (verdict.problem || verdict.paths.length === 0) {
     return verdict.problem ?? "";
   }
-  const headline = `${task} for #${state.issue}: ${summary.split("\n")[0]}`.slice(0, 72);
+  const headline = commitSubject(body, { task, issue: state.issue });
   // commitPlan has checked that every changed path is the plan's, so this stages
   // only those. Naming them would fail: git refuses a path the worker already
   // moved or removed with git mv or git rm, as it is in neither the tree nor the index.
@@ -389,7 +390,7 @@ function recordCommand({ dir, repo, task, model, result }) {
   const state = readJson(statePath(dir));
   const { outcome, summary } = JSON.parse(result);
   const plan = join(dir, `${task}.md`);
-  const problem = outcome === "done" ? commitTask({ repo, state, task, summary, plan }) : "";
+  const problem = outcome === "done" ? commitTask({ repo, state, task, plan }) : "";
   writeJson(statePath(dir), recordAttempt(state, { task, model, outcome, summary, problem }));
   return JSON.stringify({ task, outcome: problem ? "failed" : outcome, problem });
 }
