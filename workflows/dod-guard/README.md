@@ -69,7 +69,7 @@ or crashed never reaches `close`, so its worktree keeps the branch and that
 root waits. `git -C <path> switch --detach` frees the branch at once and
 removes nothing, and it works in a locked worktree too. Otherwise Archon's age
 sweep, `archon isolation cleanup`, removes the worktree after 7 days without
-activity. `archon-worktree-cleanup` does not help here: it removes merged
+activity. `worktree-cleanup` does not help here: it removes merged
 worktrees only.
 
 An In Progress root is first read by an assessment session that names its
@@ -298,6 +298,43 @@ archon workflow test pbi-merge-queue
 archon workflow test pbi-discovery-queue
 archon workflow test pbi-upkeep-queue
 archon workflow test pbi-ask
+```
+
+## worktree-cleanup
+
+Archon's own `archon-worktree-cleanup` runs `git worktree remove` on each
+merged worktree, and git refuses a worktree with initialized submodules.
+Archon initializes submodules in every worktree it creates, so in a project
+with submodules that workflow removes nothing and fails on every run. Run this
+one instead, from the same kind of binding:
+
+```bash
+archon workflow run worktree-cleanup
+```
+
+It runs `archon isolation cleanup --merged` and takes only the worktrees
+Archon picked but git refused for submodules. A worktree goes only when it is
+clean, unlocked, and every submodule is clean, has no stash and has every
+commit on a remote. Those submodule folders are emptied and the worktree's own
+submodule clones dropped, which is how git leaves a submodule never
+initialized, and Archon's cleanup runs again to remove the worktree, its local
+branch and Archon's record of it. Any other worktree stays and the report
+lists it under `kept` with the reason; that is not a failure. The run fails
+only for a removal that went wrong some other way, or Archon output it cannot
+read.
+
+To see whether one worktree would go, without changing anything:
+
+```bash
+node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/cleanup.mjs check --repo=<checkout> --path=<worktree>
+```
+
+Setting `worktree.initSubmodules: false` in a project's `.archon/config.yaml`
+avoids the problem for its new worktrees, but only for a project whose runs
+never need the submodules.
+
+```bash
+archon workflow test worktree-cleanup
 ```
 
 ## quick-pbi

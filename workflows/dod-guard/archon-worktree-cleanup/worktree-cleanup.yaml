@@ -1,0 +1,54 @@
+name: worktree-cleanup
+description: |
+  Archon's merged-worktree cleanup for projects with git submodules. It runs
+  `archon isolation cleanup --merged`, which removes worktrees whose branch
+  merged and that no run can still claim. Git refuses to remove a worktree
+  with initialized submodules, and Archon initializes them in every worktree,
+  so in such a project archon-worktree-cleanup removes nothing and fails.
+
+  For each worktree Archon could not remove for that reason alone, this
+  checks that nothing would be lost: the worktree clean, every submodule
+  clean, every submodule commit on a remote, no submodule stash, the worktree
+  not locked. It then empties those submodule folders and the worktree's own
+  submodule clones, as git leaves a submodule never initialized, and runs
+  Archon's cleanup again, so Archon removes the worktree, its local branch
+  and its record as it always does. A worktree that fails a check stays, and
+  the report says why. The main checkout's submodules are never touched.
+
+  Use when: a timer binding starts it, in place of archon-worktree-cleanup,
+  or an operator runs it by hand. NOT for: unmerged worktrees, which Archon's
+  age sweep handles.
+
+  Run with: archon workflow run worktree-cleanup
+  Check one worktree without changing anything:
+    node <pack>/archon-worktree-cleanup/scripts/cleanup.mjs check --repo=<checkout> --path=<worktree>
+
+inputs:
+  include_closed:
+    default: "false"
+    description: >-
+      true or false. True also removes worktrees whose pull request was closed
+      without merging. Any other value refuses the run.
+
+# Cleanup runs against the registered projects, not a checkout of its own.
+worktree:
+  enabled: false
+
+returns: cleanup
+
+nodes:
+  # Fails only on what it could not do: a removal that failed for another
+  # reason, or Archon output it cannot read. A worktree kept for a reason is
+  # not a failure; it is listed under kept.
+  - id: cleanup
+    bash: |
+      node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" run --include-closed="${INPUTS_INCLUDE_CLOSED:-false}"
+    output_format:
+      type: object
+      properties:
+        cleaned: { type: array }
+        deinitialized: { type: array }
+        kept: { type: array }
+        skipped: { type: array }
+        failed: { type: array }
+      required: [cleaned, deinitialized, kept, skipped, failed]
