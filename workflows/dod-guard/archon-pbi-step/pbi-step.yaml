@@ -9,12 +9,12 @@ description: |
   per step-plan task, finish), submit-draft-pr, review-pr (one
   pbi-review-verify, -judge and -merge per round),
   fix-pr-review, complete-pr, conflict triage and a required-check repair.
-  Each queue runs only its own owners (route.mjs). When a stage stops
-  without a question for the owner, a resolver session reads why and either
-  sends the root back to one of the queue's stages with a written direction
-  (at most twice per root per run), or writes the question. A root that
-  still cannot advance is held on its issue while pbi-ask asks the owner,
-  and the run stops.
+  Each queue runs only its own owners (route.mjs). When a stage stops, a
+  resolver session reads why, and answers the stage's own question if it
+  asked one. It either sends the root back to one of the queue's stages with
+  a written direction (at most twice per root per run), or writes the
+  question only the owner can answer. A root that still cannot advance is
+  held on its issue while pbi-ask asks the owner, and the run stops.
 
 inputs:
   repository:
@@ -476,8 +476,9 @@ nodes:
       repair: { from: "$repair.output", if_skipped: null }
 
   # goal-sdlc "Blockers": records the step, then says what happens to a root
-  # that cannot advance. A stage's own question goes to the owner at once
-  # ("ask"); any other stop goes to resolve first ("resolve").
+  # that cannot advance. Every stop goes to resolve ("resolve"), a stage's own
+  # question included, so only what the resolver cannot settle reaches the
+  # owner. `ask` is the question the owner hears if the resolver fails.
   - id: settle
     depends_on: [step]
     bash: |
@@ -488,10 +489,9 @@ nodes:
     output_format:
       type: object
       properties:
-        decision: { type: string, enum: [none, ask, resolve] }
+        decision: { type: string, enum: [none, resolve] }
         step: { type: object }
         parked: { type: boolean }
-        asked: { type: boolean }
         waiting: { type: string }
         issue: { type: integer }
         stage: { type: string }
@@ -500,12 +500,15 @@ nodes:
         summary: { type: string }
         note: { type: string }
         owners: { type: string }
+        question: { type: string }
+        ask: { type: string }
         problem: { type: string }
       required: [decision, parked]
 
-  # A stop the stage asked nothing about: a strong session reads why, and
-  # either sends the root back to one of the queue's stages with a written
-  # direction, or writes the question the owner is asked. It only reads.
+  # Any stop: a strong session reads why, and either sends the root back to
+  # one of the queue's stages with a written direction (which answers a
+  # stage's own question too), or writes the question only the owner can
+  # answer. It only reads.
   - id: resolve
     depends_on: [settle]
     when: "$settle.output.decision == 'resolve'"
@@ -525,6 +528,7 @@ nodes:
       unblocks_when: "$settle.output.unblocks_when"
       summary: "$settle.output.summary"
       note: "$settle.output.note"
+      question: "$settle.output.question"
     output_format:
       type: object
       properties:

@@ -347,9 +347,9 @@ function keepLeftovers(repo, step) {
 // history, and Archon runs it again at the reset. Its leftovers are still
 // kept, so the resumed stages start from a clean checkout.
 //
-// `decision` tells the next nodes what to do: "none" moves on, "ask" means the
-// stage's own question went to the owner, and "resolve" hands the stop to the
-// resolve node, which may fix it before anyone is asked.
+// `decision` tells the next nodes what to do: "none" moves on, and "resolve"
+// hands the stop to the resolve node, which fixes it or writes the question
+// only the owner can answer.
 function settleCommand({ step: raw, queue, history, repository, repo }) {
   rmSync(join(dirname(history), RESOLVED_FILE), { force: true });
   const joined = JSON.parse(raw);
@@ -368,17 +368,23 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
   if (!decision.park) {
     return print({ problem: used });
   }
+  // Every stop goes to the resolver, a stage's own question included: a
+  // skill written for a person asks at judgment calls the workflow must make
+  // itself.
+  const { blocked, unblocks_when: unblocksWhen } = decision;
+  const stage = `${step.owner} (${stageName(step.owner)})`;
+  const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", ") };
+  const asked = { question: step.question, ask: fallbackQuestion(step, decision, kept) };
+  return print({ decision: "resolve", blocked, unblocks_when: unblocksWhen, summary: step.summary, ...stop, ...asked, problem: used });
+}
+
+// What the owner hears if the resolver gives no answer. Kept work comes
+// first, because the owner must also decide what happens to it.
+function fallbackQuestion(step, decision, kept) {
   if (!step.question) {
-    const { blocked, unblocks_when: unblocksWhen } = decision;
-    const stage = `${step.owner} (${stageName(step.owner)})`;
-    const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", ") };
-    return print({ decision: "resolve", blocked, unblocks_when: unblocksWhen, summary: step.summary, ...stop, problem: used });
+    return ownerQuestion(decision);
   }
-  // Kept work comes first, because the owner must also decide what happens to it.
-  const question = kept ? `${ownerQuestion(decision)} The stage also asked: ${step.question}` : step.question;
-  const asked = askOwner({ repository, issue: step.issue, question, cwd: repo });
-  const problem = [used, asked.problem].filter(Boolean).join("; ");
-  return print({ decision: "ask", parked: asked.parked, asked: asked.asked, problem }, asked.parked ? 0 : 1);
+  return kept ? `${ownerQuestion(decision)} The stage also asked: ${step.question}` : step.question;
 }
 
 // pbi-step's act node: the resolver's choice, checked (resolve.mjs). A reroute

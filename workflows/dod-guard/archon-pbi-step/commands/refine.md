@@ -43,5 +43,6 @@ question on the issue as the skill says, leave the Status where the skill
 leaves it, and declare `blocked`. `blocked` says what refinement could not
 settle on its own, and `question` holds every question, numbered, each with
 the choices you see, what each one leads to, and the one you recommend. The
-workflow asks the owner in Archon, and the next refinement reads the answer
-as its direction.
+workflow answers what the issue and the repository settle, asks the owner in
+Archon only what the owner alone can answer, and the next refinement reads
+the answer as its direction.

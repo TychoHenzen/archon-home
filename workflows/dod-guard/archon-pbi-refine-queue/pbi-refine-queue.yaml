@@ -10,11 +10,12 @@ description: |
   Project order. refine-backlog-item runs once as a fresh session. A root it
   moves to Todo goes to pbi-build-queue. A root its research shows is already
   done, a duplicate or obsolete is closed as not planned and set Done, which
-  makes it complete. Nobody answers during the run, so a
-  refinement that needs answers records its questions on the issue, and the
-  root is held while a separate pbi-ask run asks the owner in Archon. The
-  next refinement follows the answer. A root still waiting for refinement
-  after its pass is held and asked about the same way.
+  makes it complete. Nobody answers during the run, so a refinement that
+  needs answers records its questions on the issue, and a resolver session
+  answers what the issue and the repository settle. Only a question it
+  cannot answer holds the root while a separate pbi-ask run asks the owner in
+  Archon. The next refinement follows the answer. A root still waiting for
+  refinement after its pass is held and asked about the same way.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
   Backlog should be refined unattended, usually from a timer binding.

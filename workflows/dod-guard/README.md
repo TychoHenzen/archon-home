@@ -105,8 +105,11 @@ advances a root twice in a row, or when it still waits for refinement after
 its pass, a resolver session (the strong model, reading only) works out why.
 It either sends the root back to one of the queue's stages with a written
 direction, which the next step follows, or writes the question for the owner.
-A stage that asked its own question skips the resolver, and the resolver
-sends a root back at most twice per run. A step that follows the resolver's
+A stage that asked its own question goes to the resolver too, which answers
+it whenever the issue, the checks and the repository's instructions settle
+it: whether to rerun a flaky check, which fix to make, how to correct a plan.
+Only what the owner alone can answer reaches the owner. The resolver sends a
+root back at most twice per run. A step that follows the resolver's
 direction or the owner's answer is a new attempt, so it never counts as the
 same owner advancing twice. A root the resolver cannot move, one whose
 resolver session failed, or one the run ends still holding, is held on its

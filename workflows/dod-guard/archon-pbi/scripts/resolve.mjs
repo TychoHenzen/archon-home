@@ -65,13 +65,14 @@ function withTries(question, tried) {
   return `${question} The workflow already tried to fix this itself in this run, and it did not hold: ${tries}`;
 }
 
-// `decision` is settle's park ({blocked, unblocks_when}); `resolved` is the
-// resolve node's answer or null. Returns {reroute} to keep for the next
-// route, or {ask} with the question for the owner. `problem` says why a
-// reroute the resolver chose was refused, for the run's log.
+// `decision` is settle's park ({blocked, unblocks_when, ask}), where `ask` is
+// the question settle chose for the owner when the resolver gives none;
+// `resolved` is the resolve node's answer or null. Returns {reroute} to keep
+// for the next route, or {ask} with the question for the owner. `problem`
+// says why a reroute the resolver chose was refused, for the run's log.
 export function resolution({ queue, issue, decision, resolved, reroutes }) {
   const tried = reroutes.filter((entry) => entry.issue === issue);
-  const fallback = ownerQuestion(decision);
+  const fallback = oneLine(decision.ask, ownerQuestion(decision));
   if (resolved === null) {
     return { ask: withTries(fallback, tried), problem: "the resolver gave no usable answer, so the owner is asked" };
   }

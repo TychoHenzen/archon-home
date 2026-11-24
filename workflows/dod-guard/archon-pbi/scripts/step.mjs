@@ -61,8 +61,9 @@ export function stepOf(raw) {
       `${openingStageName(owner)} on #${issue} ended without reporting a result, so the workflow cannot tell what it did.`,
       "Someone reads the run's log to see why the stage ended early, and fixes that.",
     );
-  // `question` is what the stage asks the owner, when only the owner can
-  // unblock it; `note` is the direction the stage was given.
+  // `question` is what the stage would ask a person; the resolver answers it
+  // first, and the owner hears it only when the resolver cannot. `note` is
+  // the direction the stage was given.
   return {
     issue,
     owner,

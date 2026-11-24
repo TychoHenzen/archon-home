@@ -70,6 +70,14 @@ test("a resolve node that failed leaves no answer, and the owner is asked the pl
   assert.match(out.problem, /no usable answer/u);
 });
 
+test("a stage's own question reaches the owner only when the resolver gives no answer", () => {
+  const asked = { ...decision, ask: "Rerun the flaky test, or fix it first?" };
+  assert.equal(resolution({ queue: "build", issue: 5, decision: asked, resolved: null, reroutes: [] }).ask, asked.ask);
+  const fixed = resolution({ queue: "build", issue: 5, decision: asked, resolved: chosen(), reroutes: [] });
+  assert.equal(fixed.reroute.owner, "refine");
+  assert.equal(fixed.ask, undefined);
+});
+
 test("pendingReroute finds the newest reroute for the root that no route has followed", () => {
   const list = [reroute(5, "first"), reroute(5, "second", false), reroute(6, "other", false)];
   assert.equal(pendingReroute(list, 5).reason, "second");
