@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { askOwner, markUsed, ownerQuestion, postAnswer, readAnswer } from "./ask.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
@@ -177,14 +178,21 @@ function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly =
   return JSON.stringify(picked);
 }
 
+// The routes that run a stage on the root. Only they carry the owner's
+// pending answer, so a route that stops leaves it for the queue that takes
+// the root next.
+const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
+
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
 function routeCommand({ queue, repository, dir, issue, history }) {
   const number = issueOf(issue);
   const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
   const routed = routeRoot(queue, classified, verdicts, historyOf(history), number);
-  writeJson(join(dir, "route.json"), routed);
-  return JSON.stringify(routed);
+  const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
+  const out = { ...routed, note: answer?.note ?? "", answer: answer?.id ?? 0 };
+  writeJson(join(dir, "route.json"), out);
+  return JSON.stringify(out);
 }
 
 // assess picks among every In Progress owner; the queue runs only its own.
@@ -194,10 +202,6 @@ function fitCommand({ queue, issue, assess }) {
     return JSON.stringify(picked);
   }
   return JSON.stringify({ ...picked, owner: "blocked", ...misfit(queue, issueOf(issue), picked.owner, picked.reason) });
-}
-
-function parkOn(repository, issue, { blocked, unblocks_when: unblocksWhen }) {
-  return parkIssue({ action: "park", repository, issue, blocked, unblocksWhen });
 }
 
 // Archon keeps a run's worktree after the run, and git lets no other worktree
@@ -225,8 +229,9 @@ function letGo(repo) {
 
 // A run whose last route was not stop either used every step it had or
 // failed in one; a fresh route says whether the root still waits for this
-// queue, and parks it if so, so the next run does not repeat what this one
-// could not finish.
+// queue. If so, the owner is asked how to go on and the root parks until the
+// answer comes back, so the next run does not repeat what this one could not
+// finish.
 function settleRoot({ queue, repository, dir, past, number, limit }) {
   const last = join(dir, "route.json");
   if (existsSync(last) && readJson(last).action === "stop") {
@@ -242,9 +247,9 @@ function settleRoot({ queue, repository, dir, past, number, limit }) {
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
-  const parked = parkOn(repository, number, decision);
-  const fields = { parked: parked.ok, issue: number, reason: decision.blocked, problem: parked.problem ?? "" };
-  return { fields, code: parked.ok ? 0 : 1 };
+  const asked = askOwner({ repository, issue: number, question: ownerQuestion(decision), cwd: process.cwd() });
+  const fields = { parked: asked.parked, issue: number, reason: decision.blocked, problem: asked.problem };
+  return { fields, code: asked.parked ? 0 : 1 };
 }
 
 // The stages' discovery records go to the root as one comment, even when
@@ -323,7 +328,8 @@ function keepLeftovers(repo, step) {
 // history, and Archon runs it again at the reset. Its leftovers are still
 // kept, so the resumed stages start from a clean checkout.
 function settleCommand({ step: raw, history, repository, repo }) {
-  const step = stepOf(JSON.parse(raw));
+  const joined = JSON.parse(raw);
+  const step = stepOf(joined);
   const kept = keepLeftovers(repo, step);
   const limit = runLimitStop();
   if (limit) {
@@ -333,17 +339,55 @@ function settleCommand({ step: raw, history, repository, repo }) {
   const past = historyOf(history);
   const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
+  const used = followed(repository, joined.pick.answer);
   if (!decision.park) {
-    return { out: JSON.stringify({ step, parked: false }), code: 0 };
+    return { out: JSON.stringify({ step, parked: false, problem: used }), code: 0 };
   }
-  const parked = parkIssue({
-    action: "park",
-    repository,
-    issue: step.issue,
-    blocked: decision.blocked,
-    unblocksWhen: decision.unblocks_when,
-  });
-  return { out: JSON.stringify({ step, parked: parked.ok, problem: parked.problem }), code: parked.ok ? 0 : 1 };
+  const asked = askOwner({ repository, issue: step.issue, question: questionOf(step, decision, kept), cwd: repo });
+  const problem = [used, asked.problem].filter(Boolean).join("; ");
+  return { out: JSON.stringify({ step, parked: asked.parked, asked: asked.asked, problem }), code: asked.parked ? 0 : 1 };
+}
+
+// A stage that asked the owner something is asked as it wrote it. Kept work
+// comes first, because the owner must also decide what happens to it.
+function questionOf(step, decision, kept) {
+  if (!step.question) {
+    return ownerQuestion(decision);
+  }
+  return kept ? `${ownerQuestion(decision)} The stage also asked: ${step.question}` : step.question;
+}
+
+// The owner's answer this step's stage read is used once the step is
+// recorded, so no later step follows it again. Returns the problem, or "".
+function followed(repository, id) {
+  if (!id) {
+    return "";
+  }
+  try {
+    markUsed(repository, id);
+    return "";
+  } catch (error) {
+    return `the owner's answer stays marked pending, so the next step reads it again: ${error.message.trim()}`;
+  }
+}
+
+// pbi-ask's first node. The wait node reads node outputs, and a top-level
+// input reaches only the environment.
+function questionCommand({ issue, question }) {
+  const text = String(question ?? "").trim();
+  if (!text) {
+    throw new Error(`pbi-ask for #${issue} was started without a question`);
+  }
+  return JSON.stringify({ text });
+}
+
+// pbi-ask's last node: the answer goes on the issue, and the park comes off.
+function answerCommand({ repository, issue, question, answer }) {
+  const number = issueOf(issue);
+  postAnswer(repository, number, question, answer);
+  const released = parkIssue({ action: "unpark", repository, issue: number });
+  const out = { answered: true, unparked: released.ok, problem: released.problem ?? "" };
+  return { out: JSON.stringify(out), code: released.ok ? 0 : 1 };
 }
 
 function commentBody(repository, id) {
@@ -456,6 +500,8 @@ runCli({
     fit: fitCommand,
     close: closeCommand,
     settle: settleCommand,
+    question: questionCommand,
+    answer: answerCommand,
     tasks: tasksCommand,
     next: nextCommand,
     record: recordCommand,

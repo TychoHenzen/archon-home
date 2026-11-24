@@ -7,6 +7,9 @@ discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
 out the pull request's head branch. Carry out its plan, investigate, judge and
 apply roles yourself, in its order.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Declare `advanced` once the resolved head is pushed and read back; the next
 iteration resubmits it in Update mode. Declare `blocked` on the verification
 stop or any other stop the standard names.

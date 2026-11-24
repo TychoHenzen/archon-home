@@ -5,7 +5,7 @@ pick: { state: picked, issue: 5, reason: "#7 has unresolved BLOCKER or MAJOR fin
 root__route: { action: assess, issue: 5, reason: '#7 has unresolved BLOCKER or MAJOR findings: GH-11' }
 root__assess: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
 root__fit: { owner: blocked, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "the build queue holds #5 on what GitHub shows, but assess chose complete-pr, which the build queue never runs: needs complete-pr", unblocks_when: "the review threads show what assess read" }
-root__pick: { owner: blocked, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "the build queue holds #5 on what GitHub shows, but assess chose complete-pr, which the build queue never runs: needs complete-pr", unblocks_when: "the review threads show what assess read" }
+root__pick: { owner: blocked, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "the build queue holds #5 on what GitHub shows, but assess chose complete-pr, which the build queue never runs: needs complete-pr", unblocks_when: "the review threads show what assess read", note: "", answer: 0 }
 root__step: ok
 root__settle: ok
 close: { parked: false, issue: 5, reason: "#5 is held: parked", problem: "", steps: [] }

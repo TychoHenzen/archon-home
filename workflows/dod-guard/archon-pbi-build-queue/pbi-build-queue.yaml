@@ -14,8 +14,9 @@ description: |
   four lens judges and a merge pass as separate sessions), fix-pr-review or
   conflict triage, and refine-backlog-item once when a step plan is missing.
   The run stops once the root is merge-ready, which hands it to
-  pbi-merge-queue, or is held. A root that cannot advance is parked on its
-  issue with park.mjs, and nothing pauses for a person.
+  pbi-merge-queue, or is held. A root that cannot advance is held on its
+  issue while a separate pbi-ask run asks the owner in Archon. The queue run
+  itself never pauses, and the answer reaches the next step as its direction.
 
   Each loop body is its own workflow: pbi-step is one step, pbi-task one
   step-plan task, and pbi-review-verify, -batch, -judge and -merge are

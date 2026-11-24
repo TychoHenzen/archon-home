@@ -8,6 +8,9 @@ ticket", "Readiness" and "Prepare and start", with "Resume" and "Adopt" when
 they apply. Stop before "Implement". Later nodes run each task in its own
 session and then finish the ticket.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Declare one outcome:
 
 - `ready`: the start-state check passed, and either a task needs

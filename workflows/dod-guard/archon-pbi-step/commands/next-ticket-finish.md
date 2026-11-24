@@ -6,6 +6,9 @@ discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
 records" and "Commit and push" for issue #$INPUTS.issue on branch
 `$INPUTS.branch`.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Every task is already implemented and committed, each in its own session.
 `$INPUTS.tasks` records each task's attempts, the model of each, and its
 report. Use those reports as the task evidence and run each proof again

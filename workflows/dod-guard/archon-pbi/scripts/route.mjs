@@ -48,9 +48,6 @@ export function openingStageName(owner) {
   return name[0].toUpperCase() + name.slice(1);
 }
 
-// The last sentence of every park the workflow writes itself.
-const RELEASE = "then deletes this comment, and the queue picks the issue up again.";
-
 export function ownersOf(queue) {
   const owners = OWNERS[queue];
   if (!owners) {
@@ -172,7 +169,7 @@ function refineRoot(group, history) {
   return park(
     issue,
     `Refinement already ran on #${issue} in this run, but the issue still does not pass the refinement check: ${why}.`,
-    `Someone fixes the issue so it passes refinement, ${RELEASE}`,
+    "Someone fixes the issue so it passes refinement.",
   );
 }
 
@@ -194,14 +191,14 @@ function planRepair(queue, issue, history) {
     return park(
       issue,
       `Implementing #${issue} stopped on its plan again after refinement had already corrected it once in this run: ${what}`,
-      `Someone corrects the plan on the issue, ${RELEASE}`,
+      "Someone corrects the plan on the issue.",
     );
   }
   if (!ownersOf(queue).includes("refine")) {
     return park(
       issue,
       `#${issue}'s plan needs correcting, and the ${queue} queue cannot re-plan an issue: ${what}`,
-      `Someone corrects the plan on the issue, ${RELEASE}`,
+      "Someone corrects the plan on the issue.",
     );
   }
   const reason =
@@ -261,8 +258,7 @@ export function misfit(queue, issue, owner, reason) {
       `GitHub's state puts #${issue} in the ${queue} queue, but the stage that chooses the next step ` +
       `picked ${stageName(owner)}, which the ${queue} queue never runs. Its reason: ${reason}`,
     unblocks_when:
-      "Someone checks the pull request, its review and its open review threads, settles which reading is right, " +
-      RELEASE,
+      "Someone checks the pull request, its review and its open review threads, and settles which reading is right.",
   };
 }
 
@@ -279,7 +275,7 @@ function repeated(step, previous) {
 }
 
 // park.mjs takes each reason as one nonblank line; a stage's prose may span several or be empty.
-function oneLine(text, fallback) {
+export function oneLine(text, fallback = "") {
   return (
     String(text ?? "")
       .replace(/\s+/gu, " ")
@@ -300,17 +296,14 @@ export function settle(step, history, kept = null) {
     return {
       park: true,
       blocked: `${left}${reason}`,
-      unblocks_when: `Someone reviews that commit and keeps or reverts it, ${RELEASE}`,
+      unblocks_when: "Someone reviews that commit and keeps or reverts it.",
     };
   }
   if (step.outcome === "blocked") {
     return {
       park: true,
       blocked: oneLine(step.blocked, `${stage} stopped on #${step.issue} without saying why.`),
-      unblocks_when: oneLine(
-        step.unblocks_when,
-        `Someone reads the run's log to find what stopped the stage, clears it, ${RELEASE}`,
-      ),
+      unblocks_when: oneLine(step.unblocks_when, "Someone reads the run's log to find what stopped the stage, and clears it."),
     };
   }
   if (repeated(step, history.at(-1))) {
@@ -319,7 +312,7 @@ export function settle(step, history, kept = null) {
       blocked:
         `${stage} ran twice in a row on #${step.issue} and reported progress both times, ` +
         "but GitHub shows the issue still waiting for the same stage, so a third run would only repeat the work.",
-      unblocks_when: `Someone reads the two runs' logs to see why the progress does not show on GitHub, fixes that, ${RELEASE}`,
+      unblocks_when: "Someone reads the two runs' logs to see why the progress does not show on GitHub, and fixes that.",
     };
   }
   return { park: false };
@@ -338,6 +331,6 @@ export function capped(queue, last, steps) {
     blocked:
       `The ${queue} queue's run used all ${steps} of its steps on #${last.issue}, ` +
       `and the issue still waits for ${stageName(last.action)}${why}.`,
-    unblocks_when: `Someone reads the run's log to see why the steps did not finish the issue, ${RELEASE}`,
+    unblocks_when: "Someone reads the run's log to see why the steps did not finish the issue.",
   };
 }

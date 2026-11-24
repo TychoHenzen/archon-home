@@ -1,0 +1,67 @@
+name: pbi-ask
+description: |
+  Ask the repository owner one question for a pbi queue that could not move
+  an issue on its own, and wait for the answer in Archon's attention queue.
+  The queue parks the issue with the same question before it starts this run,
+  so no queue takes the issue while the question is open. The answer is
+  posted on the issue as a comment the next queue step follows, and the
+  issue is unparked.
+
+  A queue run cannot wait itself: a paused run still holds its queue, so
+  every other issue would wait behind the question. This run holds nothing.
+
+  Use when: a pbi queue starts it with --detach after parking an issue.
+  NOT for: running by hand; answer the question it shows instead
+  (archon workflow attention, or the Archon web console).
+
+inputs:
+  repository:
+    description: The owner/name of the repository the issue belongs to.
+  issue:
+    description: The number of the issue the question is about.
+  question:
+    description: The question in plain English, as the park comment on the issue shows it.
+
+returns: answer
+
+model: small
+
+# The run only waits and writes one issue comment, so it needs no checkout of
+# its own and holds no branch while the question is open.
+worktree:
+  enabled: false
+
+nodes:
+  # A top-level input reaches only the environment, and the wait node reads
+  # node outputs, so this node hands the question on.
+  - id: question
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" question --issue="${INPUTS_ISSUE:-}" --question="${INPUTS_QUESTION:-}"
+    output_format:
+      type: object
+      properties:
+        text: { type: string, pattern: '\S' }
+      required: [text]
+
+  - id: ask
+    depends_on: [question]
+    wait:
+      attention: "$question.output.text"
+      labels:
+        stage: pbi
+        kind: question
+
+  # The answer goes on the issue with a marker the next queue step reads, and
+  # the park comes off, so the queue takes the issue again.
+  - id: answer
+    depends_on: [ask]
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" answer --repository="${INPUTS_REPOSITORY:-}" \
+        --issue="${INPUTS_ISSUE:-}" --question=$question.output.text --answer=$ask.output.text
+    output_format:
+      type: object
+      properties:
+        answered: { type: boolean }
+        unparked: { type: boolean }
+        problem: { type: string }
+      required: [answered, unparked, problem]

@@ -2,7 +2,7 @@
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
-root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "" }
+root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__refine: { outcome: advanced, blocked: "", unblocks_when: "", summary: moved to Todo }
 root__step: ok
 root__settle: ok

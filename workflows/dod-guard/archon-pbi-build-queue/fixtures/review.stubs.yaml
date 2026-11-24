@@ -5,7 +5,7 @@ pick: { state: picked, issue: 5, reason: "#7 has no review-pr review" }
 root__route: { action: assess, issue: 5, reason: '#7 has no review-pr review' }
 root__assess: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr }
 root__fit: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr }
-root__pick: { owner: review-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr, blocked: "", unblocks_when: "" }
+root__pick: { owner: review-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__checkout: abc123
 root__review-prep: { state: ready, dir: /tmp/rv, head: abc123 }
 root__review-plan: { outcome: written, summary: planned }

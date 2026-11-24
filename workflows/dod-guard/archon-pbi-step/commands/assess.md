@@ -3,6 +3,9 @@
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. You write
 nothing: you read GitHub and the checkout and declare which owner runs next.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 The root is issue #$INPUTS.issue in `$INPUTS.repository`, and its Project
 Status is In Progress. Read the Owners table in
 `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/goal-sdlc/SKILL.md`, and Loop step 4 there. Read the handoff

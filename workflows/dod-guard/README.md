@@ -86,11 +86,16 @@ attempt that touched any other path fails and climbs the ladder. review-pr runs
 its planner, investigators, verifier, four lens judges and merge pass as
 separate sessions, with the scan, batching and posting done by its script.
 
-Nothing pauses for a person. A root is parked on its issue with `park.mjs`
-when a step blocks, when the same owner advances it twice in a row, when it
-still waits for refinement after its pass, or when the run ends still holding
-it. A stage that stops with uncommitted work has it kept as a pushed commit on
-the issue's own branch first. Delete the park comment to release the root.
+A queue run never pauses for a person. A root is held on its issue when a step
+blocks, when the same owner advances it twice in a row, when it still waits
+for refinement after its pass, or when the run ends still holding it. The
+hold comment states the question in plain English, and a separate `pbi-ask`
+run puts the same question in Archon's attention queue (`archon workflow
+attention`, or the web console). The answer is posted on the issue, the hold
+comes off, and the next step on that issue follows the answer as its
+direction. A stage that stops with uncommitted work has it kept as a pushed
+commit on the issue's own branch first. Deleting the hold comment by hand
+releases the root without an answer.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
@@ -238,9 +243,12 @@ workflow it names opens in the editor as a full graph:
 | `pbi-review-batch` | one investigator batch |
 | `pbi-review-judge` | one round of the four lens judges |
 | `pbi-review-merge` | one merge-and-build round |
+| `pbi-ask` | one question to the owner for a held root, and the answer posted back on its issue |
 
 Only the three queues, `pbi-discovery-queue` and `pbi-upkeep-queue` are meant
-to be run. Archon allows at most three levels of include, which is why each
+to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
+because a paused queue run would hold its queue and every other issue would
+wait behind the question. Archon allows at most three levels of include, which is why each
 queue includes `pbi-step` itself rather than
 through a shared queue block, and why review-pr's own steps sit in
 `pbi-step`. A block's commands live in its own `commands/` folder, because
@@ -263,6 +271,7 @@ archon workflow test pbi-build-queue
 archon workflow test pbi-merge-queue
 archon workflow test pbi-discovery-queue
 archon workflow test pbi-upkeep-queue
+archon workflow test pbi-ask
 ```
 
 ## quick-pbi
@@ -308,8 +317,8 @@ merge-readiness check they use. The run succeeds (`queued`) when the build or
 merge queue holds the issue. It stops early, and the report says where, when
 the interview or refinement is blocked or the filing fails. Refinement also
 stops when the whole scope is more than one pull request can deliver. A
-blocked refinement is parked on its issue with `park.mjs`, like the queues'
-holds. A refinement that later reaches Todo, in a rerun with
+blocked refinement is held on its issue and asked about through `pbi-ask`,
+like the queues' holds. A refinement that later reaches Todo, in a rerun with
 `--input issue=<number>`, lifts that park again so the build queue can take
 the issue. When refinement finds the issue already done, a duplicate or
 obsolete, it asks you in its round, and on your yes closes the issue as not

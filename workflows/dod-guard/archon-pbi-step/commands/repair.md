@@ -7,6 +7,9 @@ stage 6 of `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/quick-
 issue #$INPUTS.issue. The workflow has checked out the pull request's head
 branch.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Read the failing job, fix its cause on this branch with a normal commit, and
 push. Never weaken, skip or delete a test to pass. Then rebind the handoff and
 Preflight checkpoint to the new head by following

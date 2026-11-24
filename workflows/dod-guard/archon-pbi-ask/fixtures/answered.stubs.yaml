@@ -1,0 +1,5 @@
+# The owner answers in Archon: the answer goes on the issue as a comment the
+# next queue step follows, and the park comes off.
+question: { text: "Should the rename keep the old name as an alias?" }
+ask: { text: "Yes, keep it as an alias until the next release." }
+answer: { answered: true, unparked: true, problem: "" }

@@ -44,6 +44,10 @@ nodes:
         reason: { type: string }
         blocked: { type: string }
         unblocks_when: { type: string }
+        # The owner's pending answer to a question the workflow asked, which
+        # the stage follows, and the id of the comment that holds it.
+        note: { type: string }
+        answer: { type: integer }
       required: [action, issue]
 
   # The In Progress rows of goal-sdlc's Owners table need the issue, its
@@ -60,6 +64,7 @@ nodes:
     with:
       issue: "$route.output.issue"
       repository: "$INPUTS.repository"
+      note: "$route.output.note"
     output_format: &assessed
       type: object
       properties:
@@ -91,7 +96,7 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", ...routed };
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, ...routed };
       console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
     with:
       routed: "$route.output"
@@ -107,7 +112,9 @@ nodes:
         reason: { type: string }
         blocked: { type: string }
         unblocks_when: { type: string }
-      required: [owner, issue, pull_request, branch, finding_ids]
+        note: { type: string }
+        answer: { type: integer }
+      required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
   # Stages on an existing pull request work on its head branch.
   - id: checkout
@@ -136,6 +143,7 @@ nodes:
     with:
       issue: "$pick.output.issue"
       reason: "$pick.output.reason"
+      note: "$pick.output.note"
     # closed: refine-backlog-item closed the root as done, a duplicate or
     # obsolete, and set it Done, so the next route finds it complete. Only
     # refine may declare it.
@@ -145,6 +153,7 @@ nodes:
         outcome: { type: string, enum: [advanced, closed, blocked] }
         blocked: { type: string }
         unblocks_when: { type: string }
+        question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
@@ -159,6 +168,7 @@ nodes:
     settingSources: [project]
     with:
       issue: "$pick.output.issue"
+      note: "$pick.output.note"
     output_format:
       type: object
       properties:
@@ -174,6 +184,7 @@ nodes:
             required: [id, comment_id]
         blocked: { type: string }
         unblocks_when: { type: string }
+        question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, branch, tasks, blocked, unblocks_when, summary]
 
@@ -226,6 +237,7 @@ nodes:
       issue: "$pick.output.issue"
       branch: "$start.output.branch"
       tasks: "$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue/state.json"
+      note: "$pick.output.note"
     # plan-defect: the acceptance matrix asks for a proof no one can observe
     # yet, so refine corrects the plan (route.mjs planRepair).
     output_format:
@@ -234,6 +246,7 @@ nodes:
         outcome: { type: string, enum: [advanced, blocked, plan-defect] }
         blocked: { type: string }
         unblocks_when: { type: string }
+        question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
@@ -246,12 +259,14 @@ nodes:
     settingSources: [project]
     with:
       issue: "$pick.output.issue"
+      note: "$pick.output.note"
     output_format: &stage
       type: object
       properties:
         outcome: { type: string, enum: [advanced, blocked] }
         blocked: { type: string }
         unblocks_when: { type: string }
+        question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
@@ -266,6 +281,7 @@ nodes:
     with:
       pull_request: "$pick.output.pull_request"
       finding_ids: "$pick.output.finding_ids"
+      note: "$pick.output.note"
     output_format: *stage
 
   - id: complete
@@ -277,6 +293,7 @@ nodes:
     settingSources: [project]
     with:
       pull_request: "$pick.output.pull_request"
+      note: "$pick.output.note"
     output_format: *stage
 
   - id: triage
@@ -289,6 +306,7 @@ nodes:
     settingSources: [project]
     with:
       pull_request: "$pick.output.pull_request"
+      note: "$pick.output.note"
     output_format: *stage
 
   - id: repair
@@ -302,6 +320,7 @@ nodes:
     with:
       issue: "$pick.output.issue"
       pull_request: "$pick.output.pull_request"
+      note: "$pick.output.note"
     output_format: *stage
 
   # review-pr: review.mjs runs the skill's deterministic steps. The

@@ -5,6 +5,9 @@ discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
 `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md` and follow it for issue
 #$INPUTS.issue.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Why the queue sent it here: $INPUTS.reason
 
 - When that reason names `step-plan-missing`, write only the missing step
@@ -29,6 +32,8 @@ Why the queue sent it here: $INPUTS.reason
 
 Refinement allows one batched clarification round. Record every independent
 question on the issue as the skill says, leave the Status where the skill
-leaves it, and declare `blocked`: `blocked` names the number of questions and
-that they are on the issue, and `unblocks_when` says the owner answers them
-there.
+leaves it, and declare `blocked`. `blocked` says what refinement could not
+settle on its own, and `question` holds every question, numbered, each with
+the choices you see, what each one leads to, and the one you recommend. The
+workflow asks the owner in Archon, and the next refinement reads the answer
+as its direction.

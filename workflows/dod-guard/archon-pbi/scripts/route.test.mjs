@@ -159,7 +159,7 @@ test("routeRoot sends an In Progress root's plan defect to refine, and parks it 
 test("misfit names the queue, the owner assess chose and why", () => {
   const { blocked, unblocks_when: unblocksWhen } = misfit("build", 5, "complete-pr", "reviewed");
   assert.match(blocked, /puts #5 in the build queue, .* picked the merge stage, which the build queue never runs\. Its reason: reviewed/u);
-  assert.match(unblocksWhen, /then deletes this comment, and the queue picks the issue up again\.$/u);
+  assert.match(unblocksWhen, /^Someone checks the pull request, .* and settles which reading is right\.$/u);
 });
 
 test("capped parks a root the run still holds after its last step", () => {
@@ -176,7 +176,7 @@ test("settle parks a blocked step with its reasons on one line each", () => {
   const decision = settle(step, []);
   assert.equal(decision.park, true);
   assert.equal(decision.blocked, "a b");
-  assert.match(decision.unblocks_when, /^Someone reads the run's log .* then deletes this comment/u);
+  assert.match(decision.unblocks_when, /^Someone reads the run's log .* and clears it\.$/u);
 });
 
 test("settle parks the same stage advancing the same root twice in a row", () => {

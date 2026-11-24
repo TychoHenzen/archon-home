@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { askOwner, ownerQuestion } from "../../archon-pbi/scripts/ask.mjs";
 import { preflight } from "../../archon-pbi/scripts/pbi.mjs";
 import { readQueue } from "../../archon-pbi/scripts/queue.mjs";
 import { queueOf } from "../../archon-pbi/scripts/route.mjs";
@@ -160,20 +161,17 @@ const stagesOf = (dir) => ({
 });
 
 // A refinement that stopped after its answer round leaves the issue in
-// Backlog. Parking it keeps the refine queue from refining it again unattended
-// before the owner has read why it stopped.
+// Backlog. The owner is asked what is left, and the issue stays parked until
+// the answer comes back, so the refine queue does not refine it again
+// unattended before then.
 function parkCommand({ dir, repository, issue }) {
   const refine = readJson(join(dir, "refine.json"));
-  const parked = parkIssue({
-    action: "park",
-    repository,
-    issue: Number(issue),
-    blocked: firstLine(refine.blocked) || `quick-pbi stopped while refining #${issue} without saying why.`,
-    unblocksWhen:
-      firstLine(refine.unblocks_when) ||
-      "Someone finishes refining the issue by hand, then deletes this comment, and the queue picks the issue up again.",
+  const question = ownerQuestion({
+    blocked: refine.blocked || `quick-pbi stopped while refining #${issue} without saying why.`,
+    unblocks_when: refine.unblocks_when || "Someone finishes refining the issue by hand.",
   });
-  return { out: JSON.stringify({ parked: parked.ok, problem: parked.problem ?? "" }), code: parked.ok ? 0 : 1 };
+  const asked = askOwner({ repository, issue: Number(issue), question, cwd: process.cwd() });
+  return { out: JSON.stringify({ parked: asked.parked, problem: asked.problem }), code: asked.parked ? 0 : 1 };
 }
 
 // A refinement that reached Todo settles the park an earlier blocked

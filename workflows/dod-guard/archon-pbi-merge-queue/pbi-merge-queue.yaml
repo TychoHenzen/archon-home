@@ -13,8 +13,9 @@ description: |
   as a fresh session: complete-pr's guarded merge, a required-check repair,
   or, after a conflict, conflict triage, submit-draft-pr and a fresh review-pr
   of the merge commit. New BLOCKER or MAJOR findings send the root back to
-  pbi-build-queue. A root that cannot advance is parked on its issue with
-  park.mjs, and nothing pauses for a person.
+  pbi-build-queue. A root that cannot advance is held on its issue while a
+  separate pbi-ask run asks the owner in Archon. The queue run itself never
+  pauses, and the answer reaches the next step as its direction.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
   reviewed pull requests should be merged unattended, usually from a timer

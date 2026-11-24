@@ -31,8 +31,7 @@ function nextTicket(raw) {
   if (raw.tasks?.state === "blocked") {
     return blocked(
       raw.tasks.blocked,
-      "Someone corrects that task's step plan on the issue or implements the task by hand, " +
-        "then deletes this comment, and the queue picks the issue up again.",
+      "Someone corrects that task's step plan on the issue or implements the task by hand.",
     );
   }
   return raw.finish;
@@ -60,9 +59,10 @@ export function stepOf(raw) {
     result ??
     blocked(
       `${openingStageName(owner)} on #${issue} ended without reporting a result, so the workflow cannot tell what it did.`,
-      "Someone reads the run's log to see why the stage ended early, fixes that, " +
-        "then deletes this comment, and the queue picks the issue up again.",
+      "Someone reads the run's log to see why the stage ended early, and fixes that.",
     );
+  // `question` is what the stage asks the owner, when only the owner can
+  // unblock it; `note` is the direction the stage was given.
   return {
     issue,
     owner,
@@ -70,5 +70,7 @@ export function stepOf(raw) {
     blocked: outcome.blocked ?? "",
     unblocks_when: outcome.unblocks_when ?? "",
     summary: outcome.summary ?? "",
+    question: outcome.question ?? "",
+    note: raw.pick.note ?? "",
   };
 }

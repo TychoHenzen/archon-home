@@ -6,6 +6,9 @@ discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
 #$INPUTS.pull_request and findings `$INPUTS.finding_ids`. The workflow has
 checked out the pull request's head branch.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Carry out each per-finding fix plan yourself. Its "Rebind the handoff" section
 rewrites the checkpoint at the new head, so run no submit-draft-pr after it.
 

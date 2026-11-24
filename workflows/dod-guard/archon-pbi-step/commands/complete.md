@@ -7,6 +7,9 @@ discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
 goal-sdlc authorizes: run it without asking. The workflow has checked out the pull
 request's head branch.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Declare `advanced` once the merge, the issue state, the branch deletion and the
 Project readback are confirmed.
 
