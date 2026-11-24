@@ -68,12 +68,13 @@ remove it with a direction you can write down. For example:
 - A failing test or check: send it to the stage that owns the fix, with the
   test's name, the error and where it fails.
 - A test that failed on a case the change does not touch, after it passed on
-  this branch or on master, is a flake until it fails twice. After one
-  failure, send it to the stage that ran the checks (`next-ticket`, or
-  `repair-check` in the merge queue) to rerun that run once and carry on if
-  it passes, naming the case in its handoff. After two failed runs it needs a
-  fix: send it to `refine` (build queue) to add a task that fixes the test
-  the way the repository's instructions describe, or to `repair-check`
+  this branch or on master, is a flake until it fails twice. Count every
+  failed run the stage reported, its own rerun included. After one failure,
+  send it to the stage that ran the checks (`next-ticket`, or `repair-check`
+  in the merge queue) to rerun that run once and carry on if it passes,
+  naming the case in its handoff. After two failed runs it needs a fix, never
+  a third run: send it to `refine` (build queue) to add a task that fixes the
+  test the way the repository's instructions describe, or to `repair-check`
   (merge queue), with the case's name, both runs and the error.
 - Work the workflow kept as a commit after a stage stopped: read the commit.
   Send it to the stage that continues from it only when every change in it
