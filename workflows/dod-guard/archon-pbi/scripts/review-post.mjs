@@ -113,7 +113,8 @@ function labelComments(dir, repository, pr, reviewId) {
   }
 }
 
-const RELEASE = "pull request is reviewed by hand or the review is rerun; delete this comment to release it";
+const RELEASE =
+  "Someone reviews the pull request by hand or reruns the review, then deletes this comment, and the queue picks the issue up again.";
 
 function result(outcome, summary, blocked = "") {
   return JSON.stringify({ outcome, blocked, unblocks_when: blocked ? RELEASE : "", summary });

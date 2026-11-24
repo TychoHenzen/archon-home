@@ -24,13 +24,13 @@ test("settled blocks a final pass that still asks, and a done pass whose file ha
   const forced = settled({ stage: "interview", final: true, result: asking });
   assert.equal(forced.state, "blocked");
   assert.equal(forced.questions, "");
-  assert.match(forced.blocked, /after its last answer round: 1\. Which store\?$/u);
+  assert.match(forced.blocked, /after its last round of answers: 1\. Which store\?$/u);
   const done = { state: "done", questions: "", summary: "s" };
   const unwritten = settled({ stage: "interview", final: false, result: done, problem: "it wrote no PBI file" });
-  assert.deepEqual([unwritten.state, unwritten.blocked], ["blocked", "the interview finished, but it wrote no PBI file"]);
+  assert.deepEqual([unwritten.state, unwritten.blocked], ["blocked", "The interview finished, but it wrote no PBI file."]);
   assert.equal(settled({ stage: "interview", final: false, result: done }).state, "done");
   const empty = settled({ stage: "refine", final: false, result: { state: "questions", questions: " ", summary: "s" } });
-  assert.match(empty.blocked, /declared questions but wrote none/u);
+  assert.match(empty.blocked, /said it had questions for you but did not write any/u);
 });
 
 const done = { state: "done", blocked: "" };
@@ -128,7 +128,7 @@ test("round and settle keep the transcript across passes and settle the last pas
   const pbi = join(dir, "pbi.md");
   const result = JSON.stringify({ state: "done", questions: "", blocked: "", summary: "settled" });
   const settle = () => quick("settle", "--stage=interview", `--dir=${dir}`, "--final=true", `--result=${result}`, `--pbi=${pbi}`);
-  assert.equal(JSON.parse(settle().stdout).blocked, "the interview finished, but it wrote no PBI file");
+  assert.equal(JSON.parse(settle().stdout).blocked, "The interview finished, but it wrote no PBI file.");
   writeFileSync(pbi, "# Add dark mode\n\n## Idea\n\nA dark theme.\n\n## Context\n\n### Request\n\n> dark mode\n");
   assert.equal(settle().status, 0);
   assert.equal(JSON.parse(readFileSync(join(dir, "interview.json"), "utf8")).state, "done");

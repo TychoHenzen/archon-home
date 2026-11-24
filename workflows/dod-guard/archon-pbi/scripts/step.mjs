@@ -2,6 +2,8 @@
 // records. The workflow's join node passes every stage's structured output,
 // null for each stage that did not run.
 
+import { openingStageName } from "./route.mjs";
+
 const SINGLE_STAGE = {
   refine: "refine",
   "submit-draft-pr": "submit",
@@ -29,7 +31,8 @@ function nextTicket(raw) {
   if (raw.tasks?.state === "blocked") {
     return blocked(
       raw.tasks.blocked,
-      "the task's step plan is corrected or the owner takes it; delete this comment to release it",
+      "Someone corrects that task's step plan on the issue or implements the task by hand, " +
+        "then deletes this comment, and the queue picks the issue up again.",
     );
   }
   return raw.finish;
@@ -56,8 +59,9 @@ export function stepOf(raw) {
   const outcome =
     result ??
     blocked(
-      `${owner} ended without a result`,
-      "the run's log is read and the stage fixed; delete this comment to release it",
+      `${openingStageName(owner)} on #${issue} ended without reporting a result, so the workflow cannot tell what it did.`,
+      "Someone reads the run's log to see why the stage ended early, fixes that, " +
+        "then deletes this comment, and the queue picks the issue up again.",
     );
   return {
     issue,

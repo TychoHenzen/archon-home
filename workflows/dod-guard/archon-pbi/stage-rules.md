@@ -73,12 +73,37 @@ reports what it finds through its own output instead.
   stopped, with the stop code the skill names. A stage's own command may name
   one more outcome, such as refine's `closed`; declare it only where that
   command says.
-- `blocked`: empty unless blocked. Otherwise one line: what blocks the root,
-  the evidence, and what was tried.
-- `unblocks_when`: empty unless blocked. Otherwise one line: the decision or
-  action that would let the root continue.
+- `blocked`: empty unless blocked. Otherwise one paragraph on one line: what
+  blocks the root, the evidence, and what was tried.
+- `unblocks_when`: empty unless blocked. Otherwise one paragraph on one line:
+  the decision or action that would let the root continue.
 - `summary`: what the stage did, with the issue, branch, pull request, head
   and checks it read back.
 
-A blocked root is parked with those two lines as its record, so write them for
-someone who has not seen this run.
+## Writing for a person
+
+`blocked`, `unblocks_when`, and every question or record you leave on the
+issue are read by the repository's owner, often on a phone, with no access to
+this run and no knowledge of the workflow's internal names. Each must make
+sense on its own.
+
+- Say what a thing is, not its label. Write "the check that a saved game
+  loads back unchanged", not "M7". When a label is the only way to find the
+  thing on the issue, give both once: "the third step plan (task-3)".
+- Every number says what it counts: "314 tests failed", never "314 count".
+- Never use a stop code, stage name or tool name alone (`branch_synced`,
+  `live-handoff`, post-push, finalization proof). Say what happened in plain
+  words: "GitHub merged master into the branch, so the recorded test results
+  no longer match its newest commit".
+- A commit hash appears only next to what it is: "the branch's newest commit,
+  bcf7579".
+- Write whole sentences with the actor named: who did what, what stopped, and
+  why it matters.
+- `blocked`: what happened, why the work cannot go on, and what was already
+  tried, in one to three sentences.
+- `unblocks_when`: the one decision or action that lets the work continue,
+  and who has to take it. When a person must decide, ask the question and name
+  the choices with what each one leads to.
+
+Before you declare, reread both lines as someone who has never seen this
+repository's workflow. Rewrite any line that reader could not act on.

@@ -86,19 +86,23 @@ function roundCommand({ stage, cap, dir, asked = "", answer = "" }) {
 export function settled({ stage, final, result, problem = "" }) {
   const base = { questions: "", blocked: "", unblocks_when: "", ...result };
   if (base.state === "questions" && base.questions.trim() === "") {
-    return { ...base, state: "blocked", blocked: `the ${stage} declared questions but wrote none` };
+    return {
+      ...base,
+      state: "blocked",
+      blocked: `The ${stage} said it had questions for you but did not write any, so there is nothing to answer.`,
+    };
   }
   if (base.state === "questions" && final) {
     return {
       ...base,
       state: "blocked",
       questions: "",
-      blocked: `the ${stage} still had questions after its last answer round: ${firstLine(base.questions)}`,
-      unblocks_when: base.unblocks_when || "the owner settles those questions and runs quick-pbi again",
+      blocked: `The ${stage} still had questions after its last round of answers: ${firstLine(base.questions)}`,
+      unblocks_when: base.unblocks_when || "You settle those questions on the issue and run quick-pbi again.",
     };
   }
   if (base.state === "done" && problem !== "") {
-    return { ...base, state: "blocked", blocked: `the ${stage} finished, but ${problem}` };
+    return { ...base, state: "blocked", blocked: `The ${stage} finished, but ${problem}.` };
   }
   return base;
 }
@@ -164,9 +168,10 @@ function parkCommand({ dir, repository, issue }) {
     action: "park",
     repository,
     issue: Number(issue),
-    blocked: firstLine(refine.blocked) || `quick-pbi refinement of #${issue} stopped`,
+    blocked: firstLine(refine.blocked) || `quick-pbi stopped while refining #${issue} without saying why.`,
     unblocksWhen:
-      firstLine(refine.unblocks_when) || "the owner settles the refinement; delete this comment to release it",
+      firstLine(refine.unblocks_when) ||
+      "Someone finishes refining the issue by hand, then deletes this comment, and the queue picks the issue up again.",
   });
   return { out: JSON.stringify({ parked: parked.ok, problem: parked.problem ?? "" }), code: parked.ok ? 0 : 1 };
 }

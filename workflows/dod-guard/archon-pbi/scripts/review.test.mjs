@@ -36,7 +36,7 @@ test("nextBatch sends a batch back once on the cheap tier, then once on stage-st
   assert.deepEqual(rungs, ["small/stage-cheap", "small/stage-cheap", "medium/stage-standard"]);
   const stopped = nextBatch([pending("b1", ["answers file is truncated"])], attempts);
   assert.equal(stopped.state, "blocked");
-  assert.match(stopped.blocked, /b1 failed 3 times: answers file is truncated/u);
+  assert.match(stopped.blocked, /\(batch b1\) failed 3 times, the last time on a stronger model\. What went wrong: answers file is truncated$/u);
   assert.deepEqual(nextBatch([], attempts), { state: "done" });
 });
 

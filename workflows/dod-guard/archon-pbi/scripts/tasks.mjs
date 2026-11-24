@@ -14,6 +14,9 @@ const LADDERS = {
   standard: ["medium", "medium", "large"],
 };
 
+// ~/.archon/config.yaml's tiers, named the way a reader of a park comment knows them.
+const MODEL_NAMES = { small: "haiku", medium: "sonnet", large: "opus" };
+
 export function planOf(task, body) {
   const heading = HEADING.exec(body);
   if (heading?.[1] !== task) {
@@ -69,10 +72,15 @@ export function nextTask(state) {
   const model = LADDERS[task.tier][task.attempts.length];
   const failures = failureRecord(task);
   if (!model) {
+    const tried = task.attempts
+      .map((attempt, index) => `attempt ${index + 1} (${MODEL_NAMES[attempt.model] ?? attempt.model}): ${attempt.summary}`)
+      .join("; ");
     return {
       state: "blocked",
       task: task.id,
-      blocked: `${task.id} failed on every tier: ${failures.replaceAll("\n", "; ")}`,
+      blocked:
+        `Every attempt to implement ${task.id}, one of the issue's step plans, failed, ` +
+        `the later ones on stronger models. What each attempt reported: ${tried}`,
     };
   }
   const agent = model === "small" ? "stage-cheap" : "stage-standard";

@@ -36,7 +36,9 @@ export function nextBatch(pending, attempts) {
     return {
       state: "blocked",
       batch: first.batch,
-      blocked: `investigator batch ${first.batch} failed ${record.sent} times: ${failures}`,
+      blocked:
+        `The code review could not finish: one of its batches of review questions (batch ${first.batch}) ` +
+        `failed ${record.sent} times, the last time on a stronger model. What went wrong: ${failures.replaceAll("\n", "; ")}`,
     };
   }
   return { state: "run", batch: first.batch, ...RUNGS[record.sent], failures, sent: record.sent + 1 };

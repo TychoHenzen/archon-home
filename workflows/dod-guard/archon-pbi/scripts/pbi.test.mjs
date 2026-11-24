@@ -41,7 +41,7 @@ test("stepOf takes next-ticket's result from the stage that ended it", () => {
 test("stepOf blocks a stage that ended without a result", () => {
   const step = stepOf({ pick: pick("review-pr"), review: null });
   assert.equal(step.outcome, "blocked");
-  assert.match(step.blocked, /review-pr ended without a result/u);
+  assert.match(step.blocked, /^The code review stage on #3 ended without reporting a result/u);
 });
 
 test("planOf reads the tier line and refuses a comment for another task", () => {
@@ -65,7 +65,7 @@ test("nextTask climbs one rung after each send-back and blocks after the strong 
   assert.deepEqual(models, ["small", "small", "medium", "medium", "large"]);
   const exhausted = nextTask(failTimes(cheap, 5));
   assert.equal(exhausted.state, "blocked");
-  assert.match(exhausted.blocked, /attempt 5 on large: try 5/u);
+  assert.match(exhausted.blocked, /attempt 1 \(haiku\): try 1; .*attempt 5 \(opus\): try 5$/u);
   const standard = newState({
     issue: 3,
     branch: "b",
@@ -300,7 +300,7 @@ test("fit passes on an owner the queue runs and blocks one it never runs", (t) =
   const inBuild = JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd).stdout);
   assert.equal(inBuild.owner, "blocked");
   assert.equal(inBuild.pull_request, 7);
-  assert.match(inBuild.blocked, /assess chose complete-pr, which the build queue never runs: reviewed and clean/u);
+  assert.match(inBuild.blocked, /picked the merge stage, which the build queue never runs\. Its reason: reviewed and clean/u);
 });
 
 const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", ...fields });

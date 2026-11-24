@@ -126,7 +126,7 @@ test("routeRoot refines a root once, then parks it if it still waits for refinem
   assert.deepEqual(routeRoot("refine", groups, verdicts(), [], 4), { action: "refine", issue: 4, reason: "Backlog" });
   const again = routeRoot("refine", groups, verdicts(), [{ issue: 4, owner: "refine", outcome: "advanced" }], 4);
   assert.equal(again.action, "park");
-  assert.match(again.blocked, /still waits for refinement: Backlog/u);
+  assert.match(again.blocked, /still does not pass the refinement check: Backlog\.$/u);
 });
 
 test("routeRoot refines a Todo root once after step-plan-missing and parks on the second", () => {
@@ -158,8 +158,8 @@ test("routeRoot sends an In Progress root's plan defect to refine, and parks it 
 
 test("misfit names the queue, the owner assess chose and why", () => {
   const { blocked, unblocks_when: unblocksWhen } = misfit("build", 5, "complete-pr", "reviewed");
-  assert.match(blocked, /build queue holds #5 .* assess chose complete-pr, which the build queue never runs: reviewed/u);
-  assert.match(unblocksWhen, /delete this comment/u);
+  assert.match(blocked, /puts #5 in the build queue, .* picked the merge stage, which the build queue never runs\. Its reason: reviewed/u);
+  assert.match(unblocksWhen, /then deletes this comment, and the queue picks the issue up again\.$/u);
 });
 
 test("capped parks a root the run still holds after its last step", () => {
@@ -168,7 +168,7 @@ test("capped parks a root the run still holds after its last step", () => {
   });
   const decision = capped("build", { action: "assess", issue: 5 }, 20);
   assert.equal(decision.park, true);
-  assert.match(decision.blocked, /run ended after 20 steps on #5, and it still waits for assess/u);
+  assert.match(decision.blocked, /used all 20 of its steps on #5, and the issue still waits for the next-step choice stage\./u);
 });
 
 test("settle parks a blocked step with its reasons on one line each", () => {
@@ -176,7 +176,7 @@ test("settle parks a blocked step with its reasons on one line each", () => {
   const decision = settle(step, []);
   assert.equal(decision.park, true);
   assert.equal(decision.blocked, "a b");
-  assert.match(decision.unblocks_when, /delete this comment/u);
+  assert.match(decision.unblocks_when, /^Someone reads the run's log .* then deletes this comment/u);
 });
 
 test("settle parks the same stage advancing the same root twice in a row", () => {
@@ -196,6 +196,6 @@ test("settle parks a root whose stage left work behind, naming the kept commit",
   const step = { issue: 3, owner: "next-ticket", outcome: "advanced" };
   const decision = settle(step, [], { sha: "abc123", branch: "codex/3-x" });
   assert.equal(decision.park, true);
-  assert.match(decision.blocked, /kept as abc123 on codex\/3-x/u);
+  assert.match(decision.blocked, /^The implementation stage stopped on #3 .* saved them as commit abc123 on branch codex\/3-x\.$/u);
 });
 

@@ -24,6 +24,33 @@ const OWNERS = {
   merge: ["next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "repair-check", "complete-pr"],
 };
 
+// What a reader of a park comment calls each stage. The owner ids are the
+// workflow's names and mean nothing on an issue.
+const STAGE_NAMES = {
+  refine: "refinement",
+  "next-ticket": "implementation",
+  "submit-draft-pr": "draft pull request",
+  "review-pr": "code review",
+  "fix-pr-review": "review fix",
+  "complete-pr": "merge",
+  "conflict-triage": "merge conflict",
+  "repair-check": "failed-check repair",
+  assess: "next-step choice",
+};
+
+export function stageName(owner) {
+  return `the ${STAGE_NAMES[owner] ?? owner} stage`;
+}
+
+// The same name opening a sentence.
+export function openingStageName(owner) {
+  const name = stageName(owner);
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+// The last sentence of every park the workflow writes itself.
+const RELEASE = "then deletes this comment, and the queue picks the issue up again.";
+
 export function ownersOf(queue) {
   const owners = OWNERS[queue];
   if (!owners) {
@@ -144,8 +171,8 @@ function refineRoot(group, history) {
   }
   return park(
     issue,
-    `refined in this run and still waits for refinement: ${why}`,
-    "the issue body passes refinement; delete this comment to release it",
+    `Refinement already ran on #${issue} in this run, but the issue still does not pass the refinement check: ${why}.`,
+    `Someone fixes the issue so it passes refinement, ${RELEASE}`,
   );
 }
 
@@ -167,14 +194,14 @@ function planRepair(queue, issue, history) {
     return park(
       issue,
       `Implementing #${issue} stopped on its plan again after refinement had already corrected it once in this run: ${what}`,
-      "Someone corrects the plan on the issue and then deletes this comment, so the queue picks the issue up again.",
+      `Someone corrects the plan on the issue, ${RELEASE}`,
     );
   }
   if (!ownersOf(queue).includes("refine")) {
     return park(
       issue,
       `#${issue}'s plan needs correcting, and the ${queue} queue cannot re-plan an issue: ${what}`,
-      "Someone corrects the plan on the issue and then deletes this comment, so the queue picks the issue up again.",
+      `Someone corrects the plan on the issue, ${RELEASE}`,
     );
   }
   const reason =
@@ -231,10 +258,11 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
 export function misfit(queue, issue, owner, reason) {
   return {
     blocked:
-      `the ${queue} queue holds #${issue} on what GitHub shows, but assess chose ${owner}, ` +
-      `which the ${queue} queue never runs: ${reason}`,
+      `GitHub's state puts #${issue} in the ${queue} queue, but the stage that chooses the next step ` +
+      `picked ${stageName(owner)}, which the ${queue} queue never runs. Its reason: ${reason}`,
     unblocks_when:
-      "the review threads, review or pull request show what assess read; delete this comment to release it",
+      "Someone checks the pull request, its review and its open review threads, settles which reading is right, " +
+      RELEASE,
   };
 }
 
@@ -263,27 +291,35 @@ function oneLine(text, fallback) {
 // Leftovers park the root whatever the stage reported: the next root needs a
 // clean checkout, and only a person can tell work from debris.
 export function settle(step, history, kept = null) {
+  const stage = openingStageName(step.owner);
   if (kept) {
-    const left = `${step.owner} left uncommitted paths on #${step.issue}, kept as ${kept.sha} on ${kept.branch}`;
-    const reason = step.outcome === "blocked" ? `; ${oneLine(step.blocked, "")}` : "";
+    const left =
+      `${stage} stopped on #${step.issue} and left changes it had not committed. ` +
+      `The workflow saved them as commit ${kept.sha.slice(0, 7)} on branch ${kept.branch}.`;
+    const reason = step.outcome === "blocked" ? ` The stage reported: ${oneLine(step.blocked, "")}` : "";
     return {
       park: true,
       blocked: `${left}${reason}`,
-      unblocks_when: "the owner keeps or reverts that commit; delete this comment to release it",
+      unblocks_when: `Someone reviews that commit and keeps or reverts it, ${RELEASE}`,
     };
   }
   if (step.outcome === "blocked") {
     return {
       park: true,
-      blocked: oneLine(step.blocked, `${step.owner} stopped on #${step.issue} without naming the blocker`),
-      unblocks_when: oneLine(step.unblocks_when, "the owner clears the blocker; delete this comment to release it"),
+      blocked: oneLine(step.blocked, `${stage} stopped on #${step.issue} without saying why.`),
+      unblocks_when: oneLine(
+        step.unblocks_when,
+        `Someone reads the run's log to find what stopped the stage, clears it, ${RELEASE}`,
+      ),
     };
   }
   if (repeated(step, history.at(-1))) {
     return {
       park: true,
-      blocked: `${step.owner} ran twice in a row on #${step.issue} without moving it to another stage`,
-      unblocks_when: "the owner finds why the stage repeats; delete this comment to release it",
+      blocked:
+        `${stage} ran twice in a row on #${step.issue} and reported progress both times, ` +
+        "but GitHub shows the issue still waiting for the same stage, so a third run would only repeat the work.",
+      unblocks_when: `Someone reads the two runs' logs to see why the progress does not show on GitHub, fixes that, ${RELEASE}`,
     };
   }
   return { park: false };
@@ -296,10 +332,12 @@ export function capped(queue, last, steps) {
   if (last.action === "stop") {
     return { park: false };
   }
-  const why = last.reason ? `: ${last.reason}` : "";
+  const why = last.reason ? ` (${last.reason})` : "";
   return {
     park: true,
-    blocked: `the ${queue} queue's run ended after ${steps} steps on #${last.issue}, and it still waits for ${last.action}${why}`,
-    unblocks_when: "the run's log shows why the steps did not finish it; delete this comment to release it",
+    blocked:
+      `The ${queue} queue's run used all ${steps} of its steps on #${last.issue}, ` +
+      `and the issue still waits for ${stageName(last.action)}${why}.`,
+    unblocks_when: `Someone reads the run's log to see why the steps did not finish the issue, ${RELEASE}`,
   };
 }
