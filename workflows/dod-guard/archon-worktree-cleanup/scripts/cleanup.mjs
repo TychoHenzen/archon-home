@@ -26,8 +26,26 @@ const CLEANED = /^\s*Cleaned: (\S+)\s*$/u;
 const SKIPPED = /^\s*Skipped: (\S+) \((.*)\)\s*$/u;
 const GITLINK = /^160000 [0-9a-f]+ \d+\t(.+)$/u;
 
+// Git for Windows cannot delete a path longer than 260 characters unless
+// core.longpaths is on, and a Godot shader cache inside a worktree goes past
+// that. Git drops a worktree's registration even when deleting its folder
+// fails, and Archon never removes a folder git no longer knows. So every git
+// this script runs, and every git the archon it starts runs, gets
+// core.longpaths through the environment, appended after any config entries
+// already there. No saved config changes.
+export function gitEnv(base = process.env) {
+  const count = Number.parseInt(base.GIT_CONFIG_COUNT ?? "0", 10);
+  const next = Number.isInteger(count) && count >= 0 ? count : 0;
+  return {
+    ...base,
+    GIT_CONFIG_COUNT: String(next + 1),
+    [`GIT_CONFIG_KEY_${next}`]: "core.longpaths",
+    [`GIT_CONFIG_VALUE_${next}`]: "true",
+  };
+}
+
 function runProcess(command, args, cwd) {
-  const result = spawnSync(command, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.error) {
     throw new Error(`${command} did not start: ${result.error.message}`);
   }

@@ -329,6 +329,15 @@ To see whether one worktree would go, without changing anything:
 node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/cleanup.mjs check --repo=<checkout> --path=<worktree>
 ```
 
+Every git it runs, and every git inside the Archon it starts, gets
+`core.longpaths=true` through the environment. Without it, Git for Windows
+cannot delete a path past 260 characters, such as a Godot shader cache under
+`.godot/`. Git then drops the worktree's registration but leaves the folder,
+and Archon refuses for good to remove a folder git does not know. Archon's own
+removals, when a run releases its worktree or the age sweep runs, do not get
+this, so `git config --global core.longpaths true` is the fix that covers
+them.
+
 Setting `worktree.initSubmodules: false` in a project's `.archon/config.yaml`
 avoids the problem for its new worktrees, but only for a project whose runs
 never need the submodules.

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { cleanup, deinitialize, keepReason, readPass, runGit } from "./cleanup.mjs";
+import { cleanup, deinitialize, gitEnv, keepReason, readPass, runGit } from "./cleanup.mjs";
 
 // Local submodule URLs need the file protocol, and commits need an identity.
 Object.assign(process.env, {
@@ -185,6 +185,51 @@ test("cleanup removes what is safe, keeps what is not, and says why", (t) => {
   assert.equal(existsSync(done.path), false);
   assert.equal(existsSync(join(unpushed.path, "Assets", "b.txt")), true);
 });
+
+test("the git environment adds core.longpaths after the config entries already set", () => {
+  const env = gitEnv({ PATH: "p", GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "a.b", GIT_CONFIG_VALUE_0: "1" });
+  assert.equal(env.GIT_CONFIG_COUNT, "3");
+  assert.equal(env.GIT_CONFIG_KEY_2, "core.longpaths");
+  assert.equal(env.GIT_CONFIG_VALUE_2, "true");
+  assert.equal(env.GIT_CONFIG_KEY_0, "a.b");
+  assert.equal(env.PATH, "p");
+  assert.equal(gitEnv({}).GIT_CONFIG_KEY_0, "core.longpaths");
+});
+
+// Godot writes its shader cache under .godot/, which a project ignores and
+// `git worktree remove` deletes, and its paths pass Windows' 260 characters.
+test(
+  "a remove under the script's git environment deletes paths past 260 characters",
+  { skip: process.platform !== "win32" && "only Windows limits path length" },
+  (t) => {
+    const root = scratch(t, "wt-long-");
+    const repo = join(root, "super");
+    mkdirSync(repo);
+    git(repo, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(repo, ".gitignore"), ".godot/\n");
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-q", "-m", "init"]);
+    const deepWorktree = (name) => {
+      const path = join(root, name);
+      git(repo, ["worktree", "add", "-q", "--detach", path]);
+      let deep = join(path, ".godot", "shader_cache");
+      while (deep.length < 300) deep = join(deep, "d".repeat(40));
+      mkdirSync(deep, { recursive: true });
+      writeFileSync(join(deep, "x.vulkan.cache"), "x");
+      return path;
+    };
+
+    const plain = deepWorktree("plain");
+    const refused = plainRemove(repo, plain);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /Filename too long/u);
+    assert.equal(existsSync(plain), true);
+
+    const longpaths = deepWorktree("longpaths");
+    assert.equal(runGit(repo, ["worktree", "remove", longpaths]).status, 0);
+    assert.equal(existsSync(longpaths), false);
+  },
+);
 
 test("with nothing to deinitialize, Archon runs once and its own failures stay failures", () => {
   const calls = [];
