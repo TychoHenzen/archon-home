@@ -106,8 +106,12 @@ its pass, a resolver session (the strong model, reading only) works out why.
 It either sends the root back to one of the queue's stages with a written
 direction, which the next step follows, or writes the question for the owner.
 A stage that asked its own question skips the resolver, and the resolver
-sends a root back at most twice per run. A root the resolver cannot move, or
-one the run ends still holding, is held on its issue. The hold comment states
+sends a root back at most twice per run. A step that follows the resolver's
+direction or the owner's answer is a new attempt, so it never counts as the
+same owner advancing twice. A root the resolver cannot move, one whose
+resolver session failed, or one the run ends still holding, is held on its
+issue. When the run ends early on a failed step, the hold says a step failed,
+not that the run used up its steps. The hold comment states
 the question in plain English, and a separate `pbi-ask`
 run puts the same question in Archon's attention queue (`archon workflow
 attention`, or the web console). The answer is posted on the issue, the hold

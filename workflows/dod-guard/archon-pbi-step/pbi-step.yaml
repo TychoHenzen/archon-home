@@ -535,17 +535,26 @@ nodes:
         reason: { type: string, pattern: '\S' }
       required: [act, owner, note, question, reason]
 
+  # Archon fails any node that reads a failed node's output, so act cannot
+  # read resolve's. This copies the answer to a file only when resolve
+  # finished; it is skipped when resolve failed.
+  - id: keep-resolve
+    depends_on: [resolve]
+    bash: |
+      printf '%s' $resolve.output > "$ARTIFACTS_DIR/pbi/resolved.json"
+
   # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
-  # route, and anything else, a failed resolve included, asks the owner.
+  # route, and anything else asks the owner. A resolve that failed left no
+  # answer file, so the owner is asked then too.
   - id: act
-    depends_on: [settle, resolve]
+    depends_on: [settle, resolve, keep-resolve]
     trigger_rule: all_done
     when: "$settle.output.decision == 'resolve'"
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" act --queue=$INPUTS.queue \
         --repository=$INPUTS.repository --dir="$ARTIFACTS_DIR/pbi" \
-        --settled=$settle.output --resolved=$resolve.output --repo="$(pwd)"
+        --settled=$settle.output --repo="$(pwd)"
     output_format:
       type: object
       properties:

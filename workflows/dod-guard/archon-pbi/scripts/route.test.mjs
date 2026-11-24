@@ -166,9 +166,20 @@ test("capped parks a root the run still holds after its last step", () => {
   assert.deepEqual(capped("build", { action: "stop", issue: 5, reason: "#5 moved to the merge queue" }, 20), {
     park: false,
   });
-  const decision = capped("build", { action: "assess", issue: 5 }, 20);
+  const decision = capped("build", { action: "assess", issue: 5 }, 20, 20);
   assert.equal(decision.park, true);
   assert.match(decision.blocked, /used all 20 of its steps on #5, and the issue still waits for the next-step choice stage\./u);
+});
+
+test("capped says a step failed when the run ended before its step limit", () => {
+  const decision = capped("build", { action: "fix-pr-review", issue: 5, reason: "GH-2 is open" }, 3, 20);
+  assert.equal(decision.park, true);
+  assert.equal(
+    decision.blocked,
+    "A step of the build queue's run failed on #5 after 3 finished steps, " +
+      "and the issue still waits for the review fix stage (GH-2 is open).",
+  );
+  assert.match(decision.unblocks_when, /^Someone reads the run's log to find the step that failed/u);
 });
 
 test("settle parks a blocked step with its reasons on one line each", () => {
@@ -184,6 +195,13 @@ test("settle parks the same stage advancing the same root twice in a row", () =>
   assert.equal(settle(step, [{ ...step }]).park, true);
   assert.equal(settle(step, [{ ...step, owner: "review-pr" }]).park, false);
   assert.equal(settle(step, [{ ...step, issue: 4 }]).park, false);
+});
+
+test("settle lets a stage that ran with new direction advance after its own earlier advance", () => {
+  const plain = { issue: 3, owner: "fix-pr-review", outcome: "advanced", note: "" };
+  const directed = { ...plain, note: "Fix GH-2 by moving the guard into the loader." };
+  assert.equal(settle(directed, [{ ...plain }, { ...plain }]).park, false);
+  assert.equal(settle(plain, [{ ...plain }, { ...directed }]).park, true);
 });
 
 test("settle leaves a root refinement closed unparked, so the next route finds it complete", () => {

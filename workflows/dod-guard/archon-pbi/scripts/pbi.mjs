@@ -3,15 +3,15 @@
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { askOwner, markUsed, ownerQuestion, postAnswer, readAnswer } from "./ask.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
-import { REROUTE_FILE, pendingReroute, resolution, resolvedOf } from "./resolve.mjs";
+import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, resolution, resolvedOf } from "./resolve.mjs";
 import { capped, misfit, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
@@ -246,7 +246,7 @@ function letGo(repo) {
 // queue. If so, the owner is asked how to go on and the root parks until the
 // answer comes back, so the next run does not repeat what this one could not
 // finish.
-function settleRoot({ queue, repository, dir, past, number, limit }) {
+function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   const last = join(dir, "route.json");
   if (existsSync(last) && readJson(last).action === "stop") {
     return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
@@ -257,7 +257,7 @@ function settleRoot({ queue, repository, dir, past, number, limit }) {
   }
   const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
   const fresh = routeRoot(queue, classified, verdicts, past, number);
-  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length);
+  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max);
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
@@ -288,7 +288,12 @@ function share({ queue, repository, dir, number, limit }) {
 // After the step loop: settle the root, then let its branch go and post its
 // discoveries, even when settling throws. Prints the run's steps. It reads
 // what pick chose from pick.json, so it also reports a run that took no root.
-function closeCommand({ dir }) {
+// `--max-steps` is the queue's loop limit (its max_iterations).
+function closeCommand({ dir, "max-steps": maxSteps }) {
+  const max = Number(maxSteps);
+  if (!Number.isInteger(max) || max < 1) {
+    throw new Error(`close needs --max-steps, the queue's step limit, as a whole number; got ${maxSteps}`);
+  }
   const chosen = join(dir, "pick.json");
   const past = historyOf(join(dir, "history.json"));
   const done = (fields, code = 0, released = "") => ({
@@ -310,7 +315,7 @@ function closeCommand({ dir }) {
   let shared;
   try {
     limit = runLimitStop();
-    settled = settleRoot({ queue, repository, dir, past, number, limit });
+    settled = settleRoot({ queue, repository, dir, past, number, limit, max });
   } finally {
     freed = letGo(process.cwd());
     shared = share({ queue, repository, dir, number, limit });
@@ -346,6 +351,7 @@ function keepLeftovers(repo, step) {
 // stage's own question went to the owner, and "resolve" hands the stop to the
 // resolve node, which may fix it before anyone is asked.
 function settleCommand({ step: raw, queue, history, repository, repo }) {
+  rmSync(join(dirname(history), RESOLVED_FILE), { force: true });
   const joined = JSON.parse(raw);
   const step = stepOf(joined);
   const kept = keepLeftovers(repo, step);
@@ -377,10 +383,13 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
 
 // pbi-step's act node: the resolver's choice, checked (resolve.mjs). A reroute
 // waits for the next route; anything else asks the owner and holds the root.
-function actCommand({ queue, repository, dir, settled, resolved, repo }) {
+// A resolver that failed left no answer file, and the owner is asked.
+function actCommand({ queue, repository, dir, settled, repo }) {
   const stop = JSON.parse(settled);
   const reroutes = reroutesOf(dir);
-  const chosen = resolution({ queue, issue: stop.issue, decision: stop, resolved: resolvedOf(resolved), reroutes });
+  const answer = join(dir, RESOLVED_FILE);
+  const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
+  const chosen = resolution({ queue, issue: stop.issue, decision: stop, resolved, reroutes });
   if (chosen.reroute) {
     writeJson(join(dir, REROUTE_FILE), [...reroutes, chosen.reroute]);
     const out = { rerouted: true, owner: chosen.reroute.owner, parked: false, asked: false, problem: "" };

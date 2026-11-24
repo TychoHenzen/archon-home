@@ -10,5 +10,6 @@ root__pick: { owner: blocked, issue: 5, pull_request: 7, branch: codex/5-x, find
 root__step: ok
 root__settle: { decision: resolve, parked: false, issue: 5, stage: blocked, blocked: "GitHub's state puts #5 in the build queue, but the stage that chooses the next step picked the merge stage.", unblocks_when: "Someone checks the pull request and settles which reading is right.", summary: "", note: "", owners: "refine, next-ticket, conflict-triage, submit-draft-pr, review-pr, fix-pr-review", problem: "" }
 root__resolve: { act: ask, owner: "", note: "", question: "Pull request #7 has a review finding marked major that its thread calls fixed. Should the workflow treat it as fixed and merge, or rerun the review fix? I recommend rerunning the fix.", reason: "The thread and the review disagree, and only the owner can say which one is right." }
+root__keep-resolve: ok
 root__act: { rerouted: false, owner: "", parked: true, asked: true, problem: "" }
 close: { parked: false, issue: 5, reason: "#5 is held: parked", problem: "", steps: [] }

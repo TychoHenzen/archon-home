@@ -17,6 +17,12 @@ export const REROUTES = 2;
 
 export const REROUTE_FILE = "reroutes.json";
 
+// The resolve node's answer, copied by keep-resolve only when the node
+// finished: Archon never lets a node read a failed node's output, so act
+// reads this file instead. Settle deletes it at the start of every step, so
+// it never holds an earlier step's answer.
+export const RESOLVED_FILE = "resolved.json";
+
 // The reroute the resolver chose for this root that no route has followed yet.
 export function pendingReroute(reroutes, issue) {
   return reroutes.findLast((entry) => entry.issue === issue && !entry.followed) ?? null;

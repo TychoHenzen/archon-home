@@ -86,12 +86,13 @@ nodes:
 
   # Reads pick.json and the step history, not pick's output: Archon refuses a
   # reference to a failed node's output. A run that ended still holding its
-  # root is parked, so the next run does not repeat it.
+  # root is parked, so the next run does not repeat it. --max-steps must match
+  # the steps loop's max_iterations: fewer finished steps means one failed.
   - id: close
     depends_on: [preflight, pick, steps]
     trigger_rule: all_done
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi"
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi" --max-steps=3
     output_format:
       type: object
       properties:

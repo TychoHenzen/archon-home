@@ -283,10 +283,13 @@ export function misfit(queue, issue, owner, reason) {
 }
 
 // The same stage advancing the same root twice in a row moved nothing the
-// queue can see, so a third run would only repeat it.
+// queue can see, so a third run would only repeat it. A step that ran with a
+// note (the resolver's fix or the owner's answer) was a new attempt, not a
+// repeat: the next route judges from GitHub whether it landed.
 function repeated(step, previous) {
   return (
     previous !== undefined &&
+    !step.note &&
     step.outcome === "advanced" &&
     previous.outcome === "advanced" &&
     previous.issue === step.issue &&
@@ -340,17 +343,24 @@ export function settle(step, history, kept = null) {
 
 // A run that ended still holding its root, out of steps or on a failed one,
 // could not finish it, and the next run would start the same way. `last` is
-// the fresh route after the loop.
-export function capped(queue, last, steps) {
+// the fresh route after the loop; `steps` counts the finished steps and `max`
+// is the queue's step limit. A failed step records nothing, so fewer finished
+// steps than the limit means the run ended on a failure.
+export function capped(queue, last, steps, max) {
   if (last.action === "stop") {
     return { park: false };
   }
-  const why = last.reason ? ` (${last.reason})` : "";
+  const waits = `the issue still waits for ${stageName(last.action)}${last.reason ? ` (${last.reason})` : ""}.`;
+  if (steps < max) {
+    return {
+      park: true,
+      blocked: `A step of the ${queue} queue's run failed on #${last.issue} after ${steps} finished steps, and ${waits}`,
+      unblocks_when: "Someone reads the run's log to find the step that failed and why, and fixes that.",
+    };
+  }
   return {
     park: true,
-    blocked:
-      `The ${queue} queue's run used all ${steps} of its steps on #${last.issue}, ` +
-      `and the issue still waits for ${stageName(last.action)}${why}.`,
+    blocked: `The ${queue} queue's run used all ${steps} of its steps on #${last.issue}, and ${waits}`,
     unblocks_when: "Someone reads the run's log to see why the steps did not finish the issue.",
   };
 }

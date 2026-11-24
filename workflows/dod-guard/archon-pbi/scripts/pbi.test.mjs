@@ -313,19 +313,19 @@ test("close lets the delivery branch go and leaves a run that stopped on its own
   const dir = scratch(t, "pbi-close-");
   writeFileSync(join(dir, "pick.json"), picked({ state: "picked", issue: 5, reason: "Todo" }));
   writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is complete" }));
-  const result = pbi(["close", `--dir=${dir}`], repo);
+  const result = pbi(["close", `--dir=${dir}`, "--max-steps=20"], repo);
   assert.equal(result.status, 0, result.stderr);
   const closed = { discoveries: 0, parked: false, issue: 5, reason: "#5 is complete", released: "codex/5-x", steps: [] };
   assert.deepEqual(JSON.parse(result.stdout), closed);
   assert.equal(git(repo, ["branch", "--show-current"]), "");
-  assert.equal(JSON.parse(pbi(["close", `--dir=${dir}`], repo).stdout).released, "");
+  assert.equal(JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], repo).stdout).released, "");
 });
 
 test("close still reports the run when its branch will not let go, and fails so a person sees it", (t) => {
   const dir = scratch(t, "pbi-close-stuck-");
   writeFileSync(join(dir, "pick.json"), picked({ state: "picked", issue: 5, reason: "Todo" }));
   writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is complete" }));
-  const result = pbi(["close", `--dir=${dir}`], dir);
+  const result = pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir);
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   assert.deepEqual({ ...report, problem: undefined }, {
@@ -342,15 +342,22 @@ test("close still reports the run when its branch will not let go, and fails so 
 
 test("close reports a run that took no root, from pick.json or its absence", (t) => {
   const dir = scratch(t, "pbi-close-idle-");
-  const none = JSON.parse(pbi(["close", `--dir=${dir}`], dir).stdout);
+  const none = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
   const unchosen = { discoveries: 0, parked: false, issue: null, reason: "the run chose no root; its log says why", released: "", steps: [] };
   assert.deepEqual(none, unchosen);
   writeFileSync(join(dir, "pick.json"), picked({ state: "idle", issue: null, reason: "no root waits for the build queue" }));
-  const idle = JSON.parse(pbi(["close", `--dir=${dir}`], dir).stdout);
+  const idle = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
   assert.equal(idle.reason, "idle: no root waits for the build queue");
   writeFileSync(join(dir, "pick.json"), picked({ state: "preview", issue: 7, reason: "Todo" }));
-  const preview = JSON.parse(pbi(["close", `--dir=${dir}`], dir).stdout);
+  const preview = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
   assert.deepEqual([preview.parked, preview.issue, preview.reason], [false, 7, "preview: Todo"]);
+});
+
+test("close refuses to run without the queue's step limit", (t) => {
+  const dir = scratch(t, "pbi-close-max-");
+  const result = pbi(["close", `--dir=${dir}`], dir);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /close needs --max-steps, the queue's step limit/u);
 });
 
 const RUN = "run-1";
@@ -403,7 +410,7 @@ test("close leaves a root the usage limit stopped unparked and its discoveries t
   writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "next-ticket", issue: 5, reason: "In Progress" }));
   mkdirSync(join(dir, "discoveries"));
   writeFileSync(join(dir, "discoveries", "a.json"), JSON.stringify({ kind: "bug", summary: "found on the way" }));
-  const result = pbiIn(["close", `--dir=${dir}`], repo, limitedRun(t));
+  const result = pbiIn(["close", `--dir=${dir}`, "--max-steps=20"], repo, limitedRun(t));
   assert.equal(result.status, 0, result.stderr);
   const closed = JSON.parse(result.stdout);
   assert.deepEqual([closed.parked, closed.issue, closed.released, closed.discoveries], [false, 5, "codex/5-x", 0]);
