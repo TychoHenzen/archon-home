@@ -550,9 +550,15 @@ nodes:
   # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
   # route, and anything else asks the owner. A resolve that failed left no
   # answer file, so the owner is asked then too.
+  #
+  # one_success, never all_done: Archon runs a workflow layer by layer and
+  # checks the trigger rule before `when`. Once settle has run, act runs
+  # whatever resolve did. On a step whose route said stop, settle and every
+  # node after it are skipped, so act is skipped before its `when` reads
+  # settle's missing output. all_done would read it, and fail the run.
   - id: act
     depends_on: [settle, resolve, keep-resolve]
-    trigger_rule: all_done
+    trigger_rule: one_success
     when: "$settle.output.decision == 'resolve'"
     bash: |
       set -euo pipefail
