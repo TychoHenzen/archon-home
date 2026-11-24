@@ -26,5 +26,5 @@ merge-round__merge: { outcome: written, summary: merged }
 merge-round__review-build: ok
 root__review: { outcome: advanced, blocked: "", unblocks_when: "", summary: posted }
 root__step: ok
-root__settle: ok
+root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }

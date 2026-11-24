@@ -36,6 +36,10 @@ const STAGE_NAMES = {
   "conflict-triage": "merge conflict",
   "repair-check": "failed-check repair",
   assess: "next-step choice",
+  // A step whose route parked the root, and one whose next-step choice fit
+  // turned into a stop, ran no stage of their own.
+  park: "routing check",
+  blocked: "next-step choice",
 };
 
 export function stageName(owner) {
@@ -221,10 +225,23 @@ function leftReason(issue, at, group) {
   return `#${issue} moved to the ${at} queue`;
 }
 
+// The resolver's choice for a root a stage could not move (resolve.mjs). Only
+// refinement and a Todo root's implementation start without assess; every
+// other stage needs the pull request and branch that assess reads, so assess
+// is told which stage the resolver chose.
+function rerouted(issue, status, { owner, note, reason }) {
+  const direct = owner === "refine" || (owner === "next-ticket" && status === "Todo");
+  const action = direct ? owner : "assess";
+  const choose = direct ? "" : ` The workflow chose ${stageName(owner)} (${owner}) for this step.`;
+  return { action, issue, reason: `the workflow sent it back to ${stageName(owner)}: ${reason}`, note: `${note}${choose}` };
+}
+
 // One step of a queue on the root it holds. The step runs while the root
 // stays in this queue; once it moves on, is held (a park is a hold) or is
 // complete, the run stops and the queue that owns it now picks it up.
-export function routeRoot(queue, { groups, missingEvidence }, readiness, history, issue) {
+// `reroute` is the resolver's pending choice for the root, or null; it wins
+// over the checks that would park the root again for the same stop.
+export function routeRoot(queue, { groups, missingEvidence }, readiness, history, issue, reroute = null) {
   ownersOf(queue);
   const group = groups.find((candidate) => candidate.rootIssueNumber === issue);
   if (!group) {
@@ -235,6 +252,9 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
   const at = queueOf(group, verdict?.ready === true);
   if (at !== queue) {
     return stop(issue, leftReason(issue, at, group));
+  }
+  if (reroute) {
+    return rerouted(issue, group.status, reroute);
   }
   if (queue === "refine") {
     return refineRoot(group, history);

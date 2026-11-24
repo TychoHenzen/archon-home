@@ -9,8 +9,12 @@ description: |
   per step-plan task, finish), submit-draft-pr, review-pr (one
   pbi-review-verify, -judge and -merge per round),
   fix-pr-review, complete-pr, conflict triage and a required-check repair.
-  Each queue runs only its own owners (route.mjs). A root that cannot
-  advance is parked on its issue, and the run stops.
+  Each queue runs only its own owners (route.mjs). When a stage stops
+  without a question for the owner, a resolver session reads why and either
+  sends the root back to one of the queue's stages with a written direction
+  (at most twice per root per run), or writes the question. A root that
+  still cannot advance is held on its issue while pbi-ask asks the owner,
+  and the run stops.
 
 inputs:
   repository:
@@ -459,11 +463,83 @@ nodes:
       triage: { from: "$triage.output", if_skipped: null }
       repair: { from: "$repair.output", if_skipped: null }
 
-  # goal-sdlc "Blockers": a root that cannot advance is parked, and the run stops.
+  # goal-sdlc "Blockers": records the step, then says what happens to a root
+  # that cannot advance. A stage's own question goes to the owner at once
+  # ("ask"); any other stop goes to resolve first ("resolve").
   - id: settle
     depends_on: [step]
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" settle \
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" settle --queue=$INPUTS.queue \
         --step=$step.output --history="$ARTIFACTS_DIR/pbi/history.json" \
         --repository=$INPUTS.repository --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        decision: { type: string, enum: [none, ask, resolve] }
+        step: { type: object }
+        parked: { type: boolean }
+        asked: { type: boolean }
+        waiting: { type: string }
+        issue: { type: integer }
+        stage: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string }
+        note: { type: string }
+        owners: { type: string }
+        problem: { type: string }
+      required: [decision, parked]
+
+  # A stop the stage asked nothing about: a strong session reads why, and
+  # either sends the root back to one of the queue's stages with a written
+  # direction, or writes the question the owner is asked. It only reads.
+  - id: resolve
+    depends_on: [settle]
+    when: "$settle.output.decision == 'resolve'"
+    command: resolve
+    model: large
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Bash]
+    settingSources: [project]
+    with:
+      issue: "$settle.output.issue"
+      repository: "$INPUTS.repository"
+      queue: "$INPUTS.queue"
+      owners: "$settle.output.owners"
+      stage: "$settle.output.stage"
+      blocked: "$settle.output.blocked"
+      unblocks_when: "$settle.output.unblocks_when"
+      summary: "$settle.output.summary"
+      note: "$settle.output.note"
+    output_format:
+      type: object
+      properties:
+        act: { type: string, enum: [reroute, ask] }
+        owner: { type: string }
+        note: { type: string }
+        question: { type: string }
+        reason: { type: string, pattern: '\S' }
+      required: [act, owner, note, question, reason]
+
+  # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
+  # route, and anything else, a failed resolve included, asks the owner.
+  - id: act
+    depends_on: [settle, resolve]
+    trigger_rule: all_done
+    when: "$settle.output.decision == 'resolve'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" act --queue=$INPUTS.queue \
+        --repository=$INPUTS.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --settled=$settle.output --resolved=$resolve.output --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        rerouted: { type: boolean }
+        owner: { type: string }
+        parked: { type: boolean }
+        asked: { type: boolean }
+        problem: { type: string }
+      required: [rerouted, owner, parked, asked, problem]

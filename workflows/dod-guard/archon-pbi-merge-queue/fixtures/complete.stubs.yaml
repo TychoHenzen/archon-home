@@ -9,5 +9,5 @@ root__pick: { owner: complete-pr, issue: 5, pull_request: 7, branch: codex/5-x, 
 root__checkout: abc123
 root__complete: { outcome: advanced, blocked: "", unblocks_when: "", summary: merged }
 root__step: ok
-root__settle: ok
+root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", steps: [] }

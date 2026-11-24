@@ -11,7 +11,8 @@ import { askOwner, markUsed, ownerQuestion, postAnswer, readAnswer } from "./ask
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
-import { capped, misfit, ownersOf, pickRoot, routeRoot, settle } from "./route.mjs";
+import { REROUTE_FILE, pendingReroute, resolution, resolvedOf } from "./resolve.mjs";
+import { capped, misfit, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -188,11 +189,24 @@ const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
 function routeCommand({ queue, repository, dir, issue, history }) {
   const number = issueOf(issue);
   const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
-  const routed = routeRoot(queue, classified, verdicts, historyOf(history), number);
+  const reroutes = reroutesOf(dir);
+  const pending = pendingReroute(reroutes, number);
+  const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending);
+  // A route that stops leaves the reroute unfollowed; the run ends anyway.
+  if (pending && routed.action !== "stop") {
+    pending.followed = true;
+    writeJson(join(dir, REROUTE_FILE), reroutes);
+  }
   const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
-  const out = { ...routed, note: answer?.note ?? "", answer: answer?.id ?? 0 };
+  const note = [answer?.note, routed.note].filter(Boolean).join(" ");
+  const out = { ...routed, note, answer: answer?.id ?? 0 };
   writeJson(join(dir, "route.json"), out);
   return JSON.stringify(out);
+}
+
+function reroutesOf(dir) {
+  const file = join(dir, REROUTE_FILE);
+  return existsSync(file) ? readJson(file) : [];
 }
 
 // assess picks among every In Progress owner; the queue runs only its own.
@@ -327,34 +341,55 @@ function keepLeftovers(repo, step) {
 // A step a provider limit cut off did not finish, so it stays out of the
 // history, and Archon runs it again at the reset. Its leftovers are still
 // kept, so the resumed stages start from a clean checkout.
-function settleCommand({ step: raw, history, repository, repo }) {
+//
+// `decision` tells the next nodes what to do: "none" moves on, "ask" means the
+// stage's own question went to the owner, and "resolve" hands the stop to the
+// resolve node, which may fix it before anyone is asked.
+function settleCommand({ step: raw, queue, history, repository, repo }) {
   const joined = JSON.parse(raw);
   const step = stepOf(joined);
   const kept = keepLeftovers(repo, step);
   const limit = runLimitStop();
+  const print = (fields, code = 0) => ({ out: JSON.stringify({ decision: "none", step, parked: false, ...fields }), code });
   if (limit) {
     const leftovers = kept ? `; its leftovers are kept as ${kept.sha} on ${kept.branch}` : "";
-    return { out: JSON.stringify({ step, parked: false, waiting: `${waitReason(limit)}${leftovers}` }), code: 0 };
+    return print({ waiting: `${waitReason(limit)}${leftovers}` });
   }
   const past = historyOf(history);
   const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
   const used = followed(repository, joined.pick.answer);
   if (!decision.park) {
-    return { out: JSON.stringify({ step, parked: false, problem: used }), code: 0 };
+    return print({ problem: used });
   }
-  const asked = askOwner({ repository, issue: step.issue, question: questionOf(step, decision, kept), cwd: repo });
+  if (!step.question) {
+    const { blocked, unblocks_when: unblocksWhen } = decision;
+    const stage = `${step.owner} (${stageName(step.owner)})`;
+    const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", ") };
+    return print({ decision: "resolve", blocked, unblocks_when: unblocksWhen, summary: step.summary, ...stop, problem: used });
+  }
+  // Kept work comes first, because the owner must also decide what happens to it.
+  const question = kept ? `${ownerQuestion(decision)} The stage also asked: ${step.question}` : step.question;
+  const asked = askOwner({ repository, issue: step.issue, question, cwd: repo });
   const problem = [used, asked.problem].filter(Boolean).join("; ");
-  return { out: JSON.stringify({ step, parked: asked.parked, asked: asked.asked, problem }), code: asked.parked ? 0 : 1 };
+  return print({ decision: "ask", parked: asked.parked, asked: asked.asked, problem }, asked.parked ? 0 : 1);
 }
 
-// A stage that asked the owner something is asked as it wrote it. Kept work
-// comes first, because the owner must also decide what happens to it.
-function questionOf(step, decision, kept) {
-  if (!step.question) {
-    return ownerQuestion(decision);
+// pbi-step's act node: the resolver's choice, checked (resolve.mjs). A reroute
+// waits for the next route; anything else asks the owner and holds the root.
+function actCommand({ queue, repository, dir, settled, resolved, repo }) {
+  const stop = JSON.parse(settled);
+  const reroutes = reroutesOf(dir);
+  const chosen = resolution({ queue, issue: stop.issue, decision: stop, resolved: resolvedOf(resolved), reroutes });
+  if (chosen.reroute) {
+    writeJson(join(dir, REROUTE_FILE), [...reroutes, chosen.reroute]);
+    const out = { rerouted: true, owner: chosen.reroute.owner, parked: false, asked: false, problem: "" };
+    return { out: JSON.stringify(out), code: 0 };
   }
-  return kept ? `${ownerQuestion(decision)} The stage also asked: ${step.question}` : step.question;
+  const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo });
+  const problem = [chosen.problem, asked.problem].filter(Boolean).join("; ");
+  const out = { rerouted: false, owner: "", parked: asked.parked, asked: asked.asked, problem };
+  return { out: JSON.stringify(out), code: asked.parked ? 0 : 1 };
 }
 
 // The owner's answer this step's stage read is used once the step is
@@ -500,6 +535,7 @@ runCli({
     fit: fitCommand,
     close: closeCommand,
     settle: settleCommand,
+    act: actCommand,
     question: questionCommand,
     answer: answerCommand,
     tasks: tasksCommand,

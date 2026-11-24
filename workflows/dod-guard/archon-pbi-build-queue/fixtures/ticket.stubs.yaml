@@ -12,5 +12,5 @@ task__record: ok
 root__task-state: { state: done, blocked: "" }
 root__finish: { outcome: advanced, blocked: "", unblocks_when: "", summary: handed off }
 root__step: ok
-root__settle: ok
+root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }

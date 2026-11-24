@@ -86,10 +86,15 @@ attempt that touched any other path fails and climbs the ladder. review-pr runs
 its planner, investigators, verifier, four lens judges and merge pass as
 separate sessions, with the scan, batching and posting done by its script.
 
-A queue run never pauses for a person. A root is held on its issue when a step
-blocks, when the same owner advances it twice in a row, when it still waits
-for refinement after its pass, or when the run ends still holding it. The
-hold comment states the question in plain English, and a separate `pbi-ask`
+A queue run never pauses for a person. When a step blocks, when the same owner
+advances a root twice in a row, or when it still waits for refinement after
+its pass, a resolver session (the strong model, reading only) works out why.
+It either sends the root back to one of the queue's stages with a written
+direction, which the next step follows, or writes the question for the owner.
+A stage that asked its own question skips the resolver, and the resolver
+sends a root back at most twice per run. A root the resolver cannot move, or
+one the run ends still holding, is held on its issue. The hold comment states
+the question in plain English, and a separate `pbi-ask`
 run puts the same question in Archon's attention queue (`archon workflow
 attention`, or the web console). The answer is posted on the issue, the hold
 comes off, and the next step on that issue follows the answer as its

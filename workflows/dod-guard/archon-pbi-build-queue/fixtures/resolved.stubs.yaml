@@ -1,0 +1,14 @@
+# assess chooses complete-pr for a root the build queue holds. The resolver
+# reads the open review thread, finds the finding still unfixed, and sends
+# the root back to the review fix with that direction, so nobody is asked.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "#7 has unresolved BLOCKER or MAJOR findings: GH-11" }
+root__route: { action: assess, issue: 5, reason: '#7 has unresolved BLOCKER or MAJOR findings: GH-11' }
+root__assess: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
+root__fit: { owner: blocked, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "the build queue holds #5 on what GitHub shows, but assess chose complete-pr, which the build queue never runs: needs complete-pr", unblocks_when: "the review threads show what assess read" }
+root__pick: { owner: blocked, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "the build queue holds #5 on what GitHub shows, but assess chose complete-pr, which the build queue never runs: needs complete-pr", unblocks_when: "the review threads show what assess read", note: "", answer: 0 }
+root__step: ok
+root__settle: { decision: resolve, parked: false, issue: 5, stage: blocked, blocked: "GitHub's state puts #5 in the build queue, but the stage that chooses the next step picked the merge stage.", unblocks_when: "Someone checks the pull request and settles which reading is right.", summary: "", note: "", owners: "refine, next-ticket, conflict-triage, submit-draft-pr, review-pr, fix-pr-review", problem: "" }
+close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }
+root__resolve: { act: reroute, owner: fix-pr-review, note: "Finding GH-11 on pull request #7 is still open: src/Deck.cs line 40 still reads the old field. Fix only GH-11.", question: "", reason: "The review finding GH-11 is still unfixed, so the review fix stage should run, not the merge." }
+root__act: { rerouted: true, owner: fix-pr-review, parked: false, asked: false, problem: "" }
