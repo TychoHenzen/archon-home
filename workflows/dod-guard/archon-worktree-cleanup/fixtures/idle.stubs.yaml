@@ -1,0 +1,2 @@
+# Nothing merged waits: Archon removes nothing and nothing is deinitialized.
+cleanup: { cleaned: [], deinitialized: [], kept: [], skipped: [{ branch: codex/9-open, reason: "PR is open (active review)" }], failed: [] }

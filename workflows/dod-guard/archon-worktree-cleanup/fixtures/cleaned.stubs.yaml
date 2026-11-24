@@ -1,0 +1,3 @@
+# Two merged worktrees with submodules: one is safe and goes, one keeps a
+# submodule commit that is on no remote and stays.
+cleanup: { cleaned: [archon/task-a], deinitialized: [{ branch: archon/task-a, path: "C:/wt/task-a" }], kept: [{ branch: archon/task-b, path: "C:/wt/task-b", reason: "submodule Assets has 1 commit(s) on no remote" }], skipped: [], failed: [] }
