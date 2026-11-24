@@ -149,25 +149,39 @@ function refineRoot(group, history) {
   );
 }
 
-// A missing step plan sends the root back to refinement once; a second one is final.
-function todoRoot(issue, history) {
+// next-ticket stops on a plan it cannot carry out: a missing step plan, or a
+// plan defect (a plan that leaves out files its change touches, or a check
+// that cannot run before the pull request exists). refine corrects only that
+// part, whatever the root's Status. A second plan stop in one run means the
+// correction did not hold, so the root parks.
+const PLAN_STOPS = new Set(["step-plan-missing", "plan-defect"]);
+
+function planRepair(queue, issue, history) {
   const mine = stepsOn(history, issue);
-  const missing = mine.filter((entry) => entry.outcome === "step-plan-missing").length;
-  if (missing >= 2) {
+  const last = mine.at(-1);
+  if (!PLAN_STOPS.has(last?.outcome)) {
+    return null;
+  }
+  const what = last.outcome === "step-plan-missing" ? "a step plan is missing" : oneLine(last.blocked, "a plan is wrong");
+  if (mine.filter((entry) => PLAN_STOPS.has(entry.outcome)).length >= 2) {
     return park(
       issue,
-      "next-ticket found a step plan missing again after refinement wrote them",
-      "every task has an accepted step plan; delete this comment to release it",
+      `Implementing #${issue} stopped on its plan again after refinement had already corrected it once in this run: ${what}`,
+      "Someone corrects the plan on the issue and then deletes this comment, so the queue picks the issue up again.",
     );
   }
-  if (mine.at(-1)?.outcome === "step-plan-missing") {
-    return {
-      action: "refine",
+  if (!ownersOf(queue).includes("refine")) {
+    return park(
       issue,
-      reason: "next-ticket stopped with step-plan-missing; write only the missing step plans",
-    };
+      `#${issue}'s plan needs correcting, and the ${queue} queue cannot re-plan an issue: ${what}`,
+      "Someone corrects the plan on the issue and then deletes this comment, so the queue picks the issue up again.",
+    );
   }
-  return { action: "next-ticket", issue, reason: "Todo" };
+  const reason =
+    last.outcome === "step-plan-missing"
+      ? "next-ticket stopped with step-plan-missing; write only the missing step plans"
+      : `next-ticket stopped with plan-defect; correct only what this names: ${last.blocked}`;
+  return { action: "refine", issue, reason };
 }
 
 function leftReason(issue, at, group) {
@@ -201,8 +215,12 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
   if (queue === "refine") {
     return refineRoot(group, history);
   }
+  const replan = planRepair(queue, issue, history);
+  if (replan) {
+    return replan;
+  }
   if (group.status === "Todo") {
-    return todoRoot(issue, history);
+    return { action: "next-ticket", issue, reason: "Todo" };
   }
   return { action: "assess", issue, reason: verdict?.reason ?? "In Progress" };
 }

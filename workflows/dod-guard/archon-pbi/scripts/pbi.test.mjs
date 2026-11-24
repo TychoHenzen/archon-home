@@ -93,6 +93,60 @@ test("commitPlan refuses a wrong branch and paths the plan does not own", () => 
   assert.deepEqual(commitPlan({ ...base, changed: ["src/a.mjs"] }), { paths: ["src/a.mjs"] });
   assert.match(commitPlan({ ...base, changed: ["src/a.mjs", "notes.md"] }).problem, /notes\.md/u);
   assert.match(commitPlan({ ...base, branch: "master", changed: [] }).problem, /not codex\/3-x/u);
+  assert.deepEqual(commitPlan({ ...base, changed: ["src/a.mjs", "notes.md"] }).stray, ["notes.md"]);
+});
+
+test("a second stray-path refusal in a row is a plan defect, not a reason to climb tiers", () => {
+  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-3", "## Step plan: task-3\n")] });
+  const refused = (current) =>
+    recordAttempt(current, {
+      task: "task-3",
+      model: nextTask(current).model,
+      outcome: "done",
+      summary: "renamed the files",
+      problem: "changed paths the plan does not name: new/a.cs",
+      stray: ["new/a.cs"],
+    });
+  const once = refused(state);
+  assert.deepEqual([nextTask(once).state, nextTask(once).model], ["run", "small"]);
+  const twice = nextTask(refused(once));
+  assert.equal(twice.state, "plan-defect");
+  assert.match(twice.blocked, /task-3 does not list every file .*Two attempts in a row .*: new\/a\.cs/u);
+});
+
+test("a worker's plan-defect stops the task at once", () => {
+  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
+  const after = recordAttempt(state, {
+    task: "task-1",
+    model: "small",
+    outcome: "plan-defect",
+    summary: "step 2 edits Foo.cs, which does not exist",
+    problem: "",
+  });
+  const next = nextTask(after);
+  assert.equal(next.state, "plan-defect");
+  assert.match(next.blocked, /task-1 cannot be carried out as written: step 2 edits Foo\.cs/u);
+});
+
+test("an empty task list is done at once, so finish rebinds the handoff at the head", () => {
+  assert.equal(nextTask(newState({ issue: 3, branch: "b", tasks: [] })).state, "done");
+});
+
+test("stepOf records a plan defect from the task loop or from finish", () => {
+  const ready = { outcome: "ready" };
+  const fromTasks = stepOf({
+    pick: pick("next-ticket"),
+    start: ready,
+    tasks: { state: "plan-defect", blocked: "The step plan for task-3 does not list every file" },
+  });
+  assert.deepEqual([fromTasks.outcome, fromTasks.blocked], ["plan-defect", "The step plan for task-3 does not list every file"]);
+  const fromFinish = stepOf({
+    pick: pick("next-ticket"),
+    start: ready,
+    tasks: { state: "done" },
+    finish: { outcome: "plan-defect", blocked: "a check runs only on a pull request", unblocks_when: "", summary: "s" },
+  });
+  assert.equal(fromFinish.outcome, "plan-defect");
 });
 
 function pbi(args, cwd) {
@@ -173,6 +227,20 @@ test("record fails an attempt that touched a path the plan does not name and com
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
   const next = JSON.parse(pbi(["next", `--dir=${dir}`]).stdout);
   assert.match(next.failures, /stray\.txt/u);
+});
+
+test("record drops a refused attempt's edits once a repeat makes it a plan defect", (t) => {
+  const { repo, dir } = taskRepo(t);
+  const record = () =>
+    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${done}`]);
+  writeFileSync(join(repo, "a.txt"), "two\n");
+  writeFileSync(join(repo, "stray.txt"), "x\n");
+  assert.equal(JSON.parse(record().stdout).outcome, "failed");
+  const second = record();
+  assert.equal(JSON.parse(second.stdout).outcome, "plan-defect", second.stderr);
+  assert.equal(git(repo, ["status", "--porcelain"]), "");
+  assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
+  assert.equal(JSON.parse(pbi(["status", `--dir=${dir}`]).stdout).state, "plan-defect");
 });
 
 test("inPlaceProblem refuses the main checkout and accepts a linked worktree", (t) => {

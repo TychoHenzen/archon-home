@@ -395,8 +395,11 @@ function commitTask({ repo, state, task, plan }) {
     changed: changedPaths(repo),
     planFiles: parseStepPlans(body).flatMap(({ files }) => files),
   });
-  if (verdict.problem || verdict.paths.length === 0) {
-    return verdict.problem ?? "";
+  if (verdict.problem) {
+    return { problem: verdict.problem, stray: verdict.stray ?? [] };
+  }
+  if (verdict.paths.length === 0) {
+    return { problem: "", stray: [] };
   }
   const headline = commitSubject(body, { task, issue: state.issue });
   // commitPlan has checked that every changed path is the plan's, so this stages
@@ -404,7 +407,7 @@ function commitTask({ repo, state, task, plan }) {
   // moved or removed with git mv or git rm, as it is in neither the tree nor the index.
   run("git", ["add", "-A"], repo);
   run("git", ["commit", "-q", "-m", headline], repo);
-  return "";
+  return { problem: "", stray: [] };
 }
 
 // The worker never commits (its agent file says so); this commits what it
@@ -413,12 +416,27 @@ function recordCommand({ dir, repo, task, model, result }) {
   const state = readJson(statePath(dir));
   const { outcome, summary } = JSON.parse(result);
   const plan = join(dir, `${task}.md`);
-  const problem = outcome === "done" ? commitTask({ repo, state, task, plan }) : "";
-  writeJson(statePath(dir), recordAttempt(state, { task, model, outcome, summary, problem }));
-  return JSON.stringify({ task, outcome: problem ? "failed" : outcome, problem });
+  const { problem, stray } = outcome === "done" ? commitTask({ repo, state, task, plan }) : { problem: "", stray: [] };
+  const recorded = recordAttempt(state, { task, model, outcome, summary, problem, stray });
+  writeJson(statePath(dir), recorded);
+  const attempt = recorded.tasks.find(({ id }) => id === task).attempts.at(-1);
+  if (attempt.outcome === "plan-defect") {
+    discardAttempt(repo);
+  }
+  return JSON.stringify({ task, outcome: attempt.outcome, problem });
 }
 
-// The task loop's until_bash: exit 0 once no task is left to run.
+// A plan defect ends the task loop, and refine corrects the plan before any
+// worker runs it again from the last commit. The refused attempt's
+// uncommitted edits in the run's own worktree are dropped, or settle would
+// keep them as unfinished work and park the root.
+function discardAttempt(repo) {
+  run("git", ["reset", "-q", "--hard", "HEAD"], repo);
+  run("git", ["clean", "-fdq"], repo);
+}
+
+// The task loop's until_bash: exit 0 once no task is left to run, which a
+// plan defect also ends.
 function leftCommand({ dir }) {
   return { out: "", code: nextTask(readJson(statePath(dir))).state === "run" ? 1 : 0 };
 }

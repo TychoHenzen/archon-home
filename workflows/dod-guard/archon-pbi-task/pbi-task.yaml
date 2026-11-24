@@ -20,7 +20,7 @@ nodes:
     output_format:
       type: object
       properties:
-        state: { type: string, enum: [run, done, blocked] }
+        state: { type: string, enum: [run, done, blocked, plan-defect] }
         task: { type: string }
         model: { type: string }
         agent: { type: string }
@@ -45,7 +45,7 @@ nodes:
     output_format: &task-result
       type: object
       properties:
-        outcome: { type: string, enum: [done, failed] }
+        outcome: { type: string, enum: [done, failed, plan-defect] }
         summary: { type: string, pattern: '\S' }
       required: [outcome, summary]
 

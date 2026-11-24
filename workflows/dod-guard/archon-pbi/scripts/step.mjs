@@ -23,6 +23,9 @@ function nextTicket(raw) {
   if (raw.start.outcome !== "ready") {
     return raw.start;
   }
+  if (raw.tasks?.state === "plan-defect") {
+    return { outcome: "plan-defect", blocked: raw.tasks.blocked, summary: raw.tasks.blocked };
+  }
   if (raw.tasks?.state === "blocked") {
     return blocked(
       raw.tasks.blocked,

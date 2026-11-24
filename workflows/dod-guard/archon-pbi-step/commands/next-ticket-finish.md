@@ -12,7 +12,19 @@ report. Use those reports as the task evidence and run each proof again
 yourself at the head you push. Commit only what verification itself must
 regenerate, staged by name.
 
+When `$INPUTS.tasks` lists no task, every task was delivered before this
+step and only the branch's head moved after the last handoff (an update from
+its base, or a push). There is nothing to implement or commit: prove the
+branch at its head and push the handoff for that head.
+
+An acceptance-matrix row whose only proof is a check that runs on a pull
+request event cannot be observed before the pull request exists, so no rerun
+can pass it. That is a defect in the plan, not in the branch: push what is
+committed, then declare `plan-defect`. In `blocked` and `summary`, say what
+the row checks, the job it waits for, and that the job runs only on a pull
+request, so refinement moves it to pending exact-head CI.
+
 Declare `advanced` once the push is confirmed, the one `## Implementation
 handoff` comment is read back, and the post-push proof passes, including the
 Update-mode run of submit-draft-pr when "Evidence records" requires it.
-Declare `blocked` on any stop the skill names, with its remainder.
+Declare `blocked` on any other stop the skill names, with its remainder.

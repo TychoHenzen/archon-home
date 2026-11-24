@@ -10,16 +10,20 @@ session and then finish the ticket.
 
 Declare one outcome:
 
-- `ready`: the start-state check passed and at least one task needs
-  implementing. `branch` is the issue branch you are on. `tasks` lists every
+- `ready`: the start-state check passed, and either a task needs
+  implementing or no pushed `## Implementation handoff` names the branch's
+  current head. `branch` is the issue branch you are on. `tasks` lists every
   task to implement, in the order the step plans give, as its task id and the
   numeric id of its accepted `## Step plan: <task-id>` comment. Under "Adopt",
   leave out each task its validation commands show delivered, and name those
-  tasks and their commits in `summary`.
+  tasks and their commits in `summary`. When every task is delivered but the
+  handoff names an older head (the branch was updated from its base, or a
+  push moved it), `tasks` is empty: the finish stage then proves the branch
+  at its head and pushes the handoff for it.
 - `step-plan-missing`: the stop that "Readiness" names. Change nothing, and
   name the task in `summary`.
-- `advanced`: nothing is left to implement, because "Resume" found
-  `live-handoff` or every adopted task is already delivered.
+- `advanced`: nothing is left to do, because "Resume" found `live-handoff`:
+  a pushed handoff names the branch's current head.
 - `blocked`: any other stop, with its code.
 
 `tasks` is an empty array unless the outcome is `ready`, and `branch` is

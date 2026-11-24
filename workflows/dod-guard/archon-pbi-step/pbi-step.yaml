@@ -211,7 +211,7 @@ nodes:
     output_format:
       type: object
       properties:
-        state: { type: string, enum: [run, done, blocked] }
+        state: { type: string, enum: [run, done, blocked, plan-defect] }
         blocked: { type: string }
       required: [state, blocked]
 
@@ -226,10 +226,12 @@ nodes:
       issue: "$pick.output.issue"
       branch: "$start.output.branch"
       tasks: "$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue/state.json"
-    output_format: &stage
+    # plan-defect: the acceptance matrix asks for a proof no one can observe
+    # yet, so refine corrects the plan (route.mjs planRepair).
+    output_format:
       type: object
       properties:
-        outcome: { type: string, enum: [advanced, blocked] }
+        outcome: { type: string, enum: [advanced, blocked, plan-defect] }
         blocked: { type: string }
         unblocks_when: { type: string }
         summary: { type: string, pattern: '\S' }
@@ -244,7 +246,14 @@ nodes:
     settingSources: [project]
     with:
       issue: "$pick.output.issue"
-    output_format: *stage
+    output_format: &stage
+      type: object
+      properties:
+        outcome: { type: string, enum: [advanced, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
 
   - id: fix
     depends_on: [checkout]

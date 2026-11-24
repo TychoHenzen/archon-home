@@ -22,10 +22,9 @@ export function planOf(task, body) {
   return { id: task, tier: STANDARD.test(body) ? "standard" : "cheap", attempts: [], done: false };
 }
 
+// An empty task list is valid: every task is delivered, but no pushed handoff
+// names the branch's head, so the loop runs nothing and finish rebinds.
 export function newState({ issue, branch, tasks }) {
-  if (tasks.length === 0) {
-    throw new Error(`#${issue} has no task to implement`);
-  }
   const ids = new Set(tasks.map(({ id }) => id));
   if (ids.size !== tasks.length) {
     throw new Error(`#${issue} lists a task twice`);
@@ -39,10 +38,33 @@ function failureRecord(task) {
     .join("\n");
 }
 
+// Names at most `shown` paths, so a long list stays one readable line.
+function someOf(paths, shown = 5) {
+  const listed = paths.slice(0, shown).join(", ");
+  return paths.length > shown ? `${listed} and ${paths.length - shown} more` : listed;
+}
+
+// What refine needs to correct a plan, and what a reader needs to follow it.
+function planDefect(task) {
+  const last = task.attempts.at(-1);
+  if (last.stray.length === 0) {
+    return `The step plan for ${task.id} cannot be carried out as written: ${last.summary}`;
+  }
+  return (
+    `The step plan for ${task.id} does not list every file the change has to touch, ` +
+    `so the workflow refuses to commit the work. Two attempts in a row had to change files ` +
+    `the plan leaves out: ${someOf(last.stray)}. The plan's File: lines must name all of them: ` +
+    last.stray.join(", ")
+  );
+}
+
 export function nextTask(state) {
   const task = state.tasks.find(({ done }) => !done);
   if (!task) {
     return { state: "done" };
+  }
+  if (task.attempts.at(-1)?.outcome === "plan-defect") {
+    return { state: "plan-defect", task: task.id, blocked: planDefect(task) };
   }
   const model = LADDERS[task.tier][task.attempts.length];
   const failures = failureRecord(task);
@@ -75,20 +97,38 @@ export function commitPlan({ branch, expected, changed, planFiles }) {
   const owned = new Set(planFiles);
   const stray = changed.filter((path) => !owned.has(path));
   if (stray.length > 0) {
-    return { problem: `changed paths the plan does not name: ${stray.join(", ")}` };
+    return { problem: `changed paths the plan does not name: ${stray.join(", ")}`, stray };
   }
   return { paths: changed };
 }
 
+// The attempt's outcome. A worker that says the plan cannot be carried out
+// is a plan defect. So is a second stray-path refusal in a row: two sessions
+// both needing files the plan leaves out points at the plan, and a stronger
+// model would only need them too.
+// ASSUMPTION: two stray refusals in a row are a plan defect even when the two
+// stray lists differ; #477's five attempts all needed the same rename targets.
+function judged({ outcome, problem, stray }, previous) {
+  if (outcome === "plan-defect") {
+    return "plan-defect";
+  }
+  if (outcome !== "done" || problem) {
+    return stray.length > 0 && previous?.stray?.length > 0 ? "plan-defect" : "failed";
+  }
+  return "done";
+}
+
 // `problem` is what the workflow's own check found after the session ended
 // (wrong branch, uncommitted paths); it overrides a session that reported done.
-export function recordAttempt(state, { task: id, model, outcome, summary, problem }) {
+// `stray` lists the paths the plan does not name, empty when none.
+export function recordAttempt(state, { task: id, model, outcome, summary, problem, stray = [] }) {
   const task = state.tasks.find((candidate) => candidate.id === id);
   if (!task) {
     throw new Error(`no task ${id} in the state`);
   }
-  const done = outcome === "done" && !problem;
-  const attempt = { model, outcome: done ? "done" : "failed", summary: problem ? `${problem}. ${summary}` : summary };
+  const verdict = judged({ outcome, problem, stray }, task.attempts.at(-1));
+  const done = verdict === "done";
+  const attempt = { model, outcome: verdict, stray, summary: problem ? `${problem}. ${summary}` : summary };
   const tasks = state.tasks.map((candidate) =>
     candidate === task ? { ...task, done, attempts: [...task.attempts, attempt] } : candidate,
   );

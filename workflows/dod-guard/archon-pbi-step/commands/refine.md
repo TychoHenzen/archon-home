@@ -9,6 +9,14 @@ Why the queue sent it here: $INPUTS.reason
 
 - When that reason names `step-plan-missing`, write only the missing step
   plans and leave the Status unchanged, as `dod-guard:quick-pbi` stage 3 says.
+- When that reason names `plan-defect`, correct only the part it names and
+  leave the Status unchanged. For a step plan, post the corrected plan as a
+  new `## Step plan: <task-id>` comment (the newest one per task wins) whose
+  `File:` lines name every file the change creates, edits, moves or deletes,
+  both sides of each rename included. For an acceptance-matrix row whose
+  proof is a check that only runs on a pull request, move that check out of
+  the matrix to the pending exact-head CI that next-ticket's "Verify" names,
+  with a guarded edit of the issue body.
 - When it names refinement reasons from the selector, fix those, and leave a
   Todo root at Todo.
 - Carry out "Research and discovery triage" yourself, in its order: plan the

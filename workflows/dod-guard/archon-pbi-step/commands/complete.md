@@ -8,8 +8,18 @@ goal-sdlc authorizes: run it without asking. The workflow has checked out the pu
 request's head branch.
 
 Declare `advanced` once the merge, the issue state, the branch deletion and the
-Project readback are confirmed. These stops have their own owners, so declare
-them `advanced` with the stop code first in `summary`: `merge_conflict` and
-`conflict-triaged` (the next iteration triages or resubmits), and
-`required_check_failed` naming the failing job (the next iteration repairs
-it). Declare `blocked` on any other stop.
+Project readback are confirmed.
+
+A `branch_synced` stop is yours to finish in this session, as "Bounded branch
+synchronization" says. The synced merge commit is the pushed head for
+fix-pr-review's "Rebind the handoff": carry out its steps 1 to 4 at that head
+(observe every acceptance-matrix row again there, and change no task's
+`commit`), then run the helper again with `--pushed-head <synced head>` and
+complete the merge.
+
+A stop that leaves the root in a state another stage handles is not a block:
+declare `advanced` with the stop code first in `summary`, and the next
+iteration routes it. `$PACK_DIR/archon-pbi-step/commands/assess.md` lists
+those states and their stages, such as a merge conflict, a failed required
+check, or a head that no handoff names. Declare `blocked` only on a stop that
+no stage in that list handles.

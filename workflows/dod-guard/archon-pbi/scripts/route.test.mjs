@@ -139,6 +139,23 @@ test("routeRoot refines a Todo root once after step-plan-missing and parks on th
   assert.equal(routeRoot("build", todo, verdicts(), [missing, refined, missing], 3).action, "park");
 });
 
+test("routeRoot sends an In Progress root's plan defect to refine, and parks it where refine cannot run", () => {
+  const working = queue([group(3, "eligible", "In Progress")]);
+  const defect = { issue: 3, owner: "next-ticket", outcome: "plan-defect", blocked: "task-3 leaves out new/a.cs" };
+  const replan = routeRoot("build", working, verdicts(), [defect], 3);
+  assert.equal(replan.action, "refine");
+  assert.match(replan.reason, /plan-defect; correct only what this names: task-3 leaves out new\/a\.cs/u);
+  const refined = { issue: 3, owner: "refine", outcome: "advanced" };
+  assert.equal(routeRoot("build", working, verdicts(), [defect, refined], 3).action, "assess");
+  const again = routeRoot("build", working, verdicts(), [defect, refined, defect], 3);
+  assert.equal(again.action, "park");
+  assert.match(again.blocked, /stopped on its plan again after refinement had already corrected it/u);
+  const merging = queue([group(3, "in-progress", "In Progress")]);
+  const stuck = routeRoot("merge", merging, verdicts([ready(3)]), [defect], 3);
+  assert.equal(stuck.action, "park");
+  assert.match(stuck.blocked, /the merge queue cannot re-plan an issue: task-3 leaves out new\/a\.cs/u);
+});
+
 test("misfit names the queue, the owner assess chose and why", () => {
   const { blocked, unblocks_when: unblocksWhen } = misfit("build", 5, "complete-pr", "reviewed");
   assert.match(blocked, /build queue holds #5 .* assess chose complete-pr, which the build queue never runs: reviewed/u);

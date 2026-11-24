@@ -21,3 +21,11 @@ that changed any other path fails.
 Declare `outcome` `done` with every validation's final result in `summary`.
 Declare `failed` with the exact failing command and its output, or the exact
 gap that stops the plan, and every file you touched.
+
+Declare `plan-defect` when the plan itself cannot be carried out as written,
+so a stronger model would fail the same way: the change has to create, move
+or edit files its `File:` lines leave out (both sides of a rename count), or
+a step contradicts the code. Undo your edits first. In `summary`, name every
+file the plan leaves out, or the step and the code that contradicts it, and
+say why the change needs it. The workflow then sends the plan back to
+refinement instead of retrying.
