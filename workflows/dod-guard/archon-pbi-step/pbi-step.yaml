@@ -167,6 +167,9 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket'"
     command: next-ticket-start
+    # Judgement, not execution: whether the branch can be resumed or adopted,
+    # and which tasks its commits already deliver.
+    model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
@@ -234,6 +237,9 @@ nodes:
     depends_on: [task-state]
     when: "$task-state.output.state == 'done'"
     command: next-ticket-finish
+    # Execution: run the gates, build the handoff with its script, push. Its
+    # stops go to the resolver, which runs on the large model.
+    model: small
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
@@ -258,6 +264,8 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'submit-draft-pr'"
     command: submit
+    # Execution: scripted checks and one pull request write.
+    model: small
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
@@ -292,6 +300,10 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'complete-pr'"
     command: complete
+    # Judgement on live state before an irreversible merge: whether the
+    # checks, the review and the recorded evidence still hold at the head, and
+    # syncing the branch when its base moved.
+    model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]

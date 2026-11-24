@@ -75,7 +75,21 @@ worktrees only.
 An In Progress root is first read by an assessment session that names its
 owner from the handoff, the pull request and its review. An owner the queue
 never runs means GitHub's facts and the assessment disagree, so the step
-parks the root instead.
+stops, and the resolver below decides what happens next.
+
+Every session names its model tier (config.yaml maps small to Haiku, medium
+to Sonnet, large to Opus), by the kind of work it does:
+
+| Tier | Sessions |
+| --- | --- |
+| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr, review investigators (first rung) |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, verifier, lens judges and merge pass, discovery decisions |
+| large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the last rung of every ladder |
+
+Refinement plans from reading the code and never tries a plan out: the work
+is done once, by implementation, and a plan it cannot carry out comes back
+as a plan defect. The finish session runs the repository's gates once at the
+head it pushes, and reruns a task's own proof only where no gate covers it.
 
 next-ticket runs in three parts. A start session creates the branch and checks
 readiness. Each step plan then runs in its own session on the model-routing

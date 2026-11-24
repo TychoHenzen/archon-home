@@ -11,8 +11,12 @@ Direction for this step (empty means none; follow it as the stage rules'
 
 Every task is already implemented and committed, each in its own session.
 `$INPUTS.tasks` records each task's attempts, the model of each, and its
-report. Use those reports as the task evidence and run each proof again
-yourself at the head you push. Commit only what verification itself must
+report. Use those reports as the task evidence. At the head you push, run the
+repository's pre-PR gates once (its build, the test tiers its instructions
+run before a pull request, and the recorded PR gate), and let that one run
+prove every acceptance row it covers. Rerun a task's own proof only when no
+gate covers it, such as a control run or a live tool proof, and never run a
+suite twice in this step. Commit only what verification itself must
 regenerate, staged by name.
 
 When `$INPUTS.tasks` lists no task, every task was delivered before this

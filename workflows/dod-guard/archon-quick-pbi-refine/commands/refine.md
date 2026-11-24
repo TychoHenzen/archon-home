@@ -24,6 +24,14 @@ $INPUTS.transcript
 - Carry out "Research and discovery triage" yourself, in its order: plan the
   questions, investigate code, callers and tests, then decide the
   classification and criteria.
+- Plan from reading the code. Never carry out a plan, or any part of it, to
+  try it: no copy of the repository, no applied edits, and no build or test
+  run of the planned change or of the base. Implementation does the work once
+  and runs every check, and a plan it cannot carry out comes back here as a
+  plan defect, which costs far less than doing the work twice. The skill's
+  "Signature dry run" of empty headers is the only trial. State each step's
+  expected result from the code (which tests fail before it and pass after
+  it, and that the build succeeds), never as a count only a run would show.
 - User constraints take the skill's interactive route, through the round in
   the stage rules, and never the advisor route: the person who started this
   run answers them. Ask only what the contract and the code leave open.
