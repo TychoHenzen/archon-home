@@ -413,7 +413,7 @@ test("settle hands a stop to the resolver with the reroutes this run has left fo
   const result = pbiIn(args, repo, env);
   assert.equal(result.status, 0, result.stderr);
   const settled = JSON.parse(result.stdout);
-  assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, 1]);
+  assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "1"]);
   assert.equal(settled.blocked, "The handoff is stale.");
   assert.equal("ask" in settled, false);
 });

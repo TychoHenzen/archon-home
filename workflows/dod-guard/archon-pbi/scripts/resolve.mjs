@@ -63,6 +63,17 @@ function refusal({ queue, issue, resolved, tried }) {
 
 const times = (count) => (count === 1 ? "once" : `${count} times`);
 
+// A stage's report can run to thousands of characters. The owner gets its
+// opening, cut at a word, and the run's log keeps the whole of it.
+export const QUOTE_LIMIT = 600;
+function clipped(text) {
+  if (text.length <= QUOTE_LIMIT) {
+    return text;
+  }
+  const cut = text.slice(0, QUOTE_LIMIT);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : QUOTE_LIMIT)} ... (the run's log has the rest)`;
+}
+
 // What the owner is asked when no resolver question exists: the resolver
 // failed, or the code refused its answer. Only the first and last paragraphs
 // are the workflow's own voice. The stage wrote its report and its question
@@ -76,8 +87,8 @@ export function fallbackAsk(decision, tried) {
     tried.length > 0
       ? ` It already sent the issue back to a stage ${times(tried.length)} in this run, and the stop came back each time.`
       : "";
-  const report = oneLine(decision.blocked);
-  const unblock = oneLine(decision.unblocks_when);
+  const report = clipped(oneLine(decision.blocked));
+  const unblock = clipped(oneLine(decision.unblocks_when));
   const asked = paragraphs(decision.question);
   return [
     `The workflow stopped on #${decision.issue}${where} and could not work out by itself how to go on.${again}`,

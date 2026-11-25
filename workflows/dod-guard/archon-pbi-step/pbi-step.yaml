@@ -502,7 +502,7 @@ nodes:
         note: { type: string }
         owners: { type: string }
         question: { type: string }
-        reroutes_left: { type: integer }
+        reroutes_left: { type: string }
         problem: { type: string }
       required: [decision, parked]
 

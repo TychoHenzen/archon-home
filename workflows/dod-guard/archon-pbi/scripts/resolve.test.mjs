@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { REROUTES, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
+import { QUOTE_LIMIT, REROUTES, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import { routeRoot } from "./route.mjs";
 
 const decision = {
@@ -92,6 +92,14 @@ test("a resolve node that failed leaves no answer, and the owner gets the workfl
   assert.doesNotMatch(out.ask, /already sent/u);
   assert.match(out.ask, /\n\nWhat it said would let it go on: Someone corrects the plan on the issue\./u);
   assert.match(out.problem, /no usable answer/u);
+});
+
+test("a long stage report reaches the owner cut at a word, with a pointer to the log", () => {
+  const long = { ...decision, blocked: "word ".repeat(400) };
+  const out = resolution({ queue: "build", issue: 5, decision: long, resolved: null, reroutes: [] });
+  const quoted = out.ask.split("\n\n").find((part) => part.startsWith("What that stage reported"));
+  assert.match(quoted, /word \.\.\. \(the run's log has the rest\)$/u);
+  assert.ok(quoted.length < QUOTE_LIMIT + 100);
 });
 
 test("a stage's own question reaches the owner, under its label, only when the resolver gives no answer", () => {

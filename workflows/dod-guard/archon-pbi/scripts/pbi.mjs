@@ -374,7 +374,9 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
   // root, so with none left it writes the owner's question itself.
   const { blocked, unblocks_when: unblocksWhen } = decision;
   const stage = `${step.owner} (${stageName(step.owner)})`;
-  const left = reroutesLeft(reroutesOf(dirname(history)), step.issue);
+  // ASSUMPTION: a string, so the resolver's prompt shows "0" rather than
+  // whatever Archon renders for an integer zero.
+  const left = String(reroutesLeft(reroutesOf(dirname(history)), step.issue));
   const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", "), reroutes_left: left };
   return print({
     decision: "resolve",
