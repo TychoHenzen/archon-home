@@ -455,7 +455,7 @@ export function readLedger({ repository, home = HOME, now = new Date().toISOStri
   }
 }
 
-const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/u;
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._][A-Za-z0-9._-]*$/u;
 
 runCli({
   url: import.meta.url,
