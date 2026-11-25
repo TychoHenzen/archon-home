@@ -24,6 +24,18 @@ step and only the branch's head moved after the last handoff (an update from
 its base, or a push). There is nothing to implement or commit: prove the
 branch at its head and push the handoff for that head.
 
+When the direction says the pushed handoff no longer matches the issue, the
+handoff names this head but fails the post-push proof against the issue as
+it reads now. The head did not move, so nothing is committed or pushed. A row
+the old handoff recorded as `pass` keeps that observation as this head's
+evidence when the observation still meets the row's expected result as the
+issue states it now. Run the proof of every other planned row: one that is
+new, one whose expected result the old observation does not meet, and one the
+old handoff did not record as passing. Leave out rows the issue no longer
+plans. Build the handoff from the issue's current body with the builder and
+update the one handoff comment, as "Commit and push" says. Never edit the old
+comment's matrix by hand.
+
 An acceptance-matrix row whose only proof is a check that runs on a pull
 request event cannot be observed before the pull request exists, so no rerun
 can pass it. That is a defect in the plan, not in the branch: push what is

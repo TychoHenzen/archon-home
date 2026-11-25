@@ -212,6 +212,40 @@ function planRepair(queue, issue, history) {
   return { action: "refine", issue, reason };
 }
 
+// A pushed handoff that names the branch tip but fails the post-push proof
+// against the issue as it reads now (handoff.mjs): refinement changed the
+// issue after implementation wrote it. The draft-PR stage would only refuse
+// it, and only implementation rebuilds a handoff, so the root goes there with
+// what the proof reported. A rebuild that still fails would repeat, so the
+// root parks once implementation has advanced and the handoff is still stale.
+const REMAINDER_SHOWN = 8;
+
+function staleHandoff(issue, verdict, history) {
+  if (verdict?.stale !== true) {
+    return null;
+  }
+  const shown = verdict.remainder.slice(0, REMAINDER_SHOWN).map((line) => oneLine(line));
+  const more = verdict.remainder.length - shown.length;
+  const reported = `${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}`;
+  const last = stepsOn(history, issue).at(-1);
+  if (last?.owner === "next-ticket" && last.outcome === "advanced") {
+    return park(
+      issue,
+      `Implementation rebuilt the handoff for #${issue} in this run, and it still does not match the issue: ${reported}`,
+      "Someone compares the issue's planned acceptance matrix with the newest implementation handoff comment, and fixes whichever is wrong.",
+    );
+  }
+  return {
+    action: "next-ticket",
+    issue,
+    reason: "the pushed handoff no longer matches the issue",
+    note:
+      `The pushed implementation handoff (handoff comment ${verdict.handoff} names the branch tip ${verdict.tip.slice(0, 8)}) ` +
+      `no longer matches the issue as it reads now, so the draft-PR stage would refuse it. The post-push proof reports: ${reported}. ` +
+      "Rebuild the handoff for this head from the issue's current planned acceptance matrix. It is stale, not live.",
+  };
+}
+
 function leftReason(issue, at, group) {
   if (at === "done") {
     return `#${issue} is complete`;
@@ -241,7 +275,10 @@ function rerouted(issue, status, { owner, note, reason }) {
 // complete, the run stops and the queue that owns it now picks it up.
 // `reroute` is the resolver's pending choice for the root, or null; it wins
 // over the checks that would park the root again for the same stop.
-export function routeRoot(queue, { groups, missingEvidence }, readiness, history, issue, reroute = null) {
+// `handoffOf` reads the root's handoff verdict (handoff.mjs readHandoff); it
+// is called only where assess would otherwise run, so no other route reads
+// GitHub for it.
+export function routeRoot(queue, { groups, missingEvidence }, readiness, history, issue, reroute = null, handoffOf = () => null) {
   ownersOf(queue);
   const group = groups.find((candidate) => candidate.rootIssueNumber === issue);
   if (!group) {
@@ -266,7 +303,7 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
   if (group.status === "Todo") {
     return { action: "next-ticket", issue, reason: "Todo" };
   }
-  return { action: "assess", issue, reason: verdict?.reason ?? "In Progress" };
+  return staleHandoff(issue, handoffOf(), history) ?? { action: "assess", issue, reason: verdict?.reason ?? "In Progress" };
 }
 
 // What the queue says when assess picks an owner outside its list: the facts

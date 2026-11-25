@@ -156,6 +156,55 @@ test("routeRoot sends an In Progress root's plan defect to refine, and parks it 
   assert.match(stuck.blocked, /the merge queue cannot re-plan an issue: task-3 leaves out new\/a\.cs/u);
 });
 
+// The verdict handoff.mjs gives #492's handoff after refinement moved two CI
+// rows out of its planned matrix.
+const STALE = {
+  stale: true,
+  handoff: 7149088286,
+  tip: "8b715e48061e787a998b8e683e3b24a502b0e0af",
+  remainder: ["acceptance matrix: M9 has non-passing status unverified", "acceptance matrix: missing passing acceptance row for AC-7"],
+};
+const unread = () => assert.fail("the route must not read the handoff here");
+
+test("routeRoot sends an In Progress root whose handoff no longer matches the issue to implementation", () => {
+  const working = queue([group(492, "in-progress", "In Progress")]);
+  const routed = routeRoot("build", working, verdicts([notReady(492)]), [], 492, null, () => STALE);
+  assert.equal(routed.action, "next-ticket");
+  assert.equal(routed.issue, 492);
+  assert.match(routed.reason, /handoff no longer matches the issue/u);
+  assert.match(routed.note, /handoff comment 7149088286 names the branch tip 8b715e48/u);
+  assert.match(routed.note, /M9 has non-passing status unverified; acceptance matrix: missing passing acceptance row for AC-7/u);
+  assert.match(routed.note, /Rebuild the handoff for this head from the issue's current planned acceptance matrix/u);
+});
+
+test("routeRoot parks a root whose handoff still does not match after implementation rebuilt it", () => {
+  const working = queue([group(492, "in-progress", "In Progress")]);
+  const rebuilt = { issue: 492, owner: "next-ticket", outcome: "advanced" };
+  const routed = routeRoot("build", working, verdicts(), [rebuilt], 492, null, () => STALE);
+  assert.equal(routed.action, "park");
+  assert.match(routed.blocked, /rebuilt the handoff for #492 in this run, and it still does not match the issue/u);
+  assert.match(routed.unblocks_when, /^Someone compares/u);
+  const reviewed = { issue: 492, owner: "review-pr", outcome: "advanced" };
+  assert.equal(routeRoot("build", working, verdicts(), [rebuilt, reviewed], 492, null, () => STALE).action, "next-ticket");
+});
+
+test("routeRoot goes to assess when the handoff matches or the check gives no verdict", () => {
+  const working = queue([group(5, "in-progress", "In Progress")]);
+  assert.equal(routeRoot("build", working, verdicts(), [], 5, null, () => ({ stale: false })).action, "assess");
+  assert.equal(routeRoot("build", working, verdicts(), [], 5, null, () => null).action, "assess");
+});
+
+test("routeRoot reads the handoff only where assess would otherwise run", () => {
+  assert.equal(routeRoot("build", queue([group(3, "eligible", "Todo")]), verdicts(), [], 3, null, unread).action, "next-ticket");
+  assert.equal(routeRoot("refine", queue([group(4, "eligible", "Backlog")]), verdicts(), [], 4, null, unread).action, "refine");
+  const working = queue([group(5, "in-progress", "In Progress")]);
+  assert.equal(routeRoot("build", working, verdicts([ready(5)]), [], 5, null, unread).action, "stop");
+  const reroute = { issue: 5, owner: "submit-draft-pr", note: "post it", reason: "r", followed: false };
+  assert.equal(routeRoot("build", working, verdicts(), [], 5, reroute, unread).action, "assess");
+  const defect = { issue: 5, owner: "next-ticket", outcome: "plan-defect", blocked: "a check runs only on a pull request" };
+  assert.equal(routeRoot("build", working, verdicts(), [defect], 5, null, unread).action, "refine");
+});
+
 test("misfit names the queue, the owner assess chose and why", () => {
   const { blocked, unblocks_when: unblocksWhen } = misfit("build", 5, "complete-pr", "reviewed");
   assert.match(blocked, /puts #5 in the build queue, .* picked the merge stage, which the build queue never runs\. Its reason: reviewed/u);

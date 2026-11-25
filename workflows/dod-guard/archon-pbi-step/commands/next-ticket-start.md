@@ -23,10 +23,16 @@ Declare one outcome:
   handoff names an older head (the branch was updated from its base, or a
   push moved it), `tasks` is empty: the finish stage then proves the branch
   at its head and pushes the handoff for it.
+  When the direction says the pushed handoff no longer matches the issue,
+  that handoff is stale even though it names the head: "Resume" treats the
+  branch as `resumable`, not `live-handoff`. Switch to the branch as
+  "Resume" says and declare `ready` with every delivered task left out, so
+  the finish stage rebuilds the handoff.
 - `step-plan-missing`: the stop that "Readiness" names. Change nothing, and
   name the task in `summary`.
 - `advanced`: nothing is left to do, because "Resume" found `live-handoff`:
-  a pushed handoff names the branch's current head.
+  a pushed handoff names the branch's current head, and the direction does
+  not call it stale.
 - `blocked`: any other stop, with its code.
 
 `tasks` is an empty array unless the outcome is `ready`, and `branch` is
