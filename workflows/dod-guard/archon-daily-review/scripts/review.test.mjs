@@ -15,6 +15,7 @@ import {
   shapeProblems,
   staleOf,
   workflowStats,
+  archonJson,
 } from "./review.mjs";
 
 const PARK = (blocked, unblocks) => `## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: ${blocked}\nUnblocks when: ${unblocks}`;
@@ -41,21 +42,36 @@ function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-
 
 const node = (nodeId, extra = {}) => ({ nodeId, state: "completed", durationMs: 1000, outputPreview: "", ...extra });
 
-test("workflowStats counts idle fires apart from fires that worked and names the slowest leaf nodes", () => {
+const spent = (usd) => ({ spend: { costUsd: { source: "provider", value: usd } }, node: { kind: "agent" } });
+
+test("workflowStats counts idle fires apart from fires that worked and names the costliest and slowest leaf nodes", () => {
   const idle = () => run({ workflow: "pbi-merge-queue", binding: "b-merge", nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] });
   const worked = run({
     workflow: "pbi-merge-queue",
     binding: "b-merge",
-    nodes: [node("pick", { outputPreview: '{"state":"picked","issue":7}' }), node("steps", { durationMs: 90_000 }), node("steps.merge", { durationMs: 90_000 })],
+    nodes: [
+      node("pick", { outputPreview: '{"state":"picked","issue":7}' }),
+      // A loop reports every pass's cost; its children show only the last.
+      node("steps", { durationMs: 90_000, execution: spent(2) }),
+      node("steps.merge", { durationMs: 90_000 }),
+      node("steps.review", { durationMs: 2000, execution: spent(1.234) }),
+      node("steps.answer", { durationMs: 9_000_000, execution: { node: { kind: "wait" } } }),
+    ],
   });
   const [row] = workflowStats([idle(), idle(), worked]);
   assert.equal(row.runs, 3);
   assert.equal(row.idle, 2);
   assert.equal(row.worked, 1);
   assert.equal(row.medianMinutes, 10);
+  assert.equal(row.costUsd, 2);
   assert.deepEqual(
-    row.heaviest.map(({ node: id }) => id),
-    ["steps.merge", "pick"],
+    row.heaviest.map(({ node: id, costUsd, totalMinutes }) => [id, costUsd, totalMinutes]),
+    [
+      ["steps.review", 1.23, 0],
+      ["steps", 0.77, null],
+      ["steps.merge", 0, 1.5],
+      ["pick", 0, 0.1],
+    ],
   );
 });
 
@@ -150,6 +166,18 @@ function fakeRun(routes) {
 }
 const commentsRoute = (comments) => ["gh api --paginate --slurp repos/o/r/issues/9/comments", ok([comments])];
 const parkComment = { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("waits on #4", "#4 merges") };
+
+test("archonJson reads Archon's ok:false as a failure whatever the exit code, and tries a read again", () => {
+  const waits = [];
+  const wait = (ms) => waits.push(ms);
+  const badLimit = { status: 0, stdout: JSON.stringify({ ok: false, error: "--limit must be a positive integer" }), stderr: "" };
+  assert.throws(() => archonJson(() => badLimit, ["workflow", "runs"], wait), /archon workflow runs failed: --limit must be a positive integer/u);
+  assert.equal(waits.length, 2);
+
+  const replies = [nope("database is locked"), ok({ runs: [] })];
+  assert.deepEqual(archonJson(() => replies.shift(), ["workflow", "runs"], wait), { runs: [] });
+  assert.equal(waits.length, 3);
+});
 
 test("shapeProblems refuses a file that acts outside what the digest showed", () => {
   const problems = shapeProblems(

@@ -78,12 +78,35 @@ const clip = (value, max) => {
 const minutes = (ms) => Math.round(ms / 6000) / 10;
 const positive = (value) => Number.isInteger(value) && value > 0;
 
-function archonJson(run, args) {
-  const reply = run("archon", args);
-  if (reply.status !== 0) {
-    throw new Error(`archon ${args.slice(0, 2).join(" ")} failed: ${replyLine(reply)}`);
+const READ_TRIES = 3;
+const READ_PAUSE_MS = 5000;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Archon's --json mode reports a failed command as {"ok": false, "error"},
+// with exit 1 for an unknown run but exit 0 for a bad --limit, so the exit
+// code alone does not say whether the call worked.
+function archonReply(reply) {
+  let parsed;
+  try {
+    parsed = JSON.parse(reply.stdout);
+  } catch {
+    return { problem: reply.status === 0 ? "its output was not JSON" : replyLine(reply) };
   }
-  return JSON.parse(reply.stdout);
+  if (parsed?.ok === false) return { problem: String(parsed.error ?? "ok: false") };
+  return reply.status === 0 ? { value: parsed } : { problem: replyLine(reply) };
+}
+
+// Every Archon call that reads JSON here is a read, so a failure is tried
+// again. ASSUMPTION: a listing that fails is a passing lock on Archon's
+// database; one live listing failed once and passed eight times right after.
+export function archonJson(run, args, wait = pause) {
+  let reply = archonReply(run("archon", args));
+  for (let attempt = 1; reply.problem && attempt < READ_TRIES; attempt += 1) {
+    wait(READ_PAUSE_MS);
+    reply = archonReply(run("archon", args));
+  }
+  if (reply.problem) throw new Error(`archon ${args.slice(0, 2).join(" ")} failed: ${reply.problem}`);
+  return reply.value;
 }
 
 // --- Runs ---
@@ -122,26 +145,59 @@ function median(values) {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-// The leaf nodes that took the most time across the runs, so a slow stage
-// shows. A parent node's time is its children's, so parents are left out.
+// What an agent node cost, as its provider reported it. Archon marks a node
+// with no reported cost (a script, a skipped node) as "unavailable".
+const costOf = (node) => {
+  const cost = node.execution?.spend?.costUsd;
+  return cost?.source === "provider" && Number.isFinite(cost.value) ? cost.value : 0;
+};
+const dollars = (usd) => Math.round(usd * 100) / 100;
+// A wait node's time is how long a person took to answer, not work.
+const waits = (node) => node.execution?.node?.kind === "wait";
+
+const childOf = (id, parent) => id.startsWith(`${parent}.`) && depth(id) === depth(parent) + 1;
+
+// A loop node reports the cost of every pass ("accounting": "aggregate"),
+// while its children keep only their last pass: a verify loop reported $8.63
+// over children that showed $0.30. So a run costs what its top-level nodes
+// report, and summing every node would count a loop's cost twice.
+const runCost = (run) => topNodes(run).reduce((sum, node) => sum + costOf(node), 0);
+
+// The nodes that cost or took the most across the runs, so a costly or slow
+// stage shows. A leaf keeps its own time and cost. A parent's time is its
+// children's, so a parent is listed only for the cost its children do not
+// show, with no minutes. Wait nodes are left out.
 function heaviestNodes(runs, top = 5) {
   const nodes = new Map();
   for (const run of runs) {
-    for (const { nodeId, durationMs, state } of run.nodes ?? []) {
-      if (!Number.isFinite(durationMs)) continue;
-      const entry = nodes.get(nodeId) ?? { node: nodeId, runs: 0, totalMs: 0, failed: 0 };
+    for (const node of run.nodes ?? []) {
+      const ms = Number.isFinite(node.durationMs) ? node.durationMs : 0;
+      if (waits(node) || (ms === 0 && costOf(node) === 0)) continue;
+      const entry = nodes.get(node.nodeId) ?? { node: node.nodeId, runs: 0, totalMs: 0, costUsd: 0, failed: 0 };
       entry.runs += 1;
-      entry.totalMs += durationMs;
-      entry.failed += state === "failed" ? 1 : 0;
-      nodes.set(nodeId, entry);
+      entry.totalMs += ms;
+      entry.costUsd += costOf(node);
+      entry.failed += node.state === "failed" ? 1 : 0;
+      nodes.set(node.nodeId, entry);
     }
   }
-  const ids = [...nodes.keys()];
-  return [...nodes.values()]
-    .filter(({ node }) => !ids.some((other) => other.startsWith(`${node}.`)))
-    .sort((a, b) => b.totalMs - a.totalMs)
+  const entries = [...nodes.values()];
+  return entries
+    .flatMap((entry) => {
+      const children = entries.filter(({ node }) => childOf(node, entry.node));
+      if (children.length === 0) return [entry];
+      const unsplit = entry.costUsd - children.reduce((sum, child) => sum + child.costUsd, 0);
+      return unsplit >= 0.01 ? [{ ...entry, costUsd: unsplit, totalMs: null }] : [];
+    })
+    .sort((a, b) => b.costUsd - a.costUsd || (b.totalMs ?? 0) - (a.totalMs ?? 0))
     .slice(0, top)
-    .map(({ node, runs: count, totalMs, failed }) => ({ node, runs: count, totalMinutes: minutes(totalMs), failed }));
+    .map(({ node, runs: count, totalMs, costUsd, failed }) => ({
+      node,
+      runs: count,
+      totalMinutes: totalMs === null ? null : minutes(totalMs),
+      costUsd: dollars(costUsd),
+      failed,
+    }));
 }
 
 // One row per workflow and binding: how often it fired, how often it found
@@ -157,9 +213,13 @@ export function workflowStats(runs) {
     .map(({ workflow, binding, runs: group }) => {
       const count = (status) => group.filter((run) => run.status === status).length;
       const idle = group.filter(idleOf).length;
+      // ASSUMPTION: Archon moves started_at to the latest resume (a pbi-ask
+      // run's wait node began six hours before its started_at), so these
+      // minutes count a run that waited on a person from its resume only.
       const durations = group
         .filter((run) => run.completed_at)
         .map((run) => Date.parse(run.completed_at) - Date.parse(run.started_at));
+      const costUsd = group.reduce((sum, run) => sum + runCost(run), 0);
       return {
         workflow,
         binding,
@@ -172,10 +232,11 @@ export function workflowStats(runs) {
         worked: count("completed") - idle,
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
+        costUsd: dollars(costUsd),
         heaviest: heaviestNodes(group),
       };
     })
-    .sort((a, b) => b.totalMinutes - a.totalMinutes);
+    .sort((a, b) => b.costUsd - a.costUsd || b.totalMinutes - a.totalMinutes);
 }
 
 // Runs on the same line of work: the same workflow on the same issue, or the

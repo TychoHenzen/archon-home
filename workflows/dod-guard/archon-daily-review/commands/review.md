@@ -21,7 +21,12 @@ before this session:
   capacity, overlap, isolation and inputs.
 - `workflows`: one row per workflow and binding over the window: runs,
   completed, failed, cancelled, `idle` (completed and found nothing to do),
-  `worked`, the median and total minutes, and the `heaviest` leaf nodes.
+  `worked`, the median and total minutes, `costUsd` (what its agent nodes'
+  providers reported), and the `heaviest` nodes by cost, then time. A node
+  that waits on a person is left out of `heaviest`. An entry with
+  `totalMinutes: null` is a loop: Archon keeps only a loop's last pass per
+  child, so its cost is what the children did not show. Read the loop's YAML
+  to say which of its nodes spend it.
 - `failures`: every run in the window that failed, with its failed node and
   error. `failureGroups`: failures from here and from `open` that share a
   node and an error.

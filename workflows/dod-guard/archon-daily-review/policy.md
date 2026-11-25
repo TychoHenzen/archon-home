@@ -63,9 +63,10 @@ concrete change, quoting the numbers:
 - A binding whose fires found nothing to do (`idle`) in three quarters or
   more of its runs fires too often: recommend an interval that would have
   missed none of the fires that `worked`.
-- A leaf node that takes most of a workflow's time is the first place to
-  look: say what it does and what would shrink it, from the workflow's YAML
-  and command files.
+- A leaf node that takes most of a workflow's cost or time is the first
+  place to look: say what it does and what would shrink it, from the
+  workflow's YAML and command files. Cost per run that `worked` says more
+  than total cost, since a busy day costs more for good reason.
 - A model tier that keeps failing a node and retrying on the next tier is a
   cost: name the node and the tier that succeeded.
 - Capacity, overlap and isolation follow the work: say so when one does not.
