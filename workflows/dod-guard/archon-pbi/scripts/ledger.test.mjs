@@ -107,6 +107,18 @@ test("stallOf names a hung step, a step going round, and nothing while a run mov
   assert.equal(stallOf({ ...moving, since: null, lastAt: null }, null, NOW), null);
 });
 
+test("stallOf calls a busy run stalled once it has gone three hours without a commit", () => {
+  const old = { lastCommitAt: ago(200), uncommitted: 2 };
+  assert.equal(
+    stallOf(moving, old, NOW, ago(240)),
+    "the run has gone 4h 0m without a commit, though its step root__finish is still logging. In its worktree its last commit was 3h 20m ago, and 2 paths are uncommitted",
+  );
+  assert.match(stallOf(moving, { lastCommitAt: null, uncommitted: 0 }, NOW, ago(190)), /gone 3h 10m without a commit.*it has no commit/u);
+  assert.equal(stallOf(moving, { lastCommitAt: ago(60), uncommitted: 0 }, NOW, ago(240)), null, "it committed an hour ago");
+  assert.equal(stallOf(moving, old, NOW, ago(120)), null, "the run is two hours old");
+  assert.equal(stallOf(moving, null, NOW, ago(240)), null, "no worktree to read");
+});
+
 test("an issue a live run picked is working, and stuck once that run stalls", () => {
   const groups = [group(7, "eligible", "Todo"), group(8, "eligible", "Todo")];
   const working = read({ groups, live: [queueRun("cb2356da-1", "build", 7)] });
@@ -120,6 +132,8 @@ test("an issue a live run picked is working, and stuck once that run stalls", ()
   assert.match(rowOf(stalled, 7).detail, /run cb2356da took it and is stalled: its step root__finish has logged nothing for 2h 0m/u);
   assert.equal(stalled.queues.find((row) => row.queue === "build").state, "stalled");
   assert.match(rowOf(stalled, 8).detail, /^the build queue cannot run: run cb2356da holds the queue and is stalled/u);
+  const idle = queueRun("cb2356da-1", "build", 7, { started_at: ago(300), tree: { lastCommitAt: ago(280), uncommitted: 0 } });
+  assert.match(rowOf(read({ groups, live: [idle] }), 7).detail, /is stalled: the run has gone 5h 0m without a commit/u);
 });
 
 test("a parked issue is asking while a pbi-ask run is live, and stuck when none is", () => {

@@ -304,8 +304,9 @@ waits on a question the owner can see, or is done, and names every issue that
 is none of these as stuck, with the reason. It also says whether each queue's
 trigger can start a run, and lists pull requests no issue owns. For a running
 queue run it reads the run's log and worktree: a step that has logged nothing
-for half an hour, or has run for three hours, makes the run stalled, and the
-ledger says what the step was waiting on. It writes nothing. BeeHAIve's
+for half an hour or has run for three hours, or a run that has gone three hours
+with no commit in its worktree, makes the run stalled, and the ledger says what
+the step was waiting on. It writes nothing. BeeHAIve's
 Pipeline page shows it:
 
 ```bash
