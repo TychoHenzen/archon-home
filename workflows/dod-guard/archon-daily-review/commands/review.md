@@ -125,8 +125,8 @@ other file. A script checks it and makes every write.
 - Every action has a non-empty `reason`. Order them as the policy says.
 - `findings`: `area` is `trigger`, `workflow`, `failure`, `park` or `other`.
   `issue` is the open issue that covers it, or 0. Every field is filled.
-- `owner`: one entry per park that waits on the owner. Every field is
-  filled.
+- `owner`: one entry per park that waits on the owner. `repository` and
+  `issue` are that park's from the digest. Every field is filled.
 - Leave a list empty when nothing belongs in it.
 
 Declare `outcome: written` once the file is written, with what you decided

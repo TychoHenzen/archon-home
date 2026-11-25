@@ -191,6 +191,13 @@ test("shapeProblems refuses a file that acts outside what the digest showed", ()
     ),
   );
   assert.equal(problems.length, 6, problems.join("\n"));
+
+  const ask = (issue) => ({ repository: "o/r", issue, question: "q", recommended: "a", why: "w" });
+  const asked = shapeProblems(digestOf(), decisionsOf([], { owner: [ask(9), ask(10), { ...ask(9), issue: "9" }] }));
+  assert.deepEqual(asked, [
+    "owner[1]: repository and issue must name one of the digest's parks",
+    "owner[2]: repository and issue must name one of the digest's parks",
+  ]);
 });
 
 test("an unpark lands only when its condition holds live, and a refused one writes nothing", () => {
@@ -262,7 +269,7 @@ test("an abandon needs a stale run whose worktree loses nothing", (t) => {
   const archon = (workingPath, metadata = {}) =>
     fakeRun([
       [`archon workflow get ${OPEN_ID} --json`, ok({ status: "failed", working_path: workingPath, metadata })],
-      [`archon workflow abandon ${OPEN_ID}`, ok("")],
+      [`archon workflow abandon ${OPEN_ID} --json`, ok({ ok: true, status: "cancelled", releasedWorktrees: [{ path: "/w/x", branch: "archon/x" }], cleanupWarnings: ["w1"] })],
     ]);
 
   // A main checkout: Archon keeps it unless the run claims to own it.
@@ -298,7 +305,10 @@ test("an abandon needs a stale run whose worktree loses nothing", (t) => {
   const gone = archon(join(path, "missing"));
   const freed = applyDecisions({ run: gone.fn, git: runGit, triggersDir: scratch(t), digest: digestOf({ open: [entry(stale)] }), decisions });
   assert.equal(freed.applied.length, 1);
-  assert.ok(gone.calls.includes(`archon workflow abandon ${OPEN_ID}`));
+  assert.ok(gone.calls.includes(`archon workflow abandon ${OPEN_ID} --json`));
+  // What Archon removed is on record in the report.
+  assert.deepEqual(freed.applied[0].removed, [{ path: "/w/x", branch: "archon/x" }]);
+  assert.deepEqual(freed.applied[0].warnings, ["w1"]);
 });
 
 test("a file action files once per key, and the write limit holds", () => {

@@ -577,6 +577,14 @@ export function shapeProblems(digest, decisions) {
     });
   }
   problems.push(...noteProblems(decisions.owner, "owner", ["repository", "question", "recommended", "why"]));
+  // Answering on the issue is what releases a park, so a question the owner
+  // cannot place on its issue cannot be acted on.
+  if (Array.isArray(decisions.owner)) {
+    decisions.owner.forEach((entry, index) => {
+      const parked = digest.parks.some(({ repository, issue }) => repository === entry?.repository && issue === entry?.issue);
+      if (!parked) problems.push(`owner[${index}]: repository and issue must name one of the digest's parks`);
+    });
+  }
   if (text(decisions.summary) === "") problems.push("summary is empty");
   return problems;
 }
@@ -647,9 +655,13 @@ function abandonOne({ run, git, digest, action, triggersDir }) {
   if (live.metadata?.owned_worktree && worktree.kind === "checkout") {
     return { refused: "Archon would remove the worktree it made for this run, and the run points at a main checkout" };
   }
-  const reply = run("archon", ["workflow", "abandon", action.run]);
-  if (reply.status !== 0) throw new Error(`archon workflow abandon failed: ${replyLine(reply)}`);
-  return { done: { workflow: entry.workflow, stale: entry.stale.reason, reason: text(action.reason) }, wrote: true };
+  // What Archon removed and warned about goes into the report, so every
+  // folder a review deleted is on record.
+  const result = archonJson(run, ["workflow", "abandon", action.run, "--json"]);
+  const done = { workflow: entry.workflow, stale: entry.stale.reason, reason: text(action.reason) };
+  if (Array.isArray(result.releasedWorktrees)) done.removed = result.releasedWorktrees;
+  if (Array.isArray(result.cleanupWarnings)) done.warnings = result.cleanupWarnings;
+  return { done, wrote: true };
 }
 
 const markerOf = (key) => `<!-- daily-review ${key} -->`;
