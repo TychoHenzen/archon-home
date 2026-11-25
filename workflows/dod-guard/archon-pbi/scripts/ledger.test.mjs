@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { bindingsOf, ledger, progressOf, queueState, stallOf } from "./ledger.mjs";
+
+const NOW = "2026-11-25T12:00:00.000Z";
+const ago = (minutes) => new Date(Date.parse(NOW) - minutes * 60 * 1000).toISOString();
+
+const group = (rootIssueNumber, kind, status = null, extra = {}) => ({
+  rootIssueNumber,
+  order: rootIssueNumber,
+  kind,
+  status,
+  reasons: [],
+  unfinishedBranch: false,
+  openPullRequest: false,
+  ...extra,
+});
+const binding = (queue) => ({ queue, name: `repo-pbi-${queue}-queue`, workflow: `pbi-${queue}-queue`, cwd: "C:/repo", intervalSeconds: 1800 });
+const fired = (minutes, extra = {}) => ({ receivedAt: ago(minutes), status: "complete", blocker: null, ...extra });
+const healthy = () => ["refine", "build", "merge"].map((queue) => ({ queue, binding: binding(queue), receipt: fired(5), blocker: null }));
+const parked = (blocked) => ({
+  author_association: "OWNER",
+  body: `## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: ${blocked}\nUnblocks when: the owner answers`,
+});
+const moving = { step: "root__finish", since: ago(20), lastAt: ago(1), calls: 4, failed: 0, waiting: null, said: "" };
+const queueRun = (id, queue, pick, extra = {}) => ({
+  id,
+  workflow_name: `pbi-${queue}-queue`,
+  status: "running",
+  working_path: `C:/wt/${id}`,
+  inputs: {},
+  pick: pick === null ? null : { issue: pick },
+  progress: moving,
+  tree: null,
+  ...extra,
+});
+
+function read({ groups, live = [], queues = healthy(), issues = [], pulls = [], unlinked = [], readiness = new Map(), held = new Map() }) {
+  return ledger({
+    repository: "owner/repo",
+    now: NOW,
+    live,
+    queues,
+    annotated: { issues, pullRequests: pulls, unlinkedPullRequests: unlinked },
+    classified: { groups },
+    readiness,
+    held,
+  });
+}
+const rowOf = (result, issue) => result.issues.find((row) => row.issue === issue);
+
+test("queueState says whether each queue's trigger can start a run", () => {
+  const state = (input, live = []) => queueState({ queue: "build", binding: binding("build"), receipt: fired(5), blocker: null, ...input }, live, NOW);
+  assert.equal(state({ binding: null }).state, "missing");
+  assert.equal(state({ receipt: null }).state, "silent");
+  assert.match(state({ receipt: fired(4 * 60) }).detail, /last fired 4h ago/u);
+  assert.equal(state({ receipt: fired(60) }).state, "idle");
+  const blocked = state({ receipt: fired(5, { status: "skipped", blocker: { kind: "run", id: "0b03b065-aaaa" } }), blocker: { status: "pending" } });
+  assert.equal(blocked.state, "blocked");
+  assert.match(blocked.detail, /run 0b03b065 \(pending\) still holds the queue/u);
+  const working = state({}, [{ ...queueRun("cb2356da-1", "build", 7), stall: null }]);
+  assert.equal(working.state, "working");
+  assert.match(working.detail, /in step root__finish for 20 min/u);
+  const stalled = state({}, [{ ...queueRun("cb2356da-1", "build", 7), stall: "its step root__finish has logged nothing for 2h 0m" }]);
+  assert.equal(stalled.state, "stalled");
+  assert.match(stalled.detail, /is stalled: its step root__finish has logged nothing/u);
+});
+
+test("progressOf reads the open step, its open tool call, and what the agent last said", () => {
+  const rows = [
+    { type: "node_start", step: "root__start", ts: ago(90) },
+    { type: "node_complete", step: "root__start", ts: ago(70) },
+    { type: "node_start", step: "root__finish", ts: ago(60) },
+    { type: "provider_event", step: "steps.root__finish", observedAt: ago(59), ts: ago(59), event: { type: "tool_call", toolCallId: "a", name: "Bash", title: "dotnet test" } },
+    { type: "provider_event", step: "steps.root__finish", observedAt: ago(58), ts: ago(58), event: { type: "tool_call_update", toolCallId: "a", status: "failed" } },
+    { type: "provider_event", step: "steps.root__finish", observedAt: ago(57), ts: ago(57), event: { type: "agent_message_chunk", text: "Rerunning   the\nbuild." } },
+    { type: "provider_event", step: "steps.root__finish", observedAt: ago(56), ts: ago(56), event: { type: "tool_call", toolCallId: "b", name: "Bash", title: "dotnet build" } },
+    { type: "node_skipped", step: "root__review", ts: ago(55) },
+    { type: "watchdog_reset", step: "root__finish", ts: ago(54) },
+  ];
+  assert.deepEqual(progressOf(rows), {
+    step: "root__finish",
+    since: ago(60),
+    lastAt: ago(54),
+    calls: 2,
+    failed: 1,
+    waiting: { name: "Bash", title: "dotnet build", since: ago(56) },
+    said: "Rerunning the build.",
+  });
+  assert.equal(progressOf([...rows, { type: "node_complete", step: "root__finish", ts: ago(50) }]).step, null);
+  assert.equal(progressOf([]).lastAt, null);
+});
+
+test("stallOf names a hung step, a step going round, and nothing while a run moves", () => {
+  const tree = { lastCommitAt: ago(150), uncommitted: 3 };
+  const hung = stallOf({ ...moving, lastAt: ago(45), waiting: { name: "Bash", title: "dotnet build" } }, tree, NOW);
+  assert.equal(
+    hung,
+    "its step root__finish has logged nothing for 45 min, waiting on a Bash call that never returned: dotnet build. In its worktree its last commit was 2h 30m ago, and 3 paths are uncommitted",
+  );
+  assert.match(stallOf({ ...moving, lastAt: ago(31), said: "Checking CI." }, null, NOW), /logged nothing for 31 min; it last said: Checking CI\.$/u);
+  assert.equal(
+    stallOf({ ...moving, since: ago(200), calls: 90, failed: 12 }, { lastCommitAt: null, uncommitted: 0 }, NOW),
+    "its step root__finish has run for 3h 20m without finishing, over 90 tool calls with 12 failed. In its worktree it has no commit, and 0 paths are uncommitted",
+  );
+  assert.equal(stallOf(moving, tree, NOW), null);
+  assert.equal(stallOf({ ...moving, since: null, lastAt: null }, null, NOW), null);
+});
+
+test("an issue a live run picked is working, and stuck once that run stalls", () => {
+  const groups = [group(7, "eligible", "Todo"), group(8, "eligible", "Todo")];
+  const working = read({ groups, live: [queueRun("cb2356da-1", "build", 7)] });
+  assert.equal(rowOf(working, 7).state, "working");
+  assert.equal(rowOf(working, 7).run, "cb2356da-1");
+  // The run holds the build queue's one slot, so the next root still waits.
+  assert.equal(rowOf(working, 8).state, "queued");
+  const hung = { ...moving, lastAt: ago(120), waiting: { name: "Bash", title: "dotnet build" } };
+  const stalled = read({ groups, live: [queueRun("cb2356da-1", "build", 7, { progress: hung })] });
+  assert.equal(rowOf(stalled, 7).state, "stuck");
+  assert.match(rowOf(stalled, 7).detail, /run cb2356da took it and is stalled: its step root__finish has logged nothing for 2h 0m/u);
+  assert.equal(stalled.queues.find((row) => row.queue === "build").state, "stalled");
+  assert.match(rowOf(stalled, 8).detail, /^the build queue cannot run: run cb2356da holds the queue and is stalled/u);
+});
+
+test("a parked issue is asking while a pbi-ask run is live, and stuck when none is", () => {
+  const groups = [group(5, "hold")];
+  const issues = [{ number: 5, title: "Five", comments: [parked("Which save format wins?")] }];
+  const ask = { id: "ask-1", workflow_name: "pbi-ask", status: "paused", inputs: { issue: "5" }, pick: null, progress: null };
+  const asking = rowOf(read({ groups, issues, live: [ask] }), 5);
+  assert.equal(asking.state, "asking");
+  assert.equal(asking.detail, "Which save format wins?");
+  const unasked = rowOf(read({ groups, issues }), 5);
+  assert.equal(unasked.state, "stuck");
+  assert.equal(unasked.detail, "parked, and nothing is asking you: Which save format wins?");
+  assert.equal(unasked.title, "Five");
+});
+
+test("an issue no queue will take is stuck, with the reason", () => {
+  const groups = [
+    group(1, "hold", "In Progress", { reasons: ["issue #1 has unfinished delivery branch codex/1-x without an open pull request"] }),
+    group(2, "eligible", "Ready"),
+    group(3, "needs-refinement", "Backlog"),
+  ];
+  const queues = healthy().map((row) =>
+    row.queue === "refine" ? { ...row, receipt: fired(5, { status: "skipped", blocker: { kind: "run", id: "0b03b065-a" } }), blocker: { status: "pending" } } : row,
+  );
+  const result = read({ groups, queues });
+  assert.equal(rowOf(result, 1).detail, "held, and no queue will take it: issue #1 has unfinished delivery branch codex/1-x without an open pull request");
+  assert.equal(rowOf(result, 2).detail, "its Project status is Ready, which no queue takes");
+  assert.match(rowOf(result, 3).detail, /^the refine queue cannot run: every fire is skipped: run 0b03b065/u);
+  assert.deepEqual(result.issues.map((row) => row.state), ["stuck", "stuck", "stuck"]);
+});
+
+test("a branch checked out in a worktree is working with a live run there, and stuck without one", () => {
+  const groups = [group(4, "in-progress", "In Progress")];
+  const held = new Map([["codex/4-thing", "C:\\wt\\old"]]);
+  const orphan = rowOf(read({ groups, held }), 4);
+  assert.equal(orphan.state, "stuck");
+  assert.equal(orphan.detail, "its branch codex/4-thing is checked out in C:\\wt\\old, which no live run uses");
+  const owner = queueRun("ab12cd34-1", "build", null, { working_path: "c:/WT/old" });
+  const owned = rowOf(read({ groups, held, live: [owner] }), 4);
+  assert.equal(owned.state, "working");
+  assert.match(owned.detail, /^run ab12cd34 has its branch checked out, in step root__finish/u);
+});
+
+test("Todo roots behind an unfinished branch wait while its root moves, and are stuck when it cannot", () => {
+  const behind = group(9, "eligible", "Todo");
+  const moved = read({ groups: [group(3, "in-progress", "In Progress", { unfinishedBranch: true }), behind] });
+  assert.equal(rowOf(moved, 9).state, "queued");
+  assert.equal(rowOf(moved, 9).detail, "waits for the build queue, after #3's unfinished branch");
+  const blocked = read({ groups: [group(3, "hold", "In Progress", { unfinishedBranch: true }), behind] });
+  assert.equal(rowOf(blocked, 9).state, "stuck");
+  assert.equal(rowOf(blocked, 9).detail, "waits behind #3's unfinished branch, and #3 is stuck");
+});
+
+test("the ledger sorts stuck first, counts done roots, and lists pulls no issue owns", () => {
+  const groups = [group(1, "eligible", "Todo"), group(2, "complete", "Done"), group(3, "eligible", "Ready"), group(4, "in-progress", "In Progress")];
+  const pulls = [
+    { number: 40, state: "open", head: { ref: "codex/4-thing" } },
+    { number: 41, state: "closed", head: { ref: "codex/1-old" } },
+  ];
+  const result = read({ groups, pulls, unlinked: [{ number: 518, headRef: "dependabot/x" }], readiness: new Map([[4, { ready: true }]]) });
+  assert.deepEqual(
+    result.issues.map((row) => [row.issue, row.state, row.queue, row.pull]),
+    [
+      [3, "stuck", null, null],
+      [1, "queued", "build", null],
+      [4, "queued", "merge", 40],
+    ],
+  );
+  assert.deepEqual(result.counts, { stuck: 1, asking: 0, working: 0, queued: 2, done: 1 });
+  assert.deepEqual(result.pulls, [{ number: 518, headRef: "dependabot/x", detail: "no issue owns it, so no queue will review or merge it" }]);
+});
+
+test("bindingsOf keeps the pbi bindings of one repository", () => {
+  const file = (resource, extra = {}) =>
+    JSON.stringify({
+      binding: { bindingId: `id-${resource}`, resource, launch: { cwd: "C:/repo", workflowName: "pbi-build-queue" }, ...extra },
+      schedule: { intervalSeconds: 1800 },
+    });
+  const found = bindingsOf(
+    [file("pbi:github.com/owner/repo:build"), file("pbi:github.com/owner/other:build"), file("cleanup:owner/repo"), "{not json"],
+    "owner/repo",
+  );
+  assert.deepEqual(found, [{ queue: "build", name: "id-pbi:github.com/owner/repo:build", workflow: "pbi-build-queue", cwd: "C:/repo", intervalSeconds: 1800 }]);
+});

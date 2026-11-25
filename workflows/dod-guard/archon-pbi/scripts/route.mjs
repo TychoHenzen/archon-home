@@ -102,7 +102,7 @@ const readyOf = (readiness, group) => readiness.get(group.rootIssueNumber)?.read
 // While any root has an unfinished delivery branch, the build queue starts no
 // Todo root, so new work never buries it; In Progress roots still resume.
 // The other queues start no delivery, so the hold does not apply to them.
-function startable(queue, groups) {
+export function startable(queue, groups) {
   const withheld = queue === "build" ? groups.find((group) => group.unfinishedBranch) : undefined;
   return withheld ? (group) => group.status !== "Todo" : () => true;
 }
@@ -120,7 +120,7 @@ function idleReason(queue, groups, missingEvidence, withheld) {
 // Git checks a branch out in one worktree at a time, and a step switches to
 // the root's delivery branch. A root whose branch another worktree holds
 // belongs to the run there until its close lets the branch go.
-const holderOf = (held, group) =>
+export const holderOf = (held, group) =>
   [...held].find(([branch]) => branch.startsWith(`codex/${group.rootIssueNumber}-`));
 
 // The root this queue takes next, or why it takes none. `queue` is the

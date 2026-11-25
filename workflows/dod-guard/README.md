@@ -298,6 +298,20 @@ folder may hold only one workflow file. The scripts the queues share live in
 `handoff.mjs` read GitHub, `discoveries.mjs` writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call.
 
+`ledger.mjs` is no queue's step. It answers, for one repository, whether
+every open issue is worked by a live run, waits in a queue that will pick it,
+waits on a question the owner can see, or is done, and names every issue that
+is none of these as stuck, with the reason. It also says whether each queue's
+trigger can start a run, and lists pull requests no issue owns. For a running
+queue run it reads the run's log and worktree: a step that has logged nothing
+for half an hour, or has run for three hours, makes the run stalled, and the
+ledger says what the step was waiting on. It writes nothing. BeeHAIve's
+Pipeline page shows it:
+
+```bash
+node archon-pbi/scripts/ledger.mjs read --repository=TychoHenzen/CardCleaner
+```
+
 Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its
 own steps: a refinement and a refinement that closed its root; next-ticket,
 review-pr and an owner the build queue never runs; complete-pr; for the
