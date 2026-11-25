@@ -1,4 +1,5 @@
 # Another live run of this queue holds a root, so this run takes none.
 preflight: { repository: o/r }
 pick: { state: busy, issue: null, reason: "pbi-build-queue is already running (run-1)" }
+reask: { asked: [], unparked: [], problems: [], later: [], skipped: "pbi-build-queue is already running (run-1)" }
 close: { parked: false, issue: null, reason: "busy: pbi-build-queue is already running (run-1)", problem: "", steps: [] }

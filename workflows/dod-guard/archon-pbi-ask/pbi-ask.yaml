@@ -31,6 +31,13 @@ model: small
 worktree:
   enabled: false
 
+# Archon refuses a run that changes files in a checkout another live run is
+# in, and every question waits in the repository's main checkout. Without
+# this, a second question started while one waited was cancelled seconds
+# after it started, and its issue stayed parked with nobody asked. This run
+# changes no file, so any number of questions can wait side by side.
+mutates_checkout: false
+
 nodes:
   # A top-level input reaches only the environment, and the wait node reads
   # node outputs, so this node hands the question on.

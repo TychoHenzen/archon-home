@@ -42,20 +42,41 @@ export function snapshot({ queue, repository, dir, apply = true }) {
   return readJson(annotated);
 }
 
-// The classifier's groups, cut to what route.mjs reads.
+const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${number}-`);
+
+// Whether the root's own unfinished branch is all that holds it. The
+// classifier stops at that branch and never reads the root's blockers or its
+// refinement, so the root is classified again without the branch: it must
+// then be eligible.
+function onlyItsBranch(taken, today, number) {
+  const without = { ...taken, branches: taken.branches.filter((branch) => !ownBranch(number)(branch)) };
+  const group = classifyQueue(without, { today }).groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
+  return group?.decision.kind === "eligible";
+}
+
+// The classifier's groups, cut to what route.mjs reads. `status` is the
+// decision's, which a held root has none of. `unfinishedTodo` marks a Todo
+// root that nothing but its own unfinished branch holds (route.mjs).
 export function classify(input) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
-  const { groups, missingEvidence } = classifyQueue(taken, { today: taken.today ?? localDate(new Date()) });
+  const today = taken.today ?? localDate(new Date());
+  const { groups, missingEvidence } = classifyQueue(taken, { today });
+  const projectStatus = (records, number) => (records ?? []).find(({ issueNumber }) => issueNumber === number)?.projectStatus;
   return {
-    groups: groups.map(({ rootIssueNumber, order, decision }) => ({
-      rootIssueNumber,
-      order,
-      kind: decision.kind,
-      status: decision.status ?? null,
-      reasons: decision.reasons,
-      unfinishedBranch: decision.unfinishedBranch === true,
-      openPullRequest: decision.openPullRequest === true,
-    })),
+    groups: groups.map(({ rootIssueNumber, order, decision, records }) => {
+      const unfinishedBranch = decision.unfinishedBranch === true;
+      const todo = unfinishedBranch && projectStatus(records, rootIssueNumber) === "Todo";
+      return {
+        rootIssueNumber,
+        order,
+        kind: decision.kind,
+        status: decision.status ?? null,
+        reasons: decision.reasons,
+        unfinishedBranch,
+        unfinishedTodo: todo && onlyItsBranch(taken, today, rootIssueNumber),
+        openPullRequest: decision.openPullRequest === true,
+      };
+    }),
     missingEvidence,
     branches: taken.branches,
   };

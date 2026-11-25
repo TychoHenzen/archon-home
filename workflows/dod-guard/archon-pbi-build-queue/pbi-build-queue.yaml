@@ -8,7 +8,8 @@ description: |
 
   pick takes the In Progress root furthest along, then a Todo root, in
   Project order; no Todo root starts while another root has an unfinished
-  branch. Each step runs one owner as a fresh session on its model-routing
+  branch, and a Todo root with work already on its own branch is resumed
+  like an In Progress one. Each step runs one owner as a fresh session on its model-routing
   tier: next-ticket (one session per step plan, climbing tiers on repeated
   failure), submit-draft-pr, review-pr (planner, investigators, a verifier,
   four lens judges and a merge pass as separate sessions), fix-pr-review or
@@ -18,7 +19,8 @@ description: |
   session, which sends it back with a written direction. Only a root it
   cannot move is held on its issue while a separate pbi-ask run asks the
   owner in Archon. The queue run itself never pauses, and the answer reaches
-  the next step as its direction.
+  the next step as its direction. Every run also asks again each parked
+  issue whose question is no longer waiting in Archon.
 
   Each loop body is its own workflow: pbi-step is one step, pbi-task one
   step-plan task, and pbi-review-verify, -batch, -judge and -merge are
@@ -72,6 +74,29 @@ nodes:
         issue: { type: [integer, 'null'] }
         reason: { type: string }
       required: [state, issue, reason]
+
+  # Every parked issue whose question no live pbi-ask run holds is asked
+  # again in Archon, and one whose answer is already on the issue is released.
+  # It reads a snapshot of its own beside pick's, and a sweep that fails only
+  # says so in its report: the next run sweeps again, as it takes the issues
+  # under `later`. A question can take a minute to confirm, so the node gets
+  # twice Archon's default of five; reask.mjs stops asking before that.
+  - id: reask
+    depends_on: [preflight]
+    timeout: 600000
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" reask --workflow=pbi-build-queue \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi/reask" \
+        --pick-only="${INPUTS_PICK_ONLY:-false}"
+    output_format:
+      type: object
+      properties:
+        asked: { type: array, items: { type: integer } }
+        unparked: { type: array, items: { type: integer } }
+        problems: { type: array, items: { type: string } }
+        later: { type: array, items: { type: integer } }
+        skipped: { type: string }
+      required: [asked, unparked, problems, later, skipped]
 
   # One iteration is one owner on the held root. pbi-step returns its route,
   # and "stop" (the root moved on, is held, or is complete) ends the loop.
