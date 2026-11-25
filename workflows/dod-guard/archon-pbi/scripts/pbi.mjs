@@ -11,7 +11,7 @@ import { askOwner, markUsed, ownerQuestion, postAnswer, readAnswer } from "./ask
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
-import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, resolution, resolvedOf } from "./resolve.mjs";
+import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import { capped, misfit, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
@@ -370,21 +370,21 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
   }
   // Every stop goes to the resolver, a stage's own question included: a
   // skill written for a person asks at judgment calls the workflow must make
-  // itself.
+  // itself. The resolver is told how many reroutes this run has left for the
+  // root, so with none left it writes the owner's question itself.
   const { blocked, unblocks_when: unblocksWhen } = decision;
   const stage = `${step.owner} (${stageName(step.owner)})`;
-  const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", ") };
-  const asked = { question: step.question, ask: fallbackQuestion(step, decision, kept) };
-  return print({ decision: "resolve", blocked, unblocks_when: unblocksWhen, summary: step.summary, ...stop, ...asked, problem: used });
-}
-
-// What the owner hears if the resolver gives no answer. Kept work comes
-// first, because the owner must also decide what happens to it.
-function fallbackQuestion(step, decision, kept) {
-  if (!step.question) {
-    return ownerQuestion(decision);
-  }
-  return kept ? `${ownerQuestion(decision)} The stage also asked: ${step.question}` : step.question;
+  const left = reroutesLeft(reroutesOf(dirname(history)), step.issue);
+  const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", "), reroutes_left: left };
+  return print({
+    decision: "resolve",
+    blocked,
+    unblocks_when: unblocksWhen,
+    summary: step.summary,
+    question: step.question,
+    ...stop,
+    problem: used,
+  });
 }
 
 // pbi-step's act node: the resolver's choice, checked (resolve.mjs). A reroute

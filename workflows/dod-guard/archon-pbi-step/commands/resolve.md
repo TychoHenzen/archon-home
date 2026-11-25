@@ -21,6 +21,8 @@ What stopped:
 - What it did before it stopped: $INPUTS.summary
 - The direction it was following (empty means none): $INPUTS.note
 - The question it would put to a person (empty means none): $INPUTS.question
+- How many more times this run may send #$INPUTS.issue back to a stage:
+  $INPUTS.reroutes_left
 
 The $INPUTS.queue queue runs these stages: $INPUTS.owners.
 
@@ -100,6 +102,11 @@ Choose it too when you cannot find the cause, or when every direction you can
 write was already tried for this issue in `reroutes.json`. A new direction
 must differ from each earlier one and say what is different.
 
+When this run may send the issue back 0 more times, choose `ask`: the
+workflow refuses any further reroute in this run. If you found a direction
+that would work, make it the choice you recommend, so the owner can approve it
+with one word.
+
 ## Declare
 
 - `act`: `reroute` or `ask`.
@@ -108,8 +115,23 @@ must differ from each earlier one and say what is different.
 - `note`: for `reroute`, the direction the stage follows, in one paragraph:
   what is wrong, the evidence, exactly what to change, and how the stage can
   tell it is done. Name files and tests by path and name. Empty for `ask`.
-- `question`: for `ask`, the question for the owner, written as "Writing for
-  a person" says: what happened, what you found, the choices with what each
-  one leads to, and the one you recommend. Empty for `reroute`.
-- `reason`: one plain sentence on what you found and why you chose this. The
-  owner reads it if the issue reaches them later.
+- `question`: for `ask`, the message the owner reads, often on a phone, with
+  no access to this run and no knowledge of the workflow. Empty for
+  `reroute`. Write these parts in this order, with a blank line between them:
+  1. What is stuck and why it matters, in one or two short sentences. Name
+     the issue by number and say in a few words what its work is.
+  2. What the workflow already tried in this run, and why it did not work,
+     in one sentence. Leave this part out when nothing was tried.
+  3. The choices, each on its own line starting with "(a)", "(b)" and so on:
+     what the owner can reply, and what the workflow then does.
+  4. The choice you recommend, and why, in one sentence.
+
+  Keep it under 150 words. Leave out commit hashes, comment and run ids,
+  acceptance-matrix rows (M9) and criterion labels (AC-8), stop codes, and
+  the names of stages, skills and scripts. Say what each thing is instead:
+  "the check that the full test suite passes", "the step that opens the
+  draft pull request". Name a file only when a choice is about that file.
+  Evidence the owner does not need in order to choose belongs in `reason`.
+- `reason`: one sentence on what you found and why you chose this. It goes
+  to the run's log and to the resolver of any later stop on this issue in
+  this run, not to the owner.

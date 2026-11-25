@@ -306,6 +306,21 @@ export function oneLine(text, fallback = "") {
   );
 }
 
+// A message the owner reads in Archon keeps its paragraphs: each line is
+// trimmed and squeezed, and blank lines between paragraphs collapse to one.
+// Only the park comment on the issue needs one line, and waitingPark makes it.
+export function paragraphs(text, fallback = "") {
+  const lines = String(text ?? "")
+    .split(/\r?\n/u)
+    .map((line) => line.replace(/\s+/gu, " ").trim());
+  return (
+    lines
+      .join("\n")
+      .replace(/\n{3,}/gu, "\n\n")
+      .trim() || fallback
+  );
+}
+
 // `kept` is the commit that saved what the stage left uncommitted, or null.
 // Leftovers park the root whatever the stage reported: the next root needs a
 // clean checkout, and only a person can tell work from debris.

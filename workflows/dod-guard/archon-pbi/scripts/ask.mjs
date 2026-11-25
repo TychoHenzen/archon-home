@@ -22,13 +22,17 @@ const ASKED = "**The workflow asked:**";
 const ANSWERED = "**The owner answered:**";
 const LIVE = new Set(["running", "pending", "paused"]);
 
-// What the owner is asked when a stage said what stopped it and what would
-// unblock it, but asked nothing itself.
+const CLOSING = "Reply once that is done, or say how the workflow should go on instead.";
+
+// What the owner is asked when the workflow's code knows what stopped and what
+// would let it go on, and no session wrote a question: a run that ended still
+// holding its root, or a refinement quick-pbi could not finish. Each part is
+// its own paragraph, so Archon shows it as three short blocks.
 export function ownerQuestion({ blocked, unblocks_when: unblocksWhen }) {
   const stopped = oneLine(blocked, "The workflow stopped on this issue without saying why.");
   const unblock = oneLine(unblocksWhen);
-  const what = unblock ? ` What would unblock it: ${unblock}` : "";
-  return `${stopped}${what} Answer once that is done, or tell the workflow how to continue instead.`;
+  const parts = [stopped, unblock ? `What would let it go on: ${unblock}` : "", CLOSING];
+  return parts.filter(Boolean).join("\n\n");
 }
 
 // The park that holds the issue while its question waits in Archon.
