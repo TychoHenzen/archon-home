@@ -1,0 +1,122 @@
+name: daily-review
+description: |
+  Review the last day of Archon work and clear what the facts settle. A
+  script reads every run of the last 24 hours, the failed runs nothing has
+  picked up, every parked issue on the repositories the trigger bindings
+  serve, and every binding, into one digest. One fresh session reads it,
+  finds why runs failed and why issues were parked, and writes decisions.
+  A script checks each decision against live state just before its write.
+
+  What it does on its own: release a park whose blocker is gone (a pull
+  request merged, an issue closed, or the owner replied with an answer),
+  mark a failed run cancelled when a later run finished its work or its
+  binding or workflow is gone and its worktree loses nothing, and file a
+  Backlog issue for a workflow defect or an inefficiency. What it only
+  reports: binding and workflow changes, and every owner decision, each with
+  a recommended answer. It never answers a question, resumes a run, or
+  changes a binding.
+
+  Use when: a daily timer binding starts it, or an operator wants a health
+  check. NOT for: deciding pbi discoveries (pbi-discovery-queue) or
+  answering a parked question (answer it on the issue or in pbi-ask).
+
+  Run with: archon workflow run daily-review
+  Add --input pick_only=true to build the digest and stop: no session runs
+  and nothing is written.
+
+inputs:
+  pick_only:
+    default: "false"
+    description: >-
+      true builds the digest and stops: no session runs and nothing is
+      written. Any value but true or false refuses the run.
+  hours:
+    default: "24"
+    description: How many hours back the review reads runs, from 1 to 168.
+  limit:
+    default: "10"
+    description: >-
+      The most writes one run makes: unparks, cancelled runs and filed
+      issues together. 0 lets the session decide and writes nothing.
+
+# The review reads Archon's state and other checkouts by absolute path and
+# edits no checkout, so it needs no worktree of its own.
+worktree:
+  enabled: false
+
+returns: report
+
+model: small
+
+nodes:
+  # The digest, or why there is none: another live run of this review. A
+  # quiet day with no runs, no failed run and no park needs no session.
+  - id: collect
+    bash: |
+      node "$PACK_DIR/archon-daily-review/scripts/review.mjs" collect --dir="$ARTIFACTS_DIR/daily-review" \
+        --hours="${INPUTS_HOURS:-24}" --limit="${INPUTS_LIMIT:-10}" --pick-only="${INPUTS_PICK_ONLY:-false}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, quiet, preview, ready] }
+        reason: { type: string }
+        runs: { type: integer }
+        failed: { type: integer }
+        open: { type: integer }
+        parks: { type: integer }
+      required: [state, reason, runs, failed, open, parks]
+
+  # One fresh session on the strong tier reads the digest, digs into the
+  # runs and issues it names, and writes decisions.json. It writes nothing
+  # on GitHub and changes nothing in Archon.
+  - id: review
+    depends_on: [collect]
+    when: "$collect.output.state == 'ready'"
+    command: review
+    model: large
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  # Checks every action against live state just before its write. One that
+  # no longer holds is refused; the run fails only when a write itself did.
+  - id: apply
+    depends_on: [review]
+    when: "$review.output.outcome == 'written'"
+    bash: |
+      node "$PACK_DIR/archon-daily-review/scripts/review.mjs" apply --dir="$ARTIFACTS_DIR/daily-review"
+    output_format:
+      type: object
+      properties:
+        applied: { type: array }
+        refused: { type: array }
+        failed: { type: array }
+        summary: { type: string }
+      required: [applied, refused, failed, summary]
+
+  # Reads the files collect, review and apply wrote, not their outputs:
+  # Archon refuses a reference to a failed node's output.
+  - id: report
+    depends_on: [collect, review, apply]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-daily-review/scripts/review.mjs" report --dir="$ARTIFACTS_DIR/daily-review"
+    output_format:
+      type: object
+      properties:
+        state: { type: string }
+        reason: { type: string }
+        applied: { type: array }
+        refused: { type: array }
+        failed: { type: array }
+        findings: { type: array }
+        owner: { type: array }
+        summary: { type: string }
+      required: [state, reason, applied, refused, failed, findings, owner, summary]

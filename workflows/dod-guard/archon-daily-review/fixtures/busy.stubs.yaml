@@ -1,0 +1,3 @@
+# Another run of this review is live, so this one reads nothing.
+collect: { state: busy, reason: "daily-review is already running (run-9)", runs: 0, failed: 0, open: 0, parks: 0 }
+report: { state: busy, reason: "daily-review is already running (run-9)", applied: [], refused: [], failed: [], findings: [], owner: [], summary: "" }

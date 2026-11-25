@@ -1,0 +1,382 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
+import {
+  applyDecisions,
+  failureGroups,
+  failureOf,
+  gather,
+  issueOf,
+  parksOn,
+  reportOf,
+  shapeProblems,
+  staleOf,
+  workflowStats,
+  archonJson,
+} from "./review.mjs";
+
+const PARK = (blocked, unblocks) => `## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: ${blocked}\nUnblocks when: ${unblocks}`;
+const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
+const nope = (stderr) => ({ status: 1, stdout: "", stderr });
+
+let serial = 0;
+function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-build", at = "2026-11-24T10:00:00Z", minutes = 10, nodes = [], inputs = {} } = {}) {
+  serial += 1;
+  const id = `00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`;
+  const done = status === "completed" || status === "failed" ? new Date(Date.parse(at) + minutes * 60_000).toISOString() : null;
+  return {
+    id,
+    workflow_name: workflow,
+    status,
+    codebase_name: "o/r",
+    started_at: at,
+    completed_at: done,
+    working_path: null,
+    metadata: { resource_start: binding ? { bindingId: binding } : undefined, inputs },
+    nodes,
+  };
+}
+
+const node = (nodeId, extra = {}) => ({ nodeId, state: "completed", durationMs: 1000, outputPreview: "", ...extra });
+
+const spent = (usd) => ({ spend: { costUsd: { source: "provider", value: usd } }, node: { kind: "agent" } });
+
+test("workflowStats counts idle fires apart from fires that worked and names the costliest and slowest leaf nodes", () => {
+  const idle = () => run({ workflow: "pbi-merge-queue", binding: "b-merge", nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] });
+  const worked = run({
+    workflow: "pbi-merge-queue",
+    binding: "b-merge",
+    nodes: [
+      node("pick", { outputPreview: '{"state":"picked","issue":7}' }),
+      // A loop reports every pass's cost; its children show only the last.
+      node("steps", { durationMs: 90_000, execution: spent(2) }),
+      node("steps.merge", { durationMs: 90_000 }),
+      node("steps.review", { durationMs: 2000, execution: spent(1.234) }),
+      node("steps.answer", { durationMs: 9_000_000, execution: { node: { kind: "wait" } } }),
+    ],
+  });
+  const [row] = workflowStats([idle(), idle(), worked]);
+  assert.equal(row.runs, 3);
+  assert.equal(row.idle, 2);
+  assert.equal(row.worked, 1);
+  assert.equal(row.medianMinutes, 10);
+  assert.equal(row.costUsd, 2);
+  assert.deepEqual(
+    row.heaviest.map(({ node: id, costUsd, totalMinutes }) => [id, costUsd, totalMinutes]),
+    [
+      ["steps.review", 1.23, 0],
+      ["steps", 0.77, null],
+      ["steps.merge", 0, 1.5],
+      ["pick", 0, 0.1],
+    ],
+  );
+});
+
+test("failureOf names the deepest failed node and issueOf reads the input or a pick", () => {
+  const failed = run({
+    status: "failed",
+    nodes: [node("steps", { state: "failed", error: "child failed" }), node("steps.root__act", { state: "failed", error: "settle did not run" })],
+  });
+  assert.deepEqual(failureOf(failed), { node: "steps.root__act", error: "settle did not run" });
+  assert.equal(issueOf(run({ inputs: { issue: "480" } })), 480);
+  assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"picked","issue":484}' })] })), 484);
+  assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] })), null);
+});
+
+test("staleOf says why nobody would resume a failed run, and null when someone might", () => {
+  const picked = (issue) => [node("pick", { outputPreview: `{"state":"picked","issue":${issue}}` })];
+  const failed = run({ status: "failed", nodes: picked(5), at: "2026-11-24T01:00:00Z" });
+  const later = run({ status: "completed", nodes: picked(5), at: "2026-11-24T05:00:00Z" });
+  const known = { runs: [failed, later], bindings: ["b-build"], installed: ["pbi-build-queue"], issueState: null };
+  assert.equal(staleOf(failed, known).kind, "superseded");
+  assert.equal(staleOf(failed, { ...known, runs: [failed] }), null);
+  const held = run({ status: "completed", at: "2026-11-24T06:00:00Z", nodes: [...picked(5), node("close", { outputPreview: '{"reason":"#5 is held: issue #5 is parked"}' })] });
+  assert.equal(staleOf(failed, { ...known, runs: [failed, held] }), null);
+  assert.equal(staleOf(failed, { ...known, runs: [failed], issueState: { number: 5, state: "closed" } }).kind, "issue-closed");
+  const noIssue = run({ status: "failed", binding: "b-gone" });
+  assert.equal(staleOf(noIssue, { ...known, runs: [noIssue] }).kind, "binding-removed");
+  const retired = run({ status: "failed", workflow: "old-flow", binding: "b-build" });
+  assert.equal(staleOf(retired, { ...known, runs: [retired] }).kind, "workflow-removed");
+});
+
+test("failureGroups puts runs that failed the same way on one line", () => {
+  const entry = (id, error) => ({ id, workflow: "pbi-build-queue", node: "steps.root__act", error });
+  const groups = failureGroups([
+    entry("a", "settle did not run at 3f2a9c1d"),
+    entry("b", "settle did not run at 77aa00bc"),
+    entry("a", "settle did not run at 3f2a9c1d"),
+    entry("c", "something else"),
+  ]);
+  assert.deepEqual(
+    groups.map(({ runs }) => runs),
+    [["a", "b"], ["c"]],
+  );
+});
+
+test("parksOn reads trusted parks and every later comment by someone with write access", () => {
+  const comments = [
+    { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("needs an answer", "the owner answers Q1") },
+    { id: 2, author_association: "NONE", created_at: "2026-11-21T00:00:00Z", body: PARK("stranger", "never") },
+    { id: 3, author_association: "OWNER", created_at: "2026-11-21T00:00:00Z", body: "Q1: A" },
+    { id: 4, author_association: "OWNER", created_at: "2026-11-22T00:00:00Z", body: "## Refinement\n\n<!-- dod-guard-refinement -->" },
+    { id: 5, author_association: "NONE", created_at: "2026-11-22T00:00:00Z", body: "drive-by" },
+  ];
+  const [park, ...rest] = parksOn(comments, { repository: "o/r", issue: 9, title: "t" });
+  assert.equal(rest.length, 0);
+  assert.equal(park.comment, 1);
+  assert.equal(park.blocked, "needs an answer");
+  assert.deepEqual(
+    park.after.map(({ id, record }) => [id, record]),
+    [
+      [3, false],
+      [4, true],
+    ],
+  );
+});
+
+// --- apply ---
+
+const OPEN_ID = "11111111-1111-4111-8111-111111111111";
+const digestOf = (extra = {}) => ({
+  limit: 10,
+  writable: ["o/r", "o/pack"],
+  parks: [{ repository: "o/r", issue: 9, comment: 1 }],
+  failures: [],
+  open: [],
+  ...extra,
+});
+const decisionsOf = (actions, extra = {}) => ({ actions, findings: [], owner: [], summary: "s", ...extra });
+const unpark = (when) => ({ kind: "unpark", repository: "o/r", issue: 9, comment: 1, when, reason: "r" });
+
+// A fake gh and archon that answer only what a test names; any other call fails the test.
+function fakeRun(routes) {
+  const calls = [];
+  const fn = (command, args) => {
+    const joined = `${command} ${args.join(" ")}`;
+    calls.push(joined);
+    for (const [prefix, reply] of routes) {
+      if (joined.startsWith(prefix)) return typeof reply === "function" ? reply(joined) : reply;
+    }
+    throw new Error(`unexpected call: ${joined}`);
+  };
+  return { fn, calls };
+}
+const commentsRoute = (comments) => ["gh api --paginate --slurp repos/o/r/issues/9/comments", ok([comments])];
+const parkComment = { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("waits on #4", "#4 merges") };
+
+test("archonJson reads Archon's ok:false as a failure whatever the exit code, and names its error", () => {
+  const badLimit = { status: 0, stdout: JSON.stringify({ ok: false, error: "--limit must be a positive integer" }), stderr: "" };
+  assert.throws(() => archonJson(() => badLimit, ["workflow", "runs"]), /archon workflow runs failed: --limit must be a positive integer/u);
+  const notGit = { status: 1, stdout: JSON.stringify({ ok: false, error: "Error: Not in a git repository." }, null, 2), stderr: "" };
+  assert.throws(() => archonJson(() => notGit, ["workflow", "runs"]), /failed: Error: Not in a git repository\./u);
+  assert.throws(() => archonJson(() => nope("boom"), ["workflow", "get"]), /archon workflow get failed: boom/u);
+  assert.deepEqual(archonJson(() => ok({ runs: [] }), ["workflow", "runs"]), { runs: [] });
+});
+
+test("shapeProblems refuses a file that acts outside what the digest showed", () => {
+  const problems = shapeProblems(
+    digestOf(),
+    decisionsOf(
+      [
+        { kind: "answer", reason: "r" },
+        { ...unpark({ type: "merged", repository: "o/r", number: 4 }), issue: 10 },
+        { kind: "abandon", run: OPEN_ID, reason: "r" },
+        { kind: "file", repository: "x/y", key: "k-1", title: "t", idea: "i", context: "c", reason: "r" },
+        { kind: "file", repository: "o/r", key: "k-1", title: "t", idea: "i", context: "c", reason: "r" },
+      ],
+      { summary: "" },
+    ),
+  );
+  assert.equal(problems.length, 6, problems.join("\n"));
+});
+
+test("an unpark lands only when its condition holds live, and a refused one writes nothing", () => {
+  const parked = [];
+  const park = (options) => {
+    parked.push(options);
+    return { ok: true, problem: null };
+  };
+  const merged = fakeRun([commentsRoute([parkComment]), ["gh api repos/o/r/pulls/4", ok({ merged: true })]]);
+  const done = applyDecisions({ run: merged.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "merged", repository: "o/r", number: 4 })]) });
+  assert.equal(done.applied.length, 1);
+  assert.deepEqual(parked, [{ action: "unpark", repository: "o/r", issue: 9 }]);
+
+  const open = fakeRun([commentsRoute([parkComment]), ["gh api repos/o/r/pulls/4", ok({ merged: false })]]);
+  const refused = applyDecisions({ run: open.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "merged", repository: "o/r", number: 4 })]) });
+  assert.match(refused.refused[0].reason, /not merged/u);
+  assert.equal(parked.length, 1);
+
+  const second = { ...parkComment, id: 2 };
+  const twice = fakeRun([commentsRoute([parkComment, second])]);
+  const both = applyDecisions({ run: twice.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "closed", repository: "o/r", number: 4 })]) });
+  assert.match(both.refused[0].reason, /2 parks/u);
+  assert.equal(parked.length, 1);
+});
+
+test("an answered unpark needs a later reply from the owner that is not a workflow record", () => {
+  const park = () => ({ ok: true, problem: null });
+  const reply = (body) => ({ id: 3, author_association: "OWNER", created_at: "2026-11-21T00:00:00Z", body });
+  const decisions = decisionsOf([unpark({ type: "answered", comment: 3 })]);
+  const record = fakeRun([commentsRoute([parkComment, reply("## Refinement\n\n<!-- dod-guard-refinement -->")])]);
+  assert.match(applyDecisions({ run: record.fn, git: runGit, park, digest: digestOf(), decisions }).refused[0].reason, /workflow record/u);
+  const human = fakeRun([commentsRoute([parkComment, reply("Q1: A, Q2: B")])]);
+  assert.equal(applyDecisions({ run: human.fn, git: runGit, park, digest: digestOf(), decisions }).applied.length, 1);
+});
+
+test("a transient unpark needs a failed run on the same issue that the provider or network dropped", () => {
+  const park = () => ({ ok: true, problem: null });
+  const failure = (issue, error, startedAt = "2026-11-19T00:00:00.000Z") => ({ id: OPEN_ID, workflow: "pbi-refine-queue", issue, startedAt, node: "steps.root__refine", error });
+  const decisions = decisionsOf([unpark({ type: "transient", run: OPEN_ID })]);
+  const drop = "Provider plugin claude protocol failed (invalid_message): provider stream ended before settled";
+  const gh = fakeRun([commentsRoute([parkComment])]);
+  assert.equal(applyDecisions({ run: gh.fn, git: runGit, park, digest: digestOf({ failures: [failure(9, drop)] }), decisions }).applied.length, 1);
+  const after = digestOf({ failures: [failure(9, drop, "2026-11-21T00:00:00.000Z")] });
+  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: after, decisions }).refused[0].reason, /park came before/u);
+  const real = digestOf({ failures: [failure(9, "fatal: pathspec 'a.cs.uid' did not match any files")] });
+  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: real, decisions }).refused[0].reason, /provider or network/u);
+  const elsewhere = digestOf({ failures: [failure(10, "provider stream ended")] });
+  assert.throws(() => applyDecisions({ run: gh.fn, git: runGit, park, digest: elsewhere, decisions }), /same issue/u);
+});
+
+function worktreeRepo(t) {
+  const repo = initRepo(t, "review-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const remote = scratch(t, "review-remote-");
+  git(remote, ["init", "-q", "--bare"]);
+  git(repo, ["remote", "add", "origin", remote]);
+  git(repo, ["push", "-q", "origin", "HEAD"]);
+  const path = join(scratch(t, "review-wt-"), "wt");
+  git(repo, ["worktree", "add", "-q", "-b", "task", path]);
+  return { repo, path };
+}
+
+test("an abandon needs a stale run whose worktree loses nothing", (t) => {
+  const { repo, path } = worktreeRepo(t);
+  const triggersDir = scratch(t, "review-triggers-");
+  const entry = (stale) => ({ id: OPEN_ID, workflow: "pbi-build-queue", binding: "b-gone", project: "o/r", issue: null, stale });
+  const decisions = decisionsOf([{ kind: "abandon", run: OPEN_ID, reason: "r" }]);
+  const archon = (workingPath, metadata = {}) =>
+    fakeRun([
+      [`archon workflow get ${OPEN_ID} --json`, ok({ status: "failed", working_path: workingPath, metadata })],
+      [`archon workflow abandon ${OPEN_ID}`, ok("")],
+    ]);
+
+  // A main checkout: Archon keeps it unless the run claims to own it.
+  const owned = { owned_worktree: { envId: "e", creationId: "c" } };
+  const claimed = archon(repo, owned);
+  const onCheckout = applyDecisions({ run: claimed.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry({ kind: "superseded", reason: "s" })] }), decisions });
+  assert.match(onCheckout.refused[0].reason, /points at a main checkout/u);
+  assert.ok(!claimed.calls.some((call) => call.includes("abandon")));
+  const unclaimed = archon(repo);
+  assert.equal(applyDecisions({ run: unclaimed.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry({ kind: "superseded", reason: "s" })] }), decisions }).applied.length, 1);
+
+  const live = archon(path);
+  const kept = applyDecisions({ run: live.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry(null)] }), decisions });
+  assert.match(kept.refused[0].reason, /may be the run to resume/u);
+
+  const stale = { kind: "binding-removed", reason: "gone" };
+  writeFileSync(join(path, "work.txt"), "unsaved\n");
+  const dirty = archon(path);
+  const held = applyDecisions({ run: dirty.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry(stale)] }), decisions });
+  assert.match(held.refused[0].reason, /worktree must stay: uncommitted changes/u);
+  assert.ok(!dirty.calls.some((call) => call.includes("abandon")));
+
+  commitAll(path, "unpushed work");
+  const unpushed = archon(path);
+  const local = applyDecisions({ run: unpushed.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry(stale)] }), decisions });
+  assert.match(local.refused[0].reason, /worktree must stay: its branch has 1 commit\(s\) on no remote/u);
+
+  mkdirSync(triggersDir, { recursive: true });
+  writeFileSync(join(triggersDir, "b-gone.json"), JSON.stringify({ binding: { bindingId: "b-gone" } }));
+  const back = archon(path);
+  assert.match(applyDecisions({ run: back.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry(stale)] }), decisions }).refused[0].reason, /no longer holds/u);
+
+  const gone = archon(join(path, "missing"));
+  const freed = applyDecisions({ run: gone.fn, git: runGit, triggersDir: scratch(t), digest: digestOf({ open: [entry(stale)] }), decisions });
+  assert.equal(freed.applied.length, 1);
+  assert.ok(gone.calls.includes(`archon workflow abandon ${OPEN_ID}`));
+});
+
+test("a file action files once per key, and the write limit holds", () => {
+  const action = (key) => ({ kind: "file", repository: "o/pack", key, title: `Fix ${key}`, idea: "i", context: "c", questions: ["(Low) q"], reason: "r" });
+  const bodies = [];
+  const file = (_run, { body }) => {
+    bodies.push(body);
+    return 40 + bodies.length;
+  };
+  const listing = ok([{ number: 7, state: "OPEN", body: "x\n<!-- daily-review settle-skip -->" }]);
+  const gh = fakeRun([["gh issue list --repo o/pack", listing]]);
+  const result = applyDecisions({
+    run: gh.fn,
+    git: runGit,
+    file,
+    digest: digestOf({ limit: 1 }),
+    decisions: decisionsOf([action("settle-skip"), action("idle-merge-fires"), action("third-one")]),
+    runId: "run-1",
+  });
+  assert.deepEqual(
+    result.applied.map(({ key, issue, existing }) => [key, issue, Boolean(existing)]),
+    [
+      ["settle-skip", 7, true],
+      ["idle-merge-fires", 41, false],
+    ],
+  );
+  assert.match(result.refused[0].reason, /limit of 1/u);
+  assert.match(bodies[0], /<!-- daily-review idle-merge-fires -->/u);
+  assert.match(bodies[0], /## Open questions/u);
+  assert.equal(gh.calls.length, 1);
+});
+
+test("reportOf reports a run whose nodes failed from the files they left", (t) => {
+  const dir = scratch(t);
+  assert.equal(reportOf(dir).state, "failed");
+  writeFileSync(join(dir, "collected.json"), JSON.stringify({ state: "ready", reason: "5 runs" }));
+  writeFileSync(join(dir, "decisions.json"), JSON.stringify(decisionsOf([], { findings: [{ area: "trigger", subject: "b", finding: "f", recommendation: "r" }] })));
+  writeFileSync(join(dir, "applied.json"), JSON.stringify({ applied: [], refused: [], failed: [], problem: "summary is empty" }));
+  const report = reportOf(dir);
+  assert.match(report.reason, /apply wrote nothing: summary is empty/u);
+  assert.equal(report.findings.length, 1);
+});
+
+test("gather builds the digest from Archon's runs, the bindings and the parked issues", (t) => {
+  const checkout = initRepo(t, "review-checkout-");
+  git(checkout, ["remote", "add", "origin", "https://github.com/o/r.git"]);
+  const pack = initRepo(t, "review-pack-");
+  git(pack, ["remote", "add", "origin", "git@github.com:o/pack.git"]);
+  const triggersDir = scratch(t, "review-triggers-");
+  writeFileSync(
+    join(triggersDir, "b-build.json"),
+    JSON.stringify({ binding: { bindingId: "b-build", capacity: 1, overlap: "skip", launch: { cwd: checkout, workflowName: "pbi-build-queue", inputs: {} } }, schedule: { intervalSeconds: 1800 } }),
+  );
+  const now = Date.parse("2026-11-25T00:00:00Z");
+  const recent = run({ at: "2026-11-24T12:00:00Z", status: "failed", nodes: [node("pick", { outputPreview: '{"state":"picked","issue":9}' }), node("steps.root__act", { state: "failed", error: "boom" })] });
+  const old = run({ at: "2026-11-20T12:00:00Z" });
+  const self = run({ workflow: "daily-review", status: "running", at: "2026-11-24T23:59:00Z" });
+  const parked = { ...parkComment, body: PARK("waits on PR #4", "PR #4 merges") };
+  const gh = fakeRun([
+    ["archon workflow runs --all --json --verbose --open", ok({ runs: [recent] })],
+    ["archon workflow runs --all --json --verbose", ok({ runs: [self, recent, old] })],
+    ["archon workflow list --json", ok({ workflows: [{ name: "pbi-build-queue" }] })],
+    ["gh api repos/o/r/issues/9", ok({ state: "open", title: "nine" })],
+    ["gh api repos/o/r/issues/4", ok({ state: "closed", title: "four", pull_request: { merged_at: "2026-11-24T00:00:00Z" } })],
+    ["gh search issues --repo o/r", ok([{ number: 9, title: "nine" }])],
+    commentsRoute([parked]),
+  ]);
+  const digest = gather({ run: gh.fn, git: runGit, triggersDir, packDir: pack, now, hours: 24, self: self.id });
+  assert.deepEqual(digest.writable, ["o/r", "o/pack"]);
+  assert.equal(digest.window.complete, true);
+  assert.deepEqual(
+    digest.workflows.map(({ workflow, runs }) => [workflow, runs]),
+    [["pbi-build-queue", 1]],
+  );
+  assert.equal(digest.failures[0].issue, 9);
+  assert.equal(digest.open[0].stale, null);
+  assert.equal(digest.open[0].worktree.kind, "none");
+  assert.equal(digest.failureGroups[0].runs.length, 1);
+  assert.equal(digest.bindings[0].repository, "o/r");
+  assert.deepEqual(digest.parks[0].references, [{ number: 4, kind: "pull request", state: "closed", merged: true, title: "four" }]);
+});

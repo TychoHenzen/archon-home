@@ -1,0 +1,3 @@
+# --input pick_only=true: collect writes the digest and the run stops.
+collect: { state: preview, reason: "86 runs in the last 24 hours (10 failed), 45 failed runs nothing picked up, 12 parked issues", runs: 86, failed: 10, open: 45, parks: 12 }
+report: { state: preview, reason: "86 runs in the last 24 hours (10 failed), 45 failed runs nothing picked up, 12 parked issues", applied: [], refused: [], failed: [], findings: [], owner: [], summary: "" }
