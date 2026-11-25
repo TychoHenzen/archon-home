@@ -102,6 +102,34 @@ test("staleOf says why nobody would resume a failed run, and null when someone m
   assert.equal(staleOf(retired, { ...known, runs: [retired] }).kind, "workflow-removed");
 });
 
+// A refine run that takes several roots returns `report`, and its loop of
+// roots shows only the last close. daily-review judges it by report alone.
+test("a run is judged by the node its workflow returns, not by its loop of roots", () => {
+  const refine = (verdict, lastClose) => {
+    const made = run({
+      workflow: "pbi-refine-queue",
+      binding: "b-refine",
+      at: "2026-11-24T05:00:00Z",
+      nodes: [node("preflight", { outputPreview: '{"repository":"o/r"}' }), node("roots", { outputPreview: lastClose }), node("report", { outputPreview: verdict })],
+    });
+    made.metadata.terminal_graph = { node_ids: ["preflight", "roots", "report"], returns: "report" };
+    return made;
+  };
+  const failed = run({ workflow: "pbi-refine-queue", binding: "b-refine", status: "failed", at: "2026-11-24T01:00:00Z", nodes: [node("pick", { outputPreview: '{"state":"picked","issue":6}' })] });
+  const known = { runs: [failed], bindings: ["b-refine"], installed: ["pbi-refine-queue"], issueState: null };
+  // #5 ended held, then the next pick found nothing: not an idle fire, and no work.
+  const heldThenIdle = refine('{"state":"picked","issue":5,"reason":"#5 is held: issue #5 is parked: q","roots":[5]}', '{"discoveries":0,"state":"idle","issue":null}');
+  assert.deepEqual([issueOf(heldThenIdle), workflowStats([heldThenIdle])[0].idle], [5, 0]);
+  assert.equal(staleOf(failed, { ...known, runs: [failed, heldThenIdle] }), null);
+  // #5 ended held and #6 moved on: the run worked #6 and supersedes its failed run.
+  const movedOn = refine('{"state":"picked","issue":6,"reason":"#6 moved to the build queue","roots":[5,6]}', '{"discoveries":0,"state":"picked","issue":6}');
+  assert.equal(issueOf(movedOn), 6);
+  assert.equal(staleOf(failed, { ...known, runs: [failed, movedOn] }).kind, "superseded");
+  // A run that ended before report did is judged by its top-level nodes.
+  const cut = refine("", '{"discoveries":0,"state":"picked","issue":6}');
+  assert.equal(issueOf(cut), 6);
+});
+
 test("failureGroups puts runs that failed the same way on one line", () => {
   const entry = (id, error) => ({ id, workflow: "pbi-build-queue", node: "steps.root__act", error });
   const groups = failureGroups([

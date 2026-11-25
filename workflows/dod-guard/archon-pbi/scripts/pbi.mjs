@@ -373,15 +373,19 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released, settled.held === true);
 }
 
-// The result of a run that may take several roots: the root it ended on, as
-// its close reported it, and every root in order. daily-review reads a
-// queue's top-level output for state idle or busy and a "#<n> is held"
-// reason, so those come from the last root, the way a one-root run's pick
-// and close report them.
+// The result of a run that may take several roots: the last root it took, as
+// its close reported it, or why it took none, and the issue of every root it
+// took. A pick that found nothing after a held root does not hide that root.
+// daily-review judges the run by this output alone, reading state idle or
+// busy, the issue and a "#<n> is held" reason the way a one-root run's pick
+// and close give them, so the list holds issue numbers and no second reason.
+// Each root's full close is in roots.json.
 function reportCommand({ dir }) {
   const file = join(dir, ROOTS_FILE);
-  const roots = existsSync(file) ? readJson(file) : [];
-  const last = roots.at(-1) ?? { state: "none", issue: null, reason: "the run took no root; its log says why" };
+  const closed = existsSync(file) ? readJson(file) : [];
+  const taken = closed.filter(({ state }) => state === "picked");
+  const last = taken.at(-1) ?? closed.at(-1) ?? { state: "none", issue: null, reason: "the run took no root; its log says why" };
+  const roots = taken.map(({ issue }) => issue);
   return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
 }
 

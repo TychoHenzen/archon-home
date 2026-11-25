@@ -133,9 +133,11 @@ nodes:
               steps: { type: array }
             required: [state, parked, issue, reason, again, steps]
 
-  # The root the run ended on and every root it closed, read from
-  # roots.json: Archon withholds the loop's output once the loop failed.
-  # daily-review reads state, issue and reason from this top-level output.
+  # The run's verdict: the last root it took, or why it took none, and the
+  # issue of every root it took, read from roots.json because Archon
+  # withholds the loop's output once the loop failed. The workflow returns
+  # this node, and daily-review judges the run by its state, issue and
+  # reason alone.
   - id: report
     depends_on: [preflight, roots]
     trigger_rule: all_done
@@ -147,5 +149,5 @@ nodes:
         state: { type: string, enum: [busy, idle, picked, preview, none] }
         issue: { type: [integer, 'null'] }
         reason: { type: string }
-        roots: { type: array }
+        roots: { type: array, items: { type: integer } }
       required: [state, issue, reason, roots]

@@ -2,4 +2,4 @@
 preflight: { repository: o/r }
 pick: { state: preview, issue: 5, reason: "the root refine would take" }
 close: { state: preview, parked: false, issue: 5, reason: "preview: the root refine would take", problem: "", again: false, steps: [] }
-report: { state: preview, issue: 5, reason: "preview: the root refine would take", roots: [{ state: preview, parked: false, issue: 5, reason: "preview: the root refine would take", again: false }] }
+report: { state: preview, issue: 5, reason: "preview: the root refine would take", roots: [] }

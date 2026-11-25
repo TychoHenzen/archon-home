@@ -29,9 +29,9 @@ const OPEN_LIMIT = 200;
 const HOUR_MS = 3_600_000;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // ASSUMPTION: a queue fire that found nothing to do says so as state idle or
-// busy in a top-level node's output, as every pbi queue's pick, collect or
-// report does in Archon 0.14. A workflow that reports it another way counts
-// as worked.
+// busy in a verdict node's output (see verdictNodes), as every pbi queue's
+// pick, collect or report does in Archon 0.14. A workflow that reports it
+// another way counts as worked.
 const IDLE = /"state":"(?:idle|busy)"/u;
 // ASSUMPTION: a queue run that picked a root and stopped because it was held
 // (parked or blocked) reports "#<n> is held" as its reason. Such a run did no
@@ -105,8 +105,21 @@ export const bindingOf = (run) => run.metadata?.resource_start?.bindingId ?? nul
 const topNodes = (run) => (run.nodes ?? []).filter(({ nodeId }) => !String(nodeId).includes("."));
 const depth = (nodeId) => String(nodeId).split(".").length;
 
+// The nodes whose output says what a run did: the node its workflow returns,
+// once that node has reported, or else every top-level node. A queue that
+// takes several roots per run returns its verdict, because its loop of roots
+// shows only the last root's close, which is not the run's verdict.
+// ASSUMPTION: Archon 0.14 lists the node a workflow returns at
+// metadata.terminal_graph.returns.
+const verdictNodes = (run) => {
+  const returns = run.metadata?.terminal_graph?.returns;
+  const declared = topNodes(run).filter(({ nodeId, outputPreview }) => nodeId === returns && outputPreview);
+  return declared.length > 0 ? declared : topNodes(run);
+};
+const says = (run, pattern) => verdictNodes(run).some(({ outputPreview }) => pattern.test(String(outputPreview ?? "")));
+
 export function idleOf(run) {
-  return run.status === "completed" && topNodes(run).some(({ outputPreview }) => IDLE.test(String(outputPreview ?? "")));
+  return run.status === "completed" && says(run, IDLE);
 }
 
 // The deepest failed node names the cause: a parent node fails because a
@@ -117,12 +130,12 @@ export function failureOf(run) {
   return node ? { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600) } : { node: null, error: "" };
 }
 
-// The issue a run worked on: its input, or the first issue a top-level node
-// reported (a queue's pick).
+// The issue a run worked on: its input, or the first issue its verdict
+// nodes reported (a queue's pick, or the last root it took).
 export function issueOf(run) {
   const input = Number(run.metadata?.inputs?.issue);
   if (positive(input)) return input;
-  for (const { outputPreview } of topNodes(run)) {
+  for (const { outputPreview } of verdictNodes(run)) {
     const found = Number(/"issue":(\d+)/u.exec(String(outputPreview ?? ""))?.[1]);
     if (positive(found)) return found;
   }
@@ -238,8 +251,7 @@ const lineOf = (run) => {
 
 // A completed run that did its work: not an idle fire, and not a pick that
 // stopped at once because its root was held.
-const didWork = (run) =>
-  run.status === "completed" && !idleOf(run) && !topNodes(run).some(({ outputPreview }) => HELD.test(String(outputPreview ?? "")));
+const didWork = (run) => run.status === "completed" && !idleOf(run) && !says(run, HELD);
 
 // The first later run on the same line that did its work, or null. A failed
 // run with one is not the run anyone would resume.

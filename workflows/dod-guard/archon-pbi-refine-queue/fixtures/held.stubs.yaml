@@ -13,4 +13,4 @@ root__resolve: { act: ask, owner: "", note: "", question: "Should the retry limi
 root__keep-resolve: ok
 root__act: { rerouted: false, owner: "", parked: true, asked: true, problem: "" }
 close: { state: picked, parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", problem: "", again: true, steps: [] }
-report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", roots: [{ state: picked, parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", again: true }] }
+report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", roots: [5] }

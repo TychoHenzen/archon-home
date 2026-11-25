@@ -393,16 +393,17 @@ test("close lets the run take another root only after one its stage left held, a
   // A route.json from before this change has no `at`, and never repeats.
   const old = closeOn(6, { reason: "#6 is held: issue #6 is parked: q" });
   assert.equal(old.again, false);
-  const report = JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout);
-  assert.deepEqual(
-    report.roots.map(({ issue, again }) => [issue, again]),
-    [
-      [5, true],
-      [6, false],
-    ],
-  );
-  // The run ends on #6, and its last close replaced the earlier one.
-  assert.deepEqual([report.state, report.issue, report.reason], ["picked", 6, "#6 is held: issue #6 is parked: q"]);
+  // A pick that then finds nothing does not hide the last root the run took.
+  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "idle", issue: null, reason: "no root waits" }));
+  assert.equal(pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo).status, 0);
+  // The last close on #6 replaced the earlier one, and the list holds issue
+  // numbers only, so daily-review reads no other root's reason as the run's.
+  assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), {
+    state: "picked",
+    issue: 6,
+    reason: "#6 is held: issue #6 is parked: q",
+    roots: [5, 6],
+  });
 });
 
 test("close never lets a run go on from a root whose close failed", (t) => {
