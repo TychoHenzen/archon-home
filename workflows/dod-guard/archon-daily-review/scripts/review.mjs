@@ -29,8 +29,9 @@ const OPEN_LIMIT = 200;
 const HOUR_MS = 3_600_000;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // ASSUMPTION: a queue fire that found nothing to do says so as state idle or
-// busy in a top-level node's output, as every pbi queue's pick or collect does
-// in Archon 0.14. A workflow that reports it another way counts as worked.
+// busy in a top-level node's output, as every pbi queue's pick, collect or
+// report does in Archon 0.14. A workflow that reports it another way counts
+// as worked.
 const IDLE = /"state":"(?:idle|busy)"/u;
 // ASSUMPTION: a queue run that picked a root and stopped because it was held
 // (parked or blocked) reports "#<n> is held" as its reason. Such a run did no

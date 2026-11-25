@@ -83,9 +83,10 @@ test("a root refinement closed as not planned is complete once Done, and held un
     return classify({ ...snapshot, items: [...snapshot.items, item(4, status)], issues: [...snapshot.issues, closed] });
   };
   const done = closedAs("Done");
-  assert.deepEqual(routeRoot("refine", done, new Map(), [], 4), { action: "stop", issue: 4, reason: "#4 is complete" });
+  const complete = { action: "stop", issue: 4, reason: "#4 is complete", at: "done" };
+  assert.deepEqual(routeRoot("refine", done, new Map(), [], 4), complete);
   const routed = routeRoot("refine", closedAs("Backlog"), new Map(), [], 4);
-  assert.equal(routed.action, "stop");
+  assert.deepEqual([routed.action, routed.at], ["stop", "held"]);
   assert.match(routed.reason, /^#4 is held: .*closed as not planned but its Project status is Backlog, not Done/u);
 });
 

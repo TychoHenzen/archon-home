@@ -3,7 +3,7 @@
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
@@ -172,9 +172,13 @@ function choose({ queue, workflow, repository, dir, pickOnly }) {
 }
 
 // The choice is also written to pick.json for close, which runs even when
-// this node fails and so cannot read its output.
+// this node fails and so cannot read its output. pick.json and route.json
+// describe the root the run holds now, so a run that takes another root
+// clears the last root's first: close must not read them as the new one's.
 function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly = "false" }) {
   ownersOf(queue);
+  rmSync(join(dir, "pick.json"), { force: true });
+  rmSync(join(dir, "route.json"), { force: true });
   const picked = choose({ queue, workflow, repository, dir, pickOnly });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
   return JSON.stringify(picked);
@@ -259,11 +263,13 @@ function letGo(repo) {
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the owner is asked how to go on and the root parks until the
 // answer comes back, so the next run does not repeat what this one could not
-// finish.
+// finish. `held` is true only when the last route stopped on a held root: its
+// stage ran and left it waiting on the owner, so the run may take another.
 function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   const last = join(dir, "route.json");
   if (existsSync(last) && readJson(last).action === "stop") {
-    return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
+    const { reason, at } = readJson(last);
+    return { fields: { parked: false, issue: number, reason }, code: 0, held: at === "held" };
   }
   if (limit) {
     const reason = `${waitReason(limit)}; the run's discoveries post when the resumed run closes`;
@@ -284,7 +290,9 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
 // settling failed. A post that fails is a problem in the report, and the
 // records stay in the run's artifacts. A run is posted once, so a run a
 // provider limit paused leaves the post to the close Archon runs again on
-// resume, which then carries the resumed stages' records too.
+// resume, which then carries the resumed stages' records too. Posted records
+// move to discoveries-<root>, so a run that takes another root does not post
+// them on that one too.
 function share({ queue, repository, dir, number, limit }) {
   if (limit) {
     return { discoveries: 0, problem: "" };
@@ -293,33 +301,59 @@ function share({ queue, repository, dir, number, limit }) {
   const runId = process.env.WORKFLOW_ID ?? "unknown";
   try {
     const shared = publishDiscoveries(runProcess, { repository, issue: number, queue, runId, folder, scratch: dir });
+    setAside(folder, number);
     return { discoveries: shared.discoveries, problem: "" };
   } catch (error) {
     return { discoveries: 0, problem: `the discoveries stayed in ${folder}: ${error.message.trim()}` };
   }
 }
 
+// Moves a root's posted discoveries folder out of the stages' way. A folder
+// already set aside for this root, from a close Archon ran again, is kept.
+export function setAside(folder, number) {
+  const aside = `${folder}-${number}`;
+  if (existsSync(folder) && !existsSync(aside)) {
+    renameSync(folder, aside);
+  }
+}
+
+// Every root a run closed, in order, for report. A close Archon runs again
+// on resume replaces its root's entry.
+const ROOTS_FILE = "roots.json";
+
+function recordRoot(dir, closed) {
+  const file = join(dir, ROOTS_FILE);
+  const roots = existsSync(file) ? readJson(file) : [];
+  const others = roots.filter((root) => root.issue !== closed.issue);
+  writeJson(file, [...others, closed]);
+}
+
 // After the step loop: settle the root, then let its branch go and post its
-// discoveries, even when settling throws. Prints the run's steps. It reads
+// discoveries, even when settling throws. Prints this root's steps. It reads
 // what pick chose from pick.json, so it also reports a run that took no root.
-// `--max-steps` is the queue's loop limit (its max_iterations).
+// `--max-steps` is the queue's loop limit (its max_iterations). `again` is
+// true when the root ended held and close finished cleanly: a queue that
+// takes several roots per run may then take another.
 function closeCommand({ dir, "max-steps": maxSteps }) {
   const max = Number(maxSteps);
   if (!Number.isInteger(max) || max < 1) {
     throw new Error(`close needs --max-steps, the queue's step limit, as a whole number; got ${maxSteps}`);
   }
+  mkdirSync(dir, { recursive: true });
   const chosen = join(dir, "pick.json");
   const past = historyOf(join(dir, "history.json"));
-  const done = (fields, code = 0, released = "") => ({
-    out: JSON.stringify({ discoveries: 0, ...fields, released, steps: past }, null, 2),
-    code,
-  });
+  const done = (fields, code = 0, released = "", held = false) => {
+    const steps = past.filter((step) => step.issue === fields.issue);
+    const closed = { discoveries: 0, ...fields, released, again: held && code === 0, steps };
+    recordRoot(dir, closed);
+    return { out: JSON.stringify(closed, null, 2), code };
+  };
   if (!existsSync(chosen)) {
-    return done({ parked: false, issue: null, reason: "the run chose no root; its log says why" });
+    return done({ state: "none", parked: false, issue: null, reason: "the run chose no root; its log says why" });
   }
   const { queue, repository, state, issue: number, reason } = readJson(chosen);
   if (state !== "picked") {
-    return done({ parked: false, issue: number, reason: `${state}: ${reason}` });
+    return done({ state, parked: false, issue: number, reason: `${state}: ${reason}` });
   }
   // A log that cannot be read fails close like a settle that throws: the
   // branch still lets go, and the discoveries post as if no limit stopped it.
@@ -335,8 +369,20 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
     shared = share({ queue, repository, dir, number, limit });
   }
   const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");
-  const fields = { ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };
-  return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released);
+  const fields = { state, ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };
+  return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released, settled.held === true);
+}
+
+// The result of a run that may take several roots: the root it ended on, as
+// its close reported it, and every root in order. daily-review reads a
+// queue's top-level output for state idle or busy and a "#<n> is held"
+// reason, so those come from the last root, the way a one-root run's pick
+// and close report them.
+function reportCommand({ dir }) {
+  const file = join(dir, ROOTS_FILE);
+  const roots = existsSync(file) ? readJson(file) : [];
+  const last = roots.at(-1) ?? { state: "none", issue: null, reason: "the run took no root; its log says why" };
+  return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
 }
 
 // A queue never discards dirty work. A stage that stopped with edits in the
@@ -565,6 +611,7 @@ runCli({
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,
+    report: reportCommand,
     settle: settleCommand,
     act: actCommand,
     question: questionCommand,
