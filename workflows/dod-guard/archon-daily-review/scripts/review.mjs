@@ -78,35 +78,24 @@ const clip = (value, max) => {
 const minutes = (ms) => Math.round(ms / 6000) / 10;
 const positive = (value) => Number.isInteger(value) && value > 0;
 
-const READ_TRIES = 3;
-const READ_PAUSE_MS = 5000;
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
 // Archon's --json mode reports a failed command as {"ok": false, "error"},
 // with exit 1 for an unknown run but exit 0 for a bad --limit, so the exit
-// code alone does not say whether the call worked.
-function archonReply(reply) {
+// code alone does not say whether the call worked. Its run listing also
+// refuses a working folder that is not a git repository, even with --all;
+// the workflow runs in the archon-home checkout, which is one.
+export function archonJson(run, args) {
+  const reply = run("archon", args);
+  const fail = (problem) => {
+    throw new Error(`archon ${args.slice(0, 2).join(" ")} failed: ${problem}`);
+  };
   let parsed;
   try {
     parsed = JSON.parse(reply.stdout);
   } catch {
-    return { problem: reply.status === 0 ? "its output was not JSON" : replyLine(reply) };
+    return fail(reply.status === 0 ? "its output was not JSON" : replyLine(reply));
   }
-  if (parsed?.ok === false) return { problem: String(parsed.error ?? "ok: false") };
-  return reply.status === 0 ? { value: parsed } : { problem: replyLine(reply) };
-}
-
-// Every Archon call that reads JSON here is a read, so a failure is tried
-// again. ASSUMPTION: a listing that fails is a passing lock on Archon's
-// database; one live listing failed once and passed eight times right after.
-export function archonJson(run, args, wait = pause) {
-  let reply = archonReply(run("archon", args));
-  for (let attempt = 1; reply.problem && attempt < READ_TRIES; attempt += 1) {
-    wait(READ_PAUSE_MS);
-    reply = archonReply(run("archon", args));
-  }
-  if (reply.problem) throw new Error(`archon ${args.slice(0, 2).join(" ")} failed: ${reply.problem}`);
-  return reply.value;
+  if (parsed?.ok === false) return fail(String(parsed.error ?? "ok: false"));
+  return reply.status === 0 ? parsed : fail(replyLine(reply));
 }
 
 // --- Runs ---
@@ -651,6 +640,13 @@ function abandonOne({ run, git, digest, action, triggersDir }) {
   if (live.status !== "failed") return { refused: `the run is ${live.status} now` };
   const worktree = worktreeState(git, live.working_path);
   if (worktree.keep) return { refused: `its worktree must stay: ${worktree.keep}` };
+  // Archon's abandon removes a run's worktree, uncommitted changes and all
+  // (the branch stays), but only when the run's metadata proves Archon made
+  // it (owned_worktree). Without that proof it keeps the folder and only
+  // marks the run cancelled, so a main checkout is safe only without it.
+  if (live.metadata?.owned_worktree && worktree.kind === "checkout") {
+    return { refused: "Archon would remove the worktree it made for this run, and the run points at a main checkout" };
+  }
   const reply = run("archon", ["workflow", "abandon", action.run]);
   if (reply.status !== 0) throw new Error(`archon workflow abandon failed: ${replyLine(reply)}`);
   return { done: { workflow: entry.workflow, stale: entry.stale.reason, reason: text(action.reason) }, wrote: true };

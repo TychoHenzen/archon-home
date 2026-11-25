@@ -167,16 +167,13 @@ function fakeRun(routes) {
 const commentsRoute = (comments) => ["gh api --paginate --slurp repos/o/r/issues/9/comments", ok([comments])];
 const parkComment = { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("waits on #4", "#4 merges") };
 
-test("archonJson reads Archon's ok:false as a failure whatever the exit code, and tries a read again", () => {
-  const waits = [];
-  const wait = (ms) => waits.push(ms);
+test("archonJson reads Archon's ok:false as a failure whatever the exit code, and names its error", () => {
   const badLimit = { status: 0, stdout: JSON.stringify({ ok: false, error: "--limit must be a positive integer" }), stderr: "" };
-  assert.throws(() => archonJson(() => badLimit, ["workflow", "runs"], wait), /archon workflow runs failed: --limit must be a positive integer/u);
-  assert.equal(waits.length, 2);
-
-  const replies = [nope("database is locked"), ok({ runs: [] })];
-  assert.deepEqual(archonJson(() => replies.shift(), ["workflow", "runs"], wait), { runs: [] });
-  assert.equal(waits.length, 3);
+  assert.throws(() => archonJson(() => badLimit, ["workflow", "runs"]), /archon workflow runs failed: --limit must be a positive integer/u);
+  const notGit = { status: 1, stdout: JSON.stringify({ ok: false, error: "Error: Not in a git repository." }, null, 2), stderr: "" };
+  assert.throws(() => archonJson(() => notGit, ["workflow", "runs"]), /failed: Error: Not in a git repository\./u);
+  assert.throws(() => archonJson(() => nope("boom"), ["workflow", "get"]), /archon workflow get failed: boom/u);
+  assert.deepEqual(archonJson(() => ok({ runs: [] }), ["workflow", "runs"]), { runs: [] });
 });
 
 test("shapeProblems refuses a file that acts outside what the digest showed", () => {
@@ -258,15 +255,24 @@ function worktreeRepo(t) {
 }
 
 test("an abandon needs a stale run whose worktree loses nothing", (t) => {
-  const { path } = worktreeRepo(t);
+  const { repo, path } = worktreeRepo(t);
   const triggersDir = scratch(t, "review-triggers-");
   const entry = (stale) => ({ id: OPEN_ID, workflow: "pbi-build-queue", binding: "b-gone", project: "o/r", issue: null, stale });
   const decisions = decisionsOf([{ kind: "abandon", run: OPEN_ID, reason: "r" }]);
-  const archon = (workingPath) =>
+  const archon = (workingPath, metadata = {}) =>
     fakeRun([
-      [`archon workflow get ${OPEN_ID} --json`, ok({ status: "failed", working_path: workingPath })],
+      [`archon workflow get ${OPEN_ID} --json`, ok({ status: "failed", working_path: workingPath, metadata })],
       [`archon workflow abandon ${OPEN_ID}`, ok("")],
     ]);
+
+  // A main checkout: Archon keeps it unless the run claims to own it.
+  const owned = { owned_worktree: { envId: "e", creationId: "c" } };
+  const claimed = archon(repo, owned);
+  const onCheckout = applyDecisions({ run: claimed.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry({ kind: "superseded", reason: "s" })] }), decisions });
+  assert.match(onCheckout.refused[0].reason, /points at a main checkout/u);
+  assert.ok(!claimed.calls.some((call) => call.includes("abandon")));
+  const unclaimed = archon(repo);
+  assert.equal(applyDecisions({ run: unclaimed.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry({ kind: "superseded", reason: "s" })] }), decisions }).applied.length, 1);
 
   const live = archon(path);
   const kept = applyDecisions({ run: live.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry(null)] }), decisions });
