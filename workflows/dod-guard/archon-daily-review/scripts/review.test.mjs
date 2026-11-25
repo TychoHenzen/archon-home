@@ -77,6 +77,8 @@ test("staleOf says why nobody would resume a failed run, and null when someone m
   const known = { runs: [failed, later], bindings: ["b-build"], installed: ["pbi-build-queue"], issueState: null };
   assert.equal(staleOf(failed, known).kind, "superseded");
   assert.equal(staleOf(failed, { ...known, runs: [failed] }), null);
+  const held = run({ status: "completed", at: "2026-11-24T06:00:00Z", nodes: [...picked(5), node("close", { outputPreview: '{"reason":"#5 is held: issue #5 is parked"}' })] });
+  assert.equal(staleOf(failed, { ...known, runs: [failed, held] }), null);
   assert.equal(staleOf(failed, { ...known, runs: [failed], issueState: { number: 5, state: "closed" } }).kind, "issue-closed");
   const noIssue = run({ status: "failed", binding: "b-gone" });
   assert.equal(staleOf(noIssue, { ...known, runs: [noIssue] }).kind, "binding-removed");
@@ -201,11 +203,13 @@ test("an answered unpark needs a later reply from the owner that is not a workfl
 
 test("a transient unpark needs a failed run on the same issue that the provider or network dropped", () => {
   const park = () => ({ ok: true, problem: null });
-  const failure = (issue, error) => ({ id: OPEN_ID, workflow: "pbi-refine-queue", issue, node: "steps.root__refine", error });
+  const failure = (issue, error, startedAt = "2026-11-19T00:00:00.000Z") => ({ id: OPEN_ID, workflow: "pbi-refine-queue", issue, startedAt, node: "steps.root__refine", error });
   const decisions = decisionsOf([unpark({ type: "transient", run: OPEN_ID })]);
-  const dropped = digestOf({ failures: [failure(9, "Provider plugin claude protocol failed (invalid_message): provider stream ended before settled")] });
+  const drop = "Provider plugin claude protocol failed (invalid_message): provider stream ended before settled";
   const gh = fakeRun([commentsRoute([parkComment])]);
-  assert.equal(applyDecisions({ run: gh.fn, git: runGit, park, digest: dropped, decisions }).applied.length, 1);
+  assert.equal(applyDecisions({ run: gh.fn, git: runGit, park, digest: digestOf({ failures: [failure(9, drop)] }), decisions }).applied.length, 1);
+  const after = digestOf({ failures: [failure(9, drop, "2026-11-21T00:00:00.000Z")] });
+  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: after, decisions }).refused[0].reason, /park came before/u);
   const real = digestOf({ failures: [failure(9, "fatal: pathspec 'a.cs.uid' did not match any files")] });
   assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: real, decisions }).refused[0].reason, /provider or network/u);
   const elsewhere = digestOf({ failures: [failure(10, "provider stream ended")] });
@@ -216,6 +220,10 @@ function worktreeRepo(t) {
   const repo = initRepo(t, "review-");
   writeFileSync(join(repo, "a.txt"), "a\n");
   commitAll(repo);
+  const remote = scratch(t, "review-remote-");
+  git(remote, ["init", "-q", "--bare"]);
+  git(repo, ["remote", "add", "origin", remote]);
+  git(repo, ["push", "-q", "origin", "HEAD"]);
   const path = join(scratch(t, "review-wt-"), "wt");
   git(repo, ["worktree", "add", "-q", "-b", "task", path]);
   return { repo, path };
@@ -242,6 +250,11 @@ test("an abandon needs a stale run whose worktree loses nothing", (t) => {
   const held = applyDecisions({ run: dirty.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry(stale)] }), decisions });
   assert.match(held.refused[0].reason, /worktree must stay: uncommitted changes/u);
   assert.ok(!dirty.calls.some((call) => call.includes("abandon")));
+
+  commitAll(path, "unpushed work");
+  const unpushed = archon(path);
+  const local = applyDecisions({ run: unpushed.fn, git: runGit, triggersDir, digest: digestOf({ open: [entry(stale)] }), decisions });
+  assert.match(local.refused[0].reason, /worktree must stay: its branch has 1 commit\(s\) on no remote/u);
 
   mkdirSync(triggersDir, { recursive: true });
   writeFileSync(join(triggersDir, "b-gone.json"), JSON.stringify({ binding: { bindingId: "b-gone" } }));

@@ -28,10 +28,18 @@ const RUN_LIMIT = 400;
 const OPEN_LIMIT = 200;
 const HOUR_MS = 3_600_000;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-// A queue fire that found nothing to do says so in a top-level node's output.
+// ASSUMPTION: a queue fire that found nothing to do says so as state idle or
+// busy in a top-level node's output, as every pbi queue's pick or collect does
+// in Archon 0.14. A workflow that reports it another way counts as worked.
 const IDLE = /"state":"(?:idle|busy)"/u;
-// Every record a workflow leaves on an issue carries an HTML comment marker; a
-// person's reply does not.
+// ASSUMPTION: a queue run that picked a root and stopped because it was held
+// (parked or blocked) reports "#<n> is held" as its reason. Such a run did no
+// work on the root, so it supersedes no earlier run.
+const HELD = /"reason":"#\d+ is held/u;
+// ASSUMPTION: every record a workflow leaves on an issue carries an HTML
+// comment marker, and a person's reply does not. Every comment on these
+// repositories is posted with the owner's token, so the author cannot tell
+// them apart.
 const MARKER = /<!--\s*[\w-]+/u;
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -43,6 +51,8 @@ const KINDS = ["unpark", "abandon", "file"];
 const CONDITIONS = ["merged", "closed", "answered", "transient"];
 // Failures that say nothing about the work: the model provider or the network
 // dropped the run. A park caused by one is released for another try.
+// ASSUMPTION: these phrases are how Archon 0.14 and its Claude provider word
+// such a failure. One worded otherwise is not released; the session reports it.
 const TRANSIENT = [
   /provider stream ended/iu,
   /rate.?limit/iu,
@@ -175,13 +185,18 @@ const lineOf = (run) => {
   return issue ? `${run.workflow_name}|${run.codebase_name}|${issue}` : (bindingOf(run) ?? run.workflow_name);
 };
 
-// The first later run on the same line that completed, or null. A failed run
-// with one is not the run anyone would resume.
+// A completed run that did its work: not an idle fire, and not a pick that
+// stopped at once because its root was held.
+const didWork = (run) =>
+  run.status === "completed" && !idleOf(run) && !topNodes(run).some(({ outputPreview }) => HELD.test(String(outputPreview ?? "")));
+
+// The first later run on the same line that did its work, or null. A failed
+// run with one is not the run anyone would resume.
 export function supersededBy(run, runs) {
   const line = lineOf(run);
   const started = Date.parse(run.started_at);
   const later = runs
-    .filter((other) => other.status === "completed" && Date.parse(other.started_at) > started && lineOf(other) === line)
+    .filter((other) => didWork(other) && Date.parse(other.started_at) > started && lineOf(other) === line)
     .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   return later[0]?.id ?? null;
 }
@@ -233,9 +248,23 @@ function runEntry(run, now) {
   };
 }
 
+// Why the worktree's own branch holds work no remote has, or null. The
+// cleanup's checks skip this, since it only meets merged branches; a failed
+// run's branch may hold commits nobody pushed. The stash is shared by every
+// worktree of a repository, so any stash keeps the worktree.
+function branchLoss(git, path) {
+  const unpushed = git(path, ["rev-list", "HEAD", "--not", "--remotes"]);
+  if (unpushed.status !== 0) return `git cannot list its commits: ${replyLine(unpushed)}`;
+  const count = unpushed.stdout.split("\n").filter((line) => line.trim() !== "").length;
+  if (count > 0) return `its branch has ${count} commit(s) on no remote`;
+  const stash = git(path, ["stash", "list"]);
+  if (stash.status !== 0 || stash.stdout.trim() !== "") return "the repository has a stash";
+  return null;
+}
+
 // What abandoning the run would leave behind. A run in a main checkout owns
-// nothing there; a run worktree must lose nothing, by the same checks the
-// worktree cleanup makes before it removes one.
+// nothing there; a run worktree must lose nothing: the worktree cleanup's
+// checks, and no commit or stash only this machine has.
 export function worktreeState(git, path) {
   if (!path) return { kind: "none", keep: null };
   if (!existsSync(path)) return { kind: "gone", keep: null };
@@ -247,7 +276,7 @@ export function worktreeState(git, path) {
     }
     if (samePath(gitDir.stdout.trim(), common.stdout.trim())) return { kind: "checkout", keep: null };
     const repo = join(common.stdout.trim(), "..");
-    return { kind: "worktree", keep: keepReason(git, { repo, path }) };
+    return { kind: "worktree", keep: keepReason(git, { repo, path }) ?? branchLoss(git, path) };
   } catch (error) {
     return { kind: "unknown", keep: error.message };
   }
@@ -505,7 +534,9 @@ export function shapeProblems(digest, decisions) {
 // Why the condition the unpark rests on does not hold now, or null.
 function unmet(run, when, comments, parkComment, digest) {
   if (when.type === "transient") {
-    const { error } = failedRunOf(digest, when.run);
+    const { error, startedAt } = failedRunOf(digest, when.run);
+    const parkedAt = comments.find(({ id }) => id === parkComment)?.created_at ?? "";
+    if (!(Date.parse(parkedAt) >= Date.parse(startedAt))) return `the park came before run ${when.run}, so that run did not cause it`;
     return TRANSIENT.some((pattern) => pattern.test(error)) ? null : `run ${when.run} did not fail for a provider or network reason`;
   }
   if (when.type === "merged" || when.type === "closed") {
