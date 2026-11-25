@@ -35,10 +35,14 @@ export function ownerQuestion({ blocked, unblocks_when: unblocksWhen }) {
   return parts.filter(Boolean).join("\n\n");
 }
 
+// How a park that waits on Archon opens. reask.mjs reads the question back
+// from it.
+export const WAITING = "The workflow is waiting for your answer to this question: ";
+
 // The park that holds the issue while its question waits in Archon.
 export function waitingPark(question) {
   return {
-    blocked: `The workflow is waiting for your answer to this question: ${oneLine(question)}`,
+    blocked: `${WAITING}${oneLine(question)}`,
     unblocks_when:
       "Someone answers the question in Archon (run `archon workflow attention`, or open the Archon web console). " +
       "The answer is posted on this issue, this comment is deleted for you, and the queue picks the issue up again. " +
@@ -143,25 +147,77 @@ function launch({ repository, issue, question, folder }) {
   }
 }
 
-function statusRuns(folder) {
+// Archon's --json mode can report a failed command as {"ok": false} with exit
+// 0, which would read as a list with no runs, and so as no question asked.
+export function runsOf(stdout) {
+  const parsed = JSON.parse(stdout);
+  if (parsed?.ok === false) {
+    throw new Error(`archon workflow status failed: ${parsed.error ?? "ok: false"}`);
+  }
+  return parsed.runs ?? [];
+}
+
+export function statusRuns(folder) {
   const result = spawnSync("archon", ["workflow", "status", "--json"], { cwd: folder, encoding: "utf8" });
   if (result.status !== 0) {
     throw new Error(`archon workflow status failed: ${result.stderr.trim()}`);
   }
-  return JSON.parse(result.stdout).runs ?? [];
+  return runsOf(result.stdout);
 }
 
-const DEPS = { park: parkIssue, main: mainCheckout, runs: statusRuns, launch };
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// The open pbi-ask run that already asks about this issue, if any.
-function asking(runs, repository, issue) {
-  return runs.some(
-    ({ workflow_name: name, status, metadata }) =>
-      name === "pbi-ask" &&
-      LIVE.has(status) &&
-      metadata?.inputs?.repository === repository &&
-      metadata?.inputs?.issue === String(issue),
-  );
+const DEPS = { park: parkIssue, main: mainCheckout, runs: statusRuns, launch, now: Date.now, sleep };
+
+// ASSUMPTION: pbi-ask's first node only hands the question on, so a minute is
+// ample for a run Archon accepted to pause at its wait. Archon cancelled the
+// questions it refused about ten seconds after they started.
+const CONFIRM_MS = 60_000;
+const POLL_MS = 3_000;
+
+const askRun = (repository) => (run) =>
+  run.workflow_name === "pbi-ask" && LIVE.has(run.status) && run.metadata?.inputs?.repository === repository;
+
+// The issues of `repository` that a live pbi-ask run asks about.
+export function askedIssues(runs, repository) {
+  return new Set(runs.filter(askRun(repository)).map((run) => Number(run.metadata?.inputs?.issue)));
+}
+
+// Where the question about one issue stands in Archon: "waiting" once a live
+// pbi-ask run has paused at its wait, "starting" while one is live but not
+// there yet, and "gone" when none is live.
+export function askState(runs, repository, issue) {
+  const mine = runs.filter(askRun(repository)).filter((run) => run.metadata?.inputs?.issue === String(issue));
+  if (mine.length === 0) {
+    return "gone";
+  }
+  return mine.some((run) => run.status === "paused") ? "waiting" : "starting";
+}
+
+// Puts the question in Archon's attention queue, unless a live pbi-ask run
+// already asks it, and confirms that it got there. `archon workflow run
+// --detach` returns before Archon's own checks run: those cancelled four
+// questions on 2026-11-24 and 25 with nothing said, while each park told the
+// owner to answer in Archon. Throws when the question did not reach Archon.
+// A run still starting at the deadline counts as asked; the build queue's
+// reask finds it if it stops later.
+export function putQuestion({ repository, issue, question, cwd }, deps = DEPS) {
+  const folder = deps.main(cwd);
+  if (askState(deps.runs(folder), repository, issue) !== "gone") {
+    return;
+  }
+  deps.launch({ repository, issue, question, folder });
+  const deadline = deps.now() + CONFIRM_MS;
+  do {
+    deps.sleep(POLL_MS);
+    const state = askState(deps.runs(folder), repository, issue);
+    if (state === "waiting") {
+      return;
+    }
+    if (state === "gone") {
+      throw new Error(`Archon ended the pbi-ask run for #${issue} before it reached its question; its run list says why`);
+    }
+  } while (deps.now() < deadline);
 }
 
 // Puts the question to the owner and parks the issue until the answer comes
@@ -172,10 +228,7 @@ export function askOwner({ repository, issue, question, cwd }, deps = DEPS) {
   let problem = "";
   let reason = waitingPark(text);
   try {
-    const folder = deps.main(cwd);
-    if (!asking(deps.runs(folder), repository, issue)) {
-      deps.launch({ repository, issue, question: text, folder });
-    }
+    putQuestion({ repository, issue, question: text, cwd }, deps);
   } catch (error) {
     problem = `the question went on the issue instead of to Archon: ${oneLine(error.message)}`;
     reason = unaskedPark(text);

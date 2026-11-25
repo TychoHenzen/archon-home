@@ -74,6 +74,25 @@ test("each queue takes its own root from one classified snapshot", () => {
   assert.equal(pickRoot("merge", classified, reviewed).issue, 3);
 });
 
+// #480 on 2026-11-25: refinement corrected its plan and moved it back to
+// Todo, with three commits on its pushed branch and no pull request. The
+// classifier held it, no queue took it, and it held back every Todo root.
+test("the build queue resumes a Todo root that already has work on its branch", () => {
+  const stalled = {
+    ...snapshot,
+    items: [item(5, "Todo")],
+    issues: [issue(5)],
+    branches: [{ name: "codex/5-wait-helper", openPullRequest: false }],
+  };
+  const classified = classify(stalled);
+  const [five] = classified.groups;
+  assert.deepEqual([five.kind, five.status, five.rootStatus, five.unfinishedBranch], ["hold", null, "Todo", true]);
+  assert.equal(pickRoot("build", classified, new Map()).issue, 5);
+  const routed = routeRoot("build", classified, new Map(), [], 5);
+  assert.equal(routed.action, "next-ticket");
+  assert.match(routed.reason, /^Todo, with work already pushed: issue #5 has unfinished delivery branch codex\/5-wait-helper/u);
+});
+
 // refine-backlog-item closes a stale, duplicate or obsolete Backlog root as
 // not planned and sets it Done. The classifier must read that as complete, or
 // the refine queue would stop on a held root nobody looks at.

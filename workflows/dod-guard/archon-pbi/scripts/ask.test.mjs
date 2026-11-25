@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerBody, askOwner, ownerQuestion, pendingAnswer, usedBody, waitingPark } from "./ask.mjs";
+import { answerBody, askedIssues, askOwner, ownerQuestion, pendingAnswer, runsOf, usedBody, waitingPark } from "./ask.mjs";
 
 test("ownerQuestion puts what stopped, what would let it go on, and the reply in their own paragraphs", () => {
   const question = ownerQuestion({
@@ -47,13 +47,19 @@ test("an empty answer still releases the issue and says that nothing was answere
   assert.match(note, /The owner answered: \(no answer: the owner released the issue without one\)$/u);
 });
 
-function fakes({ runs = [], launchFails = false } = {}) {
-  const calls = { launched: [], parked: [] };
+const askRun = (issue, status) => ({ workflow_name: "pbi-ask", status, metadata: { inputs: { repository: "o/r", issue: String(issue) } } });
+
+// `afterLaunch` is what Archon lists once the question was started: by
+// default its run, paused at the wait. The clock moves only when the code
+// sleeps.
+function fakes({ runs = [], launchFails = false, afterLaunch = [askRun(5, "paused")] } = {}) {
+  const calls = { launched: [], parked: [], slept: 0 };
+  let clock = 0;
   return {
     calls,
     deps: {
       main: () => "C:/repo",
-      runs: () => runs,
+      runs: () => (calls.launched.length > 0 ? [...runs, ...afterLaunch] : runs),
       launch: (args) => {
         if (launchFails) {
           throw new Error("archon is not on PATH");
@@ -63,6 +69,11 @@ function fakes({ runs = [], launchFails = false } = {}) {
       park: (args) => {
         calls.parked.push(args);
         return { ok: true, problem: null };
+      },
+      now: () => clock,
+      sleep: (ms) => {
+        calls.slept += 1;
+        clock += ms;
       },
     },
   };
@@ -88,14 +99,40 @@ test("askOwner hands Archon the question's paragraphs and keeps the park comment
 });
 
 test("askOwner starts no second pbi-ask while one already asks about the issue", () => {
-  const open = { workflow_name: "pbi-ask", status: "paused", metadata: { inputs: { repository: "o/r", issue: "5" } } };
-  const { calls, deps } = fakes({ runs: [open] });
+  const { calls, deps } = fakes({ runs: [askRun(5, "paused")] });
   assert.equal(askOwner({ repository: "o/r", issue: 5, question: "Keep it?", cwd: "C:/wt" }, deps).asked, true);
   assert.deepEqual(calls.launched, []);
-  const other = { ...open, metadata: { inputs: { repository: "o/r", issue: "6" } } };
-  const { calls: next, deps: more } = fakes({ runs: [other] });
+  const { calls: next, deps: more } = fakes({ runs: [askRun(6, "paused")] });
   askOwner({ repository: "o/r", issue: 5, question: "Keep it?", cwd: "C:/wt" }, more);
   assert.equal(next.launched.length, 1);
+});
+
+// Archon refused a second in-place run on the checkout seconds after the
+// detached launch returned, so the launch alone proved nothing.
+test("askOwner asks on the issue when Archon ends the question run before it reaches its wait", () => {
+  const { calls, deps } = fakes({ afterLaunch: [] });
+  const asked = askOwner({ repository: "o/r", issue: 5, question: "Keep it?", cwd: "C:/wt" }, deps);
+  assert.equal(asked.asked, false);
+  assert.match(asked.problem, /went on the issue instead of to Archon: Archon ended the pbi-ask run for #5/u);
+  assert.equal(calls.parked[0].blocked, "Keep it?");
+});
+
+test("askOwner waits for the question run to reach its wait, and counts one still starting at the deadline as asked", () => {
+  const { calls, deps } = fakes({ afterLaunch: [askRun(5, "running")] });
+  assert.equal(askOwner({ repository: "o/r", issue: 5, question: "Keep it?", cwd: "C:/wt" }, deps).asked, true);
+  assert.equal(calls.slept, 20);
+  assert.match(calls.parked[0].blocked, /^The workflow is waiting for your answer/u);
+});
+
+test("a status listing Archon marks ok: false fails instead of reading as no runs", () => {
+  assert.throws(() => runsOf('{"ok":false,"error":"not a git repository"}'), /not a git repository/u);
+  assert.deepEqual(runsOf('{"runs":[]}'), []);
+});
+
+test("askedIssues names the issues of one repository a live pbi-ask run asks about", () => {
+  const done = { ...askRun(7, "completed") };
+  const elsewhere = { ...askRun(8, "paused"), metadata: { inputs: { repository: "o/other", issue: "8" } } };
+  assert.deepEqual(askedIssues([askRun(5, "paused"), askRun(6, "running"), done, elsewhere], "o/r"), new Set([5, 6]));
 });
 
 test("askOwner asks on the issue itself when Archon will not take the question", () => {

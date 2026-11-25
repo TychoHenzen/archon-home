@@ -2,6 +2,7 @@
 # merge rounds.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "#7 has no review-pr review" }
+reask: { asked: [], unparked: [], problems: [], later: [], skipped: "" }
 root__route: { action: assess, issue: 5, reason: '#7 has no review-pr review' }
 root__assess: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr }
 root__fit: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr }

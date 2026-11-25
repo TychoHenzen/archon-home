@@ -7,11 +7,21 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { askOwner, markUsed, ownerQuestion, postAnswer, readAnswer } from "./ask.mjs";
+import {
+  askedIssues,
+  askOwner,
+  mainCheckout,
+  markUsed,
+  ownerQuestion,
+  postAnswer,
+  readAnswer,
+  statusRuns,
+} from "./ask.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
-import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
+import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
+import { reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import { capped, misfit, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
@@ -149,20 +159,26 @@ function issueOf(issue) {
   return number;
 }
 
+// Why another live run of `workflow` keeps this one from taking work, or ""
+// when none does. WORKFLOW_ID is this run's id, which Archon gives every node.
+function busyReason(workflow) {
+  const self = process.env.WORKFLOW_ID;
+  if (!self) {
+    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
+  }
+  const busy = busyWith(liveRuns(process.cwd()), workflow, self);
+  return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
+}
+
 // A queue run takes one root. It goes idle when another run of the same
 // queue is live, or when no root waits for it; `workflow` is the queue's
 // workflow name and WORKFLOW_ID this run's id, which Archon gives every node.
 // With --pick-only=true it says which root it would take and changes nothing
 // on GitHub, so the merge queue does not apply the closure plan either.
 function choose({ queue, workflow, repository, dir, pickOnly }) {
-  const self = process.env.WORKFLOW_ID;
-  if (!self) {
-    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
-  }
-  const busy = busyWith(liveRuns(process.cwd()), workflow, self);
-  if (busy.length > 0) {
-    const ids = busy.map(({ id }) => id).join(", ");
-    return { state: "busy", issue: null, reason: `${workflow} is already running (${ids})` };
+  const busy = busyReason(workflow);
+  if (busy) {
+    return { state: "busy", issue: null, reason: busy };
   }
   const preview = pickOnly === "true";
   const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview });
@@ -182,6 +198,30 @@ function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly =
   const picked = choose({ queue, workflow, repository, dir, pickOnly });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
   return JSON.stringify(picked);
+}
+
+// The build queue's sweep of parks whose question reaches nobody (reask.mjs).
+// It reads its own snapshot under `dir`, beside pick's, and leaves the sweep
+// to a live run of the queue, as pick leaves it the root. Nothing goes wrong
+// for the run when the sweep does: the problem is in its report, and the next
+// run sweeps again.
+function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "false" }) {
+  const report = { asked: [], unparked: [], problems: [], later: [], skipped: "" };
+  try {
+    report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : busyReason(workflow);
+    if (report.skipped) {
+      return JSON.stringify(report);
+    }
+    mkdirSync(dir, { recursive: true });
+    const taken = snapshot({ queue: "build", repository, dir, apply: false });
+    const cwd = process.cwd();
+    const asking = askedIssues(statusRuns(mainCheckout(cwd)), repository);
+    const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
+    return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd }) });
+  } catch (error) {
+    report.problems.push(`the sweep stopped: ${error.message.trim()}`);
+    return JSON.stringify(report);
+  }
 }
 
 // The routes that run a stage on the root. Only they carry the owner's
@@ -616,6 +656,7 @@ runCli({
   commands: {
     preflight: (args) => JSON.stringify(preflight(args)),
     pick: pickCommand,
+    reask: reaskCommand,
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,

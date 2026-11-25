@@ -1,4 +1,5 @@
 # --input pick_only=true: pick names the root it would take, and no step runs.
 preflight: { repository: o/r }
 pick: { state: preview, issue: 5, reason: "the root build would take" }
+reask: { asked: [], unparked: [], problems: [], later: [], skipped: "a pick-only run writes nothing" }
 close: { parked: false, issue: 5, reason: "preview: the root build would take", problem: "", steps: [] }

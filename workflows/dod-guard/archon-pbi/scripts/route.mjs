@@ -6,7 +6,8 @@
 // alone decides its queue, so no two queues ever hold the same root:
 //
 // - refine: a Backlog root, or a Todo root whose body fails refinement.
-// - build: a Todo root, or an In Progress root that is not merge-ready.
+// - build: a Todo root, an In Progress root that is not merge-ready, or a
+//   Todo root held only by its own unfinished delivery branch.
 // - merge: an In Progress root that is merge-ready (ready.mjs says when).
 //
 // No queue keeps a record of its own. Every step re-reads GitHub, and the
@@ -60,10 +61,26 @@ export function ownersOf(queue) {
   return owners;
 }
 
+// A Todo root held only by its own pushed delivery branch, which has no pull
+// request: work that started and stopped, not new work. The classifier holds
+// it (queue-readiness.mjs readyDecision), and no queue took it, so it held
+// back every other Todo root as well. It reaches Todo with a branch when
+// refinement corrects its plan and moves it to Todo (#480 on 2026-11-25),
+// or when a person moves it. next-ticket adopts the branch and sets it In
+// Progress again. `unfinishedBranch` is set only on that hold, and only when
+// nothing else holds the root.
+export function unfinishedTodo({ kind, unfinishedBranch, rootStatus }) {
+  return kind === "hold" && unfinishedBranch === true && rootStatus === "Todo";
+}
+
 // `ready` is ready.mjs's verdict, read only for In Progress roots.
-export function queueOf({ kind, status }, ready = false) {
+export function queueOf(group, ready = false) {
+  const { kind, status } = group;
   if (kind === "complete") {
     return "done";
+  }
+  if (unfinishedTodo(group)) {
+    return "build";
   }
   if (kind === "hold") {
     return "held";
@@ -84,15 +101,17 @@ export function queueOf({ kind, status }, ready = false) {
 
 // The order a queue takes its roots in, before Project order. The build
 // queue resumes In Progress work first, the furthest along ahead of the rest,
-// as dod-guard's classifier ranks them (selectGroup in queue-classifier.mjs).
-// The refine queue mends a Todo root's body before it refines new Backlog.
+// as dod-guard's classifier ranks them (selectGroup in queue-classifier.mjs),
+// and a Todo root with an unfinished branch beside In Progress work with no
+// pull request. The refine queue mends a Todo root's body before it refines
+// new Backlog.
 const RANK = {
   refine: ({ kind }) => (kind === "needs-refinement" ? 0 : 1),
-  build: ({ status, openPullRequest }) => {
-    if (status === "In Progress") {
-      return openPullRequest ? 0 : 1;
+  build: (group) => {
+    if (group.status === "In Progress") {
+      return group.openPullRequest ? 0 : 1;
     }
-    return 2;
+    return unfinishedTodo(group) ? 1 : 2;
   },
   merge: () => 0,
 };
@@ -305,6 +324,9 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
   }
   if (group.status === "Todo") {
     return { action: "next-ticket", issue, reason: "Todo" };
+  }
+  if (unfinishedTodo(group)) {
+    return { action: "next-ticket", issue, reason: `Todo, with work already pushed: ${group.reasons.join("; ")}` };
   }
   return staleHandoff(issue, handoffOf(), history) ?? { action: "assess", issue, reason: verdict?.reason ?? "In Progress" };
 }

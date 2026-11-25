@@ -42,16 +42,19 @@ export function snapshot({ queue, repository, dir, apply = true }) {
   return readJson(annotated);
 }
 
-// The classifier's groups, cut to what route.mjs reads.
+// The classifier's groups, cut to what route.mjs reads. `status` is the
+// decision's, which a held root has none of; `rootStatus` is the root's own
+// Project status, or null when the root is no Project item.
 export function classify(input) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const { groups, missingEvidence } = classifyQueue(taken, { today: taken.today ?? localDate(new Date()) });
   return {
-    groups: groups.map(({ rootIssueNumber, order, decision }) => ({
+    groups: groups.map(({ rootIssueNumber, order, decision, records }) => ({
       rootIssueNumber,
       order,
       kind: decision.kind,
       status: decision.status ?? null,
+      rootStatus: (records ?? []).find((record) => record.issueNumber === rootIssueNumber)?.projectStatus ?? null,
       reasons: decision.reasons,
       unfinishedBranch: decision.unfinishedBranch === true,
       openPullRequest: decision.openPullRequest === true,

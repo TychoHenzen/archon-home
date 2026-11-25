@@ -55,7 +55,9 @@ worktree and a clean checkout; the build and merge queues also check push
 access and quality-guard. `pick` takes one root, or says why it takes none:
 another live run of the same queue, or nothing waiting. The build queue
 resumes In Progress work first, the furthest along ahead, and starts no Todo
-root while another root has an unfinished branch. The refine queue mends a
+root while another root has an unfinished branch. A Todo root whose own
+branch already has work on it, as refinement can leave one when it corrects
+a plan, is resumed like In Progress work. The refine queue mends a
 Todo body before it refines new Backlog. Each iteration of `steps` is one
 `pbi-step`: it routes the root again and runs one owner, and the loop stops
 once the root has moved to another queue, is held, or is complete. `close`
@@ -144,6 +146,18 @@ comes off, and the next step on that issue follows the answer as its
 direction. A stage that stops with uncommitted work has it kept as a pushed
 commit on the issue's own branch first. Deleting the hold comment by hand
 releases the root without an answer.
+
+Every question waits in the repository's main checkout, so `pbi-ask`
+declares `mutates_checkout: false`: Archon cancels a run that changes files
+in a checkout another live run is in, and it cancelled questions that way
+seconds after they started. The queue waits until the question has reached
+Archon's attention queue before the hold says so; when Archon ends the run
+first, the hold asks the question on the issue instead. Beside `pick`, every
+build queue run also runs `reask`: each open held root whose question no
+live `pbi-ask` run holds, a hold a session wrote itself included, is asked
+again, and one whose answer is already on the issue is released. Abandoning
+a question in Archon therefore brings it back on the next build run; delete
+the hold comment to release the root instead.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
