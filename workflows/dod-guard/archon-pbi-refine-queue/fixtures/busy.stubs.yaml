@@ -1,5 +1,5 @@
 # Another live run of this queue holds a root, so this run takes none.
 preflight: { repository: o/r }
 pick: { state: busy, issue: null, reason: "pbi-refine-queue is already running (run-1)" }
-close: { state: busy, parked: false, issue: null, reason: "busy: pbi-refine-queue is already running (run-1)", problem: "", again: false, steps: [] }
+close: { parked: false, issue: null, reason: "busy: pbi-refine-queue is already running (run-1)", problem: "", again: false, steps: [] }
 report: { state: busy, issue: null, reason: "busy: pbi-refine-queue is already running (run-1)", roots: [] }

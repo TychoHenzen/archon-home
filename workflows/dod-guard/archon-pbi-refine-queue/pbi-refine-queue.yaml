@@ -113,7 +113,10 @@ nodes:
         # left still waiting for this queue is parked, so the next run does
         # not repeat it. --max-steps must match the steps loop's
         # max_iterations: fewer finished steps means one failed. `again`
-        # says whether the run takes another root.
+        # says whether the run takes another root. close leaves the pick's
+        # state out of its output: this loop shows the last close at the top
+        # level, where daily-review would read an idle pick after a held
+        # root as a fire that found nothing.
         - id: close
           depends_on: [pick, steps]
           trigger_rule: all_done
@@ -122,7 +125,6 @@ nodes:
           output_format:
             type: object
             properties:
-              state: { type: string, enum: [busy, idle, picked, preview, none] }
               parked: { type: boolean }
               issue: { type: [integer, 'null'] }
               reason: { type: string }
@@ -131,13 +133,13 @@ nodes:
               released: { type: string }
               again: { type: boolean }
               steps: { type: array }
-            required: [state, parked, issue, reason, again, steps]
+            required: [parked, issue, reason, again, steps]
 
   # The run's verdict: the last root it took, or why it took none, and the
   # issue of every root it took, read from roots.json because Archon
-  # withholds the loop's output once the loop failed. The workflow returns
-  # this node, and daily-review judges the run by its state, issue and
-  # reason alone.
+  # withholds the loop's output once the loop failed. daily-review reads
+  # state, issue and a held reason from every top-level output, so the list
+  # holds issue numbers and repeats no other root's reason.
   - id: report
     depends_on: [preflight, roots]
     trigger_rule: all_done

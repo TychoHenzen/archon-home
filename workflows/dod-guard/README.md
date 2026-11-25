@@ -67,8 +67,7 @@ next root, so a row of issues that need the owner does not cost a fire each.
 Any other end stops the run: nothing waiting, a root that moved on or is
 complete, a failed step, a provider limit, or a problem in close. Its last
 node, `report`, is the run's result: the last root it took, or why it took
-none, and the issue of every root it took. daily-review judges the run by
-that node alone, because the loop of roots shows only the last root's close.
+none, and the issue of every root it took.
 
 Archon keeps a run's worktree after the run ends, and git checks a branch out
 in only one worktree at a time. So `close` detaches its worktree from the

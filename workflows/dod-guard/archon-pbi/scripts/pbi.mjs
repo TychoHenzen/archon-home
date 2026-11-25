@@ -342,11 +342,16 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   mkdirSync(dir, { recursive: true });
   const chosen = join(dir, "pick.json");
   const past = historyOf(join(dir, "history.json"));
+  // close prints every field but the pick's state, which only roots.json
+  // keeps, for report. A queue that takes several roots shows its last close
+  // at the top level, where daily-review reads state idle or busy as a fire
+  // that found nothing, and an idle pick after a held root is not one.
   const done = (fields, code = 0, released = "", held = false) => {
+    const { state, ...rest } = fields;
     const steps = past.filter((step) => step.issue === fields.issue);
-    const closed = { discoveries: 0, ...fields, released, again: held && code === 0, steps };
-    recordRoot(dir, closed);
-    return { out: JSON.stringify(closed, null, 2), code };
+    const shown = { discoveries: 0, ...rest, released, again: held && code === 0, steps };
+    recordRoot(dir, { state, ...shown });
+    return { out: JSON.stringify(shown, null, 2), code };
   };
   if (!existsSync(chosen)) {
     return done({ state: "none", parked: false, issue: null, reason: "the run chose no root; its log says why" });
@@ -376,10 +381,9 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
 // The result of a run that may take several roots: the last root it took, as
 // its close reported it, or why it took none, and the issue of every root it
 // took. A pick that found nothing after a held root does not hide that root.
-// daily-review judges the run by this output alone, reading state idle or
-// busy, the issue and a "#<n> is held" reason the way a one-root run's pick
-// and close give them, so the list holds issue numbers and no second reason.
-// Each root's full close is in roots.json.
+// daily-review reads state idle or busy, the issue and a "#<n> is held"
+// reason from every top-level output, so the list holds issue numbers and
+// repeats no other root's reason. Each root's full close is in roots.json.
 function reportCommand({ dir }) {
   const file = join(dir, ROOTS_FILE);
   const closed = existsSync(file) ? readJson(file) : [];
