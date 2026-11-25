@@ -1,0 +1,91 @@
+# Daily review policy
+
+The rules daily-review decides by. The review clears what the facts settle
+and reports the rest. A park, a failed run or a slow binding is never "fine
+as it is" without a reason, and "it was already like that" is never one.
+
+## Failures
+
+- Group failures by cause, not by run. `failureGroups` in the digest is a
+  first cut; read the runs to confirm two failures share a cause.
+- A cause that failed 3 or more runs is a defect, never noise.
+- Classify each cause as one of:
+  - **workflow defect**: the pack's YAML or scripts did the wrong thing, such
+    as a node reading the output of a node that did not run. File it on the
+    pack's repository, the `writable` entry no binding serves.
+  - **repository defect**: the project's own code, tests or setup broke the
+    run, such as a missing file or a failing check on the default branch.
+    File it on that repository only when no open issue covers it; the pbi
+    queues' own discovery records usually do, so look first.
+  - **transient**: the model provider or the network dropped the run. No
+    issue; it counts toward the provider reliability finding when it
+    happened more than once.
+  - **operator**: a credential, a path or a setting on this machine. A
+    finding for the owner, with the exact change.
+
+## Failed runs nothing picked up
+
+- Mark one cancelled (`abandon`) only when the digest's `stale` says why
+  nobody would resume it and its `worktree.keep` is null. A later run that
+  finished the work, a closed issue, a deleted binding or a removed workflow
+  is that reason.
+- Leave every other one. When it waits on a defect this review files, say
+  so in a finding, so the owner can resume it once the fix lands.
+
+## Parks
+
+For every park, say in one sentence why it is parked, then decide:
+
+- **Release it** (`unpark`) when the cause the park's "Blocked" line names is
+  gone and the release is one of these checkable events:
+  - `merged`: a pull request it waits on, or the one that fixes the defect
+    that parked it, is merged;
+  - `closed`: an issue it waits on is closed;
+  - `answered`: the owner replied on the issue, after the park, with an
+    answer to every question the park asks. Read the whole reply. A partial
+    answer or a new question is not one;
+  - `transient`: the run that parked it failed for a provider or network
+    reason and nothing else in the park is open.
+  A park that waits on two things needs both gone. A park with more than
+  one parked comment on its issue is left for the owner.
+- **Ask the owner** (`owner`) when the park waits on a decision. Write the
+  question in plain words a person can answer on a phone, the answer you
+  recommend, and why, from the code, the issue and the repository's
+  documents. Never pick the answer on GitHub and never post it.
+- **Report it** (`findings`, area `park`) when the park waits on work, such
+  as a failed run's cause: name the cause and the issue that tracks it.
+
+## Bindings and workflows
+
+Read the numbers in `workflows` and `bindings` and turn each waste into one
+concrete change, quoting the numbers:
+
+- A binding whose fires found nothing to do (`idle`) in three quarters or
+  more of its runs fires too often: recommend an interval that would have
+  missed none of the fires that `worked`.
+- A leaf node that takes most of a workflow's time is the first place to
+  look: say what it does and what would shrink it, from the workflow's YAML
+  and command files.
+- A model tier that keeps failing a node and retrying on the next tier is a
+  cost: name the node and the tier that succeeded.
+- Capacity, overlap and isolation follow the work: say so when one does not.
+
+Binding changes are findings only: the owner edits bindings in the console.
+A change to a workflow's code is a `file` action on the pack's repository.
+A finding an open issue already covers names that issue instead.
+
+## Filing
+
+- One issue per cause. Group the runs it failed into its evidence.
+- Write it the way add-backlog-idea does: under `idea` the outcome wanted;
+  under `context` the problem, the evidence (run ids, node ids, the error,
+  file paths and lines), why it matters, what must keep working, and how to
+  tell it is done.
+- Look for an open issue that covers it first, and name that one instead.
+- A cause you cannot pin down is filed with its open questions, each
+  labelled (Low), (Medium) or (High) by what a wrong answer costs.
+
+## Order and limits
+
+Actions run in the order written, and at most `limit` of them write. Put
+releases first (they unblock work), then defects, then cancelled runs.

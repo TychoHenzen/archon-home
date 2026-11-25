@@ -79,7 +79,7 @@ export function readQueue({ queue, repository, dir, only = null, apply = true })
   return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
 }
 
-const LIVE = new Set(["running", "pending", "paused"]);
+export const LIVE = new Set(["running", "pending", "paused"]);
 
 // Another live run of the same queue holds a root this run would pick too.
 // A trigger binding's capacity keeps its own runs apart; this keeps a run

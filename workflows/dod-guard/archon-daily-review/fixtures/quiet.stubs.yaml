@@ -1,0 +1,3 @@
+# No run, no failed run and no park: nothing to review, so no session starts.
+collect: { state: quiet, reason: "0 runs in the last 24 hours (0 failed), 0 failed runs nothing picked up, 0 parked issues", runs: 0, failed: 0, open: 0, parks: 0 }
+report: { state: quiet, reason: "0 runs in the last 24 hours (0 failed), 0 failed runs nothing picked up, 0 parked issues", applied: [], refused: [], failed: [], findings: [], owner: [], summary: "" }

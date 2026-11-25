@@ -346,6 +346,48 @@ never need the submodules.
 archon workflow test worktree-cleanup
 ```
 
+## daily-review
+
+Once a day, from a timer binding on this repository's checkout, it reviews
+the last 24 hours of Archon work:
+
+```bash
+archon workflow run daily-review
+archon workflow run daily-review --input pick_only=true
+```
+
+`collect` reads every run of the window, every failed run nothing has picked
+up, every parked issue on the repositories the bindings serve, and every
+binding, into `daily-review/digest.json` in the run's artifacts. With
+`pick_only=true` the run stops there. One fresh session on the strong tier
+reads the digest and `archon-daily-review/policy.md`, finds why runs failed
+and why issues are parked, and writes `decisions.json`. It writes nothing
+itself.
+
+`apply` checks each action against live state just before its write, and at
+most `limit` (10 by default) of them write:
+
+- **unpark** releases a park when a pull request it waits on merged, an issue
+  it waits on closed, the owner replied after the park with an answer, or
+  the run that parked it failed for a provider or network reason. An issue
+  with two parks is left alone, since unparking deletes both.
+- **abandon** marks a failed run cancelled when a later run finished its
+  work, its issue closed, its binding was deleted or its workflow is gone,
+  and its worktree loses nothing by the worktree cleanup's checks.
+- **file** opens a Backlog issue for a workflow or repository defect, on a
+  repository a binding serves or this pack's own. A key it filed before is
+  never filed again.
+
+Everything else is reported: binding changes (interval, capacity, overlap)
+as findings with the numbers behind them, and every park that waits on the
+owner with the question, a recommended answer and why. It never answers a
+question, resumes a run or edits a binding. `report` returns all of it as the
+run's result.
+
+```bash
+archon workflow test daily-review
+```
+
 ## quick-pbi
 
 Takes one request from idea to an implementation-ready PBI in Todo, with the

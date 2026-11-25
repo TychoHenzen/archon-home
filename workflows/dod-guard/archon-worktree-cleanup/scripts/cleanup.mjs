@@ -66,7 +66,7 @@ function gitOut(git, cwd, args) {
 const lines = (text) => text.split(/\r?\n/u).filter((line) => line.trim() !== "");
 
 // Windows paths compare without case and with either slash.
-function samePath(a, b) {
+export function samePath(a, b) {
   const norm = (p) => resolve(p).replaceAll("\\", "/").replace(/\/+$/u, "");
   return process.platform === "win32" ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 }
