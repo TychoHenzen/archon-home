@@ -67,10 +67,10 @@ export function ownersOf(queue) {
 // back every other Todo root as well. It reaches Todo with a branch when
 // refinement corrects its plan and moves it to Todo (#480 on 2026-11-25),
 // or when a person moves it. next-ticket adopts the branch and sets it In
-// Progress again. `unfinishedBranch` is set only on that hold, and only when
-// nothing else holds the root.
-export function unfinishedTodo({ kind, unfinishedBranch, rootStatus }) {
-  return kind === "hold" && unfinishedBranch === true && rootStatus === "Todo";
+// Progress again. queue.mjs classify sets `unfinishedTodo` only when nothing
+// but that branch holds the root.
+export function unfinishedTodo({ kind, unfinishedTodo: branchOnly }) {
+  return kind === "hold" && branchOnly === true;
 }
 
 // `ready` is ready.mjs's verdict, read only for In Progress roots.

@@ -76,10 +76,9 @@ test("the build queue starts no Todo root while another root has an unfinished b
 
 test("a Todo root held only by its own unfinished branch is build work, ranked with In Progress work that has no pull request", () => {
   const reasons = ["issue #9 has unfinished delivery branch codex/9-x without an open pull request"];
-  const todo = group(9, "hold", null, { unfinishedBranch: true, rootStatus: "Todo", reasons, order: 5 });
+  const todo = group(9, "hold", null, { unfinishedBranch: true, unfinishedTodo: true, reasons, order: 5 });
   assert.equal(queueOf(todo), "build");
-  assert.equal(queueOf({ ...todo, rootStatus: "Backlog" }), "held");
-  assert.equal(queueOf({ ...todo, unfinishedBranch: false }), "held");
+  assert.equal(queueOf({ ...todo, unfinishedTodo: false }), "held");
   assert.equal(pickRoot("build", queue([group(1, "eligible", "Todo"), todo]), verdicts()).issue, 9);
   const ahead = group(2, "in-progress", "In Progress", { order: 1 });
   assert.equal(pickRoot("build", queue([todo, ahead]), verdicts([notReady(2)])).issue, 2);

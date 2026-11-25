@@ -36,7 +36,7 @@ test("every open parked root with no live question is planned, whoever wrote its
   assert.deepEqual(plan(issues), [
     { number: 477, parkId: 10, question: "Which limit applies?" },
     { number: 481, parkId: 11, question: ownerQuestion(session) },
-    { number: 482, parkId: 12, question: ownerQuestion({ blocked: "May the full run go ahead?", unblocks_when: unaskedPark("").unblocks_when }) },
+    { number: 482, parkId: 12, question: "May the full run go ahead?" },
   ]);
 });
 
@@ -81,7 +81,7 @@ test("an answer posted after the park releases the issue instead of asking twice
     { number: 3, parkId: 10, question: "q3" },
   ];
   const { calls, deps } = fakes({ 1: { id: 11, note: "" }, 3: { id: 9, note: "" } });
-  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: "." }, deps), { asked: [3], unparked: [1], problems: [], later: [] });
+  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps), { asked: [3], unparked: [1], problems: [], later: [] });
   assert.deepEqual(calls, [
     ["unpark", 1],
     ["put", 3, "q3"],
@@ -96,7 +96,7 @@ test("sweep reports an issue that fails and goes on with the rest", () => {
     { number: 5, parkId: 10, question: "q5" },
   ];
   const { calls, deps } = fakes({ 4: { id: 12, note: "" }, 5: new Error("gh api failed: HTTP 502") }, [4]);
-  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: "." }, deps), {
+  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps), {
     asked: [1],
     unparked: [],
     problems: [
@@ -113,7 +113,7 @@ test("sweep reports an issue that fails and goes on with the rest", () => {
   ]);
 });
 
-test("sweep starts no ask once its time budget is spent, and leaves the rest for the next run", () => {
+test("sweep starts no ask once the deadline has passed, and leaves the rest for the next run", () => {
   const clock = { at: 0 };
   const { calls, deps } = fakes({}, [], clock);
   const put = deps.put;
@@ -122,7 +122,7 @@ test("sweep starts no ask once its time budget is spent, and leaves the rest for
     clock.at += BUDGET_MS / 2;
   };
   const steps = [1, 3, 4, 5].map((number) => ({ number, parkId: 10, question: `q${number}` }));
-  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: "." }, deps), {
+  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps), {
     asked: [1, 3],
     unparked: [],
     problems: [],

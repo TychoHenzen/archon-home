@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot } from "./route.mjs";
+
+const { REFINED_BODY } = await importDodGuard("lib", "refined-body.test-support.mjs");
+const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
 const REPO = "o/r";
 const item = (number, status) => ({
@@ -77,20 +81,39 @@ test("each queue takes its own root from one classified snapshot", () => {
 // #480 on 2026-11-25: refinement corrected its plan and moved it back to
 // Todo, with three commits on its pushed branch and no pull request. The
 // classifier held it, no queue took it, and it held back every Todo root.
+const stalled = (fields = {}) => ({
+  ...snapshot,
+  items: [item(5, "Todo")],
+  issues: [{ ...issue(5), body: REFINED_BODY, ...fields }],
+  branches: [{ name: "codex/5-wait-helper", openPullRequest: false }],
+});
+
 test("the build queue resumes a Todo root that already has work on its branch", () => {
-  const stalled = {
-    ...snapshot,
-    items: [item(5, "Todo")],
-    issues: [issue(5)],
-    branches: [{ name: "codex/5-wait-helper", openPullRequest: false }],
-  };
-  const classified = classify(stalled);
+  const classified = classify(stalled());
   const [five] = classified.groups;
-  assert.deepEqual([five.kind, five.status, five.rootStatus, five.unfinishedBranch], ["hold", null, "Todo", true]);
+  assert.deepEqual([five.kind, five.status, five.unfinishedBranch, five.unfinishedTodo], ["hold", null, true, true]);
   assert.equal(pickRoot("build", classified, new Map()).issue, 5);
   const routed = routeRoot("build", classified, new Map(), [], 5);
   assert.equal(routed.action, "next-ticket");
   assert.match(routed.reason, /^Todo, with work already pushed: issue #5 has unfinished delivery branch codex\/5-wait-helper/u);
+});
+
+// The classifier stops at the branch and reads nothing after it, so the
+// branch alone must not decide: a park, an open blocker, or a plan next-ticket
+// cannot read keeps the root held.
+test("a Todo root with work on its branch stays held when anything else holds it", () => {
+  const park = { id: 70, body: renderParkedRecord({ blocked: "Waits on the owner", unblocksWhen: "the owner answers" }), author_association: "OWNER" };
+  const blocker = { repository: REPO, number: 9, state: "open" };
+  const held = {
+    parked: stalled({ comments: [park] }),
+    blocked: stalled({ blockedBy: [blocker] }),
+    unrefined: stalled({ body: "" }),
+  };
+  for (const [why, taken] of Object.entries(held)) {
+    const classified = classify(taken);
+    assert.equal(classified.groups[0].unfinishedTodo, false, why);
+    assert.equal(pickRoot("build", classified, new Map()).issue, null, why);
+  }
 });
 
 // refine-backlog-item closes a stale, duplicate or obsolete Backlog root as

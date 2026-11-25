@@ -50,14 +50,15 @@ export function waitingPark(question) {
   };
 }
 
+// How a park that asks on the issue itself ends. reask.mjs reads its
+// question back as the park's first line.
+export const UNASKED =
+  "Someone answers the question in a comment on this issue, then deletes this comment, " +
+  "and the queue picks the issue up again.";
+
 // The park when Archon would not take the question: the issue itself asks it.
 export function unaskedPark(question) {
-  return {
-    blocked: oneLine(question),
-    unblocks_when:
-      "Someone answers the question in a comment on this issue, then deletes this comment, " +
-      "and the queue picks the issue up again.",
-  };
+  return { blocked: oneLine(question), unblocks_when: UNASKED };
 }
 
 export function answerBody(question, answer) {
@@ -147,27 +148,34 @@ function launch({ repository, issue, question, folder }) {
   }
 }
 
+
 // Archon's --json mode can report a failed command as {"ok": false} with exit
 // 0, which would read as a list with no runs, and so as no question asked.
 export function runsOf(stdout) {
   const parsed = JSON.parse(stdout);
   if (parsed?.ok === false) {
-    throw new Error(`archon workflow status failed: ${parsed.error ?? "ok: false"}`);
+    throw new Error(`archon workflow failed: ${parsed.error ?? "ok: false"}`);
   }
   return parsed.runs ?? [];
 }
 
-export function statusRuns(folder) {
-  const result = spawnSync("archon", ["workflow", "status", "--json"], { cwd: folder, encoding: "utf8" });
+function archonRuns(folder, args) {
+  const result = spawnSync("archon", ["workflow", ...args, "--json"], { cwd: folder, encoding: "utf8" });
   if (result.status !== 0) {
-    throw new Error(`archon workflow status failed: ${result.stderr.trim()}`);
+    throw new Error(`archon workflow ${args[0]} failed: ${result.stderr.trim()}`);
   }
   return runsOf(result.stdout);
 }
 
+// The project's live runs.
+export const statusRuns = (folder) => archonRuns(folder, ["status"]);
+
+// The project's latest runs, ended ones too, newest first.
+export const recentRuns = (folder) => archonRuns(folder, ["runs", "--limit", "50"]);
+
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-const DEPS = { park: parkIssue, main: mainCheckout, runs: statusRuns, launch, now: Date.now, sleep };
+const DEPS = { park: parkIssue, main: mainCheckout, runs: statusRuns, recent: recentRuns, launch, now: Date.now, sleep };
 
 // ASSUMPTION: pbi-ask's first node only hands the question on, so a minute is
 // ample for a run Archon accepted to pause at its wait. Archon cancelled the
@@ -176,31 +184,43 @@ const CONFIRM_MS = 60_000;
 const POLL_MS = 3_000;
 
 const askRun = (repository) => (run) =>
-  run.workflow_name === "pbi-ask" && LIVE.has(run.status) && run.metadata?.inputs?.repository === repository;
+  run.workflow_name === "pbi-ask" && run.metadata?.inputs?.repository === repository;
+const liveAsk = (repository) => (run) => askRun(repository)(run) && LIVE.has(run.status);
+const about = (issue) => (run) => run.metadata?.inputs?.issue === String(issue);
 
 // The issues of `repository` that a live pbi-ask run asks about.
 export function askedIssues(runs, repository) {
-  return new Set(runs.filter(askRun(repository)).map((run) => Number(run.metadata?.inputs?.issue)));
+  return new Set(runs.filter(liveAsk(repository)).map((run) => Number(run.metadata?.inputs?.issue)));
 }
 
 // Where the question about one issue stands in Archon: "waiting" once a live
 // pbi-ask run has paused at its wait, "starting" while one is live but not
 // there yet, and "gone" when none is live.
 export function askState(runs, repository, issue) {
-  const mine = runs.filter(askRun(repository)).filter((run) => run.metadata?.inputs?.issue === String(issue));
+  const mine = runs.filter(liveAsk(repository)).filter(about(issue));
   if (mine.length === 0) {
     return "gone";
   }
   return mine.some((run) => run.status === "paused") ? "waiting" : "starting";
 }
 
+// How the newest pbi-ask run about the issue ended, or "" when Archon lists
+// none. `runs` is newest first; Archon moves a resumed run's start to its
+// resume, so the order is by start.
+export function lastAsk(runs, repository, issue) {
+  const mine = runs.filter(askRun(repository)).filter(about(issue));
+  const newest = mine.reduce((last, run) => (last && last.started_at >= run.started_at ? last : run), null);
+  return newest?.status ?? "";
+}
+
 // Puts the question in Archon's attention queue, unless a live pbi-ask run
 // already asks it, and confirms that it got there. `archon workflow run
-// --detach` returns before Archon's own checks run: those cancelled four
-// questions on 2026-11-24 and 25 with nothing said, while each park told the
-// owner to answer in Archon. Throws when the question did not reach Archon.
-// A run still starting at the deadline counts as asked; the build queue's
-// reask finds it if it stops later.
+// --detach` returns before Archon's own checks run: those cancelled questions
+// on 2026-11-24 and 25 with nothing said, while each park told the owner to
+// answer in Archon. A run that left the live list before the confirm saw it
+// wait counts as asked only if it completed: the owner answered it already.
+// Throws when the question did not reach Archon. A run still starting at the
+// deadline counts as asked; the build queue's reask finds it if it stops later.
 export function putQuestion({ repository, issue, question, cwd }, deps = DEPS) {
   const folder = deps.main(cwd);
   if (askState(deps.runs(folder), repository, issue) !== "gone") {
@@ -215,25 +235,43 @@ export function putQuestion({ repository, issue, question, cwd }, deps = DEPS) {
       return;
     }
     if (state === "gone") {
-      throw new Error(`Archon ended the pbi-ask run for #${issue} before it reached its question; its run list says why`);
+      const ended = lastAsk(deps.recent(folder), repository, issue);
+      if (ended === "completed") {
+        return;
+      }
+      throw new Error(`Archon ended the pbi-ask run for #${issue} (${ended || "not listed"}) before it reached its question`);
     }
   } while (deps.now() < deadline);
 }
 
-// Puts the question to the owner and parks the issue until the answer comes
-// back. When Archon will not take the question, the park asks it on the issue
-// instead, and the reason is the problem in the report.
+const parkWith = (deps, { repository, issue }, { blocked, unblocks_when: unblocksWhen }) =>
+  deps.park({ action: "park", repository, issue, blocked, unblocksWhen });
+
+// Parks the issue and puts the question to the owner. The park comes first:
+// pbi-ask's answer node unparks, and a question answered before the park
+// landed would leave the issue parked after its answer. When Archon will not
+// take the question, the park asks it on the issue instead, so it does not
+// send the owner to Archon, and the reason is the problem in the report. An
+// issue parked before keeps that park.
 export function askOwner({ repository, issue, question, cwd }, deps = DEPS) {
   const text = String(question ?? "").trim();
-  let problem = "";
-  let reason = waitingPark(text);
+  const waiting = waitingPark(text);
+  const parked = parkWith(deps, { repository, issue }, waiting);
+  if (!parked.ok) {
+    return { asked: false, parked: false, problem: `the question was not asked: ${parked.problem}` };
+  }
   try {
     putQuestion({ repository, issue, question: text, cwd }, deps);
+    return { asked: true, parked: true, problem: "" };
   } catch (error) {
-    problem = `the question went on the issue instead of to Archon: ${oneLine(error.message)}`;
-    reason = unaskedPark(text);
+    const problem = `the question went on the issue instead of to Archon: ${oneLine(error.message)}`;
+    const ours = parked.parked.length === 1 && parked.parked[0].blocked === waiting.blocked;
+    if (!ours) {
+      return { asked: false, parked: true, problem };
+    }
+    const cleared = deps.park({ action: "unpark", repository, issue });
+    const reparked = cleared.ok ? parkWith(deps, { repository, issue }, unaskedPark(text)) : cleared;
+    const problems = [problem, reparked.problem ?? ""].filter(Boolean).join("; ");
+    return { asked: false, parked: reparked.ok, problem: problems };
   }
-  const parked = deps.park({ action: "park", repository, issue, blocked: reason.blocked, unblocksWhen: reason.unblocks_when });
-  const problems = [problem, parked.problem ?? ""].filter(Boolean).join("; ");
-  return { asked: problem === "", parked: parked.ok, problem: problems };
 }

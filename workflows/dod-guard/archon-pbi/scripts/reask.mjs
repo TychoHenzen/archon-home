@@ -11,17 +11,21 @@
 // otherwise hold an answered issue, and asking again would ask it twice.
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { WAITING, ownerQuestion, putQuestion, readAnswer } from "./ask.mjs";
+import { UNASKED, WAITING, ownerQuestion, putQuestion, readAnswer } from "./ask.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
-// The question a park stands for. askOwner's park carries it after WAITING;
-// any other park says what stopped and what would release the issue.
+// The question a park stands for. askOwner's parks carry it after WAITING,
+// or as the whole first line when the question went on the issue; any other
+// park says what stopped and what would release the issue.
 export function questionOfPark({ blocked, unblocksWhen }) {
   if (blocked.startsWith(WAITING)) {
     return blocked.slice(WAITING.length);
+  }
+  if (unblocksWhen === UNASKED) {
+    return blocked;
   }
   return ownerQuestion({ blocked, unblocks_when: unblocksWhen });
 }
@@ -44,9 +48,10 @@ export function reaskPlan({ groups, issues, asking }) {
 
 const DEPS = { answer: readAnswer, put: putQuestion, park: parkIssue, now: Date.now };
 
-// ASSUMPTION: the reask node runs under the workflow's timeout of 10 minutes,
-// and putQuestion takes up to about a minute per question. Starting no ask
-// after 8 minutes keeps the sweep inside it; the rest wait for the next run.
+// ASSUMPTION: the reask node runs under a timeout of 10 minutes, and
+// putQuestion takes up to about a minute per question. Counted from the
+// node's start, the snapshot included, starting no ask after 8 minutes keeps
+// the sweep inside it; the rest wait for the next run.
 export const BUDGET_MS = 8 * 60_000;
 
 // Asks each planned issue's question again, or unparks it when the owner's
@@ -54,12 +59,11 @@ export const BUDGET_MS = 8 * 60_000;
 // answer is read as the build step reads it, by the login gh writes as.
 // An issue that fails is a problem in the report and the sweep goes on: the
 // next build run tries it again, as it does the issues under `later`, which
-// the time budget left. The report names issues by number under keys of its
-// own; daily-review reads a top-level `issue`, `state` or `reason` as a
-// queue's pick.
-export function sweep({ plan, repository, cwd }, deps = DEPS) {
+// the time budget left: no ask starts at or after `deadline`. The report
+// names issues by number under keys of its own; daily-review reads a
+// top-level `issue`, `state` or `reason` as a queue's pick.
+export function sweep({ plan, repository, cwd, deadline }, deps = DEPS) {
   const report = { asked: [], unparked: [], problems: [], later: [] };
-  const deadline = deps.now() + BUDGET_MS;
   for (const { number, parkId, question } of plan) {
     if (deps.now() >= deadline) {
       report.later.push(number);

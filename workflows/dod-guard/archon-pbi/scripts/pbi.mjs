@@ -21,7 +21,7 @@ import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
-import { reaskPlan, sweep } from "./reask.mjs";
+import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import { capped, misfit, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
@@ -206,6 +206,7 @@ function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly =
 // for the run when the sweep does: the problem is in its report, and the next
 // run sweeps again.
 function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "false" }) {
+  const deadline = Date.now() + BUDGET_MS;
   const report = { asked: [], unparked: [], problems: [], later: [], skipped: "" };
   try {
     report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : busyReason(workflow);
@@ -217,7 +218,7 @@ function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "fals
     const cwd = process.cwd();
     const asking = askedIssues(statusRuns(mainCheckout(cwd)), repository);
     const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
-    return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd }) });
+    return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
   } catch (error) {
     report.problems.push(`the sweep stopped: ${error.message.trim()}`);
     return JSON.stringify(report);
