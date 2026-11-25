@@ -10,12 +10,12 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import {
   askedIssues,
   askOwner,
+  liveRunsIn,
   mainCheckout,
   markUsed,
   ownerQuestion,
   postAnswer,
   readAnswer,
-  statusRuns,
 } from "./ask.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
@@ -216,7 +216,7 @@ function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "fals
     mkdirSync(dir, { recursive: true });
     const taken = snapshot({ queue: "build", repository, dir, apply: false });
     const cwd = process.cwd();
-    const asking = askedIssues(statusRuns(mainCheckout(cwd)), repository);
+    const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
     const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
     return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
   } catch (error) {

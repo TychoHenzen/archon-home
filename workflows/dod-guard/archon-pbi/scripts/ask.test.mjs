@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerBody, askedIssues, askOwner, ownerQuestion, pendingAnswer, runsOf, usedBody, waitingPark } from "./ask.mjs";
+import {
+  answerBody,
+  askedIssues,
+  askOwner,
+  liveRuns,
+  ownerQuestion,
+  pendingAnswer,
+  runsOf,
+  startedRun,
+  statusOf,
+  usedBody,
+  waitingPark,
+} from "./ask.mjs";
 
 test("ownerQuestion puts what stopped, what would let it go on, and the reply in their own paragraphs", () => {
   const question = ownerQuestion({
@@ -47,34 +59,45 @@ test("an empty answer still releases the issue and says that nothing was answere
   assert.match(note, /The owner answered: \(no answer: the owner released the issue without one\)$/u);
 });
 
-const askRun = (issue, status, startedAt = "2026-11-25T10:00:00.000Z") => ({
+const askRun = (issue, status, id = `ask-${issue}`) => ({
+  id,
   workflow_name: "pbi-ask",
   status,
-  started_at: startedAt,
+  started_at: "2026-11-25T10:00:00.000Z",
   metadata: { inputs: { repository: "o/r", issue: String(issue) } },
 });
 
-// `afterLaunch` is what Archon lists as live once the question was started:
-// by default its run, paused at the wait. `ended` is what it lists of runs
-// that already ended. The issue's parks live in `records`, as park.mjs keeps
-// them: a park on a parked issue writes nothing. The clock moves only when
-// the code sleeps.
-function fakes({ runs = [], launchFails = false, afterLaunch = [askRun(5, "paused")], ended = [], records = [] } = {}) {
-  const calls = { launched: [], parked: [], order: [], slept: 0 };
+// A fake Archon. `runs` are the runs it holds before the question starts.
+// `states` is what the question run reports at each poll, the last one from
+// then on. `workflow status` lists only running and paused runs, as Archon's
+// does, while `workflow runs` lists every run. The issue's parks live in
+// `records`, as park.mjs keeps them: a park on a parked issue writes nothing.
+// The clock moves only when the code sleeps.
+function fakes({ runs = [], launchFails = false, states = ["paused"], records = [] } = {}) {
+  const calls = { launched: [], parked: [], order: [], slept: 0, polled: 0 };
   let clock = 0;
+  const state = () => states[Math.min(calls.polled, states.length - 1)];
+  const all = () => (calls.launched.length > 0 ? [...runs, askRun(5, state(), "question-run")] : runs);
   return {
     calls,
     records,
     deps: {
       main: () => "C:/repo",
-      runs: () => (calls.launched.length > 0 ? [...runs, ...afterLaunch] : runs),
-      recent: () => ended,
+      runs: () => all().filter((run) => run.status === "running" || run.status === "paused"),
+      recent: () => all(),
+      get: (folder, id) => {
+        assert.deepEqual([folder, id], ["C:/repo", "question-run"]);
+        const status = state();
+        calls.polled += 1;
+        return status;
+      },
       launch: (args) => {
         if (launchFails) {
           throw new Error("archon is not on PATH");
         }
         calls.launched.push(args);
         calls.order.push("launch");
+        return "question-run";
       },
       park: (args) => {
         calls.parked.push(args);
@@ -130,8 +153,7 @@ test("askOwner starts no second pbi-ask while one already asks about the issue",
 // Archon refused a second in-place run on the checkout seconds after the
 // detached launch returned, so the launch alone proved nothing.
 test("askOwner asks on the issue when Archon ends the question run before it reaches its wait", () => {
-  const ended = [askRun(5, "completed", "2026-11-24T10:00:00.000Z"), askRun(5, "cancelled", "2026-11-25T10:00:00.000Z")];
-  const { calls, records, deps } = fakes({ afterLaunch: [], ended });
+  const { calls, records, deps } = fakes({ runs: [askRun(5, "completed", "older-ask")], states: ["cancelled"] });
   const asked = ask(deps);
   assert.deepEqual([asked.asked, asked.parked], [false, true]);
   assert.match(asked.problem, /went on the issue instead of to Archon: Archon ended the pbi-ask run for #5 \(cancelled\)/u);
@@ -141,10 +163,24 @@ test("askOwner asks on the issue when Archon ends the question run before it rea
 });
 
 test("a question the owner answered before the confirm saw it wait counts as asked", () => {
-  const ended = [askRun(5, "cancelled", "2026-11-24T10:00:00.000Z"), askRun(5, "completed", "2026-11-25T10:00:00.000Z")];
-  const { calls, deps } = fakes({ afterLaunch: [], ended });
+  const { calls, deps } = fakes({ runs: [askRun(5, "cancelled", "older-ask")], states: ["completed"] });
   assert.deepEqual(ask(deps), { asked: true, parked: true, problem: "" });
   assert.deepEqual(calls.order, ["park", "launch"]);
+});
+
+// On 2026-11-25 a build run's re-ask reported 15 questions as ended "(pending)"
+// while every one of them went on to wait in Archon: `workflow status` leaves
+// out a run that has not started yet, and a detached run starts pending.
+test("a question run still pending at the first poll and waiting at the next counts as asked", () => {
+  const { calls, deps } = fakes({ states: ["pending", "paused"] });
+  assert.deepEqual(ask(deps), { asked: true, parked: true, problem: "" });
+  assert.equal(calls.slept, 2);
+});
+
+test("askOwner starts no second pbi-ask while one about the issue is still pending", () => {
+  const { calls, deps } = fakes({ runs: [askRun(5, "pending")] });
+  assert.equal(ask(deps).asked, true);
+  assert.deepEqual(calls.launched, []);
 });
 
 test("an issue parked before keeps that park when Archon will not take the question", () => {
@@ -157,7 +193,7 @@ test("an issue parked before keeps that park when Archon will not take the quest
 });
 
 test("askOwner waits for the question run to reach its wait, and counts one still starting at the deadline as asked", () => {
-  const { calls, deps } = fakes({ afterLaunch: [askRun(5, "running")] });
+  const { calls, deps } = fakes({ states: ["running"] });
   assert.equal(ask(deps).asked, true);
   assert.equal(calls.slept, 20);
   assert.match(calls.parked[0].blocked, /^The workflow is waiting for your answer/u);
@@ -177,6 +213,27 @@ test("askOwner asks nothing when the park does not land", () => {
 test("a listing Archon marks ok: false fails instead of reading as no runs", () => {
   assert.throws(() => runsOf('{"ok":false,"error":"not a git repository"}'), /not a git repository/u);
   assert.deepEqual(runsOf('{"runs":[]}'), []);
+});
+
+test("a detached launch names its run, and a launch that names none fails", () => {
+  assert.equal(startedRun('{"ok":true,"action":"run","detached":true,"runId":"3d1d66ef"}'), "3d1d66ef");
+  assert.throws(() => startedRun('{"ok":false,"error":"workflow not found"}'), /workflow not found/u);
+  assert.throws(() => startedRun('{"ok":true,"action":"run"}'), /without naming its run/u);
+});
+
+test("a run's status comes from workflow get, and an unknown run fails", () => {
+  assert.equal(statusOf('{"id":"3d1d66ef","status":"pending"}'), "pending");
+  assert.throws(() => statusOf('{"ok":false,"runId":"x","error":"not_found"}'), /not_found/u);
+});
+
+// `workflow status` has no limit but leaves out pending runs; `workflow runs`
+// lists those, but only the latest 50, so a question paused for days can drop
+// out of it.
+test("liveRuns joins the status listing with the live runs only the latest runs show", () => {
+  const paused = askRun(5, "paused", "old-question");
+  const pending = askRun(6, "pending", "new-question");
+  const live = liveRuns([paused], [pending, { ...paused }, askRun(7, "cancelled", "ended-question")]);
+  assert.deepEqual(live.map(({ id }) => id), ["old-question", "new-question"]);
 });
 
 test("askedIssues names the issues of one repository a live pbi-ask run asks about", () => {

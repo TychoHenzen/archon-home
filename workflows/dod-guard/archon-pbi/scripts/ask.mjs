@@ -134,8 +134,33 @@ export function mainCheckout(cwd) {
 const RUN_VARS = new Set(["ARTIFACTS_DIR", "WORKFLOW_ID"]);
 const ownVariable = ([key]) => !key.startsWith("INPUTS_") && !key.startsWith("LOOP_") && !RUN_VARS.has(key);
 
+// Archon's --json mode can report a failed command as {"ok": false} with exit
+// 0, so every JSON answer is checked before it is read.
+function answerOf(stdout, command) {
+  const parsed = JSON.parse(stdout);
+  if (parsed?.ok === false) {
+    throw new Error(`archon workflow ${command} failed: ${parsed.error ?? "ok: false"}`);
+  }
+  return parsed;
+}
+
+// The id of the run `archon workflow run --detach --json` started.
+export function startedRun(stdout) {
+  const { runId } = answerOf(stdout, "run");
+  if (typeof runId !== "string" || runId === "") {
+    throw new Error(`archon started pbi-ask without naming its run: ${stdout.trim()}`);
+  }
+  return runId;
+}
+
+// The status of one run, as `archon workflow get <id> --json` reports it.
+export function statusOf(stdout) {
+  return String(answerOf(stdout, "get").status ?? "");
+}
+
+// Starts the question run and returns its id.
 function launch({ repository, issue, question, folder }) {
-  const args = ["workflow", "run", "pbi-ask", "--detach"];
+  const args = ["workflow", "run", "pbi-ask", "--detach", "--json"];
   const inputs = [`repository=${repository}`, `issue=${issue}`, `question=${question}`];
   const env = Object.fromEntries(Object.entries(process.env).filter(ownVariable));
   const result = spawnSync("archon", [...args, ...inputs.flatMap((input) => ["--input", input])], {
@@ -146,17 +171,22 @@ function launch({ repository, issue, question, folder }) {
   if (result.status !== 0) {
     throw new Error(`archon would not start pbi-ask: ${(result.stderr || result.stdout).trim()}`);
   }
+  return startedRun(result.stdout);
+}
+
+function runStatus(folder, id) {
+  const result = spawnSync("archon", ["workflow", "get", id, "--json"], { cwd: folder, encoding: "utf8" });
+  if (result.status !== 0 && !result.stdout.trim()) {
+    throw new Error(`archon workflow get failed: ${result.stderr.trim()}`);
+  }
+  return statusOf(result.stdout);
 }
 
 
-// Archon's --json mode can report a failed command as {"ok": false} with exit
-// 0, which would read as a list with no runs, and so as no question asked.
+// A failed listing would otherwise read as no runs, and so as no question
+// asked.
 export function runsOf(stdout) {
-  const parsed = JSON.parse(stdout);
-  if (parsed?.ok === false) {
-    throw new Error(`archon workflow failed: ${parsed.error ?? "ok: false"}`);
-  }
-  return parsed.runs ?? [];
+  return answerOf(stdout, "listing").runs ?? [];
 }
 
 function archonRuns(folder, args) {
@@ -167,15 +197,41 @@ function archonRuns(folder, args) {
   return runsOf(result.stdout);
 }
 
-// The project's live runs.
+// The project's running and paused runs. It leaves out a pending run.
 export const statusRuns = (folder) => archonRuns(folder, ["status"]);
 
 // The project's latest runs, ended ones too, newest first.
 export const recentRuns = (folder) => archonRuns(folder, ["runs", "--limit", "50"]);
 
+// Every live run: `workflow status` has no limit but leaves out pending runs,
+// which a detached launch starts as. A pending run is seconds old, so the
+// latest runs list it; a question paused for days may have dropped out of
+// them, so neither listing alone will do.
+export function liveRuns(listed, recent) {
+  const live = new Map(listed.map((run) => [run.id, run]));
+  for (const run of recent) {
+    if (LIVE.has(run.status) && !live.has(run.id)) {
+      live.set(run.id, run);
+    }
+  }
+  return [...live.values()];
+}
+
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-const DEPS = { park: parkIssue, main: mainCheckout, runs: statusRuns, recent: recentRuns, launch, now: Date.now, sleep };
+const DEPS = {
+  park: parkIssue,
+  main: mainCheckout,
+  runs: statusRuns,
+  recent: recentRuns,
+  get: runStatus,
+  launch,
+  now: Date.now,
+  sleep,
+};
+
+// The project's live runs, read from Archon.
+export const liveRunsIn = (folder, deps = DEPS) => liveRuns(deps.runs(folder), deps.recent(folder));
 
 // ASSUMPTION: pbi-ask's first node only hands the question on, so a minute is
 // ample for a run Archon accepted to pause at its wait. Archon cancelled the
@@ -183,63 +239,42 @@ const DEPS = { park: parkIssue, main: mainCheckout, runs: statusRuns, recent: re
 const CONFIRM_MS = 60_000;
 const POLL_MS = 3_000;
 
-const askRun = (repository) => (run) =>
-  run.workflow_name === "pbi-ask" && run.metadata?.inputs?.repository === repository;
-const liveAsk = (repository) => (run) => askRun(repository)(run) && LIVE.has(run.status);
-const about = (issue) => (run) => run.metadata?.inputs?.issue === String(issue);
+const liveAsk = (repository) => (run) =>
+  run.workflow_name === "pbi-ask" && run.metadata?.inputs?.repository === repository && LIVE.has(run.status);
 
 // The issues of `repository` that a live pbi-ask run asks about.
 export function askedIssues(runs, repository) {
   return new Set(runs.filter(liveAsk(repository)).map((run) => Number(run.metadata?.inputs?.issue)));
 }
 
-// Where the question about one issue stands in Archon: "waiting" once a live
-// pbi-ask run has paused at its wait, "starting" while one is live but not
-// there yet, and "gone" when none is live.
-export function askState(runs, repository, issue) {
-  const mine = runs.filter(liveAsk(repository)).filter(about(issue));
-  if (mine.length === 0) {
-    return "gone";
-  }
-  return mine.some((run) => run.status === "paused") ? "waiting" : "starting";
-}
-
-// How the newest pbi-ask run about the issue ended, or "" when Archon lists
-// none. `runs` is newest first; Archon moves a resumed run's start to its
-// resume, so the order is by start.
-export function lastAsk(runs, repository, issue) {
-  const mine = runs.filter(askRun(repository)).filter(about(issue));
-  const newest = mine.reduce((last, run) => (last && last.started_at >= run.started_at ? last : run), null);
-  return newest?.status ?? "";
-}
+// A question run that reached its wait, or that the owner already answered.
+const ASKED_STATES = new Set(["paused", "completed"]);
+// A question run Archon has not finished starting.
+const STARTING_STATES = new Set(["pending", "running"]);
 
 // Puts the question in Archon's attention queue, unless a live pbi-ask run
 // already asks it, and confirms that it got there. `archon workflow run
 // --detach` returns before Archon's own checks run: those cancelled questions
 // on 2026-11-24 and 25 with nothing said, while each park told the owner to
-// answer in Archon. A run that left the live list before the confirm saw it
-// wait counts as asked only if it completed: the owner answered it already.
-// Throws when the question did not reach Archon. A run still starting at the
+// answer in Archon. So the confirm follows the run it started, by its id,
+// until the run waits at its question or the owner has answered it. Throws
+// when Archon ended the run any other way. A run still starting at the
 // deadline counts as asked; the build queue's reask finds it if it stops later.
 export function putQuestion({ repository, issue, question, cwd }, deps = DEPS) {
   const folder = deps.main(cwd);
-  if (askState(deps.runs(folder), repository, issue) !== "gone") {
+  if (askedIssues(liveRunsIn(folder, deps), repository).has(Number(issue))) {
     return;
   }
-  deps.launch({ repository, issue, question, folder });
+  const id = deps.launch({ repository, issue, question, folder });
   const deadline = deps.now() + CONFIRM_MS;
   do {
     deps.sleep(POLL_MS);
-    const state = askState(deps.runs(folder), repository, issue);
-    if (state === "waiting") {
+    const status = deps.get(folder, id);
+    if (ASKED_STATES.has(status)) {
       return;
     }
-    if (state === "gone") {
-      const ended = lastAsk(deps.recent(folder), repository, issue);
-      if (ended === "completed") {
-        return;
-      }
-      throw new Error(`Archon ended the pbi-ask run for #${issue} (${ended || "not listed"}) before it reached its question`);
+    if (!STARTING_STATES.has(status)) {
+      throw new Error(`Archon ended the pbi-ask run for #${issue} (${status || "no status"}) before it reached its question`);
     }
   } while (deps.now() < deadline);
 }
