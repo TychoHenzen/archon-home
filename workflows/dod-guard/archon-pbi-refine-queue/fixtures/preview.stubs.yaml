@@ -1,5 +1,5 @@
 # --input pick_only=true: pick names the root it would take, and no step runs.
 preflight: { repository: o/r }
 pick: { state: preview, issue: 5, reason: "the root refine would take" }
-close: { state: preview, parked: false, issue: 5, reason: "preview: the root refine would take", problem: "", again: false, steps: [] }
+close: { parked: false, issue: 5, reason: "preview: the root refine would take", problem: "", again: false, steps: [] }
 report: { state: preview, issue: 5, reason: "preview: the root refine would take", roots: [] }

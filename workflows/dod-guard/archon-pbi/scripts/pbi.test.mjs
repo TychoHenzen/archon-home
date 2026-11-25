@@ -316,7 +316,6 @@ test("close lets the delivery branch go and leaves a run that stopped on its own
   const result = pbi(["close", `--dir=${dir}`, "--max-steps=20"], repo);
   assert.equal(result.status, 0, result.stderr);
   const closed = {
-    state: "picked",
     discoveries: 0,
     parked: false,
     issue: 5,
@@ -338,7 +337,6 @@ test("close still reports the run when its branch will not let go, and fails so 
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   assert.deepEqual({ ...report, problem: undefined }, {
-    state: "picked",
     discoveries: 0,
     parked: false,
     issue: 5,
@@ -355,7 +353,6 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
   const dir = scratch(t, "pbi-close-idle-");
   const none = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
   const unchosen = {
-    state: "none",
     discoveries: 0,
     parked: false,
     issue: null,
@@ -367,7 +364,8 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
   assert.deepEqual(none, unchosen);
   writeFileSync(join(dir, "pick.json"), picked({ state: "idle", issue: null, reason: "no root waits for the build queue" }));
   const idle = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
-  assert.deepEqual([idle.state, idle.reason], ["idle", "idle: no root waits for the build queue"]);
+  // Only roots.json keeps the pick's state; see report.
+  assert.deepEqual([idle.state, idle.reason], [undefined, "idle: no root waits for the build queue"]);
   writeFileSync(join(dir, "pick.json"), picked({ state: "preview", issue: 7, reason: "Todo" }));
   const preview = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
   assert.deepEqual([preview.parked, preview.issue, preview.reason], [false, 7, "preview: Todo"]);

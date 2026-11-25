@@ -12,5 +12,5 @@ root__settle: { decision: resolve, parked: false, issue: 5, stage: refine, block
 root__resolve: { act: ask, owner: "", note: "", question: "Should the retry limit apply per file or per run? I recommend per run.", reason: "The issue and the repository leave it open." }
 root__keep-resolve: ok
 root__act: { rerouted: false, owner: "", parked: true, asked: true, problem: "" }
-close: { state: picked, parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", problem: "", again: true, steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", roots: [5] }
