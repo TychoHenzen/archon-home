@@ -28,8 +28,10 @@ const SILENT_INTERVALS = 3;
 // it waits on a tool (the longest gap in a healthy CardCleaner build run was 17
 // minutes), so half an hour with nothing in the run log means the step is hung.
 const HUNG_AFTER = 0.5 * HOUR;
-// ASSUMPTION: no pbi step is meant to run for hours; one that has is going
-// round without getting anywhere.
+// ASSUMPTION: no pbi step is meant to run for hours, and a run that has gone
+// that long with no commit in its worktree is not getting anywhere, even while
+// it keeps logging and moving between steps. A run resumed after a long pause
+// counts from its first start, so it may read as stalled until it commits.
 const SPINNING_AFTER = 3 * HOUR;
 const CLIP = 160;
 const ORDER = { stuck: 0, asking: 1, working: 2, queued: 3 };
@@ -97,11 +99,14 @@ export function progressOf(rows) {
 
 // Why a running run is stalled, or null while it moves. `progress` is
 // progressOf's reading of its log; `tree` is its worktree's last commit time
-// and count of uncommitted paths, or null when the worktree cannot be read.
-export function stallOf(progress, tree, now) {
+// and count of uncommitted paths, or null when the worktree cannot be read;
+// `startedAt` is when the run started.
+export function stallOf(progress, tree, now, startedAt = null) {
   const where = progress.step ? `its step ${progress.step}` : "it";
   const silent = hoursSince(progress.lastAt, now);
   const inStep = hoursSince(progress.since, now);
+  const ran = hoursSince(startedAt, now);
+  const commit = tree ? hoursSince(tree.lastCommitAt, now) : null;
   let why = null;
   if (silent !== null && silent * HOUR >= HUNG_AFTER) {
     why = progress.waiting
@@ -109,6 +114,8 @@ export function stallOf(progress, tree, now) {
       : `${where} has logged nothing for ${span(silent)}${progress.said ? `; it last said: ${progress.said}` : ""}`;
   } else if (inStep !== null && inStep * HOUR >= SPINNING_AFTER) {
     why = `${where} has run for ${span(inStep)} without finishing, over ${progress.calls} tool calls with ${progress.failed} failed`;
+  } else if (tree && ran !== null && ran * HOUR >= SPINNING_AFTER && (commit === null || commit * HOUR >= SPINNING_AFTER)) {
+    why = `the run has gone ${span(ran)} without a commit, though ${where} is still logging`;
   }
   return why && `${why}${treeNote(tree, now)}`;
 }
@@ -277,7 +284,7 @@ export function unownedPulls(unlinked) {
 
 export function ledger(inputs) {
   const { repository, now, queues: queueInputs, annotated, classified, readiness, held } = inputs;
-  const live = inputs.live.map((run) => ({ ...run, stall: run.progress ? stallOf(run.progress, run.tree ?? null, now) : null }));
+  const live = inputs.live.map((run) => ({ ...run, stall: run.progress ? stallOf(run.progress, run.tree ?? null, now, run.started_at) : null }));
   const queues = queueInputs.map((input) => queueState(input, live, now));
   const issues = new Map((annotated.issues ?? []).map((issue) => [issue.number, issue]));
   const rows = issueStates({
