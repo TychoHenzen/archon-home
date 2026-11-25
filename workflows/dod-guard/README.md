@@ -77,6 +77,15 @@ owner from the handoff, the pull request and its review. An owner the queue
 never runs means GitHub's facts and the assessment disagree, so the step
 stops, and the resolver below decides what happens next.
 
+Before that, a root with no open pull request has its pushed handoff checked
+in code (`handoff.mjs`). A handoff can name the branch head and still fail
+the post-push proof the draft-PR stage runs, for example when refinement
+changed the issue after implementation wrote it. Such a root goes straight
+back to implementation, which rebuilds the handoff for the same head. It
+keeps each passing observation that still meets the issue and reruns the
+proof of every other row. If the rebuilt handoff still fails, the root
+parks.
+
 Every session names its model tier (config.yaml maps small to Haiku, medium
 to Sonnet, large to Opus), by the kind of work it does:
 
@@ -285,8 +294,8 @@ through a shared queue block, and why review-pr's own steps sit in
 `pbi-step`. A block's commands live in its own `commands/` folder, because
 Archon resolves a command from the folder of the workflow that uses it, and a
 folder may hold only one workflow file. The scripts the queues share live in
-`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs` and `ready.mjs` read
-GitHub, `discoveries.mjs` writes and reads the discoveries comment, and
+`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs`, `ready.mjs` and
+`handoff.mjs` read GitHub, `discoveries.mjs` writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call.
 
 Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its

@@ -9,6 +9,7 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { askOwner, markUsed, ownerQuestion, postAnswer, readAnswer } from "./ask.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
+import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { busyWith, heldElsewhere, historyOf, liveRuns, readQueue } from "./queue.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
@@ -184,6 +185,18 @@ function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly =
 // the root next.
 const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
 
+// What routeRoot calls to read the root's handoff verdict. A read that fails
+// leaves the route as it was and goes to the run's log.
+function handoffReader(repository, issue, { branches }) {
+  return () => {
+    const { verdict, problem } = readHandoff({ repository, issue, branches });
+    if (problem) {
+      process.stderr.write(`${problem}\n`);
+    }
+    return verdict;
+  };
+}
+
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
 function routeCommand({ queue, repository, dir, issue, history }) {
@@ -191,7 +204,8 @@ function routeCommand({ queue, repository, dir, issue, history }) {
   const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
   const reroutes = reroutesOf(dir);
   const pending = pendingReroute(reroutes, number);
-  const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending);
+  const handoff = handoffReader(repository, number, classified);
+  const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending, handoff);
   // A route that stops leaves the reroute unfollowed; the run ends anyway.
   if (pending && routed.action !== "stop") {
     pending.followed = true;
@@ -256,7 +270,7 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
     return { fields: { parked: false, issue: number, reason }, code: 0 };
   }
   const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
-  const fresh = routeRoot(queue, classified, verdicts, past, number);
+  const fresh = routeRoot(queue, classified, verdicts, past, number, null, handoffReader(repository, number, classified));
   const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max);
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
