@@ -53,11 +53,16 @@ nodes:
 
   # The answer goes on the issue with a marker the next queue step reads, and
   # the park comes off, so the queue takes the issue again.
+  # The question and the answer can run to several paragraphs. Each is
+  # assigned whole and then quoted, which Archon's validator asks for: a bare
+  # substitution of a long output can split into several arguments.
   - id: answer
     depends_on: [ask]
     bash: |
+      asked_text=$question.output.text
+      answer_text=$ask.output.text
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" answer --repository="${INPUTS_REPOSITORY:-}" \
-        --issue="${INPUTS_ISSUE:-}" --question=$question.output.text --answer=$ask.output.text
+        --issue="${INPUTS_ISSUE:-}" --question="$asked_text" --answer="$answer_text"
     output_format:
       type: object
       properties:

@@ -478,7 +478,8 @@ nodes:
   # goal-sdlc "Blockers": records the step, then says what happens to a root
   # that cannot advance. Every stop goes to resolve ("resolve"), a stage's own
   # question included, so only what the resolver cannot settle reaches the
-  # owner. `ask` is the question the owner hears if the resolver fails.
+  # owner. `reroutes_left` is how many more times this run may send the root
+  # back, which the resolver must know to ask instead of a refused reroute.
   - id: settle
     depends_on: [step]
     bash: |
@@ -501,7 +502,7 @@ nodes:
         note: { type: string }
         owners: { type: string }
         question: { type: string }
-        ask: { type: string }
+        reroutes_left: { type: string }
         problem: { type: string }
       required: [decision, parked]
 
@@ -529,6 +530,7 @@ nodes:
       summary: "$settle.output.summary"
       note: "$settle.output.note"
       question: "$settle.output.question"
+      reroutes_left: "$settle.output.reroutes_left"
     output_format:
       type: object
       properties:

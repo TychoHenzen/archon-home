@@ -400,6 +400,24 @@ test("settle leaves a root the usage limit stopped unparked and out of the histo
   assert.equal(git(bare, ["rev-parse", "refs/heads/codex/3-x"]), kept);
 });
 
+test("settle hands a stop to the resolver with the reroutes this run has left for the root", (t) => {
+  const { repo } = taskRepo(t);
+  const dir = scratch(t, "pbi-settle-left-");
+  const history = join(dir, "history.json");
+  const sent = (issue) => ({ issue, owner: "refine", note: "n", reason: "r", followed: true });
+  writeFileSync(join(dir, "reroutes.json"), JSON.stringify([sent(3), sent(9)]));
+  const submit = { outcome: "blocked", blocked: "The handoff is stale.", unblocks_when: "Rebuild it.", summary: "s", question: "" };
+  const step = JSON.stringify({ pick: pick("submit-draft-pr"), submit });
+  const args = ["settle", "--queue=build", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
+  const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
+  const result = pbiIn(args, repo, env);
+  assert.equal(result.status, 0, result.stderr);
+  const settled = JSON.parse(result.stdout);
+  assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "1"]);
+  assert.equal(settled.blocked, "The handoff is stale.");
+  assert.equal("ask" in settled, false);
+});
+
 test("close leaves a root the usage limit stopped unparked and its discoveries to the resumed close, without reading GitHub", (t) => {
   const repo = initRepo(t, "pbi-close-limit-repo-");
   writeFileSync(join(repo, "a.txt"), "a\n");

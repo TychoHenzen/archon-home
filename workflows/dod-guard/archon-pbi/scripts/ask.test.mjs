@@ -2,17 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answerBody, askOwner, ownerQuestion, pendingAnswer, usedBody, waitingPark } from "./ask.mjs";
 
-test("ownerQuestion turns what stopped and what would unblock it into one plain question", () => {
+test("ownerQuestion puts what stopped, what would let it go on, and the reply in their own paragraphs", () => {
   const question = ownerQuestion({
     blocked: "The merge stage stopped on #5:\nthe build check failed.",
     unblocks_when: "Someone fixes the build.",
   });
   assert.equal(
     question,
-    "The merge stage stopped on #5: the build check failed. What would unblock it: Someone fixes the build. " +
-      "Answer once that is done, or tell the workflow how to continue instead.",
+    "The merge stage stopped on #5: the build check failed.\n\n" +
+      "What would let it go on: Someone fixes the build.\n\n" +
+      "Reply once that is done, or say how the workflow should go on instead.",
   );
-  assert.match(ownerQuestion({ blocked: "", unblocks_when: "" }), /^The workflow stopped on this issue without saying why\. Answer/u);
+  assert.equal(
+    ownerQuestion({ blocked: "", unblocks_when: "" }),
+    "The workflow stopped on this issue without saying why.\n\n" +
+      "Reply once that is done, or say how the workflow should go on instead.",
+  );
 });
 
 test("the park that holds an asked issue quotes the question and says where to answer it", () => {
@@ -69,6 +74,17 @@ test("askOwner starts pbi-ask from the main checkout, then parks the issue with 
   assert.deepEqual(asked, { asked: true, parked: true, problem: "" });
   assert.deepEqual(calls.launched, [{ repository: "o/r", issue: 5, question: "Keep it?", folder: "C:/repo" }]);
   assert.match(calls.parked[0].blocked, /^The workflow is waiting for your answer to this question: Keep it\?$/u);
+});
+
+test("askOwner hands Archon the question's paragraphs and keeps the park comment on one line", () => {
+  const { calls, deps } = fakes();
+  const question = "#5 cannot finish.\n\n(a) Keep it.\n(b) Drop it.";
+  askOwner({ repository: "o/r", issue: 5, question, cwd: "C:/wt" }, deps);
+  assert.equal(calls.launched[0].question, question);
+  assert.equal(
+    calls.parked[0].blocked,
+    "The workflow is waiting for your answer to this question: #5 cannot finish. (a) Keep it. (b) Drop it.",
+  );
 });
 
 test("askOwner starts no second pbi-ask while one already asks about the issue", () => {

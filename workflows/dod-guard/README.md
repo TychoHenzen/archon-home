@@ -109,7 +109,12 @@ A stage that asked its own question goes to the resolver too, which answers
 it whenever the issue, the checks and the repository's instructions settle
 it: whether to rerun a flaky check, which fix to make, how to correct a plan.
 Only what the owner alone can answer reaches the owner. The resolver sends a
-root back at most twice per run. A step that follows the resolver's
+root back at most twice per run, and it is told how many tries are left, so
+with none left it writes the owner's question itself. That question says in
+plain words what is stuck, what was tried, the choices and the one the
+resolver recommends, one paragraph each. When no resolver question exists,
+the owner gets a short note in the workflow's own words, with the stage's
+report quoted under its own label. A step that follows the resolver's
 direction or the owner's answer is a new attempt, so it never counts as the
 same owner advancing twice. A root the resolver cannot move, one whose
 resolver session failed, or one the run ends still holding, is held on its
