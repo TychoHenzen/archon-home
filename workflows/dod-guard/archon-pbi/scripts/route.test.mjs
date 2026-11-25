@@ -101,14 +101,15 @@ test("routeRoot stops once the root has left this queue", () => {
     action: "stop",
     issue: 5,
     reason: "#5 moved to the merge queue",
+    at: "merge",
   });
   const parked = queue([group(5, "hold", null, { reasons: ["issue #5 is parked: a; unblocks when: b"] })]);
-  assert.equal(routeRoot("merge", parked, verdicts(), [], 5).reason, "#5 is held: issue #5 is parked: a; unblocks when: b");
-  assert.equal(routeRoot("merge", queue([group(5, "complete", "Done")]), verdicts(), [], 5).reason, "#5 is complete");
-  assert.equal(
-    routeRoot("build", queue([], ["issue missing"]), verdicts(), [], 5).reason,
-    "#5 is not a root in the queue: issue missing",
-  );
+  const held = routeRoot("merge", parked, verdicts(), [], 5);
+  assert.deepEqual([held.reason, held.at], ["#5 is held: issue #5 is parked: a; unblocks when: b", "held"]);
+  const complete = routeRoot("merge", queue([group(5, "complete", "Done")]), verdicts(), [], 5);
+  assert.deepEqual([complete.reason, complete.at], ["#5 is complete", "done"]);
+  const missing = routeRoot("build", queue([], ["issue missing"]), verdicts(), [], 5);
+  assert.deepEqual([missing.reason, missing.at], ["#5 is not a root in the queue: issue missing", "missing"]);
 });
 
 test("routeRoot sends an In Progress root to assess with the readiness facts", () => {

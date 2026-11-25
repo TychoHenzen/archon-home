@@ -1,4 +1,5 @@
-# One Backlog root: refine-backlog-item runs once and moves it to Todo.
+# One Backlog root: refine-backlog-item runs once and moves it to Todo, so
+# the run takes no other root.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
@@ -6,4 +7,5 @@ root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids:
 root__refine: { outcome: advanced, blocked: "", unblocks_when: "", summary: moved to Todo }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", steps: [] }
+close: { state: picked, parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", again: false, steps: [] }
+report: { state: picked, issue: 5, reason: "#5 moved to the build queue", roots: [5] }

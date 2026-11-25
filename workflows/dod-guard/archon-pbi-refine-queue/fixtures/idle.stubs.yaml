@@ -2,4 +2,5 @@
 # reports the idle pick.
 preflight: { repository: o/r }
 pick: { state: idle, issue: null, reason: "no root waits for the refine queue" }
-close: { parked: false, issue: null, reason: "idle: no root waits for the refine queue", problem: "", steps: [] }
+close: { state: idle, parked: false, issue: null, reason: "idle: no root waits for the refine queue", problem: "", again: false, steps: [] }
+report: { state: idle, issue: null, reason: "idle: no root waits for the refine queue", roots: [] }

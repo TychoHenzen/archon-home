@@ -46,6 +46,8 @@ nodes:
         action: { type: string, enum: [refine, next-ticket, assess, park, stop] }
         issue: { type: integer }
         reason: { type: string }
+        # On a stop, where the root is now: held, done, missing or a queue.
+        at: { type: string }
         blocked: { type: string }
         unblocks_when: { type: string }
         # The owner's pending answer to a question the workflow asked, which

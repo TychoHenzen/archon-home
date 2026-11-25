@@ -24,7 +24,7 @@ node --test archon-*/scripts/*.test.mjs
 ## The pbi queues
 
 Three workflows deliver the PBIs on the repository's linked GitHub Project
-unattended, each run holding one root issue:
+unattended, each run holding one root issue at a time:
 
 ```bash
 archon workflow run pbi-refine-queue --branch pbi-refine/run
@@ -59,7 +59,16 @@ root while another root has an unfinished branch. The refine queue mends a
 Todo body before it refines new Backlog. Each iteration of `steps` is one
 `pbi-step`: it routes the root again and runs one owner, and the loop stops
 once the root has moved to another queue, is held, or is complete. `close`
-reports the run and posts the discoveries its stages recorded.
+reports the root and posts the discoveries its stages recorded.
+
+The refine queue repeats pick, steps and close up to three times. A root its
+refinement leaves held, waiting on the owner's answer, lets the run take the
+next root, so a row of issues that need the owner does not cost a fire each.
+Any other end stops the run: nothing waiting, a root that moved on or is
+complete, a failed step, a provider limit, or a problem in close. Its last
+node, `report`, is the run's result: the last root it took, or why it took
+none, and the issue of every root it took. daily-review judges the run by
+that node alone, because the loop of roots shows only the last root's close.
 
 Archon keeps a run's worktree after the run ends, and git checks a branch out
 in only one worktree at a time. So `close` detaches its worktree from the
@@ -167,9 +176,10 @@ A stage that meets a defect outside its own PBI records it instead of fixing
 it or leaving it unsaid. The stage rules say how: one JSON file per defect in
 the run's `pbi/discoveries` folder, with a title, where, the evidence and its
 effect. The review sessions record nothing, because review-pr reports what
-they find as findings. `close` posts the run's records as one `## Discoveries`
+they find as findings. `close` posts the root's records as one `## Discoveries`
 comment on the root, with a list a person can read and the records as JSON,
-and labels the root `pbi-discoveries`.
+and labels the root `pbi-discoveries`. Posted records move to
+`pbi/discoveries-<n>`, so a refine run's next root starts with none.
 
 `pbi-discovery-queue` decides them:
 
@@ -272,11 +282,15 @@ own. `pbi-discovery-queue` takes the same shape with resource
 
 Every loop body is its own workflow, because the Archon editor shows a loop or
 include node only as read-only YAML. Each loop holds a single include, and the
-workflow it names opens in the editor as a full graph:
+workflow it names opens in the editor as a full graph. The refine queue's loop
+of roots is the one exception: it holds pick, the steps loop and close
+itself, because a block of its own would put `pbi-review-batch` a fourth
+include deep:
 
 | Workflow | One run of it is |
 | --- | --- |
-| `pbi-refine-queue`, `pbi-build-queue`, `pbi-merge-queue` | preflight, pick, the loop of steps on one root, close |
+| `pbi-refine-queue` | preflight, then up to three roots, each picked, stepped and closed, then report |
+| `pbi-build-queue`, `pbi-merge-queue` | preflight, pick, the loop of steps on one root, close |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task on its ladder's tier |
 | `pbi-review-verify` | one investigate-and-verify round of review-pr |
@@ -314,7 +328,8 @@ node archon-pbi/scripts/ledger.mjs read --repository=TychoHenzen/CardCleaner
 ```
 
 Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its
-own steps: a refinement and a refinement that closed its root; next-ticket,
+own steps: a refinement, a refinement that closed its root, and one that left
+its root held so the run goes on to the next; next-ticket,
 review-pr and an owner the build queue never runs; complete-pr; for the
 discovery queue, a pass that files, tracks and drops, and one whose session
 stopped; and for the upkeep queue, a pass that files one package and comments

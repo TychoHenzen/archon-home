@@ -1,0 +1,16 @@
+# A Backlog root whose refinement needs the owner: the resolver cannot
+# answer its question, so the owner is asked and the root is held. close
+# says again, and the run would pick the next root; the simulator runs one
+# pass of each loop, so the fixture shows the first root only.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "Backlog" }
+root__route: { action: refine, issue: 5, reason: Backlog }
+root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
+root__refine: { outcome: blocked, blocked: "1 question for the owner is recorded on #5", unblocks_when: "the owner answers it", summary: "asked whether the retry limit is per file or per run" }
+root__step: ok
+root__settle: { decision: resolve, parked: false, issue: 5, stage: refine, blocked: "1 question for the owner is recorded on #5", unblocks_when: "the owner answers it", summary: "", note: "", owners: "refine", problem: "" }
+root__resolve: { act: ask, owner: "", note: "", question: "Should the retry limit apply per file or per run? I recommend per run.", reason: "The issue and the repository leave it open." }
+root__keep-resolve: ok
+root__act: { rerouted: false, owner: "", parked: true, asked: true, problem: "" }
+close: { state: picked, parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", problem: "", again: true, steps: [] }
+report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", roots: [5] }

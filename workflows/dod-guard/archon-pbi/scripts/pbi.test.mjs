@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths, guardProblem, inPlaceProblem, pushProblem, repositoryProblem } from "./pbi.mjs";
+import { changedPaths, guardProblem, inPlaceProblem, pushProblem, repositoryProblem, setAside } from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -315,7 +315,16 @@ test("close lets the delivery branch go and leaves a run that stopped on its own
   writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is complete" }));
   const result = pbi(["close", `--dir=${dir}`, "--max-steps=20"], repo);
   assert.equal(result.status, 0, result.stderr);
-  const closed = { discoveries: 0, parked: false, issue: 5, reason: "#5 is complete", released: "codex/5-x", steps: [] };
+  const closed = {
+    state: "picked",
+    discoveries: 0,
+    parked: false,
+    issue: 5,
+    reason: "#5 is complete",
+    released: "codex/5-x",
+    again: false,
+    steps: [],
+  };
   assert.deepEqual(JSON.parse(result.stdout), closed);
   assert.equal(git(repo, ["branch", "--show-current"]), "");
   assert.equal(JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], repo).stdout).released, "");
@@ -329,12 +338,14 @@ test("close still reports the run when its branch will not let go, and fails so 
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   assert.deepEqual({ ...report, problem: undefined }, {
+    state: "picked",
     discoveries: 0,
     parked: false,
     issue: 5,
     reason: "#5 is complete",
     problem: undefined,
     released: "",
+    again: false,
     steps: [],
   });
   assert.match(report.problem, /^the delivery branch stayed checked out here: /u);
@@ -343,14 +354,93 @@ test("close still reports the run when its branch will not let go, and fails so 
 test("close reports a run that took no root, from pick.json or its absence", (t) => {
   const dir = scratch(t, "pbi-close-idle-");
   const none = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
-  const unchosen = { discoveries: 0, parked: false, issue: null, reason: "the run chose no root; its log says why", released: "", steps: [] };
+  const unchosen = {
+    state: "none",
+    discoveries: 0,
+    parked: false,
+    issue: null,
+    reason: "the run chose no root; its log says why",
+    released: "",
+    again: false,
+    steps: [],
+  };
   assert.deepEqual(none, unchosen);
   writeFileSync(join(dir, "pick.json"), picked({ state: "idle", issue: null, reason: "no root waits for the build queue" }));
   const idle = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
-  assert.equal(idle.reason, "idle: no root waits for the build queue");
+  assert.deepEqual([idle.state, idle.reason], ["idle", "idle: no root waits for the build queue"]);
   writeFileSync(join(dir, "pick.json"), picked({ state: "preview", issue: 7, reason: "Todo" }));
   const preview = JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir).stdout);
   assert.deepEqual([preview.parked, preview.issue, preview.reason], [false, 7, "preview: Todo"]);
+});
+
+const step = (issue, outcome) => ({ issue, owner: "refine", outcome, blocked: "", unblocks_when: "", summary: "" });
+
+test("close lets the run take another root only after one its stage left held, and report lists every root", (t) => {
+  const repo = initRepo(t, "pbi-close-again-repo-");
+  const dir = scratch(t, "pbi-close-again-");
+  writeFileSync(join(dir, "history.json"), JSON.stringify([step(5, "blocked"), step(6, "advanced")]));
+  const closeOn = (issue, route) => {
+    writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "picked", issue, reason: "Backlog" }));
+    writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue, ...route }));
+    const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const held = closeOn(5, { reason: "#5 is held: issue #5 is parked: q", at: "held" });
+  assert.deepEqual([held.again, held.steps], [true, [step(5, "blocked")]]);
+  const moved = closeOn(6, { reason: "#6 moved to the build queue", at: "build" });
+  assert.deepEqual([moved.again, moved.steps], [false, [step(6, "advanced")]]);
+  // A route.json from before this change has no `at`, and never repeats.
+  const old = closeOn(6, { reason: "#6 is held: issue #6 is parked: q" });
+  assert.equal(old.again, false);
+  // A pick that then finds nothing does not hide the last root the run took.
+  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "idle", issue: null, reason: "no root waits" }));
+  assert.equal(pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo).status, 0);
+  // The last close on #6 replaced the earlier one, and the list holds issue
+  // numbers only, so daily-review reads no other root's reason as the run's.
+  assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), {
+    state: "picked",
+    issue: 6,
+    reason: "#6 is held: issue #6 is parked: q",
+    roots: [5, 6],
+  });
+});
+
+test("close never lets a run go on from a root whose close failed", (t) => {
+  const dir = scratch(t, "pbi-close-again-stuck-");
+  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "picked", issue: 5, reason: "Backlog" }));
+  writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is held", at: "held" }));
+  const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], dir);
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).again, false);
+});
+
+test("report says so when the run closed no root", (t) => {
+  const dir = scratch(t, "pbi-report-none-");
+  assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), {
+    state: "none",
+    issue: null,
+    reason: "the run took no root; its log says why",
+    roots: [],
+  });
+  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "idle", issue: null, reason: "no root waits" }));
+  pbi(["close", `--dir=${dir}`, "--max-steps=3"], dir);
+  const idle = JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout);
+  assert.deepEqual([idle.state, idle.issue, idle.reason], ["idle", null, "idle: no root waits"]);
+});
+
+test("setAside moves a root's posted discoveries once, so the next root starts with none", (t) => {
+  const dir = scratch(t, "pbi-aside-");
+  const folder = join(dir, "discoveries");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "a.json"), "{}");
+  setAside(folder, 5);
+  assert.deepEqual([existsSync(folder), existsSync(join(dir, "discoveries-5", "a.json"))], [false, true]);
+  mkdirSync(folder);
+  setAside(folder, 5);
+  assert.equal(existsSync(folder), true);
+  setAside(join(dir, "none"), 6);
+  assert.equal(existsSync(join(dir, "none-6")), false);
 });
 
 test("close refuses to run without the queue's step limit", (t) => {
@@ -436,14 +526,17 @@ test("close leaves a root the usage limit stopped unparked and its discoveries t
   assert.match(closed.reason, /; the run's discoveries post when the resumed run closes$/u);
 });
 
-test("pick refuses to run outside an Archon run, and names an unknown queue", (t) => {
+test("pick clears the last root's pick and route, and refuses to run outside an Archon run", (t) => {
   const cwd = scratch(t, "pbi-pick-");
+  writeFileSync(join(cwd, "pick.json"), picked({ state: "picked", issue: 5, reason: "Backlog" }));
+  writeFileSync(join(cwd, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is held", at: "held" }));
   const env = { ...process.env };
   delete env.WORKFLOW_ID;
   const args = [PBI, "pick", "--queue=build", "--workflow=pbi-build-queue", "--repository=o/r", `--dir=${cwd}`];
   const outside = spawnSync(process.execPath, args, { cwd, encoding: "utf8", env });
   assert.equal(outside.status, 2);
   assert.match(outside.stderr, /WORKFLOW_ID is not set/u);
+  assert.deepEqual([existsSync(join(cwd, "pick.json")), existsSync(join(cwd, "route.json"))], [false, false]);
   const unknown = spawnSync(process.execPath, [PBI, "pick", "--queue=ship"], { cwd, encoding: "utf8", env });
   assert.match(unknown.stderr, /unknown queue ship/u);
 });

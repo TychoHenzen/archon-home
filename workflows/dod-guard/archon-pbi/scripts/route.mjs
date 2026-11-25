@@ -157,8 +157,11 @@ function park(issue, blocked, unblocksWhen) {
   return { action: "park", issue, blocked, unblocks_when: unblocksWhen };
 }
 
-function stop(issue, reason) {
-  return { action: "stop", issue, reason };
+// `at` is where the root is now, in queueOf's terms, or "missing" when the
+// Project has no such root. The refine queue reads it to tell a held root,
+// which lets its run take another, from one that moved on.
+function stop(issue, reason, at) {
+  return { action: "stop", issue, reason, at };
 }
 
 // refine-backlog-item refines a root in one pass. A root still waiting for
@@ -283,12 +286,12 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
   const group = groups.find((candidate) => candidate.rootIssueNumber === issue);
   if (!group) {
     const unread = missingEvidence.length > 0 ? `: ${missingEvidence.join("; ")}` : "";
-    return stop(issue, `#${issue} is not a root in the queue${unread}`);
+    return stop(issue, `#${issue} is not a root in the queue${unread}`, "missing");
   }
   const verdict = readiness.get(issue);
   const at = queueOf(group, verdict?.ready === true);
   if (at !== queue) {
-    return stop(issue, leftReason(issue, at, group));
+    return stop(issue, leftReason(issue, at, group), at);
   }
   if (reroute) {
     return rerouted(issue, group.status, reroute);
