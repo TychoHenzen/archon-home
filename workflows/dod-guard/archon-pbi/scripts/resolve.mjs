@@ -1,9 +1,10 @@
 // What happens to a root after a stage stopped on it without asking the owner
 // anything. A strong session (the resolve node) reads why it stopped and
 // either sends the root back to one of the queue's stages with a written
-// direction, or writes the question the owner is asked. Nothing here trusts
-// that session: its choice is checked against the queue and against how
-// often this run already sent the root back.
+// direction, holds it until another issue closes, or writes the question the
+// owner is asked. Nothing here trusts that session: its choice is checked
+// against the queue, against how often this run already sent the root back,
+// and against GitHub for the issue a wait names.
 //
 // A reroute waits in the run's reroutes.json until the next route follows it.
 // It is never part of history.json, which records only finished steps.
@@ -45,9 +46,42 @@ export function resolvedOf(text) {
   }
 }
 
+// An issue or pull request the resolver may wait for: `#N` in the root's own
+// repository, or `owner/name#N` in another.
+const ISSUE_REF = /^(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)$/u;
+
+// `text` as a reference the workflow can follow, with the root's own
+// repository shortened to `#N`, or "" when it names no single issue.
+export function issueRef(text, repository) {
+  const match = ISSUE_REF.exec(String(text ?? "").trim());
+  if (!match) {
+    return "";
+  }
+  const [, owner, number] = match;
+  return owner && owner.toLowerCase() !== repository.toLowerCase() ? `${owner}#${number}` : `#${number}`;
+}
+
+// The issue a wait holds the root for, or why the wait cannot stand. A wait
+// on an issue that is already closed would only come off at the next re-ask
+// and stop the same way again. `isOpen` reads GitHub.
+function waitOf({ repository, issue, resolved, isOpen }) {
+  const on = issueRef(resolved.waits_on, repository);
+  if (!on) {
+    return { problem: `the resolver chose to wait but named no issue to wait for ("${oneLine(resolved.waits_on)}")` };
+  }
+  if (on === `#${issue}`) {
+    return { problem: `the resolver chose to wait for #${issue}, the issue it stopped on` };
+  }
+  try {
+    return isOpen(on) ? { on } : { problem: `the resolver chose to wait for ${on}, which is already closed` };
+  } catch (error) {
+    return { problem: `the workflow could not read whether ${on} is open: ${oneLine(error.message)}` };
+  }
+}
+
 function refusal({ queue, issue, resolved, tried }) {
   if (resolved.act !== "reroute") {
-    return `the resolver answered "${resolved.act}", which is neither reroute nor ask`;
+    return `the resolver answered "${resolved.act}", which is not reroute, wait or ask`;
   }
   if (!ownersOf(queue).includes(resolved.owner)) {
     return `the resolver chose ${stageName(resolved.owner)}, which the ${queue} queue does not run`;
@@ -66,12 +100,12 @@ const times = (count) => (count === 1 ? "once" : `${count} times`);
 // A stage's report can run to thousands of characters. The owner gets its
 // opening, cut at a word, and the run's log keeps the whole of it.
 export const QUOTE_LIMIT = 600;
-function clipped(text) {
-  if (text.length <= QUOTE_LIMIT) {
+export function clipped(text, limit = QUOTE_LIMIT) {
+  if (text.length <= limit) {
     return text;
   }
-  const cut = text.slice(0, QUOTE_LIMIT);
-  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : QUOTE_LIMIT)} ... (the run's log has the rest)`;
+  const cut = text.slice(0, limit);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : limit)} ... (the run's log has the rest)`;
 }
 
 // What the owner is asked when no resolver question exists: the resolver
@@ -105,10 +139,11 @@ export function fallbackAsk(decision, tried) {
 
 // `decision` is settle's output for the stop ({issue, step, blocked,
 // unblocks_when, question}); `resolved` is the resolve node's answer or null.
-// Returns {reroute} to keep for the next route, or {ask} with the question
-// for the owner. `problem` says why the resolver's answer was not used, for
-// the run's log.
-export function resolution({ queue, issue, decision, resolved, reroutes }) {
+// Returns {reroute} to keep for the next route, {wait} with the issue to hold
+// the root for, or {ask} with the question for the owner. `problem` says why
+// the resolver's answer was not used, for the run's log. `isOpen(ref)` is
+// read only for a wait, and says whether that issue is still open.
+export function resolution({ queue, repository, issue, decision, resolved, reroutes, isOpen }) {
   const tried = reroutes.filter((entry) => entry.issue === issue);
   const fallback = () => fallbackAsk({ ...decision, issue }, tried);
   if (resolved === null) {
@@ -119,6 +154,13 @@ export function resolution({ queue, issue, decision, resolved, reroutes }) {
     return question
       ? { ask: question, problem: "" }
       : { ask: fallback(), problem: "the resolver chose to ask the owner but wrote no question" };
+  }
+  // A wait is no reroute, so a root this run may not send back can still wait.
+  if (resolved.act === "wait") {
+    const { on, problem } = waitOf({ repository, issue, resolved, isOpen });
+    return on
+      ? { wait: { on, reason: oneLine(resolved.reason, `it waits for ${on}`) }, problem: "" }
+      : { ask: question || fallback(), problem };
   }
   const refused = refusal({ queue, issue, resolved, tried });
   if (refused) {

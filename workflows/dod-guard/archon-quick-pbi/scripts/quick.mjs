@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { askOwner, ownerQuestion } from "../../archon-pbi/scripts/ask.mjs";
+import { askOwner, stopQuestion } from "../../archon-pbi/scripts/ask.mjs";
 import { preflight } from "../../archon-pbi/scripts/pbi.mjs";
 import { readQueue } from "../../archon-pbi/scripts/queue.mjs";
 import { queueOf } from "../../archon-pbi/scripts/route.mjs";
@@ -164,12 +164,19 @@ const stagesOf = (dir) => ({
 // Backlog. The owner is asked what is left, and the issue stays parked until
 // the answer comes back, so the refine queue does not refine it again
 // unattended before then.
-function parkCommand({ dir, repository, issue }) {
-  const refine = readJson(join(dir, "refine.json"));
-  const question = ownerQuestion({
-    blocked: refine.blocked || `quick-pbi stopped while refining #${issue} without saying why.`,
-    unblocks_when: refine.unblocks_when || "Someone finishes refining the issue by hand.",
+// No resolver runs in quick-pbi, so the question is the code's own short one,
+// with the refinement's words quoted under their own labels.
+export function refineQuestion(issue, { blocked = "", unblocks_when: unblocksWhen = "" }) {
+  const why = blocked.trim() ? "" : " without saying why";
+  return stopQuestion({
+    stopped: `Refining #${issue} stopped after its answer round${why}, so the issue stays in Backlog.`,
+    report: blocked,
+    unblock: unblocksWhen,
   });
+}
+
+function parkCommand({ dir, repository, issue }) {
+  const question = refineQuestion(issue, readJson(join(dir, "refine.json")));
   const asked = askOwner({ repository, issue: Number(issue), question, cwd: process.cwd() });
   return { out: JSON.stringify({ parked: asked.parked, problem: asked.problem }), code: asked.parked ? 0 : 1 };
 }

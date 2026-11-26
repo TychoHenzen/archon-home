@@ -4,32 +4,63 @@ import {
   answerBody,
   askedIssues,
   askOwner,
+  awaitedOf,
   liveRuns,
-  ownerQuestion,
   pendingAnswer,
+  refTarget,
   runsOf,
   startedRun,
   statusOf,
+  stopQuestion,
   usedBody,
   waitingPark,
+  waitPark,
 } from "./ask.mjs";
 
-test("ownerQuestion puts what stopped, what would let it go on, and the reply in their own paragraphs", () => {
-  const question = ownerQuestion({
-    blocked: "The merge stage stopped on #5:\nthe build check failed.",
-    unblocks_when: "Someone fixes the build.",
+const REPLIES =
+  '(a) Reply "retry", and the workflow tries the issue again.\n' +
+  '(b) Fix what stopped it, then reply "done".\n' +
+  "(c) Reply with how the workflow should go on instead.";
+
+test("stopQuestion says what stopped, quotes the stage under its own labels, and lists the replies", () => {
+  const question = stopQuestion({
+    stopped: "A step of the build queue's run failed on #5\nafter 2 finished steps.",
+    report: "The build check failed.",
+    unblock: "Someone fixes the build.",
   });
   assert.equal(
     question,
-    "The merge stage stopped on #5: the build check failed.\n\n" +
-      "What would let it go on: Someone fixes the build.\n\n" +
-      "Reply once that is done, or say how the workflow should go on instead.",
+    "A step of the build queue's run failed on #5 after 2 finished steps.\n\n" +
+      "What the stage reported, in its own words: The build check failed.\n\n" +
+      "What it said would let it go on: Someone fixes the build.\n\n" +
+      REPLIES,
   );
-  assert.equal(
-    ownerQuestion({ blocked: "", unblocks_when: "" }),
-    "The workflow stopped on this issue without saying why.\n\n" +
-      "Reply once that is done, or say how the workflow should go on instead.",
-  );
+  assert.equal(stopQuestion({ stopped: "The run used all its steps on #5." }), `The run used all its steps on #5.\n\n${REPLIES}`);
+});
+
+// #481's hold quoted a stage's whole report, commit hashes and every tier's
+// attempt included, as the owner's question.
+test("a stage's long report reaches the owner cut short at a word", () => {
+  const question = stopQuestion({ stopped: "Refining #5 stopped.", report: `${"word ".repeat(200)}end` });
+  const quoted = question.split("\n\n")[1];
+  assert.ok(quoted.length < 400, `${quoted.length} characters`);
+  assert.match(quoted, /word \.\.\. \(the run's log has the rest\)$/u);
+});
+
+test("a wait park names the issue it waits for, and only such a park reads back as a wait", () => {
+  const park = waitPark("#482", "Item 2 builds on\nthe box record #482 adds.");
+  assert.equal(park.blocked, "The workflow waits for #482 to close: Item 2 builds on the box record #482 adds.");
+  assert.match(park.unblocks_when, /^#482 closes\. .*No question is asked/u);
+  assert.deepEqual(awaitedOf(park.blocked), { on: "#482", reason: "Item 2 builds on the box record #482 adds." });
+  assert.equal(awaitedOf(waitPark("o/other#7", "r").blocked).on, "o/other#7");
+  assert.equal(awaitedOf(waitingPark("Wait for #4 to close?").blocked), null);
+  assert.equal(awaitedOf("Issue #500 waits for #482 to close"), null);
+});
+
+test("refTarget reads a waited-for issue against the root's repository", () => {
+  assert.deepEqual(refTarget("#482", "o/r"), { repository: "o/r", number: 482 });
+  assert.deepEqual(refTarget("o/other#7", "o/r"), { repository: "o/other", number: 7 });
+  assert.throws(() => refTarget("482", "o/r"), /not an issue reference/u);
 });
 
 test("the park that holds an asked issue quotes the question and says where to answer it", () => {

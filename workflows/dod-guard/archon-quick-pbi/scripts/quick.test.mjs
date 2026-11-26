@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { nextRound, settled, endedEarly, summary } from "./quick.mjs";
+import { nextRound, refineQuestion, settled, endedEarly, summary } from "./quick.mjs";
 
 const QUICK = fileURLToPath(new URL("./quick.mjs", import.meta.url));
 const quick = (...args) => spawnSync(process.execPath, [QUICK, ...args], { encoding: "utf8" });
@@ -138,4 +138,20 @@ test("preflight refuses an issue input that is not an issue number before it rea
   const run = quick("preflight", "--dir=.", "--issue=#7");
   assert.equal(run.status, 2);
   assert.match(run.stderr, /--input issue must be an issue number, not #7/u);
+});
+
+// A refinement that stops after its answer round asks in the workflow's own
+// words, with the refinement's report quoted under its own label.
+test("a refinement that stopped after its answer round asks a short question with replies", () => {
+  const question = refineQuestion(7, { blocked: "Q1 is still open.", unblocks_when: "The owner answers Q1." });
+  const parts = question.split("\n\n");
+  assert.deepEqual(parts.slice(0, 3), [
+    "Refining #7 stopped after its answer round, so the issue stays in Backlog.",
+    "What the stage reported, in its own words: Q1 is still open.",
+    "What it said would let it go on: The owner answers Q1.",
+  ]);
+  assert.match(parts[3], /^\(a\) Reply "retry"/u);
+  const silent = refineQuestion(7, {}).split("\n\n");
+  assert.equal(silent[0], "Refining #7 stopped after its answer round without saying why, so the issue stays in Backlog.");
+  assert.match(silent[1], /^\(a\) Reply "retry"/u);
 });

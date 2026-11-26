@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { waitPark } from "./ask.mjs";
 import { bindingsOf, ledger, progressOf, queueState, stallOf } from "./ledger.mjs";
 
 const NOW = "2026-11-25T12:00:00.000Z";
@@ -147,6 +148,16 @@ test("a parked issue is asking while a pbi-ask run is live, and stuck when none 
   assert.equal(unasked.state, "stuck");
   assert.equal(unasked.detail, "parked, and nothing is asking you: Which save format wins?");
   assert.equal(unasked.title, "Five");
+});
+
+// A wait asks no one on purpose: the build queue's re-ask lifts it once the
+// issue it names closes.
+test("an issue the resolver holds for another issue waits in line, not stuck", () => {
+  const groups = [group(500, "hold")];
+  const issues = [{ number: 500, title: "Box rule", comments: [parked(waitPark("#482", "Item 2 builds on #482.").blocked)] }];
+  const row = rowOf(read({ groups, issues }), 500);
+  assert.equal(row.state, "queued");
+  assert.equal(row.detail, "waits for #482 to close, then goes back to its queue: Item 2 builds on #482.");
 });
 
 test("an issue no queue will take is stuck, with the reason", () => {

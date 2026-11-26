@@ -10,12 +10,14 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import {
   askedIssues,
   askOwner,
+  holdUntil,
+  issueOpen,
   liveRunsIn,
   mainCheckout,
   markUsed,
-  ownerQuestion,
   postAnswer,
   readAnswer,
+  stopQuestion,
 } from "./ask.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
@@ -207,7 +209,7 @@ function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly =
 // run sweeps again.
 function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "false" }) {
   const deadline = Date.now() + BUDGET_MS;
-  const report = { asked: [], unparked: [], problems: [], later: [], skipped: "" };
+  const report = { asked: [], unparked: [], released: [], waiting: [], problems: [], later: [], skipped: "" };
   try {
     report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : busyReason(workflow);
     if (report.skipped) {
@@ -304,7 +306,9 @@ function letGo(repo) {
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the owner is asked how to go on and the root parks until the
 // answer comes back, so the next run does not repeat what this one could not
-// finish. `held` is true only when the last route stopped on a held root: its
+// finish. No resolver runs here, so the question is the code's own short one
+// (stopQuestion), never a stage's report. `held` is true only when the last
+// route stopped on a held root: its
 // stage ran and left it waiting on the owner, so the run may take another.
 function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   const last = join(dir, "route.json");
@@ -322,7 +326,8 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
-  const asked = askOwner({ repository, issue: number, question: ownerQuestion(decision), cwd: process.cwd() });
+  const question = stopQuestion({ stopped: `${decision.blocked} Archon's log of that run says why.` });
+  const asked = askOwner({ repository, issue: number, question, cwd: process.cwd() });
   const fields = { parked: asked.parked, issue: number, reason: decision.blocked, problem: asked.problem };
   return { fields, code: asked.parked ? 0 : 1 };
 }
@@ -499,22 +504,29 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
 }
 
 // pbi-step's act node: the resolver's choice, checked (resolve.mjs). A reroute
-// waits for the next route; anything else asks the owner and holds the root.
-// A resolver that failed left no answer file, and the owner is asked.
+// waits for the next route; a wait holds the root, asking no one, until the
+// issue it names closes; anything else asks the owner and holds the root. A
+// resolver that failed left no answer file, and the owner is asked.
 function actCommand({ queue, repository, dir, settled, repo }) {
   const stop = JSON.parse(settled);
   const reroutes = reroutesOf(dir);
   const answer = join(dir, RESOLVED_FILE);
   const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
-  const chosen = resolution({ queue, issue: stop.issue, decision: stop, resolved, reroutes });
+  const isOpen = (ref) => issueOpen(repository, ref);
+  const chosen = resolution({ queue, repository, issue: stop.issue, decision: stop, resolved, reroutes, isOpen });
+  const acted = { rerouted: false, owner: "", parked: false, asked: false, waits_on: "", problem: "" };
   if (chosen.reroute) {
     writeJson(join(dir, REROUTE_FILE), [...reroutes, chosen.reroute]);
-    const out = { rerouted: true, owner: chosen.reroute.owner, parked: false, asked: false, problem: "" };
-    return { out: JSON.stringify(out), code: 0 };
+    return { out: JSON.stringify({ ...acted, rerouted: true, owner: chosen.reroute.owner }), code: 0 };
+  }
+  if (chosen.wait) {
+    const held = holdUntil({ repository, issue: stop.issue, ...chosen.wait });
+    const out = { ...acted, parked: held.ok, waits_on: chosen.wait.on, problem: held.problem ?? "" };
+    return { out: JSON.stringify(out), code: held.ok ? 0 : 1 };
   }
   const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo });
   const problem = [chosen.problem, asked.problem].filter(Boolean).join("; ");
-  const out = { rerouted: false, owner: "", parked: asked.parked, asked: asked.asked, problem };
+  const out = { ...acted, parked: asked.parked, asked: asked.asked, problem };
   return { out: JSON.stringify(out), code: asked.parked ? 0 : 1 };
 }
 
