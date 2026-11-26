@@ -58,7 +58,39 @@ test("a reroute the queue cannot run, or one with no direction, asks the owner i
   const silent = resolution({ queue: "build", issue: 5, decision, resolved: chosen({ note: " " }), reroutes: [] });
   assert.match(silent.problem, /gave it no direction/u);
   const odd = resolution({ queue: "build", issue: 5, decision, resolved: chosen({ act: "retry" }), reroutes: [] });
-  assert.match(odd.problem, /"retry", which is not reroute, wait or ask/u);
+  assert.match(odd.problem, /"retry", which is not reroute, wait, move or ask/u);
+});
+
+const moving = (extra = {}) =>
+  chosen({ act: "move", owner: "", note: "", moves_to: "o/tool", reason: "Every file the fix changes is in the scanner.", ...extra });
+const moveTo = (resolved, { takesIssues = (to) => to === "o/tool", reroutes = [] } = {}) =>
+  resolution({ queue: "build", repository: "o/r", issue: 5, decision, resolved, reroutes, takesIssues });
+
+// Fourteen issues once waited on the owner for "move it to dod-guard?", a
+// question the owner answers the same way every time.
+test("a move to another of the owner's repositories is never a question, even with no reroutes left", () => {
+  const tried = [reroute(5, "a"), reroute(5, "b")];
+  assert.deepEqual(moveTo(moving(), { reroutes: tried }), {
+    move: { to: "o/tool", reason: "Every file the fix changes is in the scanner." },
+    problem: "",
+  });
+  assert.equal(moveTo(moving({ reason: " " })).move.reason, "its fix belongs in o/tool");
+});
+
+test("a move to no repository, a foreign one, or one that takes no issues asks the owner instead", () => {
+  const none = moveTo(moving({ moves_to: "the scanner" }));
+  assert.match(none.ask, LEAD);
+  assert.match(none.problem, /named no repository \("the scanner"\)/u);
+  assert.match(moveTo(moving({ moves_to: "o/r" })).problem, /the repository it is already in/u);
+  assert.match(moveTo(moving({ moves_to: "x/tool" })).problem, /x\/tool, which o does not own/u);
+  assert.match(moveTo(moving({ moves_to: "o/fork" })).problem, /o\/fork, which takes no issues/u);
+  const unread = moveTo(moving(), {
+    takesIssues: () => {
+      throw new Error("gh api failed:\nHTTP 502");
+    },
+  });
+  assert.match(unread.problem, /could not read whether o\/tool takes issues: gh api failed: HTTP 502/u);
+  assert.equal(moveTo(moving({ moves_to: "o/fork", question: "Move it?" })).ask, "Move it?");
 });
 
 const waiting = (extra = {}) =>

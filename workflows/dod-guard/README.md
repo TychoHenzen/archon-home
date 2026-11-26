@@ -124,9 +124,15 @@ advances a root twice in a row, or when it still waits for refinement after
 its pass, a resolver session (the strong model, reading only) works out why.
 It either sends the root back to one of the queue's stages with a written
 direction, which the next step follows, holds it until one other open issue
-or pull request closes, or writes the question for the owner. A wait asks no
-one: the hold comment names the issue, and the build queue's `reask` releases
-the root once that issue is closed.
+or pull request closes, moves it to another of the owner's repositories, or
+writes the question for the owner. A wait asks no one: the hold comment names
+the issue, and the build queue's `reask` releases the root once that issue is
+closed. A move asks no one either: when every file the fix changes is in
+another repository under the same owner (a plugin or tool the repository
+uses), `move.mjs` files the issue there with a link back, notes the move on
+the root, and closes the root as not planned and Done. The owner ruled on
+2026-11-26 that such an issue is always moved, so the resolver never asks
+whether to move one.
 A stage that asked its own question goes to the resolver too, which answers
 it whenever the issue, the checks and the repository's instructions settle
 it: whether to rerun a flaky check, which fix to make, how to correct a plan.

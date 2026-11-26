@@ -92,8 +92,7 @@ Choose `ask` only when the answer needs something only the owner has:
 - What the owner wants where the issue, its acceptance criteria and the
   repository's instructions do not say: scope, behavior, or which of two
   written requirements wins.
-- A permission, an account, a secret, money, or work outside this repository
-  and its GitHub Project.
+- A permission, an account, a secret, or money.
 - An action the workflow may not take: force-pushing, rewriting published
   history, changing branch protection, or deleting a repository.
 - Kept work whose changes do not all belong to the issue's plan.
@@ -112,14 +111,23 @@ already closed, or on a person: a decision only the owner can make is `ask`.
 When the stop needs both an answer from the owner and another issue to close,
 choose `ask`, and say in the question that the issue also waits.
 
-When this run may send the issue back 0 more times, choose `ask` or `wait`:
-the workflow refuses any further reroute in this run. If you found a
+Choose `move` when every file the fix changes is in another repository under
+the same owner as `$INPUTS.repository` (a plugin, a tool or a fork the
+repository uses), so no pull request here can deliver it. Name that
+repository in `moves_to`. The workflow files the issue there with a link
+back, and closes #$INPUTS.issue here as not planned. The owner decided this
+once for every such issue, so never ask whether to move one, whether to fix
+it here instead, or whether to drop it. When only part of the fix is in the
+other repository, it is not a move: choose `ask`.
+
+When this run may send the issue back 0 more times, choose `ask`, `wait` or
+`move`: the workflow refuses any further reroute in this run. If you found a
 direction that would work, make it the choice you recommend, so the owner can
 approve it with one word.
 
 ## Declare
 
-- `act`: `reroute`, `wait` or `ask`.
+- `act`: `reroute`, `wait`, `move` or `ask`.
 - `owner`: for `reroute`, one of this queue's stages, spelled as listed
   above. Empty otherwise.
 - `note`: for `reroute`, the direction the stage follows, in one paragraph:
@@ -128,6 +136,8 @@ approve it with one word.
 - `waits_on`: for `wait`, the one issue or pull request to wait for, written
   `#123` in `$INPUTS.repository` or `owner/name#123` in another repository,
   and nothing else. Empty otherwise.
+- `moves_to`: for `move`, the repository the fix belongs in, written
+  `owner/name`, and nothing else. Empty otherwise.
 - `question`: for `ask`, the message the owner reads, often on a phone, with
   no access to this run and no knowledge of the workflow. Empty otherwise.
   Write these parts in this order, with a blank line between them:
@@ -148,4 +158,6 @@ approve it with one word.
 - `reason`: one sentence on what you found and why you chose this. It goes
   to the run's log and to the resolver of any later stop on this issue in
   this run, not to the owner. For `wait`, it also goes on the issue's hold
-  comment, so say there what the issue waits for in plain words.
+  comment, so say there what the issue waits for in plain words. For `move`,
+  it goes on both issues, so say in plain words why the fix belongs in the
+  other repository.

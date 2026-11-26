@@ -13,7 +13,8 @@ description: |
   resolver session reads why, and answers the stage's own question if it
   asked one. It either sends the root back to one of the queue's stages with
   a written direction (at most twice per root per run), holds it until
-  another issue closes, or writes the question only the owner can answer. A
+  another issue closes, moves it to the owner's repository its whole fix
+  belongs in, or writes the question only the owner can answer. A
   root that still cannot advance is held on its issue while pbi-ask asks the
   owner, and the run stops.
 
@@ -537,13 +538,14 @@ nodes:
     output_format:
       type: object
       properties:
-        act: { type: string, enum: [reroute, wait, ask] }
+        act: { type: string, enum: [reroute, wait, move, ask] }
         owner: { type: string }
         note: { type: string }
         waits_on: { type: string }
+        moves_to: { type: string }
         question: { type: string }
         reason: { type: string, pattern: '\S' }
-      required: [act, owner, note, waits_on, question, reason]
+      required: [act, owner, note, waits_on, moves_to, question, reason]
 
   # Archon fails any node that reads a failed node's output, so act cannot
   # read resolve's. This copies the answer to a file only when resolve
@@ -580,5 +582,6 @@ nodes:
         parked: { type: boolean }
         asked: { type: boolean }
         waits_on: { type: string }
+        moved_to: { type: string }
         problem: { type: string }
-      required: [rerouted, owner, parked, asked, waits_on, problem]
+      required: [rerouted, owner, parked, asked, waits_on, moved_to, problem]

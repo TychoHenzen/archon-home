@@ -2,7 +2,8 @@
 // add-backlog-idea writes and refine-backlog-item reads, and the Project
 // item set to Backlog. quick-pbi files the PBI its interview wrote this way,
 // pbi-discovery-queue each discovery it keeps, and pbi-upkeep-queue each
-// group of Dependabot alerts. Every GitHub call goes through
+// group of Dependabot alerts. The pbi queues' move (move.mjs) files a root in
+// another repository this way and sets the root itself Done. Every GitHub call goes through
 // `run(command, args)`, which returns { status, stdout, stderr }, so the
 // tests drive it offline.
 import { writeFileSync } from "node:fs";
@@ -149,27 +150,27 @@ function addToProject(run, { project, issueId }) {
   throw new Error(`adding the issue to Project ${project.number} failed: ${replyLine(reply)}`);
 }
 
-function backlogOption(run, project) {
+function statusOption(run, project, name) {
   const endpoint = `${project.basePath}/projectsV2/${project.number}/fields?per_page=100`;
   const fields = ghJson(run, ["api", endpoint], `reading Project ${project.number}'s fields`);
   const status = fields.filter((field) => String(field?.name).toLowerCase() === "status");
   const options = status.length === 1 ? (status[0].options ?? []) : [];
-  const backlog = options.filter((option) => (option?.name?.raw ?? option?.name) === "Backlog");
-  if (backlog.length !== 1) {
-    throw new Error(`Project ${project.number} has no single Status field with one Backlog option`);
+  const named = options.filter((option) => (option?.name?.raw ?? option?.name) === name);
+  if (named.length !== 1) {
+    throw new Error(`Project ${project.number} has no single Status field with one ${name} option`);
   }
-  return { fieldNodeId: status[0].node_id, optionId: String(backlog[0].id) };
+  return { fieldNodeId: status[0].node_id, optionId: String(named[0].id) };
 }
 
 // project-status.mjs reads the item before it writes and again after, and
-// fails unless the readback shows Backlog.
-function setBacklog(run, { project, itemId }) {
-  const { fieldNodeId, optionId } = backlogOption(run, project);
+// fails unless the readback shows `name`.
+function setStatus(run, { project, itemId, name }) {
+  const { fieldNodeId, optionId } = statusOption(run, project, name);
   const script = dodGuardPath("skills", "complete-pr", "scripts", "project-status.mjs");
-  const args = [script, project.ownerLogin, String(project.number), fieldNodeId, optionId, "Backlog", itemId];
+  const args = [script, project.ownerLogin, String(project.number), fieldNodeId, optionId, name, itemId];
   const reply = run(process.execPath, args);
   if (reply.status !== 0) {
-    throw new Error(`setting item ${itemId} to Backlog failed: ${replyLine(reply)}`);
+    throw new Error(`setting item ${itemId} to ${name} failed: ${replyLine(reply)}`);
   }
 }
 
@@ -190,11 +191,17 @@ function projectItemOf(run, target) {
   return { url: reread.url, itemId: reread.item.itemId };
 }
 
+// The issue put on the linked Project with Status `name`, added when it has
+// no item there yet. Returns its URL.
+export function inStatus(run, { repository, issue, project, name }) {
+  const { url, itemId } = projectItemOf(run, { repository, issue, project });
+  setStatus(run, { project, itemId, name });
+  return url;
+}
+
 // An issue just filed, put on the linked Project in Backlog. Returns its URL.
 // ASSUMPTION: a Status on an issue filed seconds ago came from a Project
 // automation, not a person, so it is overwritten with Backlog.
-export function inBacklog(run, { repository, issue, project }) {
-  const { url, itemId } = projectItemOf(run, { repository, issue, project });
-  setBacklog(run, { project, itemId });
-  return url;
+export function inBacklog(run, target) {
+  return inStatus(run, { ...target, name: "Backlog" });
 }
