@@ -1,14 +1,16 @@
 // What happens to a root after a stage stopped on it without asking the owner
 // anything. A strong session (the resolve node) reads why it stopped and
 // either sends the root back to one of the queue's stages with a written
-// direction, holds it until another issue closes, or writes the question the
-// owner is asked. Nothing here trusts that session: its choice is checked
-// against the queue, against how often this run already sent the root back,
-// and against GitHub for the issue a wait names.
+// direction, holds it until another issue closes, moves it to the owner's
+// repository its fix belongs in, or writes the question the owner is asked.
+// Nothing here trusts that session: its choice is checked against the queue,
+// against how often this run already sent the root back, and against GitHub
+// for the issue a wait names and the repository a move files in.
 //
 // A reroute waits in the run's reroutes.json until the next route follows it.
 // It is never part of history.json, which records only finished steps.
 
+import { moveTarget } from "./move.mjs";
 import { oneLine, ownersOf, paragraphs, stageName } from "./route.mjs";
 
 // Two tries per root per run. A third would mean the resolver's own reading
@@ -79,9 +81,23 @@ function waitOf({ repository, issue, resolved, isOpen }) {
   }
 }
 
+// The repository a move files the root in, or why the move cannot stand.
+// `takesIssues(to)` reads GitHub.
+function moveOf({ repository, resolved, takesIssues }) {
+  const { to, problem } = moveTarget(repository, resolved.moves_to);
+  if (!to) {
+    return { problem };
+  }
+  try {
+    return takesIssues(to) ? { to } : { problem: `the resolver chose to move the issue to ${to}, which takes no issues` };
+  } catch (error) {
+    return { problem: `the workflow could not read whether ${to} takes issues: ${oneLine(error.message)}` };
+  }
+}
+
 function refusal({ queue, issue, resolved, tried }) {
   if (resolved.act !== "reroute") {
-    return `the resolver answered "${resolved.act}", which is not reroute, wait or ask`;
+    return `the resolver answered "${resolved.act}", which is not reroute, wait, move or ask`;
   }
   if (!ownersOf(queue).includes(resolved.owner)) {
     return `the resolver chose ${stageName(resolved.owner)}, which the ${queue} queue does not run`;
@@ -140,10 +156,11 @@ export function fallbackAsk(decision, tried) {
 // `decision` is settle's output for the stop ({issue, step, blocked,
 // unblocks_when, question}); `resolved` is the resolve node's answer or null.
 // Returns {reroute} to keep for the next route, {wait} with the issue to hold
-// the root for, or {ask} with the question for the owner. `problem` says why
-// the resolver's answer was not used, for the run's log. `isOpen(ref)` is
-// read only for a wait, and says whether that issue is still open.
-export function resolution({ queue, repository, issue, decision, resolved, reroutes, isOpen }) {
+// the root for, {move} with the repository to file it in, or {ask} with the
+// question for the owner. `problem` says why the resolver's answer was not
+// used, for the run's log. `isOpen(ref)` is read only for a wait, and says
+// whether that issue is still open; `takesIssues(to)` is read only for a move.
+export function resolution({ queue, repository, issue, decision, resolved, reroutes, isOpen, takesIssues }) {
   const tried = reroutes.filter((entry) => entry.issue === issue);
   const fallback = () => fallbackAsk({ ...decision, issue }, tried);
   if (resolved === null) {
@@ -160,6 +177,14 @@ export function resolution({ queue, repository, issue, decision, resolved, rerou
     const { on, problem } = waitOf({ repository, issue, resolved, isOpen });
     return on
       ? { wait: { on, reason: oneLine(resolved.reason, `it waits for ${on}`) }, problem: "" }
+      : { ask: question || fallback(), problem };
+  }
+  // A move is no reroute either. The owner settled every move in advance, so
+  // it is never put to them as a question.
+  if (resolved.act === "move") {
+    const { to, problem } = moveOf({ repository, resolved, takesIssues });
+    return to
+      ? { move: { to, reason: oneLine(resolved.reason, `its fix belongs in ${to}`) }, problem: "" }
       : { ask: question || fallback(), problem };
   }
   const refused = refusal({ queue, issue, resolved, tried });

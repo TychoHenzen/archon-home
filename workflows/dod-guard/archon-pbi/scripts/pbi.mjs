@@ -22,10 +22,11 @@ import {
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
+import { moveIssue, takesIssues } from "./move.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
-import { capped, misfit, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
+import { capped, misfit, oneLine, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -503,18 +504,37 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
   });
 }
 
+// The resolver's move, done: the root is filed where its fix belongs and
+// closed here, and any hold on it comes off. A move that could not file or
+// close the issue asks the owner with the workflow's own short question,
+// since retrying the same move would fail the same way.
+function moveRoot({ repository, issue, to, reason, dir }) {
+  try {
+    const moved = moveIssue(runProcess, { repository, issue, to, reason, scratch: dir });
+    const released = parkIssue({ action: "unpark", repository, issue });
+    const problems = [...moved.problems, released.ok ? "" : `the hold stayed on #${issue}: ${released.problem}`];
+    return { moved: moved.filed, problem: problems.filter(Boolean).join("; ") };
+  } catch (error) {
+    const stopped = `The workflow tried to move #${issue} to ${to}, where its fix belongs, and the move failed.`;
+    return { moved: "", failed: stopQuestion({ stopped, report: error.message }), problem: oneLine(error.message) };
+  }
+}
+
 // pbi-step's act node: the resolver's choice, checked (resolve.mjs). A reroute
 // waits for the next route; a wait holds the root, asking no one, until the
-// issue it names closes; anything else asks the owner and holds the root. A
-// resolver that failed left no answer file, and the owner is asked.
+// issue it names closes; a move files the root in the repository its fix
+// belongs in and closes it here; anything else asks the owner and holds the
+// root. A resolver that failed left no answer file, and the owner is asked.
 function actCommand({ queue, repository, dir, settled, repo }) {
   const stop = JSON.parse(settled);
   const reroutes = reroutesOf(dir);
   const answer = join(dir, RESOLVED_FILE);
   const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
   const isOpen = (ref) => issueOpen(repository, ref);
-  const chosen = resolution({ queue, repository, issue: stop.issue, decision: stop, resolved, reroutes, isOpen });
-  const acted = { rerouted: false, owner: "", parked: false, asked: false, waits_on: "", problem: "" };
+  const takes = (to) => takesIssues(runProcess, to);
+  const decided = { queue, repository, issue: stop.issue, decision: stop, resolved, reroutes, isOpen, takesIssues: takes };
+  const chosen = resolution(decided);
+  const acted = { rerouted: false, owner: "", parked: false, asked: false, waits_on: "", moved_to: "", problem: "" };
   if (chosen.reroute) {
     writeJson(join(dir, REROUTE_FILE), [...reroutes, chosen.reroute]);
     return { out: JSON.stringify({ ...acted, rerouted: true, owner: chosen.reroute.owner }), code: 0 };
@@ -524,8 +544,13 @@ function actCommand({ queue, repository, dir, settled, repo }) {
     const out = { ...acted, parked: held.ok, waits_on: chosen.wait.on, problem: held.problem ?? "" };
     return { out: JSON.stringify(out), code: held.ok ? 0 : 1 };
   }
-  const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo });
-  const problem = [chosen.problem, asked.problem].filter(Boolean).join("; ");
+  const moved = chosen.move ? moveRoot({ repository, issue: stop.issue, ...chosen.move, dir }) : null;
+  if (moved?.moved) {
+    return { out: JSON.stringify({ ...acted, moved_to: moved.moved, problem: moved.problem }), code: 0 };
+  }
+  const question = moved ? moved.failed : chosen.ask;
+  const asked = askOwner({ repository, issue: stop.issue, question, cwd: repo });
+  const problem = [chosen.problem, moved?.problem ?? "", asked.problem].filter(Boolean).join("; ");
   const out = { ...acted, parked: asked.parked, asked: asked.asked, problem };
   return { out: JSON.stringify(out), code: asked.parked ? 0 : 1 };
 }
