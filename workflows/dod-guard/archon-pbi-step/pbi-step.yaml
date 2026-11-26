@@ -12,9 +12,10 @@ description: |
   Each queue runs only its own owners (route.mjs). When a stage stops, a
   resolver session reads why, and answers the stage's own question if it
   asked one. It either sends the root back to one of the queue's stages with
-  a written direction (at most twice per root per run), or writes the
-  question only the owner can answer. A root that still cannot advance is
-  held on its issue while pbi-ask asks the owner, and the run stops.
+  a written direction (at most twice per root per run), holds it until
+  another issue closes, or writes the question only the owner can answer. A
+  root that still cannot advance is held on its issue while pbi-ask asks the
+  owner, and the run stops.
 
 inputs:
   repository:
@@ -510,8 +511,8 @@ nodes:
 
   # Any stop: a strong session reads why, and either sends the root back to
   # one of the queue's stages with a written direction (which answers a
-  # stage's own question too), or writes the question only the owner can
-  # answer. It only reads.
+  # stage's own question too), names the issue the root waits for, or writes
+  # the question only the owner can answer. It only reads.
   - id: resolve
     depends_on: [settle]
     when: "$settle.output.decision == 'resolve'"
@@ -536,12 +537,13 @@ nodes:
     output_format:
       type: object
       properties:
-        act: { type: string, enum: [reroute, ask] }
+        act: { type: string, enum: [reroute, wait, ask] }
         owner: { type: string }
         note: { type: string }
+        waits_on: { type: string }
         question: { type: string }
         reason: { type: string, pattern: '\S' }
-      required: [act, owner, note, question, reason]
+      required: [act, owner, note, waits_on, question, reason]
 
   # Archon fails any node that reads a failed node's output, so act cannot
   # read resolve's. This copies the answer to a file only when resolve
@@ -552,8 +554,9 @@ nodes:
       printf '%s' $resolve.output > "$ARTIFACTS_DIR/pbi/resolved.json"
 
   # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
-  # route, and anything else asks the owner. A resolve that failed left no
-  # answer file, so the owner is asked then too.
+  # route, a wait on an open issue holds the root without a question, and
+  # anything else asks the owner. A resolve that failed left no answer file,
+  # so the owner is asked then too.
   #
   # one_success, never all_done: Archon runs a workflow layer by layer and
   # checks the trigger rule before `when`. Once settle has run, act runs
@@ -576,5 +579,6 @@ nodes:
         owner: { type: string }
         parked: { type: boolean }
         asked: { type: boolean }
+        waits_on: { type: string }
         problem: { type: string }
-      required: [rerouted, owner, parked, asked, problem]
+      required: [rerouted, owner, parked, asked, waits_on, problem]

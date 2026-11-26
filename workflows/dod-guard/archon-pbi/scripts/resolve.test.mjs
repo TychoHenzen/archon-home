@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QUOTE_LIMIT, REROUTES, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
+import { QUOTE_LIMIT, REROUTES, issueRef, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import { routeRoot } from "./route.mjs";
 
 const decision = {
@@ -58,7 +58,48 @@ test("a reroute the queue cannot run, or one with no direction, asks the owner i
   const silent = resolution({ queue: "build", issue: 5, decision, resolved: chosen({ note: " " }), reroutes: [] });
   assert.match(silent.problem, /gave it no direction/u);
   const odd = resolution({ queue: "build", issue: 5, decision, resolved: chosen({ act: "retry" }), reroutes: [] });
-  assert.match(odd.problem, /"retry", which is neither reroute nor ask/u);
+  assert.match(odd.problem, /"retry", which is not reroute, wait or ask/u);
+});
+
+const waiting = (extra = {}) =>
+  chosen({ act: "wait", owner: "", note: "", waits_on: "#482", reason: "Item 2 builds on the box record #482 adds.", ...extra });
+const openOnly = (refs) => (ref) => refs.includes(ref);
+const waitFor = (resolved, { isOpen = openOnly(["#482"]), reroutes = [] } = {}) =>
+  resolution({ queue: "build", repository: "o/r", issue: 5, decision, resolved, reroutes, isOpen });
+
+// #500 could not be planned until #482 merged, and the only way the resolver
+// had to say so was a question.
+test("a wait on an open issue holds the root without asking, even with no reroutes left", () => {
+  const tried = [reroute(5, "a"), reroute(5, "b")];
+  assert.deepEqual(waitFor(waiting(), { reroutes: tried }), {
+    wait: { on: "#482", reason: "Item 2 builds on the box record #482 adds." },
+    problem: "",
+  });
+  assert.equal(waitFor(waiting({ waits_on: "O/R#482" })).wait.on, "#482");
+});
+
+test("a wait on no issue, on the root itself, or on a closed issue asks the owner instead", () => {
+  const none = waitFor(waiting({ waits_on: "the box pull request" }));
+  assert.match(none.ask, LEAD);
+  assert.match(none.problem, /named no issue to wait for \("the box pull request"\)/u);
+  assert.match(waitFor(waiting({ waits_on: "o/r#5" })).problem, /wait for #5, the issue it stopped on/u);
+  assert.match(waitFor(waiting(), { isOpen: openOnly([]) }).problem, /#482, which is already closed/u);
+  const unread = waitFor(waiting(), {
+    isOpen: () => {
+      throw new Error("gh api failed:\nHTTP 502");
+    },
+  });
+  assert.match(unread.problem, /could not read whether #482 is open: gh api failed: HTTP 502/u);
+  assert.equal(waitFor(waiting({ question: "Wait for #482?" }), { isOpen: openOnly([]) }).ask, "Wait for #482?");
+});
+
+test("issueRef takes #N or owner/name#N, and shortens the root's own repository to #N", () => {
+  assert.equal(issueRef(" #482 ", "o/r"), "#482");
+  assert.equal(issueRef("O/R#482", "o/r"), "#482");
+  assert.equal(issueRef("o/other#7", "o/r"), "o/other#7");
+  for (const bad of ["482", "#0", "#-1", "", "#4 and #5", "https://github.com/o/r/issues/4", undefined]) {
+    assert.equal(issueRef(bad, "o/r"), "", String(bad));
+  }
 });
 
 test("reroutesLeft counts down this root's tries and never goes below zero", () => {

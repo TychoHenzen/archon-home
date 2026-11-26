@@ -16,11 +16,12 @@ description: |
   conflict triage, and refine-backlog-item once when a step plan is missing.
   The run stops once the root is merge-ready, which hands it to
   pbi-merge-queue, or is held. A root that cannot advance goes to a resolver
-  session, which sends it back with a written direction. Only a root it
-  cannot move is held on its issue while a separate pbi-ask run asks the
-  owner in Archon. The queue run itself never pauses, and the answer reaches
-  the next step as its direction. Every run also asks again each parked
-  issue whose question is no longer waiting in Archon.
+  session, which sends it back with a written direction, or holds it until
+  another issue closes. Only a root it cannot move is held on its issue while
+  a separate pbi-ask run asks the owner in Archon. The queue run itself never
+  pauses, and the answer reaches the next step as its direction. Every run
+  also asks again each question the workflow asked that is no longer waiting
+  in Archon, and releases every other hold that no question holds.
 
   Each loop body is its own workflow: pbi-step is one step, pbi-task one
   step-plan task, and pbi-review-verify, -batch, -judge and -merge are
@@ -75,12 +76,15 @@ nodes:
         reason: { type: string }
       required: [state, issue, reason]
 
-  # Every parked issue whose question no live pbi-ask run holds is asked
-  # again in Archon, and one whose answer is already on the issue is released.
-  # It reads a snapshot of its own beside pick's, and a sweep that fails only
-  # says so in its report: the next run sweeps again, as it takes the issues
-  # under `later`. A question can take a minute to confirm, so the node gets
-  # twice Archon's default of five; reask.mjs stops asking before that.
+  # Every parked issue that no live pbi-ask run holds (reask.mjs): a question
+  # the workflow asked is asked again in Archon, unless its answer is already
+  # on the issue; a wait comes off once the issue it waits for closes; any
+  # other hold goes back to its queue with a note, and is never put to the
+  # owner. It reads a snapshot of its own beside pick's, and a sweep that
+  # fails only says so in its report: the next run sweeps again, as it takes
+  # the issues under `later`. A question can take a minute to confirm, so the
+  # node gets twice Archon's default of five; reask.mjs stops asking before
+  # that.
   - id: reask
     depends_on: [preflight]
     timeout: 600000
@@ -93,10 +97,12 @@ nodes:
       properties:
         asked: { type: array, items: { type: integer } }
         unparked: { type: array, items: { type: integer } }
+        released: { type: array, items: { type: integer } }
+        waiting: { type: array, items: { type: integer } }
         problems: { type: array, items: { type: string } }
         later: { type: array, items: { type: integer } }
         skipped: { type: string }
-      required: [asked, unparked, problems, later, skipped]
+      required: [asked, unparked, released, waiting, problems, later, skipped]
 
   # One iteration is one owner on the held root. pbi-step returns its route,
   # and "stop" (the root moved on, is held, or is complete) ends the loop.

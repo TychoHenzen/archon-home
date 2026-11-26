@@ -102,22 +102,35 @@ Choose it too when you cannot find the cause, or when every direction you can
 write was already tried for this issue in `reroutes.json`. A new direction
 must differ from each earlier one and say what is different.
 
-When this run may send the issue back 0 more times, choose `ask`: the
-workflow refuses any further reroute in this run. If you found a direction
-that would work, make it the choice you recommend, so the owner can approve it
-with one word.
+Choose `wait` when the stop goes away by itself once one other open issue or
+pull request closes, and no stage of this queue can remove it sooner: the
+work builds on a change that is not merged yet, or another issue must land
+first. Name that issue or pull request in `waits_on`. The workflow holds
+#$INPUTS.issue on GitHub without asking anyone and puts it back in its queue
+once that one closes. Never wait on #$INPUTS.issue itself, on an issue that is
+already closed, or on a person: a decision only the owner can make is `ask`.
+When the stop needs both an answer from the owner and another issue to close,
+choose `ask`, and say in the question that the issue also waits.
+
+When this run may send the issue back 0 more times, choose `ask` or `wait`:
+the workflow refuses any further reroute in this run. If you found a
+direction that would work, make it the choice you recommend, so the owner can
+approve it with one word.
 
 ## Declare
 
-- `act`: `reroute` or `ask`.
+- `act`: `reroute`, `wait` or `ask`.
 - `owner`: for `reroute`, one of this queue's stages, spelled as listed
-  above. Empty for `ask`.
+  above. Empty otherwise.
 - `note`: for `reroute`, the direction the stage follows, in one paragraph:
   what is wrong, the evidence, exactly what to change, and how the stage can
-  tell it is done. Name files and tests by path and name. Empty for `ask`.
+  tell it is done. Name files and tests by path and name. Empty otherwise.
+- `waits_on`: for `wait`, the one issue or pull request to wait for, written
+  `#123` in `$INPUTS.repository` or `owner/name#123` in another repository,
+  and nothing else. Empty otherwise.
 - `question`: for `ask`, the message the owner reads, often on a phone, with
-  no access to this run and no knowledge of the workflow. Empty for
-  `reroute`. Write these parts in this order, with a blank line between them:
+  no access to this run and no knowledge of the workflow. Empty otherwise.
+  Write these parts in this order, with a blank line between them:
   1. What is stuck and why it matters, in one or two short sentences. Name
      the issue by number and say in a few words what its work is.
   2. What the workflow already tried in this run, and why it did not work,
@@ -134,4 +147,5 @@ with one word.
   Evidence the owner does not need in order to choose belongs in `reason`.
 - `reason`: one sentence on what you found and why you chose this. It goes
   to the run's log and to the resolver of any later stop on this issue in
-  this run, not to the owner.
+  this run, not to the owner. For `wait`, it also goes on the issue's hold
+  comment, so say there what the issue waits for in plain words.

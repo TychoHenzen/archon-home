@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { ownerQuestion, unaskedPark, waitingPark } from "./ask.mjs";
-import { BUDGET_MS, questionOfPark, reaskPlan, sweep } from "./reask.mjs";
+import { unaskedPark, waitingPark, waitPark } from "./ask.mjs";
+import { BUDGET_MS, planOfPark, reaskPlan, releaseNote, sweep } from "./reask.mjs";
 
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
@@ -16,40 +16,57 @@ const issue = (number, comments, state = "open") => ({ number, state, comments }
 const plan = (issues, asking = []) =>
   reaskPlan({ groups: issues.map(({ number }) => ({ rootIssueNumber: number })), issues, asking: new Set(asking) });
 
-test("questionOfPark reads the question back from a waiting park, and asks what stopped for any other", () => {
-  const waiting = waitingPark("Should the rename keep the old name?");
-  assert.equal(questionOfPark({ blocked: waiting.blocked, unblocksWhen: waiting.unblocks_when }), "Should the rename keep the old name?");
-  const session = { blocked: "next-ticket left uncommitted paths", unblocksWhen: "the owner keeps or reverts that commit" };
-  assert.equal(questionOfPark(session), ownerQuestion({ blocked: session.blocked, unblocks_when: session.unblocksWhen }));
+// A hold written before the resolver existed, as #481's was on 2026-11-24.
+const session = { blocked: "next-ticket left uncommitted paths", unblocks_when: "keep or revert it" };
+const held = { blocked: session.blocked, unblocksWhen: session.unblocks_when };
+
+test("planOfPark re-asks only a question the workflow asked, waits on a wait park, and releases any other", () => {
+  const read = ({ blocked, unblocks_when: unblocksWhen }) => planOfPark({ blocked, unblocksWhen });
+  assert.deepEqual(read(waitingPark("Should the rename keep the old name?")), {
+    act: "ask",
+    question: "Should the rename keep the old name?",
+  });
+  assert.deepEqual(read(unaskedPark("May the full run go ahead?")), { act: "ask", question: "May the full run go ahead?" });
+  assert.deepEqual(read(waitPark("#482", "Item 2 builds on #482.")), { act: "wait", on: "#482" });
+  assert.deepEqual(read(session), { act: "release", held });
 });
 
-// #477 and #489 kept a park saying the workflow waited for an answer after
-// Archon cancelled their questions; #481 and #482 were parked by a session
-// with no question asked at all.
-test("every open parked root with no live question is planned, whoever wrote its park", () => {
-  const session = { blocked: "next-ticket left uncommitted paths", unblocks_when: "keep or revert it" };
+// On 2026-11-25 the re-ask put ten such holds on the owner's attention page
+// as questions: refinement notes, a run that ended after no steps, and a
+// wait for another issue to merge.
+test("every open parked root with no live question is planned by who wrote its park", () => {
   const issues = [
     issue(477, [parkComment(10, waitingPark("Which limit applies?"))]),
     issue(481, [parkComment(11, session)]),
     issue(482, [parkComment(12, unaskedPark("May the full run go ahead?"))]),
+    issue(500, [parkComment(13, waitPark("#482", "Item 2 builds on #482."))]),
   ];
   assert.deepEqual(plan(issues), [
-    { number: 477, parkId: 10, question: "Which limit applies?" },
-    { number: 481, parkId: 11, question: ownerQuestion(session) },
-    { number: 482, parkId: 12, question: "May the full run go ahead?" },
+    { number: 477, parkId: 10, act: "ask", question: "Which limit applies?" },
+    { number: 481, parkId: 11, act: "release", held },
+    { number: 482, parkId: 12, act: "ask", question: "May the full run go ahead?" },
+    { number: 500, parkId: 13, act: "wait", on: "#482" },
   ]);
 });
 
 test("a root whose question waits in Archon, that is not parked, or that is closed is left alone", () => {
   const parked = [parkComment(10, waitingPark("Which limit applies?"))];
   assert.deepEqual(plan([issue(1, parked)], [1]), []);
+  assert.deepEqual(plan([issue(1, [parkComment(10, session)])], [1]), [], "an old hold still asked in Archon stays");
   assert.deepEqual(plan([issue(2, [])]), []);
   assert.deepEqual(plan([issue(3, parked, "closed")]), []);
   assert.deepEqual(plan([issue(4, [parkComment(10, waitingPark("q"), "NONE")])]), [], "a stranger's park holds nothing");
   assert.deepEqual(reaskPlan({ groups: [{ rootIssueNumber: 5 }], issues: [], asking: new Set() }), []);
 });
 
-const fakes = (answers, unparkFails = [], clock = { at: 0 }) => {
+test("the note on a released issue says why it came off hold and keeps what the hold said", () => {
+  const body = releaseNote(held);
+  assert.match(body, /^## Released from hold\n\n/u);
+  assert.match(body, /asked no question/u);
+  assert.match(body, /The hold said: next-ticket left uncommitted paths\n\nIt was to come off when: keep or revert it\n$/u);
+});
+
+const fakes = (answers, { unparkFails = [], noteFails = [], open = [], clock = { at: 0 } } = {}) => {
   const calls = [];
   return {
     calls,
@@ -71,17 +88,29 @@ const fakes = (answers, unparkFails = [], clock = { at: 0 }) => {
         calls.push([action, number]);
         return unparkFails.includes(number) ? { ok: false, problem: `readback does not show issue #${number} unparked` } : { ok: true, problem: null };
       },
+      isOpen: (repository, ref) => {
+        assert.equal(repository, "o/r");
+        calls.push(["open", ref]);
+        return open.includes(ref);
+      },
+      note: (repository, number, body) => {
+        assert.equal(body, releaseNote(held));
+        calls.push(["note", number]);
+        if (noteFails.includes(number)) {
+          throw new Error("gh api failed:\nHTTP 502");
+        }
+      },
     },
   };
 };
 
+const swept = (steps, deps) => sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps);
+const report = (fields) => ({ asked: [], unparked: [], released: [], waiting: [], problems: [], later: [], ...fields });
+const asking = (number) => ({ number, parkId: 10, act: "ask", question: `q${number}` });
+
 test("an answer posted after the park releases the issue instead of asking twice", () => {
-  const steps = [
-    { number: 1, parkId: 10, question: "q1" },
-    { number: 3, parkId: 10, question: "q3" },
-  ];
   const { calls, deps } = fakes({ 1: { id: 11, note: "" }, 3: { id: 9, note: "" } });
-  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps), { asked: [3], unparked: [1], problems: [], later: [] });
+  assert.deepEqual(swept([asking(1), asking(3)], deps), report({ asked: [3], unparked: [1] }));
   assert.deepEqual(calls, [
     ["unpark", 1],
     ["put", 3, "q3"],
@@ -89,23 +118,18 @@ test("an answer posted after the park releases the issue instead of asking twice
 });
 
 test("sweep reports an issue that fails and goes on with the rest", () => {
-  const steps = [
-    { number: 1, parkId: 10, question: "q1" },
-    { number: 2, parkId: 10, question: "q2" },
-    { number: 4, parkId: 10, question: "q4" },
-    { number: 5, parkId: 10, question: "q5" },
-  ];
-  const { calls, deps } = fakes({ 4: { id: 12, note: "" }, 5: new Error("gh api failed: HTTP 502") }, [4]);
-  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps), {
-    asked: [1],
-    unparked: [],
-    problems: [
-      "#2: Archon ended the pbi-ask run for #2 before it reached its question",
-      "#4: readback does not show issue #4 unparked",
-      "#5: gh api failed: HTTP 502",
-    ],
-    later: [],
-  });
+  const { calls, deps } = fakes({ 4: { id: 12, note: "" }, 5: new Error("gh api failed: HTTP 502") }, { unparkFails: [4] });
+  assert.deepEqual(
+    swept([1, 2, 4, 5].map(asking), deps),
+    report({
+      asked: [1],
+      problems: [
+        "#2: Archon ended the pbi-ask run for #2 before it reached its question",
+        "#4: readback does not show issue #4 unparked",
+        "#5: gh api failed: HTTP 502",
+      ],
+    }),
+  );
   assert.deepEqual(calls, [
     ["put", 1, "q1"],
     ["put", 2, "q2"],
@@ -113,20 +137,50 @@ test("sweep reports an issue that fails and goes on with the rest", () => {
   ]);
 });
 
+test("a hold that asked no question goes back to its queue with a note, and is never put to the owner", () => {
+  const steps = [6, 7, 8].map((number) => ({ number, parkId: 10, act: "release", held }));
+  const { calls, deps } = fakes({}, { unparkFails: [8], noteFails: [7] });
+  assert.deepEqual(
+    swept(steps, deps),
+    report({
+      released: [6, 7],
+      problems: [
+        "#7: released, but the note saying why was not posted: gh api failed: HTTP 502",
+        "#8: readback does not show issue #8 unparked",
+      ],
+    }),
+  );
+  assert.deepEqual(calls, [
+    ["unpark", 6],
+    ["note", 6],
+    ["unpark", 7],
+    ["note", 7],
+    ["unpark", 8],
+  ]);
+});
+
+test("a wait hold stays while its issue is open, and comes off once that issue closes", () => {
+  const steps = [
+    { number: 500, parkId: 10, act: "wait", on: "#482" },
+    { number: 496, parkId: 10, act: "wait", on: "o/r#490" },
+  ];
+  const { calls, deps } = fakes({}, { open: ["#482"] });
+  assert.deepEqual(swept(steps, deps), report({ unparked: [496], waiting: [500] }));
+  assert.deepEqual(calls, [
+    ["open", "#482"],
+    ["open", "o/r#490"],
+    ["unpark", 496],
+  ]);
+});
+
 test("sweep starts no ask once the deadline has passed, and leaves the rest for the next run", () => {
   const clock = { at: 0 };
-  const { calls, deps } = fakes({}, [], clock);
+  const { calls, deps } = fakes({}, { clock });
   const put = deps.put;
   deps.put = (args) => {
     put(args);
     clock.at += BUDGET_MS / 2;
   };
-  const steps = [1, 3, 4, 5].map((number) => ({ number, parkId: 10, question: `q${number}` }));
-  assert.deepEqual(sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps), {
-    asked: [1, 3],
-    unparked: [],
-    problems: [],
-    later: [4, 5],
-  });
+  assert.deepEqual(swept([1, 3, 4, 5].map(asking), deps), report({ asked: [1, 3], later: [4, 5] }));
   assert.deepEqual(calls.map(([, number]) => number), [1, 3]);
 });

@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import process from "node:process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { clipped } from "./resolve.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -22,17 +23,69 @@ const ASKED = "**The workflow asked:**";
 const ANSWERED = "**The owner answered:**";
 const LIVE = new Set(["running", "pending", "paused"]);
 
-const CLOSING = "Reply once that is done, or say how the workflow should go on instead.";
+// The replies a question the workflow's own code writes offers. Any reply
+// releases the issue, and the next step on it follows the reply as its
+// direction.
+const REPLIES = [
+  '(a) Reply "retry", and the workflow tries the issue again.',
+  '(b) Fix what stopped it, then reply "done".',
+  "(c) Reply with how the workflow should go on instead.",
+].join("\n");
 
-// What the owner is asked when the workflow's code knows what stopped and what
-// would let it go on, and no session wrote a question: a run that ended still
-// holding its root, or a refinement quick-pbi could not finish. Each part is
-// its own paragraph, so Archon shows it as three short blocks.
-export function ownerQuestion({ blocked, unblocks_when: unblocksWhen }) {
-  const stopped = oneLine(blocked, "The workflow stopped on this issue without saying why.");
-  const unblock = oneLine(unblocksWhen);
-  const parts = [stopped, unblock ? `What would let it go on: ${unblock}` : "", CLOSING];
-  return parts.filter(Boolean).join("\n\n");
+// A stage's words in a question the code writes are cut shorter than the
+// resolver's fallback quotes them: they come with no choices of their own.
+const REPORT_LIMIT = 300;
+
+// What the owner is asked when the workflow's own code stopped on an issue
+// and no resolver ran: a run that failed or used every step while it held its
+// root, or a refinement quick-pbi could not finish. `stopped` is the
+// workflow's own sentence and names the issue. `report` and `unblock` are a
+// stage's words, quoted under their own labels and cut short, never presented
+// as the workflow speaking. Each part is its own paragraph in Archon.
+export function stopQuestion({ stopped, report = "", unblock = "" }) {
+  const quote = (label, text) => {
+    const words = clipped(oneLine(text), REPORT_LIMIT);
+    return words ? `${label}: ${words}` : "";
+  };
+  return [
+    oneLine(stopped),
+    quote("What the stage reported, in its own words", report),
+    quote("What it said would let it go on", unblock),
+    REPLIES,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+// How a park that holds the issue until another one closes opens. No
+// question goes with it: reask.mjs reads the issue back and releases the park
+// once that issue is closed.
+const AWAITED = /^The workflow waits for ((?:[\w.-]+\/[\w.-]+)?#\d+) to close: /u;
+
+// The park for the resolver's wait. `on` is issueRef's form, `#N` or
+// `owner/name#N`.
+export function waitPark(on, reason) {
+  return {
+    blocked: `The workflow waits for ${on} to close: ${oneLine(reason, "the resolver gave no reason")}`,
+    unblocks_when:
+      `${on} closes. The build queue's next run then releases this issue, and its queue picks it up again. ` +
+      "No question is asked. Deleting this comment by hand releases the issue sooner.",
+  };
+}
+
+// The issue a wait park waits for and why, or null for any other park.
+export function awaitedOf(blocked) {
+  const match = AWAITED.exec(blocked);
+  return match ? { on: match[1], reason: blocked.slice(match[0].length) } : null;
+}
+
+// The repository and number a waited-for issue reference names.
+export function refTarget(ref, repository) {
+  const match = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u.exec(ref);
+  if (!match) {
+    throw new Error(`${ref} is not an issue reference`);
+  }
+  return { repository: match[1] ?? repository, number: Number(match[2]) };
 }
 
 // How a park that waits on Archon opens. reask.mjs reads the question back
@@ -114,8 +167,19 @@ export function markUsed(repository, id) {
   gh(["api", "--method", "PATCH", `repos/${repository}/issues/comments/${id}`, "-f", `body=${usedBody(body)}`]);
 }
 
+export function postComment(repository, issue, body) {
+  gh(["api", "--method", "POST", `repos/${repository}/issues/${issue}/comments`, "-f", `body=${body}`]);
+}
+
 export function postAnswer(repository, issue, question, answer) {
-  gh(["api", "--method", "POST", `repos/${repository}/issues/${issue}/comments`, "-f", `body=${answerBody(question, answer)}`]);
+  postComment(repository, issue, answerBody(question, answer));
+}
+
+// Whether the issue or pull request `ref` names is still open. GitHub serves
+// a pull request as an issue too, closed once it merges.
+export function issueOpen(repository, ref) {
+  const target = refTarget(ref, repository);
+  return gh(["api", `repos/${target.repository}/issues/${target.number}`, "--jq", ".state"]).trim() === "open";
 }
 
 // Archon resolves a run's project from its folder. A queue run works in a
@@ -281,6 +345,12 @@ export function putQuestion({ repository, issue, question, cwd }, deps = DEPS) {
 
 const parkWith = (deps, { repository, issue }, { blocked, unblocks_when: unblocksWhen }) =>
   deps.park({ action: "park", repository, issue, blocked, unblocksWhen });
+
+// Holds the issue until `on` closes, asking no one. An issue parked before
+// keeps that park, as askOwner leaves it.
+export function holdUntil({ repository, issue, on, reason }, deps = DEPS) {
+  return parkWith(deps, { repository, issue }, waitPark(on, reason));
+}
 
 // Parks the issue and puts the question to the owner. The park comes first:
 // pbi-ask's answer node unparks, and a question answered before the park

@@ -123,7 +123,10 @@ A queue run never pauses for a person. When a step blocks, when the same owner
 advances a root twice in a row, or when it still waits for refinement after
 its pass, a resolver session (the strong model, reading only) works out why.
 It either sends the root back to one of the queue's stages with a written
-direction, which the next step follows, or writes the question for the owner.
+direction, which the next step follows, holds it until one other open issue
+or pull request closes, or writes the question for the owner. A wait asks no
+one: the hold comment names the issue, and the build queue's `reask` releases
+the root once that issue is closed.
 A stage that asked its own question goes to the resolver too, which answers
 it whenever the issue, the checks and the repository's instructions settle
 it: whether to rerun a flaky check, which fix to make, how to correct a plan.
@@ -133,9 +136,12 @@ with none left it writes the owner's question itself. That question says in
 plain words what is stuck, what was tried, the choices and the one the
 resolver recommends, one paragraph each. When no resolver question exists,
 the owner gets a short note in the workflow's own words, with the stage's
-report quoted under its own label. A step that follows the resolver's
-direction or the owner's answer is a new attempt, so it never counts as the
-same owner advancing twice. A root the resolver cannot move, one whose
+report quoted under its own label. A run that ends still holding its root,
+and a quick-pbi refinement that stops after its answer round, ask a short
+question of the code's own: what stopped, the stage's words cut short, and
+the replies (try again, fixed, or how to go on). A step that follows the
+resolver's direction or the owner's answer is a new attempt, so it never
+counts as the same owner advancing twice. A root the resolver cannot move, one whose
 resolver session failed, or one the run ends still holding, is held on its
 issue. When the run ends early on a failed step, the hold says a step failed,
 not that the run used up its steps. The hold comment states
@@ -153,11 +159,18 @@ in a checkout another live run is in, and it cancelled questions that way
 seconds after they started. The queue waits until the question has reached
 Archon's attention queue before the hold says so; when Archon ends the run
 first, the hold asks the question on the issue instead. Beside `pick`, every
-build queue run also runs `reask`: each open held root whose question no
-live `pbi-ask` run holds, a hold a session wrote itself included, is asked
-again, and one whose answer is already on the issue is released. Abandoning
-a question in Archon therefore brings it back on the next build run; delete
-the hold comment to release the root instead.
+build queue run also runs `reask` over each open held root that no live
+`pbi-ask` run holds:
+
+- A question the workflow asked is asked again, and one whose answer is
+  already on the issue is released. Abandoning a question in Archon
+  therefore brings it back on the next build run; delete the hold comment to
+  release the root instead.
+- A wait stays until the issue it names closes, and then comes off.
+- Any other hold, one written before the resolver existed or by hand, is
+  released back to its queue with a comment that quotes it. It never
+  reaches the owner as a question: if the root stops again, the resolver
+  decides how it goes on.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
