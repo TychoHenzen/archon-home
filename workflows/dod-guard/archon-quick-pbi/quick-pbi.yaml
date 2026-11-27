@@ -49,8 +49,7 @@ inputs:
       filing. In Backlog it is refined with the person on hand. Empty starts
       from the request in the run's message.
 
-returns: report
-outcome_field: queued
+returns: { node: report, outcome: queued }
 
 model: small
 
