@@ -14,9 +14,9 @@ description: |
   asked one. It either sends the root back to one of the queue's stages with
   a written direction (at most twice per root per run), holds it until
   another issue closes, moves it to the owner's repository its whole fix
-  belongs in, or writes the question only the owner can answer. A
-  root that still cannot advance is held on its issue while pbi-ask asks the
-  owner, and the run stops.
+  belongs in, or holds it quietly for the next run. It asks the owner, through
+  pbi-ask, only for a permission, a secret, money or a forbidden action. A
+  root that still cannot advance is held on its issue, and the run stops.
 
 inputs:
   repository:
@@ -52,6 +52,9 @@ nodes:
         at: { type: string }
         blocked: { type: string }
         unblocks_when: { type: string }
+        # Whether the root's pull request has its one review-pr review; fit
+        # then refuses a second.
+        reviewed: { type: boolean }
         # The owner's pending answer to a question the workflow asked, which
         # the stage follows, and the id of the comment that holds it.
         note: { type: string }
@@ -87,14 +90,15 @@ nodes:
         reason: { type: string, pattern: '\S' }
       required: [owner, pull_request, branch, finding_ids, reason]
 
-  # An owner this queue never runs means GitHub's facts and assess disagree:
-  # fit turns it into a blocked step, which parks the root.
+  # An owner this queue never runs means GitHub's facts and assess disagree,
+  # and a review-pr pick on a reviewed pull request would be a second review:
+  # fit turns either into a blocked step, which goes to the resolver.
   - id: fit
     depends_on: [route, assess]
     when: "$route.output.action == 'assess'"
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" fit --queue=$INPUTS.queue \
-        --issue=$route.output.issue --assess=$assess.output
+        --issue=$route.output.issue --reviewed=$route.output.reviewed --assess=$assess.output
     output_format: *assessed
 
   - id: pick
@@ -538,7 +542,7 @@ nodes:
     output_format:
       type: object
       properties:
-        act: { type: string, enum: [reroute, wait, move, ask] }
+        act: { type: string, enum: [reroute, wait, move, hold, ask] }
         owner: { type: string }
         note: { type: string }
         waits_on: { type: string }
@@ -556,9 +560,10 @@ nodes:
       printf '%s' $resolve.output > "$ARTIFACTS_DIR/pbi/resolved.json"
 
   # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
-  # route, a wait on an open issue holds the root without a question, and
-  # anything else asks the owner. A resolve that failed left no answer file,
-  # so the owner is asked then too.
+  # route, a wait on an open issue holds the root without a question, a hold
+  # parks it quietly for the next run, and only the resolver's own ask puts a
+  # question to the owner. A resolve that failed left no answer file, so the
+  # root is held.
   #
   # one_success, never all_done: Archon runs a workflow layer by layer and
   # checks the trigger rule before `when`. Once settle has run, act runs

@@ -12,7 +12,6 @@ import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import process from "node:process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { clipped } from "./resolve.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -23,38 +22,15 @@ const ASKED = "**The workflow asked:**";
 const ANSWERED = "**The owner answered:**";
 const LIVE = new Set(["running", "pending", "paused"]);
 
-// The replies a question the workflow's own code writes offers. Any reply
-// releases the issue, and the next step on it follows the reply as its
-// direction.
-const REPLIES = [
-  '(a) Reply "retry", and the workflow tries the issue again.',
-  '(b) Fix what stopped it, then reply "done".',
-  "(c) Reply with how the workflow should go on instead.",
-].join("\n");
-
-// A stage's words in a question the code writes are cut shorter than the
-// resolver's fallback quotes them: they come with no choices of their own.
-const REPORT_LIMIT = 300;
-
-// What the owner is asked when the workflow's own code stopped on an issue
-// and no resolver ran: a run that failed or used every step while it held its
-// root, or a refinement quick-pbi could not finish. `stopped` is the
-// workflow's own sentence and names the issue. `report` and `unblock` are a
-// stage's words, quoted under their own labels and cut short, never presented
-// as the workflow speaking. Each part is its own paragraph in Archon.
-export function stopQuestion({ stopped, report = "", unblock = "" }) {
-  const quote = (label, text) => {
-    const words = clipped(oneLine(text), REPORT_LIMIT);
-    return words ? `${label}: ${words}` : "";
-  };
-  return [
-    oneLine(stopped),
-    quote("What the stage reported, in its own words", report),
-    quote("What it said would let it go on", unblock),
-    REPLIES,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+// A hold comment is read on a phone, so it quotes a stage's report only up
+// to this many characters, cut at a word. The run's log keeps the whole of it.
+export const HOLD_LIMIT = 300;
+export function clipped(text, limit = HOLD_LIMIT) {
+  if (text.length <= limit) {
+    return text;
+  }
+  const cut = text.slice(0, limit);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : limit)} ... (the run's log has the rest)`;
 }
 
 // How a park that holds the issue until another one closes opens. No
@@ -114,6 +90,53 @@ export function unaskedPark(question) {
   return { blocked: oneLine(question), unblocks_when: UNASKED };
 }
 
+// How the workflow's own holds open. A hold asks no one: the owner wants
+// one review, one fix pass and a merge, and decided on 2026-11-27 that no
+// stop the workflow itself cannot remove is worth a question. The build
+// queue's reask releases a HELD park once, with a RETRIED note, so the next
+// run tries the root again. A root held after that gets a STUCK park, which
+// stays until someone deletes it.
+export const HELD = "The workflow held this issue without asking anyone and tries it again on the next run: ";
+export const STUCK = "The workflow stopped trying this issue after it stopped twice: ";
+export const RETRIED = "<!-- pbi-hold retried -->";
+
+export function heldPark(reason) {
+  return {
+    blocked: `${HELD}${clipped(oneLine(reason, "the stop gave no reason"))}`,
+    unblocks_when:
+      "The build queue's next run releases it once, and its queue tries it again. No question is asked. " +
+      "Deleting this comment by hand releases it sooner.",
+  };
+}
+
+export function stuckPark(reason) {
+  return {
+    blocked: `${STUCK}${clipped(oneLine(reason, "the stop gave no reason"))}`,
+    unblocks_when:
+      "Someone removes what stopped it and deletes this comment. Its queue then picks it up again. No question is asked.",
+  };
+}
+
+// The reason a workflow hold gives, and whether it is the last one, or null
+// for any other park.
+export function holdOf(blocked) {
+  if (blocked.startsWith(HELD)) {
+    return { stuck: false, reason: blocked.slice(HELD.length) };
+  }
+  return blocked.startsWith(STUCK) ? { stuck: true, reason: blocked.slice(STUCK.length) } : null;
+}
+
+// The note reask posts when it releases a hold, so the issue keeps why it
+// was held and the next hold knows the one retry is spent.
+export function retryNote(reason) {
+  return [
+    "## Trying again",
+    "The workflow held this issue once and now tries it again. If it stops again, it stays held, and still asks no one.",
+    `It was held because: ${oneLine(reason, "not stated")}`,
+    RETRIED,
+  ].join("\n\n") + "\n";
+}
+
 export function answerBody(question, answer) {
   const text = String(answer ?? "").trim() || "(no answer: the owner released the issue without one)";
   return `## Answer from the owner\n\n${ASKED} ${oneLine(question)}\n\n${ANSWERED} ${text}\n\n${PENDING}\n`;
@@ -165,6 +188,12 @@ export function readAnswer(repository, issue) {
 export function markUsed(repository, id) {
   const { body } = JSON.parse(gh(["api", `repos/${repository}/issues/comments/${id}`]));
   gh(["api", "--method", "PATCH", `repos/${repository}/issues/comments/${id}`, "-f", `body=${usedBody(body)}`]);
+}
+
+// Whether reask already released a hold on the issue once.
+export function wasRetried(repository, issue) {
+  const bodies = gh(["api", "--paginate", `repos/${repository}/issues/${issue}/comments?per_page=100`, "--jq", ".[].body"]);
+  return bodies.includes(RETRIED);
 }
 
 export function postComment(repository, issue, body) {
@@ -290,6 +319,7 @@ const DEPS = {
   recent: recentRuns,
   get: runStatus,
   launch,
+  retried: wasRetried,
   now: Date.now,
   sleep,
 };
@@ -350,6 +380,20 @@ const parkWith = (deps, { repository, issue }, { blocked, unblocks_when: unblock
 // keeps that park, as askOwner leaves it.
 export function holdUntil({ repository, issue, on, reason }, deps = DEPS) {
   return parkWith(deps, { repository, issue }, waitPark(on, reason));
+}
+
+// Holds the issue for the next run, asking no one: a HELD park the first
+// time, a STUCK park once reask has released one before. ASSUMPTION: a
+// failed read of the issue's comments counts as no retry yet, so the worst
+// case is one more retry, never a question.
+export function holdIssue({ repository, issue, reason }, deps = DEPS) {
+  let retried = false;
+  try {
+    retried = deps.retried(repository, issue);
+  } catch {
+    retried = false;
+  }
+  return parkWith(deps, { repository, issue }, retried ? stuckPark(reason) : heldPark(reason));
 }
 
 // Parks the issue and puts the question to the owner. The park comes first:

@@ -11,13 +11,13 @@ description: |
   are closed and set Done, even ones merged by hand. Only this queue writes
   it. pick takes merge-ready roots in Project order. Each step runs one owner
   as a fresh session: complete-pr's guarded merge, a required-check repair,
-  or, after a conflict, conflict triage, submit-draft-pr and a fresh review-pr
-  of the merge commit. New BLOCKER or MAJOR findings send the root back to
-  pbi-build-queue. A root that cannot advance goes to a resolver session,
-  which sends it back with a written direction. Only a root it cannot move is
-  held on its issue while a separate pbi-ask run asks the owner in Archon.
-  The queue run itself never pauses, and the answer reaches the next step as
-  its direction.
+  or, after a conflict, conflict triage and submit-draft-pr at the merge
+  commit. A pull request gets one review, so a moved head gets fresh checks
+  and never a second review. A root that cannot advance goes to a resolver
+  session, which sends it back with a written direction, holds it quietly
+  for the next run, or, only for a permission, a secret or a forbidden
+  action, asks the owner through a separate pbi-ask run. The queue run itself
+  never pauses.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
   reviewed pull requests should be merged unattended, usually from a timer

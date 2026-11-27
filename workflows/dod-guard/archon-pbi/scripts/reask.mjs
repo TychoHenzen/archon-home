@@ -18,9 +18,13 @@
 // A park whose answer is already on the issue comes off instead. pbi-ask
 // posts the answer before it unparks, so an unpark that failed there would
 // otherwise hold an answered issue, and asking again would ask it twice.
+//
+// A quiet hold (ask.mjs holdIssue) comes off once, with a note, so the next
+// run tries the root again. A root held after that is stuck: the sweep
+// leaves its hold alone and reports it, and still asks no one.
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { UNASKED, WAITING, awaitedOf, issueOpen, postComment, putQuestion, readAnswer } from "./ask.mjs";
+import { UNASKED, WAITING, awaitedOf, holdOf, issueOpen, postComment, putQuestion, readAnswer, retryNote } from "./ask.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -28,9 +32,14 @@ const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
 // What the sweep does with a park, read from who wrote it. askOwner's parks
 // carry the question after WAITING, or as the whole first line when it went
-// on the issue; holdUntil's name the issue they wait for. Any other park is
-// released, and `held` keeps what it said for the note on the issue.
+// on the issue; holdUntil's name the issue they wait for; holdIssue's say
+// whether the one retry is spent. Any other park is released, and `held`
+// keeps what it said for the note on the issue.
 export function planOfPark({ blocked, unblocksWhen }) {
+  const hold = holdOf(blocked);
+  if (hold) {
+    return hold.stuck ? { act: "keep" } : { act: "retry", reason: hold.reason };
+  }
   if (blocked.startsWith(WAITING)) {
     return { act: "ask", question: blocked.slice(WAITING.length) };
   }
@@ -85,6 +94,20 @@ function unpark(deps, repository, number) {
 // problem that did not stop it.
 function sweepOne(step, { repository, cwd }, deps) {
   const { number } = step;
+  if (step.act === "keep") {
+    return { key: "stuck" };
+  }
+  if (step.act === "retry") {
+    unpark(deps, repository, number);
+    try {
+      deps.note(repository, number, retryNote(step.reason));
+      return { key: "retried" };
+    } catch (error) {
+      // ASSUMPTION: without the note the next hold reads as a first one, so
+      // the root gets one more retry, never a question.
+      return { key: "retried", problem: `released, but the note saying so was not posted: ${oneLine(error.message)}` };
+    }
+  }
   if (step.act === "wait") {
     if (deps.isOpen(repository, step.on)) {
       return { key: "waiting" };
@@ -118,7 +141,8 @@ export const BUDGET_MS = 8 * 60_000;
 
 // Does each planned park's act: asks a question again, or unparks it when the
 // owner's answer came after its park; leaves a wait while its issue is open
-// and unparks it once that closes; releases any other park with a note. The
+// and unparks it once that closes; releases a first quiet hold with a note
+// and leaves a stuck one; releases any other park with a note. The
 // snapshot keeps no comment authors, so the answer is read as the build step
 // reads it, by the login gh writes as. An issue that fails is a problem in
 // the report and the sweep goes on: the next build run tries it again, as it
@@ -127,7 +151,7 @@ export const BUDGET_MS = 8 * 60_000;
 // its own; daily-review reads a top-level `issue`, `state` or `reason` as a
 // queue's pick.
 export function sweep({ plan, repository, cwd, deadline }, deps = DEPS) {
-  const report = { asked: [], unparked: [], released: [], waiting: [], problems: [], later: [] };
+  const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [] };
   for (const step of plan) {
     if (deps.now() >= deadline) {
       report.later.push(step.number);

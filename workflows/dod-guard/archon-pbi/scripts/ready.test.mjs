@@ -17,7 +17,7 @@ const pull = ({ number = 70, reviews = [{ databaseId: 900, body: MARKER }], thre
 
 test("a pull request with no review-pr review is not merge-ready", () => {
   const verdict = pullReadiness(pull({ reviews: [{ databaseId: 1, body: "looks good" }] }));
-  assert.deepEqual(verdict, { ready: false, pullRequest: 70, reason: "#70 has no review-pr review" });
+  assert.deepEqual(verdict, { ready: false, pullRequest: 70, reason: "#70 has no review-pr review", reviewed: false });
 });
 
 test("an unresolved BLOCKER or MAJOR finding keeps the root in the build queue", () => {
@@ -25,6 +25,7 @@ test("an unresolved BLOCKER or MAJOR finding keeps the root in the build queue",
   const verdict = pullReadiness(pull({ threads }));
   assert.equal(verdict.ready, false);
   assert.equal(verdict.reason, "#70 has unresolved BLOCKER or MAJOR findings: GH-11 GH-12");
+  assert.equal(verdict.reviewed, true, "the fix pass follows the one review; it never earns a second");
 });
 
 test("MINOR findings, plain remarks and resolved findings never hold a reviewed pull request", () => {
@@ -33,7 +34,18 @@ test("MINOR findings, plain remarks and resolved findings never hold a reviewed 
     ready: true,
     pullRequest: 70,
     reason: "#70 is reviewed and nothing BLOCKER or MAJOR is unresolved",
+    reviewed: true,
   });
+});
+
+// The owner wants one review, one fix pass, then the merge. The review's
+// marker names the head it read (abc1234); the fix and the base-branch merge
+// after it moved the head, and the root still counts as reviewed.
+test("a review of an older head still makes the root merge-ready after a fix or merge commit", () => {
+  const fixed = [thread(31, "**BLOCKER** breaks", true), thread(32, "**MAJOR** slow", true)];
+  const verdict = pullReadiness(pull({ threads: fixed }));
+  assert.equal(verdict.ready, true);
+  assert.equal(verdict.reviewed, true);
 });
 
 test("findings past the first page are not guessed at", () => {

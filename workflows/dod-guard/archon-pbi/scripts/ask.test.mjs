@@ -5,46 +5,62 @@ import {
   askedIssues,
   askOwner,
   awaitedOf,
+  heldPark,
+  holdIssue,
+  holdOf,
   liveRuns,
   pendingAnswer,
   refTarget,
   runsOf,
   startedRun,
   statusOf,
-  stopQuestion,
+  stuckPark,
   usedBody,
   waitingPark,
   waitPark,
 } from "./ask.mjs";
 
-const REPLIES =
-  '(a) Reply "retry", and the workflow tries the issue again.\n' +
-  '(b) Fix what stopped it, then reply "done".\n' +
-  "(c) Reply with how the workflow should go on instead.";
-
-test("stopQuestion says what stopped, quotes the stage under its own labels, and lists the replies", () => {
-  const question = stopQuestion({
-    stopped: "A step of the build queue's run failed on #5\nafter 2 finished steps.",
-    report: "The build check failed.",
-    unblock: "Someone fixes the build.",
+// The owner asked on 2026-11-27 that a stop the workflow cannot remove never
+// becomes a question: it is held, tried once more, then left stuck.
+test("holdIssue holds quietly the first time and leaves the issue stuck once its retry is spent", () => {
+  const parked = [];
+  const deps = (retried) => ({
+    retried: () => {
+      if (retried instanceof Error) {
+        throw retried;
+      }
+      return retried;
+    },
+    park: (args) => {
+      parked.push(args);
+      return { ok: true, problem: null, parked: [args] };
+    },
   });
-  assert.equal(
-    question,
-    "A step of the build queue's run failed on #5 after 2 finished steps.\n\n" +
-      "What the stage reported, in its own words: The build check failed.\n\n" +
-      "What it said would let it go on: Someone fixes the build.\n\n" +
-      REPLIES,
+  const hold = (retried) => holdIssue({ repository: "o/r", issue: 5, reason: "review-pr stopped: 502" }, deps(retried));
+  assert.equal(hold(false).ok, true);
+  assert.equal(hold(true).ok, true);
+  assert.equal(hold(new Error("gh api failed")).ok, true);
+  assert.deepEqual(
+    parked.map(({ action, blocked }) => [action, holdOf(blocked)]),
+    [
+      ["park", { stuck: false, reason: "review-pr stopped: 502" }],
+      ["park", { stuck: true, reason: "review-pr stopped: 502" }],
+      ["park", { stuck: false, reason: "review-pr stopped: 502" }],
+    ],
+    "a failed read of the retry costs one more try, never a question",
   );
-  assert.equal(stopQuestion({ stopped: "The run used all its steps on #5." }), `The run used all its steps on #5.\n\n${REPLIES}`);
+  assert.ok(parked.every(({ unblocksWhen }) => /No question is asked\./u.test(unblocksWhen)));
 });
 
 // #481's hold quoted a stage's whole report, commit hashes and every tier's
-// attempt included, as the owner's question.
-test("a stage's long report reaches the owner cut short at a word", () => {
-  const question = stopQuestion({ stopped: "Refining #5 stopped.", report: `${"word ".repeat(200)}end` });
-  const quoted = question.split("\n\n")[1];
-  assert.ok(quoted.length < 400, `${quoted.length} characters`);
-  assert.match(quoted, /word \.\.\. \(the run's log has the rest\)$/u);
+// attempt included.
+test("a hold comment quotes a long report cut short at a word", () => {
+  for (const park of [heldPark, stuckPark]) {
+    const { blocked } = park(`${"word ".repeat(200)}end`);
+    assert.ok(blocked.length < 450, `${blocked.length} characters`);
+    assert.match(blocked, /word \.\.\. \(the run's log has the rest\)$/u);
+  }
+  assert.equal(holdOf("someone else's park"), null);
 });
 
 test("a wait park names the issue it waits for, and only such a park reads back as a wait", () => {

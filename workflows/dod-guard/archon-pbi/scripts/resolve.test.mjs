@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QUOTE_LIMIT, REROUTES, issueRef, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
+import { REROUTES, issueRef, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import { routeRoot } from "./route.mjs";
 
 const decision = {
@@ -10,7 +10,7 @@ const decision = {
   unblocks_when: "Someone corrects the plan on the issue.",
   question: "",
 };
-const LEAD = /^The workflow stopped on #5 at the implementation stage and could not work out by itself how to go on\./u;
+const HELD = /^the implementation stage stopped: Implementing #5 stopped on its plan again/u;
 const reroute = (issue, reason, followed = true) => ({ issue, owner: "refine", note: "Fix it.", reason, followed });
 const chosen = (extra = {}) => ({
   act: "reroute",
@@ -44,21 +44,35 @@ test("the resolver's own question is asked as it wrote it, paragraphs and all", 
   });
 });
 
-test("an ask with no question falls back to the workflow's own note", () => {
+// The owner asked on 2026-11-27 that an answer the workflow cannot use is
+// never turned into a question: the root is held quietly for the next run.
+test("an ask with no question holds the root quietly instead of asking", () => {
   const resolved = chosen({ act: "ask", owner: "", note: "", question: " \n " });
   const out = resolution({ queue: "build", issue: 5, decision, resolved, reroutes: [] });
-  assert.match(out.ask, LEAD);
+  assert.equal(out.ask, undefined);
+  assert.match(out.hold.reason, HELD);
   assert.match(out.problem, /chose to ask the owner but wrote no question/u);
 });
 
-test("a reroute the queue cannot run, or one with no direction, asks the owner instead", () => {
+test("the resolver may hold a root, with its own reason or the stage's words", () => {
+  const own = chosen({ act: "hold", owner: "", note: "", reason: "GitHub\nreturned 502 on every read." });
+  assert.deepEqual(resolution({ queue: "build", issue: 5, decision, resolved: own, reroutes: [] }), {
+    hold: { reason: "GitHub returned 502 on every read." },
+    problem: "",
+  });
+  const bare = resolution({ queue: "build", issue: 5, decision, resolved: chosen({ act: "hold", reason: " " }), reroutes: [] });
+  assert.match(bare.hold.reason, HELD);
+});
+
+test("a reroute the queue cannot run, or one with no direction, holds the root instead of asking", () => {
   const merge = resolution({ queue: "merge", issue: 5, decision, resolved: chosen(), reroutes: [] });
   assert.match(merge.problem, /the refinement stage, which the merge queue does not run/u);
-  assert.match(merge.ask, LEAD);
+  assert.match(merge.hold.reason, HELD);
+  assert.equal(merge.ask, undefined);
   const silent = resolution({ queue: "build", issue: 5, decision, resolved: chosen({ note: " " }), reroutes: [] });
   assert.match(silent.problem, /gave it no direction/u);
   const odd = resolution({ queue: "build", issue: 5, decision, resolved: chosen({ act: "retry" }), reroutes: [] });
-  assert.match(odd.problem, /"retry", which is not reroute, wait, move or ask/u);
+  assert.match(odd.problem, /"retry", which is not reroute, wait, move, hold or ask/u);
 });
 
 const moving = (extra = {}) =>
@@ -77,9 +91,9 @@ test("a move to another of the owner's repositories is never a question, even wi
   assert.equal(moveTo(moving({ reason: " " })).move.reason, "its fix belongs in o/tool");
 });
 
-test("a move to no repository, a foreign one, or one that takes no issues asks the owner instead", () => {
+test("a move to no repository, a foreign one, or one that takes no issues holds the root instead", () => {
   const none = moveTo(moving({ moves_to: "the scanner" }));
-  assert.match(none.ask, LEAD);
+  assert.match(none.hold.reason, HELD);
   assert.match(none.problem, /named no repository \("the scanner"\)/u);
   assert.match(moveTo(moving({ moves_to: "o/r" })).problem, /the repository it is already in/u);
   assert.match(moveTo(moving({ moves_to: "x/tool" })).problem, /x\/tool, which o does not own/u);
@@ -90,7 +104,7 @@ test("a move to no repository, a foreign one, or one that takes no issues asks t
     },
   });
   assert.match(unread.problem, /could not read whether o\/tool takes issues: gh api failed: HTTP 502/u);
-  assert.equal(moveTo(moving({ moves_to: "o/fork", question: "Move it?" })).ask, "Move it?");
+  assert.equal(moveTo(moving({ moves_to: "o/fork", question: "Move it?" })).ask, undefined, "a move is never a question");
 });
 
 const waiting = (extra = {}) =>
@@ -110,9 +124,9 @@ test("a wait on an open issue holds the root without asking, even with no rerout
   assert.equal(waitFor(waiting({ waits_on: "O/R#482" })).wait.on, "#482");
 });
 
-test("a wait on no issue, on the root itself, or on a closed issue asks the owner instead", () => {
+test("a wait on no issue, on the root itself, or on a closed issue holds the root instead", () => {
   const none = waitFor(waiting({ waits_on: "the box pull request" }));
-  assert.match(none.ask, LEAD);
+  assert.match(none.hold.reason, HELD);
   assert.match(none.problem, /named no issue to wait for \("the box pull request"\)/u);
   assert.match(waitFor(waiting({ waits_on: "o/r#5" })).problem, /wait for #5, the issue it stopped on/u);
   assert.match(waitFor(waiting(), { isOpen: openOnly([]) }).problem, /#482, which is already closed/u);
@@ -122,7 +136,7 @@ test("a wait on no issue, on the root itself, or on a closed issue asks the owne
     },
   });
   assert.match(unread.problem, /could not read whether #482 is open: gh api failed: HTTP 502/u);
-  assert.equal(waitFor(waiting({ question: "Wait for #482?" }), { isOpen: openOnly([]) }).ask, "Wait for #482?");
+  assert.equal(waitFor(waiting({ question: "Wait for #482?" }), { isOpen: openOnly([]) }).ask, undefined);
 });
 
 test("issueRef takes #N or owner/name#N, and shortens the root's own repository to #N", () => {
@@ -142,44 +156,43 @@ test("reroutesLeft counts down this root's tries and never goes below zero", () 
   assert.equal(reroutesLeft(tried, 9), REROUTES - 1);
 });
 
-test("a reroute past the limit asks in the workflow's words, never with the tries' log reasons", () => {
+test("a reroute past the limit holds the root for the next run, never with the tries' log reasons", () => {
   const tried = [reroute(5, "The plan missed a file."), reroute(9, "Other root."), reroute(5, "The plan missed a test.")];
   assert.equal(reroutesLeft(tried, 5), 0);
   const out = resolution({ queue: "build", issue: 5, decision, resolved: chosen(), reroutes: tried });
   assert.match(out.problem, /already sent #5 back 2 times/u);
-  assert.match(out.ask, LEAD);
-  assert.match(out.ask, /It already sent the issue back to a stage 2 times in this run, and the stop came back each time\./u);
-  assert.match(out.ask, /\n\nWhat that stage reported, in its own words: Implementing #5 stopped on its plan again/u);
-  assert.match(out.ask, /\n\nReply with how the workflow should go on, or fix it on GitHub and reply that it is done\.$/u);
-  assert.doesNotMatch(out.ask, /The plan missed a (file|test)/u);
-  assert.doesNotMatch(out.ask, /did not hold/u);
+  assert.equal(out.ask, undefined);
+  assert.match(out.hold.reason, HELD);
+  assert.doesNotMatch(out.hold.reason, /The plan missed a (file|test)/u);
 });
 
-test("a resolve node that failed leaves no answer, and the owner gets the workflow's own note", () => {
+test("a resolve node that failed leaves no answer, and the root is held without a question", () => {
   assert.equal(resolvedOf(""), null);
   assert.equal(resolvedOf(".output"), null);
   assert.equal(resolvedOf('{"owner":"refine"}'), null);
   assert.equal(resolvedOf('{"act":"ask"}').act, "ask");
   const out = resolution({ queue: "build", issue: 5, decision, resolved: null, reroutes: [] });
-  assert.match(out.ask, LEAD);
-  assert.doesNotMatch(out.ask, /already sent/u);
-  assert.match(out.ask, /\n\nWhat it said would let it go on: Someone corrects the plan on the issue\./u);
+  assert.equal(out.ask, undefined);
+  assert.match(out.hold.reason, HELD);
   assert.match(out.problem, /no usable answer/u);
+  const silent = resolution({ queue: "build", issue: 5, decision: { ...decision, blocked: " " }, resolved: null, reroutes: [] });
+  assert.equal(silent.hold.reason, "the implementation stage stopped and gave no reason");
 });
 
-test("a long stage report reaches the owner cut at a word, with a pointer to the log", () => {
+test("a long stage report is kept whole for the log; the hold comment cuts it (ask.mjs heldPark)", () => {
   const long = { ...decision, blocked: "word ".repeat(400) };
-  const out = resolution({ queue: "build", issue: 5, decision: long, resolved: null, reroutes: [] });
-  const quoted = out.ask.split("\n\n").find((part) => part.startsWith("What that stage reported"));
-  assert.match(quoted, /word \.\.\. \(the run's log has the rest\)$/u);
-  assert.ok(quoted.length < QUOTE_LIMIT + 100);
+  const { reason } = resolution({ queue: "build", issue: 5, decision: long, resolved: null, reroutes: [] }).hold;
+  assert.equal(reason, `the implementation stage stopped: ${"word ".repeat(400).trim()}`);
 });
 
-test("a stage's own question reaches the owner, under its label, only when the resolver gives no answer", () => {
+// The stage rules let a stage ask only for a permission, a secret, money or a
+// forbidden action, and the resolver decides whether that stands. With no
+// resolver answer the stage's question waits for the next run's resolver.
+test("a stage's own question is never put to the owner without the resolver", () => {
   const asked = { ...decision, question: "Rerun the flaky test,\nor fix it first?" };
   const out = resolution({ queue: "build", issue: 5, decision: asked, resolved: null, reroutes: [] });
-  assert.match(out.ask, /\n\nIt also asked:\nRerun the flaky test,\nor fix it first\?\n\n/u);
-  assert.match(out.ask, /Answer its question, or say how the workflow should go on instead\.$/u);
+  assert.equal(out.ask, undefined);
+  assert.match(out.hold.reason, HELD);
   const fixed = resolution({ queue: "build", issue: 5, decision: asked, resolved: chosen(), reroutes: [] });
   assert.equal(fixed.reroute.owner, "refine");
   assert.equal(fixed.ask, undefined);

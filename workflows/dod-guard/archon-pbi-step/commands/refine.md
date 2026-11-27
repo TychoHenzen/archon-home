@@ -38,11 +38,10 @@ Why the queue sent it here: $INPUTS.reason
   the case, the evidence, and for a duplicate the issue it duplicates. A close
   whose readback disagrees is `blocked`, with what the readback showed.
 
-Refinement allows one batched clarification round. Record every independent
-question on the issue as the skill says, leave the Status where the skill
-leaves it, and declare `blocked`. `blocked` says what refinement could not
-settle on its own, and `question` holds every question, numbered, each with
-the choices you see, what each one leads to, and the one you recommend. The
-workflow answers what the issue and the repository settle, asks the owner in
-Archon only what the owner alone can answer, and the next refinement reads
-the answer as its direction.
+Refinement asks no one. Where the skill would hold a clarification round,
+decide each question yourself, as the stage rules' "No one is watching"
+says: take the option you would recommend and finish the refinement. Post
+the decisions as one `## Refinement decisions` comment, one numbered line
+each: the question in a few words, the choice, and why. The owner overrules a
+decision by replying, and a later refinement reads that reply as its
+direction. Declare `blocked` only for what the stage rules allow.

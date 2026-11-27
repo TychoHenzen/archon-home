@@ -32,6 +32,23 @@ test("ownersOf refuses a queue that does not exist", () => {
   assert.throws(() => ownersOf("ship"), /unknown queue ship/u);
   assert.ok(!ownersOf("build").includes("complete-pr"));
   assert.ok(!ownersOf("merge").includes("fix-pr-review"));
+  assert.ok(!ownersOf("merge").includes("review-pr"), "a merge-ready root is reviewed, and gets one review");
+});
+
+// A reviewed root whose head moved after the review (a fix, a check repair,
+// a merge of the base branch) is still merge-ready: the build queue lets it
+// go, and the merge queue sends it to assess, whose fit allows complete-pr
+// and refuses review-pr.
+test("a reviewed root with a later commit leaves the build queue for the merge queue", () => {
+  const moved = queue([group(5, "in-progress", "In Progress", { openPullRequest: true })]);
+  const reviewed = verdicts([ready(5)]);
+  assert.deepEqual(routeRoot("build", moved, reviewed, [], 5), {
+    action: "stop",
+    issue: 5,
+    reason: "#5 moved to the merge queue",
+    at: "merge",
+  });
+  assert.equal(routeRoot("merge", moved, reviewed, [], 5).action, "assess");
 });
 
 // The shape CardCleaner's queue has: one Todo root that fails refinement and Backlog behind it.

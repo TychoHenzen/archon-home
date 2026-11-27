@@ -22,7 +22,8 @@ export const QUEUES = ["refine", "build", "merge"];
 const OWNERS = {
   refine: ["refine"],
   build: ["refine", "next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "fix-pr-review"],
-  merge: ["next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "repair-check", "complete-pr"],
+  // No review-pr: a merge-ready root is reviewed, and a pull request gets one review.
+  merge: ["next-ticket", "conflict-triage", "submit-draft-pr", "repair-check", "complete-pr"],
 };
 
 // What a reader of a park comment calls each stage. The owner ids are the
@@ -382,8 +383,8 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
 }
 
 // What the queue says when assess picks an owner outside its list: the facts
-// that put the root here and assess's reading disagree, and only a person can
-// tell which is wrong.
+// that put the root here and assess's reading disagree, and the resolver
+// reads both and picks the stage.
 export function misfit(queue, issue, owner, reason) {
   return {
     blocked:
@@ -391,6 +392,17 @@ export function misfit(queue, issue, owner, reason) {
       `picked ${stageName(owner)}, which the ${queue} queue never runs. Its reason: ${reason}`,
     unblocks_when:
       "Someone checks the pull request, its review and its open review threads, and settles which reading is right.",
+  };
+}
+
+// What the queue says when assess picks a second review. The resolver sends
+// the root to the review fix or the merge stage instead.
+export function secondReview(issue, pullRequest) {
+  return {
+    blocked:
+      `#${issue}'s pull request #${pullRequest} already has its one review-pr review, so the workflow runs no ` +
+      "second one. A head that moved after it needs fresh checks, never a fresh review.",
+    unblocks_when: "The review fix stage handles open BLOCKER or MAJOR findings, or the merge stage runs once none block.",
   };
 }
 

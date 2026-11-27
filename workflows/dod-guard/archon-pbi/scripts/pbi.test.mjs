@@ -303,6 +303,22 @@ test("fit passes on an owner the queue runs and blocks one it never runs", (t) =
   assert.match(inBuild.blocked, /picked the merge stage, which the build queue never runs\. Its reason: reviewed and clean/u);
 });
 
+// The owner wants one review, one fix pass, then the merge: a root whose pull
+// request has its review and a later fix or merge commit goes to complete-pr,
+// and review-pr is refused there in both queues.
+test("fit refuses a second review on a reviewed pull request and lets complete-pr through", (t) => {
+  const cwd = scratch(t, "pbi-fit-");
+  const fit = (queue, owner, reviewed) =>
+    JSON.parse(pbi(["fit", `--queue=${queue}`, "--issue=5", `--reviewed=${reviewed}`, `--assess=${assessed(owner)}`], cwd).stdout);
+  assert.equal(fit("merge", "complete-pr", true).owner, "complete-pr");
+  for (const queue of ["build", "merge"]) {
+    const again = fit(queue, "review-pr", true);
+    assert.equal(again.owner, "blocked", queue);
+    assert.match(again.blocked, /^#5's pull request #7 already has its one review-pr review, so the workflow runs no second one\./u);
+  }
+  assert.equal(fit("build", "review-pr", false).owner, "review-pr", "the first review still runs");
+});
+
 const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", ...fields });
 
 test("close lets the delivery branch go and leaves a run that stopped on its own alone, without reading GitHub", (t) => {

@@ -16,12 +16,17 @@ export function lensOf(name) {
 }
 
 // review-pr "Verify": a failed batch goes back once to the same agent, then once
-// to stage-standard, and the third failure of the same check stops the review.
+// to stage-standard. review-pr stops the review at the third failure; here the
+// batch is given up instead (review-investigate.mjs giveUp), its questions
+// marked unanswered, and the review posts the rest. The owner wants one
+// review that finishes, not a question about why one batch would not.
 const RUNGS = Object.freeze([
   { model: "small", agent: "stage-cheap" },
   { model: "small", agent: "stage-cheap" },
   { model: "medium", agent: "stage-standard" },
 ]);
+
+export const TRIES = RUNGS.length;
 
 // `pending` is review-findings.mjs pending's list; `attempts` maps a batch to
 // { sent, gaps }, where gaps are the verifier's rejections of earlier answers.
@@ -33,13 +38,7 @@ export function nextBatch(pending, attempts) {
   const record = attempts[first.batch] ?? { sent: 0, gaps: [] };
   const failures = record.sent === 0 ? "" : [...record.gaps, ...first.problems].join("\n");
   if (record.sent >= RUNGS.length) {
-    return {
-      state: "blocked",
-      batch: first.batch,
-      blocked:
-        `The code review could not finish: one of its batches of review questions (batch ${first.batch}) ` +
-        `failed ${record.sent} times, the last time on a stronger model. What went wrong: ${failures.replaceAll("\n", "; ")}`,
-    };
+    return { state: "skip", batch: first.batch, failures };
   }
   return { state: "run", batch: first.batch, ...RUNGS[record.sent], failures, sent: record.sent + 1 };
 }

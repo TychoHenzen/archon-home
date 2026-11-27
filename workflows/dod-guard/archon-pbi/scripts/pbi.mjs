@@ -10,6 +10,7 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import {
   askedIssues,
   askOwner,
+  holdIssue,
   holdUntil,
   issueOpen,
   liveRunsIn,
@@ -17,7 +18,6 @@ import {
   markUsed,
   postAnswer,
   readAnswer,
-  stopQuestion,
 } from "./ask.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
@@ -26,7 +26,7 @@ import { moveIssue, takesIssues } from "./move.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
-import { capped, misfit, oneLine, ownersOf, pickRoot, refineGate, routeRoot, settle, stageName } from "./route.mjs";
+import { capped, misfit, oneLine, ownersOf, pickRoot, refineGate, routeRoot, secondReview, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -229,7 +229,7 @@ function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly =
 // run sweeps again.
 function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "false" }) {
   const deadline = Date.now() + BUDGET_MS;
-  const report = { asked: [], unparked: [], released: [], waiting: [], problems: [], later: [], skipped: "" };
+  const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" };
   try {
     report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : busyReason(workflow);
     if (report.skipped) {
@@ -280,7 +280,8 @@ function routeCommand({ queue, repository, dir, issue, history }) {
   }
   const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
   const note = [answer?.note, routed.note].filter(Boolean).join(" ");
-  const out = { ...routed, note, answer: answer?.id ?? 0 };
+  const reviewed = verdicts.get(number)?.reviewed === true;
+  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed };
   writeJson(join(dir, "route.json"), out);
   return JSON.stringify(out);
 }
@@ -291,8 +292,13 @@ function reroutesOf(dir) {
 }
 
 // assess picks among every In Progress owner; the queue runs only its own.
-function fitCommand({ queue, issue, assess }) {
+// A pull request gets one review: `reviewed` is route's word that it has it,
+// and then review-pr is refused in every queue, whatever assess read.
+function fitCommand({ queue, issue, assess, reviewed }) {
   const picked = JSON.parse(assess);
+  if (picked.owner === "review-pr" && String(reviewed) === "true") {
+    return JSON.stringify({ ...picked, owner: "blocked", ...secondReview(issueOf(issue), picked.pull_request) });
+  }
   if (picked.owner === "blocked" || ownersOf(queue).includes(picked.owner)) {
     return JSON.stringify(picked);
   }
@@ -324,10 +330,9 @@ function letGo(repo) {
 
 // A run whose last route was not stop either used every step it had or
 // failed in one; a fresh route says whether the root still waits for this
-// queue. If so, the owner is asked how to go on and the root parks until the
-// answer comes back, so the next run does not repeat what this one could not
-// finish. No resolver runs here, so the question is the code's own short one
-// (stopQuestion), never a stage's report. `held` is true only when the last
+// queue. If so, the root is held quietly (holdIssue), so the next run that
+// takes it starts fresh instead of picking it up mid-way, and nobody is
+// asked. `held` is true only when the last
 // route stopped on a held root: its
 // stage ran and left it waiting on the owner, so the run may take another.
 function settleRoot({ queue, repository, dir, past, number, limit, max }) {
@@ -346,10 +351,9 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
-  const question = stopQuestion({ stopped: `${decision.blocked} Archon's log of that run says why.` });
-  const asked = askOwner({ repository, issue: number, question, cwd: process.cwd() });
-  const fields = { parked: asked.parked, issue: number, reason: decision.blocked, problem: asked.problem };
-  return { fields, code: asked.parked ? 0 : 1 };
+  const held = holdIssue({ repository, issue: number, reason: `${decision.blocked} Archon's log of that run says why.` });
+  const fields = { parked: held.ok, issue: number, reason: decision.blocked, problem: held.problem ?? "" };
+  return { fields, code: held.ok ? 0 : 1 };
 }
 
 // The stages' discovery records go to the root as one comment, even when
@@ -482,8 +486,8 @@ function keepLeftovers(repo, step) {
 // kept, so the resumed stages start from a clean checkout.
 //
 // `decision` tells the next nodes what to do: "none" moves on, and "resolve"
-// hands the stop to the resolve node, which fixes it or writes the question
-// only the owner can answer.
+// hands the stop to the resolve node, which sends it back, holds it, or asks
+// the owner only for a permission, a secret or a forbidden action.
 function settleCommand({ step: raw, queue, history, repository, repo }) {
   rmSync(join(dirname(history), RESOLVED_FILE), { force: true });
   const joined = JSON.parse(raw);
@@ -505,7 +509,7 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
   // Every stop goes to the resolver, a stage's own question included: a
   // skill written for a person asks at judgment calls the workflow must make
   // itself. The resolver is told how many reroutes this run has left for the
-  // root, so with none left it writes the owner's question itself.
+  // root, so with none left it holds or waits instead.
   const { blocked, unblocks_when: unblocksWhen } = decision;
   const stage = `${step.owner} (${stageName(step.owner)})`;
   // ASSUMPTION: a string, so the resolver's prompt shows "0" rather than
@@ -525,8 +529,7 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
 
 // The resolver's move, done: the root is filed where its fix belongs and
 // closed here, and any hold on it comes off. A move that could not file or
-// close the issue asks the owner with the workflow's own short question,
-// since retrying the same move would fail the same way.
+// close the issue holds it quietly with why, and the next run tries again.
 function moveRoot({ repository, issue, to, reason, dir }) {
   try {
     const moved = moveIssue(runProcess, { repository, issue, to, reason, scratch: dir });
@@ -534,16 +537,17 @@ function moveRoot({ repository, issue, to, reason, dir }) {
     const problems = [...moved.problems, released.ok ? "" : `the hold stayed on #${issue}: ${released.problem}`];
     return { moved: moved.filed, problem: problems.filter(Boolean).join("; ") };
   } catch (error) {
-    const stopped = `The workflow tried to move #${issue} to ${to}, where its fix belongs, and the move failed.`;
-    return { moved: "", failed: stopQuestion({ stopped, report: error.message }), problem: oneLine(error.message) };
+    const failed = `The move to ${to}, where its fix belongs, failed: ${oneLine(error.message)}`;
+    return { moved: "", failed, problem: oneLine(error.message) };
   }
 }
 
 // pbi-step's act node: the resolver's choice, checked (resolve.mjs). A reroute
 // waits for the next route; a wait holds the root, asking no one, until the
 // issue it names closes; a move files the root in the repository its fix
-// belongs in and closes it here; anything else asks the owner and holds the
-// root. A resolver that failed left no answer file, and the owner is asked.
+// belongs in and closes it here; a hold parks it quietly for the next run;
+// only the resolver's own ask puts a question to the owner. A resolver that
+// failed left no answer file, and the root is held.
 function actCommand({ queue, repository, dir, settled, repo }) {
   const stop = JSON.parse(settled);
   const reroutes = reroutesOf(dir);
@@ -567,9 +571,14 @@ function actCommand({ queue, repository, dir, settled, repo }) {
   if (moved?.moved) {
     return { out: JSON.stringify({ ...acted, moved_to: moved.moved, problem: moved.problem }), code: 0 };
   }
-  const question = moved ? moved.failed : chosen.ask;
-  const asked = askOwner({ repository, issue: stop.issue, question, cwd: repo });
-  const problem = [chosen.problem, moved?.problem ?? "", asked.problem].filter(Boolean).join("; ");
+  const reason = moved ? moved.failed : chosen.hold?.reason;
+  if (reason) {
+    const held = holdIssue({ repository, issue: stop.issue, reason });
+    const problem = [chosen.problem, moved?.problem ?? "", held.problem ?? ""].filter(Boolean).join("; ");
+    return { out: JSON.stringify({ ...acted, parked: held.ok, problem }), code: held.ok ? 0 : 1 };
+  }
+  const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo });
+  const problem = [chosen.problem, asked.problem].filter(Boolean).join("; ");
   const out = { ...acted, parked: asked.parked, asked: asked.asked, problem };
   return { out: JSON.stringify(out), code: asked.parked ? 0 : 1 };
 }
