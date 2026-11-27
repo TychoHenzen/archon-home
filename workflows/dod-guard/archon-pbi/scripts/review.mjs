@@ -87,15 +87,20 @@ function prep({ repository, pr, issue, repo, registry, root }) {
   }
 }
 
-// review-pr "Investigate": `batches` checks the plan's shape before any
-// investigator runs.
+// review-pr "Investigate": `batches` checks the plan's shape and the largest
+// body and inline comment the review can post before any investigator runs.
 function planCheck({ dir }) {
   return step(dir, "plan", () => {
     if (!existsSync(at(dir, "plan.json"))) {
       throw new Error("the planner wrote no plan.json");
     }
     const cut = findings(["batches", inputs(dir).plan, `--head=${headOf(dir)}`, `--out-dir=${at(dir, "batches")}`]);
-    return stage(dir, "plan", { state: "ready", batches: cut.batches.length });
+    return stage(dir, "plan", {
+      state: "ready",
+      batches: cut.batches.length,
+      bodyBound: cut.body.bound,
+      commentBound: cut.comment.bound,
+    });
   });
 }
 

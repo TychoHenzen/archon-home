@@ -45,9 +45,19 @@ export function takesIssues(run, to) {
   return repo.has_issues === true && repo.archived !== true;
 }
 
-// The moved issue's body: where it came from and why, then the original.
+// ASSUMPTION: the reason for a move is a sentence or two; the deciding session
+// writes it, so it is clipped to one short line in both texts that carry it.
+const REASON_SHOWN = 500;
+
+function reasonLine(reason) {
+  const text = oneLine(reason);
+  return text.length > REASON_SHOWN ? `${text.slice(0, REASON_SHOWN - 3)}...` : text;
+}
+
+// The moved issue's body: where it came from and why, then the original. The
+// original is the issue's own text, so it is copied whole up to GitHub's limit.
 export function movedBody({ repository, issue, url, body, reason }) {
-  const lead = [`Source: ${repository}#${issue} (${url})`, "", `Moved here by the ${repository} workflow: ${oneLine(reason)}`].join(
+  const lead = [`Source: ${repository}#${issue} (${url})`, "", `Moved here by the ${repository} workflow: ${reasonLine(reason)}`].join(
     "\n",
   );
   const original = String(body ?? "").trim();
@@ -62,7 +72,7 @@ export function movedNote({ to, number, reason }) {
     `## Moved to ${to}#${number}`,
     `Every file this fix changes is in ${to}, so no pull request in this repository can deliver it. ` +
       `The workflow filed it there as ${to}#${number} and closed this issue as not planned.`,
-    `Why: ${oneLine(reason)}`,
+    `Why: ${reasonLine(reason)}`,
     `<!-- pbi-moved to=${to}#${number} -->`,
   ].join("\n\n");
 }

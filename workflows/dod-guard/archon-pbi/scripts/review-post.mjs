@@ -1,6 +1,6 @@
 // review-pr steps 6 and 7 as pbi-step's last review node: post the review
-// once, post the scanner comment parts, label each inline comment with its
-// GH-<id>, and fold the whole review into one stage result.
+// once, label each inline comment with its GH-<id>, and fold the whole review
+// into one stage result.
 import { writeFileSync } from "node:fs";
 import { at, findings, gh, readJson, readStage, writeJson } from "./review-io.mjs";
 import { oneLine, STAGES, stoppedAt } from "./review-steps.mjs";
@@ -35,47 +35,6 @@ function postReview(dir, repository, pr, head) {
     }
   }
   throw new Error("unreachable");
-}
-
-const flat = (text) => JSON.parse(text).flat();
-
-// Each scanner part carries its head and part marker, so a part already listed
-// is never posted twice.
-function postScannerParts(dir, repository, pr) {
-  const parts = readJson(at(dir, "scanner-comments.json"));
-  if (parts.length === 0) {
-    return;
-  }
-  const listed = () =>
-    flat(gh(["api", "--paginate", "--slurp", `repos/${repository}/issues/${pr}/comments?per_page=100`]));
-  const missing = () => {
-    const bodies = listed().map((comment) => comment.body ?? "");
-    return parts.filter((part) => !bodies.some((body) => body.includes(part.body.split("\n")[0])));
-  };
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const left = missing();
-    if (left.length === 0) {
-      return;
-    }
-    for (const part of left) {
-      try {
-        gh([
-          "api",
-          "--method",
-          "POST",
-          `repos/${repository}/issues/${pr}/comments`,
-          "--input",
-          postFile(dir, "part.json", part),
-        ]);
-      } catch {
-        break;
-      }
-    }
-  }
-  const still = missing();
-  if (still.length > 0) {
-    throw new Error(`scanner comment parts not posted: ${still.map((part) => parts.indexOf(part) + 1).join(", ")}`);
-  }
 }
 
 function reviewComments(dir, repository, pr) {
@@ -151,7 +110,6 @@ export function post({ prep: prepOut = "", repository, pr }) {
   }
   const stands = `review ${posted.url} stands`;
   try {
-    postScannerParts(dir, repository, pr);
     labelComments(dir, repository, pr, posted.reviewId);
   } catch (error) {
     return result("blocked", stands, `${stands}; ${oneLine(error.message)}`);
