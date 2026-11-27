@@ -98,11 +98,13 @@ nodes:
         asked: { type: array, items: { type: integer } }
         unparked: { type: array, items: { type: integer } }
         released: { type: array, items: { type: integer } }
+        retried: { type: array, items: { type: integer } }
+        stuck: { type: array, items: { type: integer } }
         waiting: { type: array, items: { type: integer } }
         problems: { type: array, items: { type: string } }
         later: { type: array, items: { type: integer } }
         skipped: { type: string }
-      required: [asked, unparked, released, waiting, problems, later, skipped]
+      required: [asked, unparked, released, retried, stuck, waiting, problems, later, skipped]
 
   # One iteration is one owner on the held root. pbi-step returns its route,
   # and "stop" (the root moved on, is held, or is complete) ends the loop.
