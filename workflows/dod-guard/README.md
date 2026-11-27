@@ -45,11 +45,14 @@ take the same root:
 | `pbi-merge-queue` | In Progress and merge-ready | complete-pr, a required-check repair, and after a conflict, triage and submit-draft-pr |
 
 A root is merge-ready when it has one open pull request from its own
-`codex/<n>-` branch, a posted review-pr review, and no unresolved BLOCKER or
-MAJOR thread. MINOR never blocks. A pull request gets one review: its
-findings get one fix pass, and then it merges. A head that moved after the
-review (a fix, a check repair, a merge of the base branch) gets fresh checks,
-never a second review.
+`codex/<n>-` branch, a posted review-pr review, and no unresolved review
+thread. complete-pr refuses to merge while any thread is open, so every one
+counts, whoever wrote it and whatever its severity: a person's remark, a
+CodeQL alert or a MINOR finding keeps the root in the build queue, where
+fix-pr-review fixes or answers it and resolves the thread. A pull request
+gets one review: its findings get one fix pass, and then it merges. A head
+that moved after the review (a fix, a check repair, a merge of the base
+branch) gets fresh checks, never a second review.
 
 A run has four parts. `preflight` checks the repository, the run's own
 worktree and a clean checkout; the build and merge queues also check push

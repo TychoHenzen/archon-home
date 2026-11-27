@@ -3,8 +3,8 @@ description: |
   Merge one reviewed PBI on the repository's linked GitHub Project, with
   dod-guard's complete-pr and goal-sdlc's standards. A root is merge-ready
   when it is In Progress with one open pull request from its own codex/
-  branch, a posted review-pr review, and no unresolved BLOCKER or MAJOR
-  thread. The PBIs are the GitHub issues themselves: every step re-reads the
+  branch, a posted review-pr review, and no unresolved review thread of any
+  kind, as complete-pr requires. The PBIs are the GitHub issues themselves: every step re-reads the
   Project, and the run keeps no record of its own beyond its step history.
 
   Before it picks, the run applies dod-guard's closure plan: delivered issues

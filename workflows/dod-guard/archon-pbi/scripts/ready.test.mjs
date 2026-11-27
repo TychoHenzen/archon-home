@@ -20,20 +20,35 @@ test("a pull request with no review-pr review is not merge-ready", () => {
   assert.deepEqual(verdict, { ready: false, pullRequest: 70, reason: "#70 has no review-pr review", reviewed: false });
 });
 
-test("an unresolved BLOCKER or MAJOR finding keeps the root in the build queue", () => {
-  const threads = [thread(11, "**BLOCKER** breaks"), thread(12, "**MAJOR** slow"), thread(13, "**BLOCKER** old", true)];
+// complete-pr refuses to merge while any review thread is open, so a root
+// with one is not merge-ready: the merge queue could only stop on it. It
+// stays in the build queue, whose fix stage answers or fixes the thread.
+test("every unresolved thread keeps the root in the build queue, whoever wrote it", () => {
+  const threads = [
+    thread(11, "**BLOCKER** breaks"),
+    thread(12, "**MINOR** naming"),
+    thread(13, "could this be shorter?"),
+    { isResolved: false, comments: { nodes: [{ databaseId: 14, body: "CodeQL: uncontrolled path", pullRequestReview: null }] } },
+    thread(15, "**MAJOR** old", true),
+  ];
   const verdict = pullReadiness(pull({ threads }));
   assert.equal(verdict.ready, false);
-  assert.equal(verdict.reason, "#70 has unresolved BLOCKER or MAJOR findings: GH-11 GH-12");
+  assert.equal(verdict.reason, "#70 has unresolved review threads: GH-11 GH-12 GH-13 GH-14");
   assert.equal(verdict.reviewed, true, "the fix pass follows the one review; it never earns a second");
 });
 
-test("MINOR findings, plain remarks and resolved findings never hold a reviewed pull request", () => {
-  const threads = [thread(21, "**MINOR** naming"), thread(22, "could this be shorter?"), thread(23, "**MAJOR** x", true)];
+test("an unresolved thread whose first comment cannot be read still blocks", () => {
+  const verdict = pullReadiness(pull({ threads: [{ isResolved: false, comments: { nodes: [] } }] }));
+  assert.equal(verdict.ready, false);
+  assert.equal(verdict.reason, "#70 has unresolved review threads: a thread with no readable comment");
+});
+
+test("a reviewed pull request whose threads are all resolved is merge-ready", () => {
+  const threads = [thread(21, "**MINOR** naming", true), thread(22, "could this be shorter?", true)];
   assert.deepEqual(pullReadiness(pull({ threads })), {
     ready: true,
     pullRequest: 70,
-    reason: "#70 is reviewed and nothing BLOCKER or MAJOR is unresolved",
+    reason: "#70 is reviewed and has no unresolved review thread",
     reviewed: true,
   });
 });

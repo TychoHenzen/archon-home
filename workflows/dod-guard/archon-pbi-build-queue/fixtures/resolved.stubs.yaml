@@ -2,9 +2,9 @@
 # reads the open review thread, finds the finding still unfixed, and sends
 # the root back to the review fix with that direction, so nobody is asked.
 preflight: { repository: o/r }
-pick: { state: picked, issue: 5, reason: "#7 has unresolved BLOCKER or MAJOR findings: GH-11" }
+pick: { state: picked, issue: 5, reason: "#7 has unresolved review threads: GH-11" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
-root__route: { action: assess, issue: 5, reason: '#7 has unresolved BLOCKER or MAJOR findings: GH-11' }
+root__route: { action: assess, issue: 5, reason: '#7 has unresolved review threads: GH-11' }
 root__assess: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
 root__fit: { owner: blocked, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "the build queue holds #5 on what GitHub shows, but assess chose complete-pr, which the build queue never runs: needs complete-pr", unblocks_when: "the review threads show what assess read" }
 root__pick: { owner: blocked, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "the build queue holds #5 on what GitHub shows, but assess chose complete-pr, which the build queue never runs: needs complete-pr", unblocks_when: "the review threads show what assess read", note: "", answer: 0 }
