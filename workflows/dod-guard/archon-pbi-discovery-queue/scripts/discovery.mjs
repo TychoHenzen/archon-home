@@ -22,7 +22,8 @@ import {
   unmarkIssue,
 } from "../../archon-pbi/scripts/discoveries.mjs";
 import { checkoutReady } from "../../archon-pbi/scripts/pbi.mjs";
-import { busyWith, liveRuns } from "../../archon-pbi/scripts/queue.mjs";
+import { busyWith, classify, liveRuns, snapshot } from "../../archon-pbi/scripts/queue.mjs";
+import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
 import {
   createIssue,
   ghJson,
@@ -31,7 +32,7 @@ import {
   pbiIssue,
   readIssueItem,
 } from "../../archon-shared/scripts/backlog.mjs";
-import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -99,7 +100,10 @@ function detachAtBase(repo) {
   return { branch, sha: git(["rev-parse", "HEAD"], repo) };
 }
 
-function choose({ repository, dir, workflow, preview, max }) {
+// The run takes no record while `waiting` roots or more already wait for the
+// refine and build queues (route.mjs discoveryGate), a pick-only run as well.
+// It reads the Project as the queues do and writes nothing there.
+function choose({ repository, dir, workflow, preview, max, waiting }) {
   const self = process.env.WORKFLOW_ID;
   if (!self) {
     throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
@@ -107,6 +111,10 @@ function choose({ repository, dir, workflow, preview, max }) {
   const busy = busyWith(liveRuns(process.cwd()), workflow, self);
   if (busy.length > 0) {
     return { state: "busy", count: 0, reason: `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})` };
+  }
+  const gated = discoveryGate(classify(snapshot({ queue: "discovery", repository, dir, apply: false })), waiting);
+  if (gated) {
+    return { state: "idle", count: 0, reason: gated };
   }
   const found = gather(runProcess, { repository });
   if (!preview) {
@@ -130,13 +138,12 @@ function choose({ repository, dir, workflow, preview, max }) {
 
 // With --pick-only=true it says which records it would decide and changes
 // nothing on GitHub. The result is also written to collected.json for report.
-function collectCommand({ repository, dir, workflow, "pick-only": pickOnly = "false", limit = "20" }) {
-  const max = Number(limit);
-  if (!Number.isInteger(max) || max < 1) {
-    throw new Error(`--limit must be a whole number above 0, not ${limit}`);
-  }
+// --waiting-limit has no default here: the workflow input holds the one default.
+function collectCommand({ repository, dir, workflow, "pick-only": pickOnly = "false", limit = "20", "waiting-limit": waitingLimit }) {
+  const max = countOption(limit, "limit");
+  const waiting = countOption(waitingLimit, "waiting-limit");
   mkdirSync(dir, { recursive: true });
-  const chosen = choose({ repository, dir, workflow, preview: pickOnly === "true", max });
+  const chosen = choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting });
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);
 }

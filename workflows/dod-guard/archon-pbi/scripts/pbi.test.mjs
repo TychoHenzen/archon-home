@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths, guardProblem, inPlaceProblem, pushProblem, repositoryProblem, setAside } from "./pbi.mjs";
+import { changedPaths, guardProblem, inPlaceProblem, pickFrom, pushProblem, repositoryProblem, setAside } from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -537,4 +537,47 @@ test("pick clears the last root's pick and route, and refuses to run outside an 
   assert.deepEqual([existsSync(join(cwd, "pick.json")), existsSync(join(cwd, "route.json"))], [false, false]);
   const unknown = spawnSync(process.execPath, [PBI, "pick", "--queue=ship"], { cwd, encoding: "utf8", env });
   assert.match(unknown.stderr, /unknown queue ship/u);
+});
+
+// Two Todo roots ready for build, one Backlog root for refinement, and an
+// In Progress root that is not merge-ready.
+const gateGroup = (rootIssueNumber, kind, status) => ({
+  rootIssueNumber,
+  order: rootIssueNumber,
+  kind,
+  status,
+  projectStatus: status,
+  reasons: [],
+  unfinishedBranch: false,
+  openPullRequest: false,
+});
+const gateQueue = {
+  groups: [gateGroup(1, "eligible", "Todo"), gateGroup(2, "eligible", "Todo"), gateGroup(3, "eligible", "Backlog"), gateGroup(4, "in-progress", "In Progress")],
+  missingEvidence: [],
+};
+const gateRead = (preview, todoLimit) => ({ classified: gateQueue, verdicts: new Map(), held: new Map(), preview, todoLimit });
+
+test("pickFrom keeps the refine queue idle at todo_limit ready Todo roots, a pick-only run too", () => {
+  for (const preview of [false, true]) {
+    const gated = pickFrom("refine", gateRead(preview, 2));
+    assert.deepEqual([gated.state, gated.issue], ["idle", null]);
+    assert.match(gated.reason, /^Todo roots ready for the build queue: 2 of 2 in Todo .*at or above todo_limit 2;/u);
+  }
+  assert.deepEqual(pickFrom("refine", gateRead(false, 3)), { state: "picked", issue: 3, reason: "Backlog" });
+  assert.deepEqual(pickFrom("refine", gateRead(true, 3)), { state: "preview", issue: 3, reason: "Backlog" });
+});
+
+test("pickFrom never gates the build or merge queue", () => {
+  const build = pickFrom("build", gateRead(false, null));
+  assert.deepEqual([build.state, build.issue], ["picked", 4]);
+  assert.deepEqual(pickFrom("merge", gateRead(false, null)), { state: "idle", issue: null, reason: "no root waits for the merge queue" });
+});
+
+test("pick wants --todo-limit from the refine queue alone, as a whole number above 0", (t) => {
+  const cwd = scratch(t, "pbi-pick-limit-");
+  const pickWith = (...args) => spawnSync(process.execPath, [PBI, "pick", ...args, `--dir=${cwd}`], { cwd, encoding: "utf8" });
+  assert.match(pickWith("--queue=refine").stderr, /--todo-limit must be a whole number above 0, not undefined/u);
+  assert.match(pickWith("--queue=refine", "--todo-limit=0").stderr, /--todo-limit must be a whole number above 0, not 0/u);
+  assert.match(pickWith("--queue=refine", "--todo-limit=eight").stderr, /--todo-limit must be a whole number above 0, not eight/u);
+  assert.match(pickWith("--queue=build", "--todo-limit=8").stderr, /--todo-limit is the refine queue's alone, not the build queue's/u);
 });

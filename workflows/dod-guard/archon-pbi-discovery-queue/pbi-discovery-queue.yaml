@@ -15,6 +15,13 @@ description: |
   fresh session decides; a script checks every decision before the first
   GitHub write and makes every write itself.
 
+  collect decides nothing while waiting_limit roots or more already wait
+  for pbi-refine-queue and pbi-build-queue: Backlog roots and failing Todo
+  bodies refinement can take, and Todo roots build can take. Held roots wait
+  on the owner or a blocker, not on a queue, so they do not count. The
+  records wait in their comments, and a later run decides them, drops and
+  tracks included.
+
   Use when: a repository uses the pbi queues, usually from a timer binding
   after them. NOT for: capturing a new idea by hand (/add-backlog-idea or
   quick-pbi), or refining what it files (pbi-refine-queue does that).
@@ -32,6 +39,15 @@ inputs:
   limit:
     default: "20"
     description: The most records one run decides. The rest wait for the next run.
+  # ASSUMPTION: 16 is pbi-refine-queue's todo_limit of 8 ready Todo roots plus
+  # about as many Backlog roots for refinement to take next. Build merged
+  # about 2 roots a day in November 2026, so 16 is some 8 days of work, and a
+  # discovery filed behind more than that is mostly a stale issue to refine.
+  waiting_limit:
+    default: "16"
+    description: >-
+      The run decides no record while this many roots or more wait for the
+      refine and build queues. Held roots do not count.
 
 returns: report
 
@@ -51,15 +67,17 @@ nodes:
       required: [repository]
 
   # The records this run decides, or why there are none: another live run of
-  # this queue, or none waiting. Ready detaches the worktree at the default
-  # branch, so the session reads the code the records are checked against.
+  # this queue, waiting_limit roots or more already waiting for the refine
+  # and build queues, or no record waiting. Ready detaches the worktree at
+  # the default branch, so the session reads the code the records are
+  # checked against.
   - id: collect
     depends_on: [preflight]
     bash: |
       node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" collect \
         --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/discovery" \
         --workflow=pbi-discovery-queue --pick-only="${INPUTS_PICK_ONLY:-false}" \
-        --limit="${INPUTS_LIMIT:-20}"
+        --limit="${INPUTS_LIMIT:-20}" --waiting-limit="${INPUTS_WAITING_LIMIT:-16}"
     output_format:
       type: object
       properties:

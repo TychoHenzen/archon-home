@@ -55,8 +55,9 @@ function onlyItsBranch(taken, today, number) {
 }
 
 // The classifier's groups, cut to what route.mjs reads. `status` is the
-// decision's, which a held root has none of. `unfinishedTodo` marks a Todo
-// root that nothing but its own unfinished branch holds (route.mjs).
+// decision's, which a held root has none of; `projectStatus` is the root's
+// Status field on the Project, which every root has. `unfinishedTodo` marks a
+// Todo root that nothing but its own unfinished branch holds (route.mjs).
 export function classify(input) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
@@ -65,12 +66,14 @@ export function classify(input) {
   return {
     groups: groups.map(({ rootIssueNumber, order, decision, records }) => {
       const unfinishedBranch = decision.unfinishedBranch === true;
-      const todo = unfinishedBranch && projectStatus(records, rootIssueNumber) === "Todo";
+      const onProject = projectStatus(records, rootIssueNumber) ?? null;
+      const todo = unfinishedBranch && onProject === "Todo";
       return {
         rootIssueNumber,
         order,
         kind: decision.kind,
         status: decision.status ?? null,
+        projectStatus: onProject,
         reasons: decision.reasons,
         unfinishedBranch,
         unfinishedTodo: todo && onlyItsBranch(taken, today, rootIssueNumber),

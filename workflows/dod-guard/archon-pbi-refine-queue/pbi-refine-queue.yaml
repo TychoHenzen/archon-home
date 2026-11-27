@@ -7,7 +7,11 @@ description: |
   its step history.
 
   pick takes a Todo root that fails refinement first, then Backlog, in
-  Project order. refine-backlog-item runs once as a fresh session. A root it
+  Project order. It takes none while todo_limit Todo roots or more are ready
+  for pbi-build-queue: a body refined long before build reaches it goes stale
+  and is refined again. Held Todo roots do not count, since they would keep
+  the gate shut while the mending that frees them waits behind it.
+  refine-backlog-item runs once as a fresh session. A root it
   moves to Todo goes to pbi-build-queue. A root its research shows is already
   done, a duplicate or obsolete is closed as not planned and set Done, which
   makes it complete. Nobody answers during the run, so a refinement that
@@ -37,6 +41,15 @@ inputs:
     description: >-
       true reports which root the run would take and stops: no step runs and
       nothing is written on GitHub.
+  # ASSUMPTION: 8 ready Todo roots is enough work ahead of the build queue.
+  # Build merged about 2 roots a day in November 2026, so 8 is some 4 days of
+  # work: enough that build never waits on refinement, and few enough that a
+  # refined body is still current when build reaches it.
+  todo_limit:
+    default: "8"
+    description: >-
+      The refine queue takes no root while this many Todo roots or more are
+      ready for pbi-build-queue. Held Todo roots do not count.
 
 returns: report
 
@@ -74,13 +87,14 @@ nodes:
       until_bash: 'again=$close.output.again; test "$again" != true'
       nodes:
         # The root this iteration holds, or why it holds none: another live
-        # run of this queue, or no root waiting for it. A run's own inputs
-        # reach bash only as INPUTS_* variables.
+        # run of this queue, todo_limit ready Todo roots or more, or no root
+        # waiting for it. A run's own inputs reach bash only as INPUTS_*
+        # variables.
         - id: pick
           bash: |
             node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
               --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
-              --pick-only="${INPUTS_PICK_ONLY:-false}"
+              --pick-only="${INPUTS_PICK_ONLY:-false}" --todo-limit="${INPUTS_TODO_LIMIT:-8}"
           output_format:
             type: object
             properties:
