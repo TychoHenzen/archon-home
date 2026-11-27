@@ -36,6 +36,15 @@ const HUNG_AFTER = 0.5 * HOUR;
 const SPINNING_AFTER = 3 * HOUR;
 const CLIP = 160;
 const ORDER = { stuck: 0, asking: 1, working: 2, queued: 3 };
+// Archon fixes a resource's capacity the first time a fire takes a slot on it,
+// and refuses every later fire that declares another number.
+const CAPACITY_CONFLICT = "resource_capacity_conflict";
+// A fire Archon admitted, skipped or queued passed the capacity check, so the
+// capacity it declared is the one Archon holds.
+const ACCEPTED = new Set(["admitted", "skipped", "queued"]);
+// ASSUMPTION: the capacity Archon holds shows in one of a binding's few newest
+// fires it did not refuse; looking further costs an inspect call per fire.
+const HELD_LOOKBACK = 5;
 
 const shortId = (id) => String(id ?? "").slice(0, 8);
 const ms = (iso) => Date.parse(iso ?? "");
@@ -174,7 +183,38 @@ export function queueState({ queue, binding, receipt, blocker }, live, now) {
       detail: `every fire is skipped: run ${shortId(receipt.blocker.id)} (${status}${since}) still holds the queue, and nothing will clear it`,
     };
   }
+  if (receipt.status === "rejected") {
+    return { ...base, state: "blocked", detail: `Archon refused its last fire at ${receipt.receivedAt}: ${refusalOf(receipt)}` };
+  }
   return { ...base, state: "idle", detail: "nothing waiting, or it starts at the next fire" };
+}
+
+// Why Archon refused a fire, in words the owner can act on.
+function refusalOf({ error, resource, capacity, held }) {
+  if (error !== CAPACITY_CONFLICT) {
+    return `${error || "it gave no reason"}`;
+  }
+  const declared = capacity ?? "another number";
+  if (held === null || held === undefined) {
+    return `it holds ${resource} at a capacity other than the ${declared} the binding declares. Set the binding's capacity to the one the resource first ran with, or give it a new resource name.`;
+  }
+  return `it holds ${resource} at capacity ${held}, and the binding declares ${declared}. Set the binding's capacity to ${held}, or give it a new resource name.`;
+}
+
+// The capacity Archon holds for the binding's resource: the one a recent fire
+// of the binding declared when Archon accepted it, or null when none of the
+// newest such fires shows it. `inspect` reads one receipt in full.
+export function heldCapacity(binding, receipts, inspect) {
+  const refused = (receipt) => (receipt.refusedBindings ?? []).some((row) => row.bindingId === binding.name);
+  const candidates = receipts.filter((receipt) => receipt.sourceInstanceId === binding.name && !refused(receipt)).slice(0, HELD_LOOKBACK);
+  for (const receipt of candidates) {
+    const entry = (inspect(receipt.id).bindings ?? []).find((row) => row.bindingId === binding.name);
+    const accepted = entry?.status === "complete" && ACCEPTED.has(entry.requestStatus) && entry.intent?.resource === binding.resource;
+    if (accepted && Number.isInteger(entry.intent.capacity)) {
+      return entry.intent.capacity;
+    }
+  }
+  return null;
 }
 
 function stuckQueue(queueRow) {
@@ -342,6 +382,7 @@ export function bindingsOf(files, repository) {
         workflow: parsed.binding.launch?.workflowName ?? `pbi-${match[2]}-queue`,
         cwd: parsed.binding.launch?.cwd ?? "",
         intervalSeconds: Number(parsed.schedule?.intervalSeconds ?? 0),
+        resource: parsed.binding.resource,
       });
     }
   }
@@ -431,9 +472,16 @@ function receiptOf(binding, receipts, cwd) {
   if (!newest) {
     return null;
   }
-  const inspected = archonJson(["trigger", "inspect", newest.id], cwd);
-  const entry = (inspected.bindings ?? []).find((row) => row.bindingId === binding.name) ?? {};
-  return { receivedAt: newest.receivedAt, status: entry.disposition?.status ?? entry.status ?? "", blocker: entry.disposition?.blocker ?? null };
+  const inspect = (id) => archonJson(["trigger", "inspect", id], cwd);
+  const entry = (inspect(newest.id).bindings ?? []).find((row) => row.bindingId === binding.name) ?? {};
+  const status = entry.disposition?.status ?? entry.status ?? "";
+  const receipt = { receivedAt: newest.receivedAt, status, blocker: entry.disposition?.blocker ?? null };
+  if (status !== "rejected") {
+    return receipt;
+  }
+  const error = entry.error ?? null;
+  const held = error === CAPACITY_CONFLICT ? heldCapacity(binding, receipts, inspect) : null;
+  return { ...receipt, error, resource: entry.intent?.resource ?? binding.resource, capacity: entry.intent?.capacity ?? null, held };
 }
 
 function runRecord(id, cwd) {
