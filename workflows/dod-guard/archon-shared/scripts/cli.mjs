@@ -27,6 +27,15 @@ export function parseArgs(argv, required = []) {
   return parsed;
 }
 
+// A count option such as --limit, which must be a whole number above 0.
+export function countOption(value, name) {
+  const count = Number(value);
+  if (value === undefined || value === "" || !Number.isInteger(count) || count < 1) {
+    throw new Error(`--${name} must be a whole number above 0, not ${value}`);
+  }
+  return count;
+}
+
 function invoke(commands, args) {
   const command = Object.hasOwn(commands, args.command) ? commands[args.command] : undefined;
   if (!command) {

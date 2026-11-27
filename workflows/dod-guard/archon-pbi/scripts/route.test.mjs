@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { capped, misfit, ownersOf, pickRoot, queueOf, routeRoot, settle } from "./route.mjs";
+import { capped, discoveryGate, misfit, ownersOf, pickRoot, queueOf, refineGate, routeRoot, settle, waitingRoots } from "./route.mjs";
 
 const group = (rootIssueNumber, kind, status = null, extra = {}) => ({
   rootIssueNumber,
@@ -284,3 +284,49 @@ test("settle parks a root whose stage left work behind, naming the kept commit",
   assert.match(decision.blocked, /^The implementation stage stopped on #3 .* saved them as commit abc123 on branch codex\/3-x\.$/u);
 });
 
+
+// CardCleaner on 2026-11-26: Todo held 29 roots, 22 of them ready for build
+// and the rest parked or held. Each root here stands for one of those kinds.
+const waitingQueue = queue([
+  group(1, "eligible", "Todo", { projectStatus: "Todo" }),
+  group(2, "eligible", "Todo", { projectStatus: "Todo" }),
+  group(3, "hold", null, { projectStatus: "Todo", unfinishedBranch: true, unfinishedTodo: true }),
+  group(4, "hold", null, { projectStatus: "Todo", reasons: ["issue #4 is parked"] }),
+  group(5, "needs-refinement", null, { projectStatus: "Todo" }),
+  group(6, "eligible", "Backlog", { projectStatus: "Backlog" }),
+  group(7, "hold", null, { projectStatus: "Backlog", reasons: ["issue #7 is parked"] }),
+  group(8, "in-progress", "In Progress", { projectStatus: "In Progress" }),
+  group(9, "complete", "Done", { projectStatus: "Done" }),
+]);
+
+test("waitingRoots counts what each queue can take, and every open Todo and Backlog root apart", () => {
+  assert.deepEqual(waitingRoots(waitingQueue), { build: 3, refine: 2, todo: 5, backlog: 2 });
+  assert.deepEqual(waitingRoots(queue([])), { build: 0, refine: 0, todo: 0, backlog: 0 });
+});
+
+test("refineGate shuts at todo_limit ready Todo roots, naming both counts, and opens one below", () => {
+  assert.equal(
+    refineGate(waitingQueue, 3),
+    "Todo roots ready for the build queue: 3 of 5 in Todo (2 held or failing refinement), " +
+      "at or above todo_limit 3; refinement waits until fewer are ready",
+  );
+  assert.equal(refineGate(waitingQueue, 4), "");
+});
+
+// A Todo row of parked roots and failing bodies must not shut the gate: the
+// refine queue mends those bodies, and the build queue can take none of them.
+test("refineGate stays open when only held or failing Todo roots wait", () => {
+  const stuck = queue(waitingQueue.groups.filter(({ rootIssueNumber }) => [4, 5].includes(rootIssueNumber)));
+  assert.equal(refineGate(stuck, 1), "");
+  assert.equal(pickRoot("refine", stuck, verdicts()).issue, 5);
+});
+
+test("discoveryGate counts the roots both queues can take, and leaves held roots out", () => {
+  assert.equal(
+    discoveryGate(waitingQueue, 5),
+    "Roots waiting for the refine or build queue: 5 (2 for refinement, 3 for build; " +
+      "held ones left out of 2 in Backlog and 5 in Todo), at or above waiting_limit 5; " +
+      "discoveries wait in their comments until fewer do",
+  );
+  assert.equal(discoveryGate(waitingQueue, 6), "");
+});

@@ -5,7 +5,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import {
   askedIssues,
@@ -26,7 +26,7 @@ import { moveIssue, takesIssues } from "./move.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
-import { capped, misfit, oneLine, ownersOf, pickRoot, routeRoot, settle, stageName } from "./route.mjs";
+import { capped, misfit, oneLine, ownersOf, pickRoot, refineGate, routeRoot, settle, stageName } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -173,32 +173,51 @@ function busyReason(workflow) {
   return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
 }
 
+// What pick reports from the queue it read. The refine queue goes idle while
+// `todoLimit` Todo roots or more are ready for the build queue (route.mjs
+// refineGate), and a pick-only run says so too rather than name a root. The
+// other queues have no such gate. `held` is heldElsewhere's map.
+export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit = null }) {
+  const gated = queue === "refine" ? refineGate(classified, todoLimit) : "";
+  if (gated) {
+    return { state: "idle", issue: null, reason: gated };
+  }
+  const picked = pickRoot(queue, classified, verdicts, held);
+  const taken = preview ? "preview" : "picked";
+  return { state: picked.issue === null ? "idle" : taken, ...picked };
+}
+
 // A queue run takes one root. It goes idle when another run of the same
-// queue is live, or when no root waits for it; `workflow` is the queue's
+// queue is live, or when pickFrom takes none; `workflow` is the queue's
 // workflow name and WORKFLOW_ID this run's id, which Archon gives every node.
 // With --pick-only=true it says which root it would take and changes nothing
 // on GitHub, so the merge queue does not apply the closure plan either.
-function choose({ queue, workflow, repository, dir, pickOnly }) {
+function choose({ queue, workflow, repository, dir, pickOnly, todoLimit }) {
   const busy = busyReason(workflow);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }
   const preview = pickOnly === "true";
   const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview });
-  const picked = pickRoot(queue, classified, verdicts, heldElsewhere(process.cwd()));
-  const taken = preview ? "preview" : "picked";
-  return { state: picked.issue === null ? "idle" : taken, ...picked };
+  return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit });
 }
 
 // The choice is also written to pick.json for close, which runs even when
 // this node fails and so cannot read its output. pick.json and route.json
 // describe the root the run holds now, so a run that takes another root
 // clears the last root's first: close must not read them as the new one's.
-function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly = "false" }) {
+// --todo-limit belongs to the refine queue alone, which must pass it: its
+// workflow input holds the one default.
+function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly = "false", "todo-limit": todo }) {
   ownersOf(queue);
+  const refine = queue === "refine";
+  if (!refine && todo !== undefined) {
+    throw new Error(`--todo-limit is the refine queue's alone, not the ${queue} queue's`);
+  }
+  const todoLimit = refine ? countOption(todo, "todo-limit") : null;
   rmSync(join(dir, "pick.json"), { force: true });
   rmSync(join(dir, "route.json"), { force: true });
-  const picked = choose({ queue, workflow, repository, dir, pickOnly });
+  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
   return JSON.stringify(picked);
 }

@@ -53,7 +53,9 @@ MAJOR findings send the root back to the build queue.
 A run has four parts. `preflight` checks the repository, the run's own
 worktree and a clean checkout; the build and merge queues also check push
 access and quality-guard. `pick` takes one root, or says why it takes none:
-another live run of the same queue, or nothing waiting. The build queue
+another live run of the same queue, enough refined work already waiting (the
+refine queue only, see "How much work waits" below), or nothing waiting. The
+build queue
 resumes In Progress work first, the furthest along ahead, and starts no Todo
 root while another root has an unfinished branch. A Todo root whose own
 branch already has work on it, as refinement can leave one when it corrects
@@ -66,10 +68,10 @@ reports the root and posts the discoveries its stages recorded.
 The refine queue repeats pick, steps and close up to three times. A root its
 refinement leaves held, waiting on the owner's answer, lets the run take the
 next root, so a row of issues that need the owner does not cost a fire each.
-Any other end stops the run: nothing waiting, a root that moved on or is
-complete, a failed step, a provider limit, or a problem in close. Its last
-node, `report`, is the run's result: the last root it took, or why it took
-none, and the issue of every root it took.
+Any other end stops the run: nothing waiting, enough Todo roots ready for
+build, a root that moved on or is complete, a failed step, a provider limit,
+or a problem in close. Its last node, `report`, is the run's result: the last
+root it took, or why it took none, and the issue of every root it took.
 
 Archon keeps a run's worktree after the run ends, and git checks a branch out
 in only one worktree at a time. So `close` detaches its worktree from the
@@ -188,7 +190,8 @@ from a clean checkout, and its discoveries post when the resumed run closes.
 Only the merge queue applies dod-guard's closure plan, which closes delivered
 issues and sets them Done, even ones merged by hand. `--input pick_only=true`
 on any queue reports which root it would take, runs no step and writes nothing
-on GitHub, not even the closure plan.
+on GitHub, not even the closure plan. A refine queue at its `todo_limit`
+reports idle instead.
 
 Refinement makes the one close outside that plan. When refine-backlog-item's
 research shows a Backlog root is already done on the default branch, a
@@ -201,6 +204,39 @@ or a branch. quick-pbi asks the person on hand before it closes.
 Left out of the skill on purpose: peer-session checks, agent retirement,
 plugin reload between stages, and the friction log. Archon's run log and fresh
 sessions cover the first three, and close's step list replaces the fourth.
+
+### How much work waits
+
+The refine and discovery queues stop early when the queues after them already
+have enough work. Refinement pays off only once the build queue reaches the
+root, and a body refined long before then goes stale and is refined again.
+From 23 to 26 November 2026 the CardCleaner refine queue ran 48 times while
+build merged about 2 roots a day. Todo grew to 29 roots, #491 was refined four
+times, and discovery filed about 85 new issues.
+
+- `pbi-refine-queue` takes no root while `todo_limit` (8 by default) Todo roots
+  or more are ready for the build queue. A Todo root whose own branch already
+  has work on it counts. A failing Todo body waits too: mending it early only
+  lets it go stale again before build reaches it.
+- `pbi-discovery-queue` decides no record while `waiting_limit` (16 by default)
+  roots or more wait for the refine and build queues together: Backlog roots
+  and failing Todo bodies refinement can take, plus Todo roots build can take.
+  The records stay undecided in their comments, and a later run decides them.
+  That includes drops and tracks, which add no issue.
+
+Neither count includes a held root: parked on the owner's question, blocked by
+another issue, or held by the classifier for any other reason. In Progress
+roots are not counted either. A raw count of every Todo item would let held
+roots keep the refine gate shut for good. Build could take none of them, and
+the mending that would free a failing body would wait behind the gate. So
+the reason a gated run gives names both counts, for example "Todo roots ready
+for the build queue: 22 of 29 in Todo (7 held or failing refinement), at or
+above todo_limit 8". The queues take roots, so a sub-issue counts only as part
+of its root. The pick runs no model session. A gated run reads the Project
+snapshot, says idle with that reason, and stops. `pick_only=true` reports the
+same idle rather than a preview. The defaults sit in each workflow's
+`inputs`, so a timer binding with `"inputs": {}` gets them. Set
+`--input todo_limit=<n>` or `--input waiting_limit=<n>` to change them.
 
 ### Discoveries
 
@@ -219,8 +255,10 @@ and labels the root `pbi-discoveries`. Posted records move to
 archon workflow run pbi-discovery-queue --branch pbi-discovery/run
 ```
 
-It reads every undecided record from the labelled issues, detaches its
-worktree at the default branch, and gives up to 20 records to one session.
+It first counts the roots waiting for the refine and build queues. At
+`waiting_limit` or more it decides nothing ("How much work waits" above).
+Otherwise it reads every undecided record from the labelled issues, detaches
+its worktree at the default branch, and gives up to 20 records to one session.
 The session checks each record there and decides by `policy.md`: file a
 Backlog issue in add-backlog-idea's layout, track it on an open issue that
 already covers it, or drop it with a reason. A script checks every decision

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { discoveriesOf, recordOf, renderComment } from "../../archon-pbi/scripts/discoveries.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { applyDecisions, checkDecisions, gather, issueTextOf } from "./discovery.mjs";
@@ -176,4 +178,15 @@ test("a failed check writes nothing, and a filing found by its marker is not fil
   const written = applyDecisions(resumed.run, { repository: "o/r", queue: QUEUE, decisions: [FILE, TRACK], runId: "d2", scratch: scratch(t) });
   assert.equal(written.filed[0].issue, 33);
   assert.equal(resumed.count("issue create"), 0);
+});
+
+// Both counts are read before anything else, so a bad value stops collect
+// before it reads the Project or any comment.
+test("collect wants --waiting-limit and --limit as whole numbers above 0", (t) => {
+  const cwd = scratch(t);
+  const script = fileURLToPath(new URL("./discovery.mjs", import.meta.url));
+  const collect = (...args) => spawnSync(process.execPath, [script, "collect", "--repository=o/r", `--dir=${cwd}`, ...args], { cwd, encoding: "utf8" });
+  assert.match(collect().stderr, /--waiting-limit must be a whole number above 0, not undefined/u);
+  assert.match(collect("--waiting-limit=-1").stderr, /--waiting-limit must be a whole number above 0, not -1/u);
+  assert.match(collect("--waiting-limit=16", "--limit=0").stderr, /--limit must be a whole number above 0, not 0/u);
 });

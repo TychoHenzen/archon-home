@@ -168,6 +168,56 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
   return { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
 }
 
+// The roots waiting for the refine and build queues to start them. `build`
+// counts the Todo roots the build queue can take, one whose own branch
+// already has work on it included, and `refine` the Backlog roots and failing
+// Todo bodies the refine queue can take. In Progress work is under way, not
+// waiting, so neither counts it. `todo` and `backlog` count every open root
+// in that Project status, held ones too, so a reason can show the difference.
+// ASSUMPTION: the queues take roots, so a sub-issue counts only as part of
+// its root, never on its own.
+export function waitingRoots({ groups }) {
+  const takes = (queue) => groups.filter((group) => group.status !== "In Progress" && queueOf(group) === queue).length;
+  const inStatus = (status) => groups.filter((group) => group.kind !== "complete" && group.projectStatus === status).length;
+  return { build: takes("build"), refine: takes("refine"), todo: inStatus("Todo"), backlog: inStatus("Backlog") };
+}
+
+// A refined body pays off only once the build queue reaches its root, and one
+// refined long before goes stale and is refined again: #491 was refined four
+// times in November 2026 while Todo held 29 roots. So the refine queue takes
+// no root, a failing Todo body included, while `limit` Todo roots or more are
+// ready for the build queue. A held Todo root does not count: a gate on held
+// roots could stay shut for good, with the mending that frees them behind it.
+// Returns why the queue waits, or "" when it may pick.
+export function refineGate(classified, limit) {
+  const { build, todo } = waitingRoots(classified);
+  if (build < limit) {
+    return "";
+  }
+  return (
+    `Todo roots ready for the build queue: ${build} of ${todo} in Todo (${todo - build} held or failing refinement), ` +
+    `at or above todo_limit ${limit}; refinement waits until fewer are ready`
+  );
+}
+
+// pbi-discovery-queue files what it decides into Backlog, where it waits for
+// the refine queue and then the build queue. Undecided records wait safely in
+// their comments, so the discovery queue decides none while `limit` roots or
+// more already wait for those two queues. Held roots wait on the owner or a
+// blocker rather than on a queue, so they do not count.
+export function discoveryGate(classified, limit) {
+  const { build, refine, todo, backlog } = waitingRoots(classified);
+  const ready = build + refine;
+  if (ready < limit) {
+    return "";
+  }
+  return (
+    `Roots waiting for the refine or build queue: ${ready} (${refine} for refinement, ${build} for build; ` +
+    `held ones left out of ${backlog} in Backlog and ${todo} in Todo), at or above waiting_limit ${limit}; ` +
+    `discoveries wait in their comments until fewer do`
+  );
+}
+
 function stepsOn(history, issue) {
   return history.filter((entry) => entry.issue === issue);
 }
