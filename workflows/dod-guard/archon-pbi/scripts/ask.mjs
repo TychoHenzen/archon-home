@@ -137,9 +137,16 @@ export function retryNote(reason) {
   ].join("\n\n") + "\n";
 }
 
+// ASSUMPTION: the answer comment quotes the question so the next stage reads
+// both together; 600 characters keeps a question's point, while the owner's
+// answer, which is theirs, is never cut.
+const QUESTION_SHOWN = 600;
+
+const shownQuestion = (question) => clipped(oneLine(question), QUESTION_SHOWN);
+
 export function answerBody(question, answer) {
   const text = String(answer ?? "").trim() || "(no answer: the owner released the issue without one)";
-  return `## Answer from the owner\n\n${ASKED} ${oneLine(question)}\n\n${ANSWERED} ${text}\n\n${PENDING}\n`;
+  return `## Answer from the owner\n\n${ASKED} ${shownQuestion(question)}\n\n${ANSWERED} ${text}\n\n${PENDING}\n`;
 }
 
 function between(body, start, end) {

@@ -90,6 +90,10 @@ file, `<a-short-slug>.json`, and never overwrite a file already there:
 }
 ```
 
+Give at most three places in `where`, keep `evidence` under 600 characters
+and `effect` under 200, and cite `file:line` rather than quoting a block. The
+comment that carries the records clips any longer field.
+
 "Pre-existing", "unchanged at base" and "outside this PBI" are never reasons
 to leave one out: they are what makes it a discovery. Record nothing this
 PBI's own work will fix, nothing about this PBI's scope, and nothing you
@@ -145,3 +149,17 @@ sense on its own.
 
 Before you declare, reread both lines as someone who has never seen this
 repository's workflow. Rewrite any line that reader could not act on.
+
+## Short text
+
+Write everything you post to GitHub short from the start; never write it long
+and cut it. Follow "Short text" in
+`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/standards/github-request-discipline.md`:
+save each text to a file and run
+`node C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/lib/github-text-check.mjs --kind=<kind> --file=<path>`
+before you post it, and post only on exit 0. The caps are 3000 characters for
+a comment, 8000 for a refined issue body, 6000 for one step plan, 4000 for a
+pull request body, 8000 for a review body, and 2000 for an inline review
+comment or a reply. Keep `blocked`, `unblocks_when` and `question` under 600
+characters each. List findings, decisions and changes; leave plans, passed
+checks and transcripts in the run's files.

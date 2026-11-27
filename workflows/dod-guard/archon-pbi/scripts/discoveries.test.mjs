@@ -40,11 +40,50 @@ test("the comment round-trips through its records block", () => {
   assert.match(renderComment(decided), /Decision: filed as #30/u);
 });
 
+// A run with many long records once posted a comment near GitHub's 65,536
+// limit; the comment now keeps under 6000 and counts the records it left out.
+test("a long record is clipped, a long reason keeps one line, and a full comment counts the rest", (t) => {
+  const long = { title: "t".repeat(500), where: Array.from({ length: 9 }, () => "w".repeat(400)), evidence: "e".repeat(4000), effect: "f".repeat(900) };
+  const record = recordOf("a.json", JSON.stringify(long));
+  assert.deepEqual(
+    [record.title.length, record.where.length, record.where[0].length, record.evidence.length, record.effect.length],
+    [120, 3, 150, 600, 200],
+  );
+  const decided = { ...record, decision: { outcome: "drop", issue: null, reason: "r ".repeat(900), run: "d", sha: "s" } };
+  const shown = discoveriesOf(comment(renderComment({ ...DATA, records: [decided] }))).data.records[0];
+  assert.equal(shown.decision.reason.length, 200);
+  const files = Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`${index}.json`, long]));
+  const gh = fakeGitHub();
+  publish(gh, recordsDir(t, files));
+  const sent = JSON.parse(readFileSync(gh.calls.find((args) => args.includes("POST")).at(-1), "utf8")).body;
+  assert.ok(sent.length <= 6000, `comment is ${sent.length} characters`);
+  const kept = discoveriesOf(comment(sent)).data;
+  assert.equal(kept.left, 6 - kept.records.length);
+  assert.match(sent, new RegExp(`${kept.left} more did not fit in one comment`, "u"));
+  assert.ok(writtenBack(kept).length <= 6000, `with decisions written back it is ${writtenBack(kept).length}`);
+});
+
+// The queue writes a decision into every record later; the posted comment
+// leaves room for the longest one, so it stays under 6000 after that too.
+const writtenBack = (data) => {
+  const verdict = { outcome: "drop", issue: null, reason: '"\\'.repeat(900), run: "r".repeat(40), sha: "0".repeat(40) };
+  return renderComment({ ...data, records: data.records.map((given) => ({ ...given, decision: verdict })) });
+};
+
+test("a comment of typical records keeps three, with room for their decisions", (t) => {
+  const typical = { ...RECORD, where: ["src/sync.ts:42", "src/cli.ts:10"], evidence: "e".repeat(300), effect: "f".repeat(80) };
+  const gh = fakeGitHub();
+  publish(gh, recordsDir(t, Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`${index}.json`, typical]))));
+  const kept = discoveriesOf(comment(JSON.parse(readFileSync(gh.calls.find((args) => args.includes("POST")).at(-1), "utf8")).body)).data;
+  assert.ok(kept.records.length >= 3, `kept ${kept.records.length}`);
+  assert.ok(writtenBack(kept).length <= 6000, `with decisions written back it is ${writtenBack(kept).length}`);
+});
+
 test("only a trusted record comment is read, and a damaged one keeps a problem", () => {
   const body = renderComment(DATA);
   assert.equal(discoveriesOf(comment(body, "NONE")), null);
   assert.equal(discoveriesOf(comment(`quoting it\n${body}`)), null);
-  const damaged = discoveriesOf(comment(body.replace('"version": 1', '"version": 2')));
+  const damaged = discoveriesOf(comment(body.replace('"version":1', '"version":2')));
   assert.deepEqual([damaged.data, damaged.problem], [null, "its records block lacks version 1, run or issue"]);
   assert.match(discoveriesOf(comment(body.replace("```json", "```"))).problem, /missing or is not JSON/u);
 });

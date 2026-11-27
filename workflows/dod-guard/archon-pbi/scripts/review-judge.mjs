@@ -122,7 +122,6 @@ export function build({ dir, merged }) {
         `--merge=${at(dir, "merge.json")}`,
         files.answers,
         `--out=${at(dir, "payload.json")}`,
-        `--scanner-comments-out=${at(dir, "scanner-comments.json")}`,
       ]);
       return stage(dir, "build", { state: "ready", round, ...built });
     } catch (error) {

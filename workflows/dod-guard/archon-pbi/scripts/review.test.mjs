@@ -231,7 +231,11 @@ test("a rejected batch is dispatched again with the verifier's gap, then verific
   writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
   writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
   review(["plan-check", `--dir=${dir}`]);
-  assert.equal(stageOf(dir, "plan").state, "ready");
+  const planned = stageOf(dir, "plan");
+  assert.equal(planned.state, "ready");
+  // The largest body and inline comment the review can post are known before any investigator runs.
+  assert.ok(planned.bodyBound > 0 && planned.bodyBound <= 8000, JSON.stringify(planned));
+  assert.ok(planned.commentBound > 0 && planned.commentBound <= 2000, JSON.stringify(planned));
   const first = review(["batch-next", `--dir=${dir}`]);
   assert.deepEqual([first.state, first.model, first.failures], ["run", "small", ""]);
   answerBatch(dir, first.batch);

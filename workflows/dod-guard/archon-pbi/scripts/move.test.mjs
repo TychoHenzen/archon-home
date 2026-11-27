@@ -95,6 +95,8 @@ test("the moved issue says where it came from and why, then carries the original
 });
 
 test("the note on the root names the new issue, and its marker reads back", () => {
+  const long = movedNote({ to: "o/tool", number: 12, reason: `Every change ${"x".repeat(2000)}` });
+  assert.equal(/\n\nWhy: (.*)\n\n/u.exec(long)[1].length, 500);
   const note = movedNote({ to: "o/tool", number: 12, reason: "Every change is in the scanner." });
   assert.match(note, /^## Moved to o\/tool#12\n\n/u);
   assert.match(note, /\n\nWhy: Every change is in the scanner\.\n\n<!-- pbi-moved to=o\/tool#12 -->$/u);

@@ -20,11 +20,15 @@ const KIND = Object.freeze({ heading: "## Discoveries", marker: "<!-- pbi-discov
 // someone with write-level standing on the repository is a record, so a
 // stranger's comment never puts text in front of the deciding session.
 export const TRUSTED_AUTHORS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-// GitHub refuses a longer comment body.
-const BODY_LIMIT = 65_536;
-const LIMITS = { title: 200, places: 10, place: 300, evidence: 1500, effect: 500 };
-// Pretty-printed JSON indents every line inside the object, so the first line
-// that is exactly three backticks closes the block.
+// ASSUMPTION: the comment states each record twice, as lines a person reads
+// and as JSON the queue reads. With its longest decision a record takes at most
+// about 3100 characters and a typical one about 1500, so 6000 holds one
+// worst-case record or three typical ones; the rest stay in the run's artifacts
+// and the comment counts them. GitHub's own limit is 65,536.
+const BODY_LIMIT = 6000;
+const LIMITS = { title: 120, places: 3, place: 150, evidence: 600, effect: 200, reason: 200 };
+// The JSON is written on one line, and a JSON string never holds a raw line
+// break, so the first line that is exactly three backticks closes the block.
 const JSON_BLOCK = /^```json\n([\s\S]*?)\n```$/mu;
 
 const oneLine = (value) => String(value ?? "").replace(/\s+/gu, " ").trim();
@@ -85,10 +89,21 @@ function itemLines(record, index) {
   ];
 }
 
+// A decision's reason is the deciding session's prose; the comment keeps one
+// short line of it.
+function shortDecision(record) {
+  const reason = record?.decision?.reason;
+  if (typeof reason !== "string") {
+    return record;
+  }
+  return { ...record, decision: { ...record.decision, reason: clip(oneLine(reason), LIMITS.reason) } };
+}
+
 // The comment: the record heading and marker, a list a person can read, and
 // the records as JSON for pbi-discovery-queue. `data.left` counts records
 // that did not fit and stayed in the run's artifacts.
-export function renderComment(data) {
+export function renderComment(given) {
+  const data = { ...given, records: given.records.map(shortDecision) };
   const left = data.left ?? 0;
   const queue = data.queue ? `pbi-${data.queue}-queue` : "A pbi queue";
   const lines = [
@@ -102,7 +117,7 @@ export function renderComment(data) {
   if (left > 0) {
     lines.push("", `${left} more did not fit in one comment and stayed in the run's artifacts.`);
   }
-  const json = JSON.stringify({ version: 1, ...data }, null, 2);
+  const json = JSON.stringify({ version: 1, ...data });
   lines.push("", "<details><summary>Records for pbi-discovery-queue</summary>", "", "```json", json, "```", "", "</details>");
   return lines.join("\n");
 }
@@ -201,6 +216,18 @@ export function unmarkIssue(run, { repository, issue }) {
   labelCall(run, args, `removing the ${LABEL} label from #${issue}`);
 }
 
+// The fit is measured with every record at its longest decision, so the
+// decisions pbi-discovery-queue writes back later keep it under BODY_LIMIT.
+// ASSUMPTION: an Archon run id and a commit sha are each at most 64 characters.
+const WIDEST_DECISION = Object.freeze({
+  outcome: "drop",
+  issue: Number.MAX_SAFE_INTEGER,
+  reason: '"'.repeat(LIMITS.reason),
+  run: "x".repeat(64),
+  sha: "0".repeat(64),
+});
+const widestDecided = (records) => records.map((record) => ({ ...record, decision: WIDEST_DECISION }));
+
 // close's half: the run's records as one comment on the root, and the label
 // pbi-discovery-queue looks for. A comment this run already posted is left as
 // it is, because the queue may have written decisions into it since.
@@ -213,13 +240,13 @@ export function publishDiscoveries(run, { repository, issue, queue, runId, folde
     .map(discoveriesOf)
     .some((found) => found?.data?.run === runId);
   if (!posted) {
+    const rendered = (kept, decided) =>
+      renderComment({ run: runId, queue, issue, records: decided(kept), left: records.length - kept.length });
     let kept = records;
-    let body = renderComment({ run: runId, queue, issue, records: kept, left: 0 });
-    while (body.length > BODY_LIMIT && kept.length > 1) {
+    while (rendered(kept, widestDecided).length > BODY_LIMIT && kept.length > 1) {
       kept = kept.slice(0, -1);
-      body = renderComment({ run: runId, queue, issue, records: kept, left: records.length - kept.length });
     }
-    postComment(run, { repository, issue, body, scratch });
+    postComment(run, { repository, issue, body: rendered(kept, (given) => given), scratch });
   }
   markIssue(run, { repository, issue });
   return { discoveries: records.length };

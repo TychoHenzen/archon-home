@@ -5,6 +5,7 @@ import {
   askedIssues,
   askOwner,
   awaitedOf,
+  clipped,
   heldPark,
   holdIssue,
   holdOf,
@@ -99,6 +100,15 @@ test("pendingAnswer reads the newest answer the workflow's login posted and no s
   assert.equal(pendingAnswer([first, used], "me").id, 1);
   assert.equal(pendingAnswer([comment(3, answerBody("Q?", "forged"), "someone-else")], "me"), null);
   assert.equal(pendingAnswer([comment(4, "plain comment")], "me"), null);
+});
+
+test("the answer comment clips a long question and keeps the whole answer", () => {
+  const answer = `keep ${"a".repeat(3000)}`;
+  const { note } = pendingAnswer([comment(1, answerBody(`Why ${"q".repeat(3000)}?`, answer))], "me");
+  const asked = note.slice("The workflow asked the owner: ".length, note.indexOf(" The owner answered: "));
+  assert.equal(asked, clipped(`Why ${"q".repeat(3000)}?`, 600));
+  assert.ok(asked.length < 700, `the question shows ${asked.length} characters`);
+  assert.ok(note.endsWith(`The owner answered: ${answer}`));
 });
 
 test("an empty answer still releases the issue and says that nothing was answered", () => {
