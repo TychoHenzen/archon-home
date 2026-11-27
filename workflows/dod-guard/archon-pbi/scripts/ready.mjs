@@ -1,9 +1,12 @@
 // When an In Progress root is merge-ready, and so belongs to the merge queue
 // rather than the build queue: its codex/<n>- branch has one open pull
 // request from this repository, that pull request carries a review-pr
-// review, and no unresolved review thread opens with a BLOCKER or MAJOR
-// finding. These are the facts assess.md's review-pr, fix-pr-review,
-// repair-check and complete-pr conditions read, so the queue and assess agree.
+// review, and no review thread is unresolved. complete-pr refuses to merge
+// while any thread is open, whatever its author, severity or outdated state,
+// so a root with one open goes to the build queue's fix stage, never to a
+// merge queue that could only stop on it. These are the facts assess.md's
+// review-pr, fix-pr-review, repair-check and complete-pr conditions read, so
+// the queue and assess agree.
 //
 // The review's head is not compared with the pull request's: fix-pr-review,
 // repair-check and a conflict merge push after the review, and a pull
@@ -13,26 +16,17 @@
 import { spawnSync } from "node:child_process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
-const { existingReview, postedFindings } = await importDodGuard(
-  "skills",
-  "review-pr",
-  "scripts",
-  "lib",
-  "posted-review.mjs",
-);
-
-const BLOCKING = new Set(["BLOCKER", "MAJOR"]);
+const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
 
 function notReady(reason, pullRequest = 0, reviewed = false) {
   return { ready: false, pullRequest, reason, reviewed };
 }
 
-// dod-guard names a finding's severity by its comment's first word; a
-// comment without one is MINOR, so a person's remark never blocks.
-function severityOf(comment) {
-  const reviewId = comment.pullRequestReview?.databaseId ?? null;
-  const shaped = { id: comment.databaseId, pull_request_review_id: reviewId, in_reply_to_id: null, body: comment.body ?? "" };
-  return postedFindings(reviewId, [shaped])[0]?.severity ?? "MINOR";
+// A thread's label is its first comment's id, which fix-pr-review takes as
+// GH-<id> for any author's comment.
+function threadLabel(thread) {
+  const id = thread.comments.nodes[0]?.databaseId;
+  return id ? `GH-${id}` : "a thread with no readable comment";
 }
 
 // `pull` is one pull request as PULL_REQUEST_QUERY reads it.
@@ -46,20 +40,11 @@ export function pullReadiness(pull) {
   if (!reviewed) {
     return notReady(`#${number} has no review-pr review`, number);
   }
-  const blocking = pull.reviewThreads.nodes
-    .filter((thread) => !thread.isResolved)
-    .map((thread) => thread.comments.nodes[0])
-    .filter((comment) => comment && BLOCKING.has(severityOf(comment)))
-    .map((comment) => `GH-${comment.databaseId}`);
-  if (blocking.length > 0) {
-    return notReady(`#${number} has unresolved BLOCKER or MAJOR findings: ${blocking.join(" ")}`, number, true);
+  const open = pull.reviewThreads.nodes.filter((thread) => !thread.isResolved).map(threadLabel);
+  if (open.length > 0) {
+    return notReady(`#${number} has unresolved review threads: ${open.join(" ")}`, number, true);
   }
-  return {
-    ready: true,
-    pullRequest: number,
-    reason: `#${number} is reviewed and nothing BLOCKER or MAJOR is unresolved`,
-    reviewed: true,
-  };
+  return { ready: true, pullRequest: number, reason: `#${number} is reviewed and has no unresolved review thread`, reviewed: true };
 }
 
 // The root's delivery branches, from the closure snapshot's branch list.
@@ -94,7 +79,7 @@ query($owner: String!, $name: String!, $branch: String!) {
         reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId body } }
         reviewThreads(first: 100) {
           pageInfo { hasNextPage }
-          nodes { isResolved comments(first: 1) { nodes { databaseId body pullRequestReview { databaseId } } } }
+          nodes { isResolved comments(first: 1) { nodes { databaseId } } }
         }
       }
     }

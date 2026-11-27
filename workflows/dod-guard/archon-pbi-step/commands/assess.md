@@ -17,7 +17,14 @@ Read the state with `gh`: the issue and its comments (the newest
 number, then `-` and a slug, and its head, the open pull request with that head and its draft state, mergeable
 state and required checks, the posted review that carries the
 `<!-- dod-guard:review-pr head=... -->` marker, and that pull request's
-unresolved review threads with their `GH-<id>` labels.
+unresolved review threads. A thread's `GH-<id>` is its first comment's
+database id, whoever wrote it.
+
+complete-pr refuses to merge while any review thread is unresolved, whatever
+its author, severity or outdated state. So every unresolved thread counts
+below: a person's remark, a CodeQL or bot alert and a MINOR finding count the
+same as a BLOCKER. Where the Owners table says only BLOCKER or MAJOR, these
+conditions win.
 
 Choose the first owner whose condition holds:
 
@@ -30,12 +37,11 @@ Choose the first owner whose condition holds:
    request gets one review. A head that moved after it (a review fix, a check
    repair, a merge of the base branch) is still the reviewed code: it needs
    fresh checks, never a second review.
-5. `fix-pr-review`: a posted review with an unresolved BLOCKER or MAJOR
-   thread. List every such `GH-<id>` in `finding_ids`, separated by spaces.
-6. `repair-check`: reviewed, nothing BLOCKER or MAJOR unresolved, and a
-   required check failed at the pull request's head.
-7. `complete-pr`: reviewed and nothing BLOCKER or MAJOR unresolved. MINOR
-   never blocks.
+5. `fix-pr-review`: a posted review and any unresolved review thread. List
+   every unresolved thread's `GH-<id>` in `finding_ids`, separated by spaces.
+6. `repair-check`: reviewed, no unresolved review thread, and a required
+   check failed at the pull request's head.
+7. `complete-pr`: reviewed and no unresolved review thread.
 8. `blocked`: none of these holds, or a read failed. Fill `blocked` and
    `unblocks_when` as the stage rules say.
 

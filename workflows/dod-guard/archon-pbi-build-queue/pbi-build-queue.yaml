@@ -1,7 +1,7 @@
 name: pbi-build-queue
 description: |
   Take one Todo or In Progress PBI on the repository's linked GitHub Project
-  to a reviewed pull request with nothing BLOCKER or MAJOR unresolved, with
+  to a reviewed pull request with no unresolved review thread, with
   dod-guard's lifecycle skills and goal-sdlc's standards. The PBIs are the
   GitHub issues themselves: every step re-reads the Project, and the run keeps
   no record of its own beyond its step history.

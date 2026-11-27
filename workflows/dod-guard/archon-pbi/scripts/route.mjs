@@ -402,7 +402,7 @@ export function secondReview(issue, pullRequest) {
     blocked:
       `#${issue}'s pull request #${pullRequest} already has its one review-pr review, so the workflow runs no ` +
       "second one. A head that moved after it needs fresh checks, never a fresh review.",
-    unblocks_when: "The review fix stage handles open BLOCKER or MAJOR findings, or the merge stage runs once none block.",
+    unblocks_when: "The review fix stage handles the open review threads, or the merge stage runs once none is open.",
   };
 }
 
