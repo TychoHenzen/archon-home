@@ -24,6 +24,7 @@ nodes:
         batch: { type: string }
         batch_file: { type: string }
         answers_file: { type: string }
+        facts_file: { type: string }
         model: { type: string }
         agent: { type: string }
         failures: { type: string }
@@ -42,6 +43,7 @@ nodes:
       agent: "$batch-next.output.agent"
       batch_file: "$batch-next.output.batch_file"
       answers_file: "$batch-next.output.answers_file"
+      facts_file: "$batch-next.output.facts_file"
       failures: "$batch-next.output.failures"
       head: "$INPUTS.head"
     output_format: &investigated

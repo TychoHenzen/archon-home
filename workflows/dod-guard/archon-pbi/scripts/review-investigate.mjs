@@ -3,6 +3,7 @@
 // rejected batch back with the verifier's gap. A batch that used every rung
 // is given up with its questions unanswered, so the review still posts.
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { citeFlags } from "./review-facts.mjs";
 import {
   at,
   attemptsOf,
@@ -12,7 +13,6 @@ import {
   inputs,
   readJson,
   readStage,
-  rootOf,
   stage,
   stageFile,
   step,
@@ -50,7 +50,7 @@ function pendingBatches(dir) {
       inputs(dir).plan,
       `--head=${headOf(dir)}`,
       `--answers-dir=${answersDir}`,
-      `--root=${rootOf(dir)}`,
+      ...citeFlags(dir),
     ]).pending;
   const pending = read();
   const attempts = attemptsOf(dir);
@@ -78,6 +78,7 @@ export function batchNext({ dir }) {
         batch: "",
         batch_file: "",
         answers_file: "",
+        facts_file: "",
         ...next,
       });
     }
@@ -86,6 +87,7 @@ export function batchNext({ dir }) {
       ...next,
       batch_file: at(at(dir, "batches"), `${next.batch}.json`),
       answers_file: at(at(dir, "answers"), `${next.batch}.json`),
+      facts_file: readJson(at(dir, "brief.json")).gitFacts?.path ?? "",
     });
   });
 }
@@ -121,7 +123,7 @@ export function answers({ dir, repo }) {
       inputs(dir).plan,
       `--head=${headOf(dir)}`,
       `--answers-dir=${answersDir}`,
-      `--root=${rootOf(dir)}`,
+      ...citeFlags(dir),
       `--out=${at(dir, "answers.json")}`,
     ]);
     const dirty = git(repo, ["status", "--porcelain"]);

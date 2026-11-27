@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { answers, batchLeft, batchNext, reject, verified } from "./review-investigate.mjs";
+import { issueTexts, writeGitFacts } from "./review-facts.mjs";
 import { at, exec, findings, gh, git, headOf, inputs, stage, step, writeJson } from "./review-io.mjs";
 import { build, judged, judgePlan, mergePlan, settledLoop } from "./review-judge.mjs";
 import { post } from "./review-post.mjs";
@@ -68,12 +69,14 @@ function prep({ repository, pr, issue, repo, registry, root }) {
     const slots = findings(["slots", files.diff, files.pbi, files.subIssues, `--out=${at(dir, "slots.json")}`]);
     findings(scanArgs({ registry, repo, dir, base }));
     const scanned = findings(["violations", files.scan, files.diff, `--out=${at(dir, "violations.json")}`]);
+    const gitFacts = writeGitFacts({ dir, repo, base, baseRef: pull.base.ref, head, texts: issueTexts(dir) });
     writeJson(at(dir, "brief.json"), {
       pullRequest: Number(pr),
       url: pull.html_url,
       base,
       head,
       root: repo,
+      gitFacts,
       slots: at(dir, "slots.json"),
       diff: at(dir, "unified0.diff"),
       violations: at(dir, "violations.json"),
