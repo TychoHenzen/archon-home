@@ -10,6 +10,13 @@ The batch file is `$INPUTS.batch_file`. Write your answers to
 `$INPUTS.answers_file` and to no other path. The reviewed head is
 `$INPUTS.head`, and the checkout is the current directory.
 
+You cannot run Git. The Git facts this review may need are in the facts file
+`$INPUTS.facts_file`, when that path is not empty: the merge base, the commits,
+each changed file's size and line count at the merge base, at head and at each
+commit the PBI names, and which of those commits are ancestors of head. Cite a
+Git fact by that file's absolute path, exactly as written here, and the line
+that states it.
+
 Earlier attempts at this batch, empty on the first: $INPUTS.failures
 
 When that record is not empty, it names what was wrong with your last answers
