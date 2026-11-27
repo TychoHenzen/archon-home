@@ -11,7 +11,9 @@ import {
   gather,
   issueOf,
   parksOn,
+  projectRepositories,
   reportOf,
+  runRepository,
   shapeProblems,
   staleOf,
   workflowStats,
@@ -23,7 +25,9 @@ const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout
 const nope = (stderr) => ({ status: 1, stdout: "", stderr });
 
 let serial = 0;
-function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-build", at = "2026-11-24T10:00:00Z", minutes = 10, nodes = [], inputs = {} } = {}) {
+// Archon's run listing names a run's project by id only; it has no
+// codebase_name or repository field.
+function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-build", project = "p-or", at = "2026-11-24T10:00:00Z", minutes = 10, nodes = [], inputs = {} } = {}) {
   serial += 1;
   const id = `00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`;
   const done = status === "completed" || status === "failed" ? new Date(Date.parse(at) + minutes * 60_000).toISOString() : null;
@@ -31,7 +35,7 @@ function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-
     id,
     workflow_name: workflow,
     status,
-    codebase_name: "o/r",
+    codebase_id: project,
     started_at: at,
     completed_at: done,
     working_path: null,
@@ -100,6 +104,26 @@ test("staleOf says why nobody would resume a failed run, and null when someone m
   assert.equal(staleOf(noIssue, { ...known, runs: [noIssue] }).kind, "binding-removed");
   const retired = run({ status: "failed", workflow: "old-flow", binding: "b-build" });
   assert.equal(staleOf(retired, { ...known, runs: [retired] }).kind, "workflow-removed");
+  // Another project's run on the same issue number is other work.
+  const elsewhere = run({ status: "completed", nodes: picked(5), project: "p-other", at: "2026-11-24T05:00:00Z" });
+  assert.equal(staleOf(failed, { ...known, runs: [failed, elsewhere] }), null);
+});
+
+test("runRepository reads a run's repository from its project, else its binding", (t) => {
+  const folder = initRepo(t, "review-folder-");
+  git(folder, ["remote", "add", "origin", "https://github.com/o/home.git"]);
+  const projects = [
+    { id: "p-or", kind: "repo", key: "o/r", default_cwd: "/nowhere" },
+    { id: "p-home", kind: "folder", key: "_folder/home", default_cwd: folder },
+    { id: "p-gone", kind: "folder", key: "_folder/gone", default_cwd: "/nowhere" },
+  ];
+  const gh = fakeRun([["archon project list --json", ok({ projects })]]);
+  const map = projectRepositories(gh.fn, runGit);
+  assert.deepEqual([...map], [["p-or", "o/r"], ["p-home", "o/home"]]);
+  const repositoryOf = runRepository(map, [{ id: "b-build", repository: "o/bound" }]);
+  assert.equal(repositoryOf(run({ project: "p-home" })), "o/home");
+  assert.equal(repositoryOf(run({ project: null })), "o/bound");
+  assert.equal(repositoryOf(run({ project: "p-gone", binding: null })), null);
 });
 
 // A refine run that takes several roots shows its last close at the top, in
@@ -396,14 +420,18 @@ test("gather builds the digest from Archon's runs, the bindings and the parked i
   );
   const now = Date.parse("2026-11-25T00:00:00Z");
   const recent = run({ at: "2026-11-24T12:00:00Z", status: "failed", nodes: [node("pick", { outputPreview: '{"state":"picked","issue":9}' }), node("steps.root__act", { state: "failed", error: "boom" })] });
+  // A run whose project Archon does not list still has its binding's repository.
+  const finished = run({ at: "2026-11-24T13:00:00Z", status: "failed", project: null, inputs: { issue: "12" } });
   const old = run({ at: "2026-11-20T12:00:00Z" });
   const self = run({ workflow: "daily-review", status: "running", at: "2026-11-24T23:59:00Z" });
   const parked = { ...parkComment, body: PARK("waits on PR #4", "PR #4 merges") };
   const gh = fakeRun([
-    ["archon workflow runs --all --json --verbose --open", ok({ runs: [recent] })],
-    ["archon workflow runs --all --json --verbose", ok({ runs: [self, recent, old] })],
+    ["archon workflow runs --all --json --verbose --open", ok({ runs: [recent, finished] })],
+    ["archon workflow runs --all --json --verbose", ok({ runs: [self, recent, finished, old] })],
     ["archon workflow list --json", ok({ workflows: [{ name: "pbi-build-queue" }] })],
+    ["archon project list --json", ok({ projects: [{ id: "p-or", kind: "repo", key: "o/r", default_cwd: checkout }] })],
     ["gh api repos/o/r/issues/9", ok({ state: "open", title: "nine" })],
+    ["gh api repos/o/r/issues/12", ok({ state: "closed", title: "twelve" })],
     ["gh api repos/o/r/issues/4", ok({ state: "closed", title: "four", pull_request: { merged_at: "2026-11-24T00:00:00Z" } })],
     ["gh search issues --repo o/r", ok([{ number: 9, title: "nine" }])],
     commentsRoute([parked]),
@@ -413,10 +441,14 @@ test("gather builds the digest from Archon's runs, the bindings and the parked i
   assert.equal(digest.window.complete, true);
   assert.deepEqual(
     digest.workflows.map(({ workflow, runs }) => [workflow, runs]),
-    [["pbi-build-queue", 1]],
+    [["pbi-build-queue", 2]],
   );
   assert.equal(digest.failures[0].issue, 9);
+  assert.equal(digest.failures[0].project, "o/r");
   assert.equal(digest.open[0].stale, null);
+  assert.equal(digest.open[0].issueState.state, "open");
+  assert.equal(digest.open[1].project, "o/r");
+  assert.deepEqual(digest.open[1].stale, { kind: "issue-closed", reason: "its issue #12 is closed" });
   assert.equal(digest.open[0].worktree.kind, "none");
   assert.equal(digest.failureGroups[0].runs.length, 1);
   assert.equal(digest.bindings[0].repository, "o/r");

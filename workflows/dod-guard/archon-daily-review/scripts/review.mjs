@@ -230,11 +230,13 @@ export function workflowStats(runs) {
     .sort((a, b) => b.costUsd - a.costUsd || b.totalMinutes - a.totalMinutes);
 }
 
-// Runs on the same line of work: the same workflow on the same issue, or the
-// same binding (or workflow) when a run has no issue.
+// Runs on the same line of work: the same workflow on the same issue of the
+// same project, or the same binding (or workflow) when a run has no issue.
+// codebase_id is the run's Archon project, so two repositories' issues of one
+// number are two lines.
 const lineOf = (run) => {
   const issue = issueOf(run);
-  return issue ? `${run.workflow_name}|${run.codebase_name}|${issue}` : (bindingOf(run) ?? run.workflow_name);
+  return issue ? `${run.workflow_name}|${run.codebase_id ?? ""}|${issue}` : (bindingOf(run) ?? run.workflow_name);
 };
 
 // A completed run that did its work: not an idle fire, and not a pick that
@@ -284,13 +286,13 @@ export function failureGroups(entries) {
   return [...groups.values()].sort((a, b) => b.runs.length - a.runs.length);
 }
 
-function runEntry(run, now) {
+function runEntry(run, now, repositoryOfRun) {
   return {
     id: run.id,
     workflow: run.workflow_name,
     binding: bindingOf(run),
     status: run.status,
-    project: run.codebase_name ?? null,
+    project: repositoryOfRun(run),
     issue: issueOf(run),
     startedAt: run.started_at,
     ageHours: Math.round((now - Date.parse(run.started_at)) / HOUR_MS),
@@ -429,6 +431,24 @@ export function readBindings(git, dir) {
     });
 }
 
+// The owner/name repository of each Archon project, by project id. A run
+// names its project only by id (codebase_id); its listing has no repository.
+// A repo project's key is owner/name; a folder project's key is not, so its
+// repository is its folder's origin remote.
+export function projectRepositories(run, git) {
+  const { projects = [] } = archonJson(run, ["project", "list", "--json"]);
+  return new Map(
+    projects.flatMap(({ id, kind, key, default_cwd: cwd }) => {
+      const repository = kind === "repo" && REPOSITORY.test(key ?? "") ? key : repositoryOf(git, cwd);
+      return repository ? [[id, repository]] : [];
+    }),
+  );
+}
+
+// A run's repository: its project's, else its binding's, else null.
+export const runRepository = (projects, bindings) => (run) =>
+  projects.get(run.codebase_id) ?? bindings.find(({ id }) => id === bindingOf(run))?.repository ?? null;
+
 // --- collect ---
 
 export function gather({ run, git, triggersDir, packDir, now, hours, self }) {
@@ -440,12 +460,13 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self }) {
   const bindings = readBindings(git, triggersDir);
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
   const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
+  const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
   const open = listing(["--open"], OPEN_LIMIT).map((r) => {
-    const entry = runEntry(r, now);
+    const entry = runEntry(r, now, repositoryOfRun);
     const issueState = entry.issue && REPOSITORY.test(entry.project ?? "") ? itemState(run, entry.project, entry.issue) : null;
     return { ...entry, stale: staleOf(r, { ...known, issueState }), issueState, worktree: worktreeState(git, r.working_path) };
   });
-  const failures = recent.filter(({ status }) => status === "failed").map((r) => runEntry(r, now));
+  const failures = recent.filter(({ status }) => status === "failed").map((r) => runEntry(r, now, repositoryOfRun));
   return {
     window: {
       from: new Date(since).toISOString(),
