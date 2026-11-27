@@ -1,16 +1,16 @@
-# A Backlog root whose refinement needs the owner: the resolver cannot
-# answer its question, so the owner is asked and the root is held. close
-# says again, and the run would pick the next root; the simulator runs one
-# pass of each loop, so the fixture shows the first root only.
+# A Backlog root whose refinement stopped on something the resolver cannot
+# clear, so the root is held quietly for the next run and nobody is asked.
+# close says again, and the run would pick the next root; the simulator runs
+# one pass of each loop, so the fixture shows the first root only.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
 root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
-root__refine: { outcome: blocked, blocked: "1 question for the owner is recorded on #5", unblocks_when: "the owner answers it", summary: "asked whether the retry limit is per file or per run" }
+root__refine: { outcome: blocked, blocked: "GitHub returned 502 reading #5's sub-issues", unblocks_when: "GitHub answers again", summary: "could not read the sub-issues" }
 root__step: ok
-root__settle: { decision: resolve, parked: false, issue: 5, stage: refine, blocked: "1 question for the owner is recorded on #5", unblocks_when: "the owner answers it", summary: "", note: "", owners: "refine", problem: "" }
-root__resolve: { act: ask, owner: "", note: "", question: "Should the retry limit apply per file or per run? I recommend per run.", reason: "The issue and the repository leave it open." }
+root__settle: { decision: resolve, parked: false, issue: 5, stage: refine, blocked: "GitHub returned 502 reading #5's sub-issues", unblocks_when: "GitHub answers again", summary: "", note: "", owners: "refine", problem: "" }
+root__resolve: { act: hold, owner: "", note: "", waits_on: "", moves_to: "", question: "", reason: "GitHub returned 502 on every read of #5's sub-issues." }
 root__keep-resolve: ok
-root__act: { rerouted: false, owner: "", parked: true, asked: true, problem: "" }
-close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", problem: "", again: true, steps: [] }
-report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is parked: 1 question for the owner is recorded on #5", roots: [5] }
+root__act: { rerouted: false, owner: "", parked: true, asked: false, waits_on: "", moved_to: "", problem: "" }
+close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: the workflow held it for the next run", problem: "", again: true, steps: [] }
+report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is parked: the workflow held it for the next run", roots: [5] }
