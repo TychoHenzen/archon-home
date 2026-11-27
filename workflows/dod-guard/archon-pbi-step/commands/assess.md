@@ -26,11 +26,10 @@ Choose the first owner whose condition holds:
 3. `submit-draft-pr`: a pushed handoff and no draft pull request converged at
    the branch head (no `## Preflight checkpoint` at that head, or no pull
    request).
-4. `review-pr`: a converged draft and no posted review-pr review, or a
-   `## Conflict triage` record in the handoff whose merge SHA came after the
-   posted review's head. The conflict-triage standard's "After a push" says
-   the merge commit holds code no reviewer has seen, so it is reviewed again
-   before complete-pr.
+4. `review-pr`: a converged draft and no posted review-pr review. A pull
+   request gets one review. A head that moved after it (a review fix, a check
+   repair, a merge of the base branch) is still the reviewed code: it needs
+   fresh checks, never a second review.
 5. `fix-pr-review`: a posted review with an unresolved BLOCKER or MAJOR
    thread. List every such `GH-<id>` in `finding_ids`, separated by spaces.
 6. `repair-check`: reviewed, nothing BLOCKER or MAJOR unresolved, and a

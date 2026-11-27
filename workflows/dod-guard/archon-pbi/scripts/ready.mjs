@@ -5,9 +5,11 @@
 // finding. These are the facts assess.md's review-pr, fix-pr-review,
 // repair-check and complete-pr conditions read, so the queue and assess agree.
 //
-// The review's head is not compared with the pull request's: fix-pr-review
-// and repair-check push after the review and run no new one, and
-// complete-pr's own guard judges a stale review.
+// The review's head is not compared with the pull request's: fix-pr-review,
+// repair-check and a conflict merge push after the review, and a pull
+// request gets one review, so a moved head needs fresh checks, never a second
+// review. `reviewed` says whether the one review exists, which fit
+// (pbi.mjs) reads so no stage runs a second one.
 import { spawnSync } from "node:child_process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
@@ -21,8 +23,8 @@ const { existingReview, postedFindings } = await importDodGuard(
 
 const BLOCKING = new Set(["BLOCKER", "MAJOR"]);
 
-function notReady(reason, pullRequest = 0) {
-  return { ready: false, pullRequest, reason };
+function notReady(reason, pullRequest = 0, reviewed = false) {
+  return { ready: false, pullRequest, reason, reviewed };
 }
 
 // dod-guard names a finding's severity by its comment's first word; a
@@ -36,11 +38,12 @@ function severityOf(comment) {
 // `pull` is one pull request as PULL_REQUEST_QUERY reads it.
 export function pullReadiness(pull) {
   const number = pull.number;
-  if (pull.reviews.pageInfo.hasNextPage || pull.reviewThreads.pageInfo.hasNextPage) {
-    return notReady(`#${number} has more than 100 reviews or review threads, so its findings were not all read`, number);
-  }
   const reviews = pull.reviews.nodes.map((review) => ({ id: review.databaseId, body: review.body }));
-  if (!existingReview(reviews).found) {
+  const reviewed = existingReview(reviews).found;
+  if (pull.reviews.pageInfo.hasNextPage || pull.reviewThreads.pageInfo.hasNextPage) {
+    return notReady(`#${number} has more than 100 reviews or review threads, so its findings were not all read`, number, reviewed);
+  }
+  if (!reviewed) {
     return notReady(`#${number} has no review-pr review`, number);
   }
   const blocking = pull.reviewThreads.nodes
@@ -49,9 +52,14 @@ export function pullReadiness(pull) {
     .filter((comment) => comment && BLOCKING.has(severityOf(comment)))
     .map((comment) => `GH-${comment.databaseId}`);
   if (blocking.length > 0) {
-    return notReady(`#${number} has unresolved BLOCKER or MAJOR findings: ${blocking.join(" ")}`, number);
+    return notReady(`#${number} has unresolved BLOCKER or MAJOR findings: ${blocking.join(" ")}`, number, true);
   }
-  return { ready: true, pullRequest: number, reason: `#${number} is reviewed and nothing BLOCKER or MAJOR is unresolved` };
+  return {
+    ready: true,
+    pullRequest: number,
+    reason: `#${number} is reviewed and nothing BLOCKER or MAJOR is unresolved`,
+    reviewed: true,
+  };
 }
 
 // The root's delivery branches, from the closure snapshot's branch list.

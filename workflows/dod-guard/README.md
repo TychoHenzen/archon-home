@@ -42,13 +42,14 @@ take the same root:
 | --- | --- | --- |
 | `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item |
 | `pbi-build-queue` | in Todo, or In Progress and not merge-ready | next-ticket, submit-draft-pr, review-pr, fix-pr-review, conflict triage, and refine-backlog-item once for a missing step plan |
-| `pbi-merge-queue` | In Progress and merge-ready | complete-pr, a required-check repair, and after a conflict, triage, submit-draft-pr and review-pr |
+| `pbi-merge-queue` | In Progress and merge-ready | complete-pr, a required-check repair, and after a conflict, triage and submit-draft-pr |
 
 A root is merge-ready when it has one open pull request from its own
 `codex/<n>-` branch, a posted review-pr review, and no unresolved BLOCKER or
-MAJOR thread. MINOR never blocks. A conflict triage in the merge queue is
-reviewed again, as the conflict-triage standard says, and new BLOCKER or
-MAJOR findings send the root back to the build queue.
+MAJOR thread. MINOR never blocks. A pull request gets one review: its
+findings get one fix pass, and then it merges. A head that moved after the
+review (a fix, a check repair, a merge of the base branch) gets fresh checks,
+never a second review.
 
 A run has four parts. `preflight` checks the repository, the run's own
 worktree and a clean checkout; the build and merge queues also check push
@@ -136,30 +137,30 @@ the root, and closes the root as not planned and Done. The owner ruled on
 2026-11-26 that such an issue is always moved, so the resolver never asks
 whether to move one.
 A stage that asked its own question goes to the resolver too, which answers
-it whenever the issue, the checks and the repository's instructions settle
-it: whether to rerun a flaky check, which fix to make, how to correct a plan.
-Only what the owner alone can answer reaches the owner. The resolver sends a
-root back at most twice per run, and it is told how many tries are left, so
-with none left it writes the owner's question itself. That question says in
-plain words what is stuck, what was tried, the choices and the one the
-resolver recommends, one paragraph each. When no resolver question exists,
-the owner gets a short note in the workflow's own words, with the stage's
-report quoted under its own label. A run that ends still holding its root,
-and a quick-pbi refinement that stops after its answer round, ask a short
-question of the code's own: what stopped, the stage's words cut short, and
-the replies (try again, fixed, or how to go on). A step that follows the
+it itself, taking the stage's recommended choice: whether to rerun a flaky
+check, which fix to make, how to correct a plan, where a file lives. The owner
+is asked only for a permission, an account, a secret, money, or an action the
+workflow may not take, and then the resolver writes the question in plain
+words, one paragraph per part. Everything else that stops a root is a quiet
+hold, never a question: a cause the resolver cannot find, a third reroute in
+one run (the limit is two), a resolver answer the code cannot use, a resolver
+session that failed, a run that ends still holding its root, and a quick-pbi
+refinement that stops after its answer round. A step that follows the
 resolver's direction or the owner's answer is a new attempt, so it never
-counts as the same owner advancing twice. A root the resolver cannot move, one whose
-resolver session failed, or one the run ends still holding, is held on its
-issue. When the run ends early on a failed step, the hold says a step failed,
-not that the run used up its steps. The hold comment states
-the question in plain English, and a separate `pbi-ask`
-run puts the same question in Archon's attention queue (`archon workflow
-attention`, or the web console). The answer is posted on the issue, the hold
-comes off, and the next step on that issue follows the answer as its
-direction. A stage that stops with uncommitted work has it kept as a pushed
-commit on the issue's own branch first. Deleting the hold comment by hand
-releases the root without an answer.
+counts as the same owner advancing twice. A stage that stops with uncommitted
+work has it kept as a pushed commit on the issue's own branch first.
+
+A hold comment quotes why, cut to a few hundred characters, and says no
+question is asked. The build queue's next run releases it once, with a
+"Trying again" comment, and the root's queue tries it again. If it stops
+again, it is held as stuck and stays that way until someone deletes the hold
+comment; the Pipeline page lists it as stuck.
+
+A real question parks the root and a separate `pbi-ask` run puts it in
+Archon's attention queue (`archon workflow attention`, or the web console).
+The answer is posted on the issue, the hold comes off, and the next step on
+that issue follows the answer as its direction. Deleting the hold comment by
+hand releases the root without an answer.
 
 Every question waits in the repository's main checkout, so `pbi-ask`
 declares `mutates_checkout: false`: Archon cancels a run that changes files
@@ -175,10 +176,10 @@ build queue run also runs `reask` over each open held root that no live
   therefore brings it back on the next build run; delete the hold comment to
   release the root instead.
 - A wait stays until the issue it names closes, and then comes off.
+- A quiet hold is released once, as above; a stuck one stays.
 - Any other hold, one written before the resolver existed or by hand, is
   released back to its queue with a comment that quotes it. It never
-  reaches the owner as a question: if the root stops again, the resolver
-  decides how it goes on.
+  reaches the owner as a question.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
@@ -545,8 +546,8 @@ merge-readiness check they use. The run succeeds (`queued`) when the build or
 merge queue holds the issue. It stops early, and the report says where, when
 the interview or refinement is blocked or the filing fails. Refinement also
 stops when the whole scope is more than one pull request can deliver. A
-blocked refinement is held on its issue and asked about through `pbi-ask`,
-like the queues' holds. A refinement that later reaches Todo, in a rerun with
+blocked refinement is held quietly on its issue, like the queues' holds: it
+is tried once more, and nobody is asked. A refinement that later reaches Todo, in a rerun with
 `--input issue=<number>`, lifts that park again so the build queue can take
 the issue. When refinement finds the issue already done, a duplicate or
 obsolete, it asks you in its round, and on your yes closes the issue as not

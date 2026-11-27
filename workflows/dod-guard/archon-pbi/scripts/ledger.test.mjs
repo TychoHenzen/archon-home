@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { waitPark } from "./ask.mjs";
+import { heldPark, stuckPark, waitPark } from "./ask.mjs";
 import { bindingsOf, ledger, progressOf, queueState, stallOf } from "./ledger.mjs";
 
 const NOW = "2026-11-25T12:00:00.000Z";
@@ -158,6 +158,18 @@ test("an issue the resolver holds for another issue waits in line, not stuck", (
   const row = rowOf(read({ groups, issues }), 500);
   assert.equal(row.state, "queued");
   assert.equal(row.detail, "waits for #482 to close, then goes back to its queue: Item 2 builds on #482.");
+});
+
+// A quiet hold asks no one: held once it waits in line for its retry, and
+// after that retry it is stuck, still with no question.
+test("an issue the workflow held is queued for its one retry, then stuck", () => {
+  const groups = [group(7, "hold")];
+  const held = rowOf(read({ groups, issues: [{ number: 7, title: "Seven", comments: [parked(heldPark("it stopped").blocked)] }] }), 7);
+  assert.equal(held.state, "queued");
+  assert.equal(held.detail, "held once; the build queue's next run tries it again: it stopped");
+  const stuck = rowOf(read({ groups, issues: [{ number: 7, title: "Seven", comments: [parked(stuckPark("it stopped").blocked)] }] }), 7);
+  assert.equal(stuck.state, "stuck");
+  assert.equal(stuck.detail, "stopped twice, so the workflow stopped trying: it stopped");
 });
 
 test("an issue no queue will take is stuck, with the reason", () => {

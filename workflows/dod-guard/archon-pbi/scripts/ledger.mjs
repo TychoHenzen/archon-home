@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { awaitedOf } from "./ask.mjs";
+import { awaitedOf, holdOf } from "./ask.mjs";
 import { classify, readinessOf, snapshot, worktreeBranches } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
 import { holderOf, queueOf, startable } from "./route.mjs";
@@ -212,6 +212,14 @@ function rootState(group, context) {
     const asked = askingRun(live, issue);
     if (asked) {
       return { state: "asking", queue: null, run: asked.id, detail: parks[0].blocked };
+    }
+    // A quiet hold asks no one on purpose: reask releases it once, and a
+    // root held again stays held until someone deletes the comment.
+    const hold = holdOf(parks.at(-1).blocked);
+    if (hold) {
+      return hold.stuck
+        ? { state: "stuck", queue: null, detail: `stopped twice, so the workflow stopped trying: ${hold.reason}` }
+        : { state: "queued", queue: null, detail: `held once; the build queue's next run tries it again: ${hold.reason}` };
     }
     // A wait asks no one on purpose: the build queue's reask lifts it once
     // the issue it names closes.

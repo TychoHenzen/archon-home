@@ -7,10 +7,10 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { askOwner, stopQuestion } from "../../archon-pbi/scripts/ask.mjs";
+import { holdIssue } from "../../archon-pbi/scripts/ask.mjs";
 import { preflight } from "../../archon-pbi/scripts/pbi.mjs";
 import { readQueue } from "../../archon-pbi/scripts/queue.mjs";
-import { queueOf } from "../../archon-pbi/scripts/route.mjs";
+import { oneLine, queueOf } from "../../archon-pbi/scripts/route.mjs";
 import { firstLine, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
@@ -161,24 +161,17 @@ const stagesOf = (dir) => ({
 });
 
 // A refinement that stopped after its answer round leaves the issue in
-// Backlog. The owner is asked what is left, and the issue stays parked until
-// the answer comes back, so the refine queue does not refine it again
-// unattended before then.
-// No resolver runs in quick-pbi, so the question is the code's own short one,
-// with the refinement's words quoted under their own labels.
-export function refineQuestion(issue, { blocked = "", unblocks_when: unblocksWhen = "" }) {
-  const why = blocked.trim() ? "" : " without saying why";
-  return stopQuestion({
-    stopped: `Refining #${issue} stopped after its answer round${why}, so the issue stays in Backlog.`,
-    report: blocked,
-    unblock: unblocksWhen,
-  });
+// Backlog, held quietly as the queues hold a stop no stage could remove: the
+// build queue's next run releases it once, so the refine queue tries it
+// again, and a second stop leaves it held. The owner is asked nothing.
+export function refineHold(issue, { blocked = "" }) {
+  return `refining #${issue} stopped after its answer round: ${oneLine(blocked) || "it gave no reason"}`;
 }
 
 function parkCommand({ dir, repository, issue }) {
-  const question = refineQuestion(issue, readJson(join(dir, "refine.json")));
-  const asked = askOwner({ repository, issue: Number(issue), question, cwd: process.cwd() });
-  return { out: JSON.stringify({ parked: asked.parked, problem: asked.problem }), code: asked.parked ? 0 : 1 };
+  const reason = refineHold(issue, readJson(join(dir, "refine.json")));
+  const held = holdIssue({ repository, issue: Number(issue), reason });
+  return { out: JSON.stringify({ parked: held.ok, problem: held.problem ?? "" }), code: held.ok ? 0 : 1 };
 }
 
 // A refinement that reached Todo settles the park an earlier blocked

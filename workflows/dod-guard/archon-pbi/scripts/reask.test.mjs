@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { unaskedPark, waitingPark, waitPark } from "./ask.mjs";
+import { heldPark, retryNote, stuckPark, unaskedPark, waitingPark, waitPark } from "./ask.mjs";
 import { BUDGET_MS, planOfPark, reaskPlan, releaseNote, sweep } from "./reask.mjs";
 
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
@@ -29,6 +29,11 @@ test("planOfPark re-asks only a question the workflow asked, waits on a wait par
   assert.deepEqual(read(unaskedPark("May the full run go ahead?")), { act: "ask", question: "May the full run go ahead?" });
   assert.deepEqual(read(waitPark("#482", "Item 2 builds on #482.")), { act: "wait", on: "#482" });
   assert.deepEqual(read(session), { act: "release", held });
+  assert.deepEqual(read(heldPark("review-pr stopped: GitHub returned 502")), {
+    act: "retry",
+    reason: "review-pr stopped: GitHub returned 502",
+  });
+  assert.deepEqual(read(stuckPark("review-pr stopped again")), { act: "keep" });
 });
 
 // On 2026-11-25 the re-ask put ten such holds on the owner's attention page
@@ -94,7 +99,7 @@ const fakes = (answers, { unparkFails = [], noteFails = [], open = [], clock = {
         return open.includes(ref);
       },
       note: (repository, number, body) => {
-        assert.equal(body, releaseNote(held));
+        assert.ok(body === releaseNote(held) || body === retryNote("it stopped"), body);
         calls.push(["note", number]);
         if (noteFails.includes(number)) {
           throw new Error("gh api failed:\nHTTP 502");
@@ -105,7 +110,17 @@ const fakes = (answers, { unparkFails = [], noteFails = [], open = [], clock = {
 };
 
 const swept = (steps, deps) => sweep({ plan: steps, repository: "o/r", cwd: ".", deadline: BUDGET_MS }, deps);
-const report = (fields) => ({ asked: [], unparked: [], released: [], waiting: [], problems: [], later: [], ...fields });
+const report = (fields) => ({
+  asked: [],
+  unparked: [],
+  released: [],
+  retried: [],
+  stuck: [],
+  waiting: [],
+  problems: [],
+  later: [],
+  ...fields,
+});
 const asking = (number) => ({ number, parkId: 10, act: "ask", question: `q${number}` });
 
 test("an answer posted after the park releases the issue instead of asking twice", () => {
@@ -183,4 +198,35 @@ test("sweep starts no ask once the deadline has passed, and leaves the rest for 
   };
   assert.deepEqual(swept([1, 3, 4, 5].map(asking), deps), report({ asked: [1, 3], later: [4, 5] }));
   assert.deepEqual(calls.map(([, number]) => number), [1, 3]);
+});
+
+// The owner asked on 2026-11-27 that a stop the workflow cannot remove never
+// becomes a question: it is tried once more, then left held.
+test("a quiet hold comes off once with a note, and a stuck one stays, with nothing asked", () => {
+  const steps = [
+    { number: 7, parkId: 10, act: "retry", reason: "it stopped" },
+    { number: 8, parkId: 10, act: "keep" },
+    { number: 9, parkId: 10, act: "retry", reason: "it stopped" },
+  ];
+  const { calls, deps } = fakes({}, { noteFails: [9] });
+  assert.deepEqual(
+    swept(steps, deps),
+    report({
+      retried: [7, 9],
+      stuck: [8],
+      problems: ["#9: released, but the note saying so was not posted: gh api failed: HTTP 502"],
+    }),
+  );
+  assert.deepEqual(calls, [
+    ["unpark", 7],
+    ["note", 7],
+    ["unpark", 9],
+    ["note", 9],
+  ]);
+});
+
+test("the retry note keeps why the issue was held and marks the retry spent", () => {
+  const body = retryNote("review-pr stopped: GitHub returned 502");
+  assert.match(body, /^## Trying again\n\n/u);
+  assert.match(body, /It was held because: review-pr stopped: GitHub returned 502\n\n<!-- pbi-hold retried -->\n$/u);
 });

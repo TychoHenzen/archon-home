@@ -1,6 +1,7 @@
 // review-pr "Investigate" and "Verify" as pbi-step nodes: dispatch one
 // batch at a time up the model ladder, merge and check the answers, and send a
-// rejected batch back with the verifier's gap.
+// rejected batch back with the verifier's gap. A batch that used every rung
+// is given up with its questions unanswered, so the review still posts.
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import {
   at,
@@ -17,18 +18,53 @@ import {
   step,
   writeJson,
 } from "./review-io.mjs";
-import { nextBatch, oneLine, rejectBatches, STAGES, sendBatch } from "./review-steps.mjs";
+import { nextBatch, oneLine, rejectBatches, STAGES, sendBatch, TRIES } from "./review-steps.mjs";
 
+// How much of a given-up batch's failures its unanswered entries quote. The
+// run's attempts.json keeps all of them.
+const WHY_LIMIT = 160;
+
+// The answers file of a batch that failed every try: each question
+// unanswered, saying why, so the judges see it was never investigated.
+function giveUp(dir, batch, failures) {
+  const doc = readJson(at(at(dir, "batches"), `${batch}.json`));
+  const why = oneLine(failures.join("; ")).slice(0, WHY_LIMIT);
+  const searched = `not investigated: this batch failed ${TRIES} times${why ? ` (${why})` : ""}`;
+  const answers = doc.questions.map(({ slot, id }) => ({ slot, id, status: "unanswered", searched }));
+  writeJson(at(at(dir, "answers"), `${batch}.json`), {
+    planHash: doc.planHash,
+    headSha: doc.headSha,
+    batch: doc.batch,
+    answers,
+  });
+}
+
+// The batches still to dispatch. A batch that used every rung is given up
+// first, once, so it never stops the review.
 function pendingBatches(dir) {
   const answersDir = at(dir, "answers");
   mkdirSync(answersDir, { recursive: true });
-  return findings([
-    "pending",
-    inputs(dir).plan,
-    `--head=${headOf(dir)}`,
-    `--answers-dir=${answersDir}`,
-    `--root=${rootOf(dir)}`,
-  ]).pending;
+  const read = () =>
+    findings([
+      "pending",
+      inputs(dir).plan,
+      `--head=${headOf(dir)}`,
+      `--answers-dir=${answersDir}`,
+      `--root=${rootOf(dir)}`,
+    ]).pending;
+  const pending = read();
+  const attempts = attemptsOf(dir);
+  const spent = pending.filter(({ batch }) => (attempts[batch]?.sent ?? 0) >= TRIES && !attempts[batch]?.gaveUp);
+  if (spent.length === 0) {
+    return pending;
+  }
+  const next = { ...attempts };
+  for (const { batch, problems } of spent) {
+    giveUp(dir, batch, [...(attempts[batch]?.gaps ?? []), ...problems]);
+    next[batch] = { ...next[batch], gaveUp: true };
+  }
+  writeJson(at(dir, "attempts.json"), next);
+  return read();
 }
 
 export function batchNext({ dir }) {
@@ -76,8 +112,8 @@ function batchNextPeek(dir) {
 export function answers({ dir, repo }) {
   return step(dir, "investigate", () => {
     const next = nextBatch(pendingBatches(dir), attemptsOf(dir));
-    if (next.state === "blocked") {
-      throw new Error(next.blocked);
+    if (next.state === "skip") {
+      throw new Error(`batch ${next.batch} was given up, and its unanswered answers still did not pass: ${oneLine(next.failures)}`);
     }
     const answersDir = at(dir, "answers");
     const merged = findings([
@@ -102,10 +138,12 @@ export function answers({ dir, repo }) {
 }
 
 // A rejected batch's answers file moves aside, so `pending` lists the batch
-// again and the next dispatch carries the verifier's gap.
+// again and the next dispatch carries the verifier's gap. A given-up batch is
+// never rejected: its questions are unanswered on purpose.
 export function reject({ dir, failed }) {
   return step(dir, "verify", () => {
-    const list = JSON.parse(failed);
+    const given = attemptsOf(dir);
+    const list = JSON.parse(failed).filter(({ batch }) => given[batch]?.gaveUp !== true);
     const rejectedDir = at(dir, "rejected");
     mkdirSync(rejectedDir, { recursive: true });
     const attempts = rejectBatches(attemptsOf(dir), list);

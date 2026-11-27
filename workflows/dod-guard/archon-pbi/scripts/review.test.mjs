@@ -25,7 +25,9 @@ const HEAD = "0909090909090909090909090909090909090909";
 
 const pending = (batch, problems = ["answers file is missing"]) => ({ batch, questions: 2, problems });
 
-test("nextBatch sends a batch back once on the cheap tier, then once on stage-standard, then stops", () => {
+// A batch that failed every rung is given up, never a stop: the owner wants
+// the one review to post what it found, not a question about one batch.
+test("nextBatch sends a batch back once on the cheap tier, then once on stage-standard, then skips it", () => {
   let attempts = {};
   const rungs = [];
   for (let index = 0; index < 3; index += 1) {
@@ -34,9 +36,11 @@ test("nextBatch sends a batch back once on the cheap tier, then once on stage-st
     attempts = sendBatch(attempts, next.batch);
   }
   assert.deepEqual(rungs, ["small/stage-cheap", "small/stage-cheap", "medium/stage-standard"]);
-  const stopped = nextBatch([pending("b1", ["answers file is truncated"])], attempts);
-  assert.equal(stopped.state, "blocked");
-  assert.match(stopped.blocked, /\(batch b1\) failed 3 times, the last time on a stronger model\. What went wrong: answers file is truncated$/u);
+  assert.deepEqual(nextBatch([pending("b1", ["answers file is truncated"])], attempts), {
+    state: "skip",
+    batch: "b1",
+    failures: "answers file is truncated",
+  });
   assert.deepEqual(nextBatch([], attempts), { state: "done" });
 });
 
@@ -254,6 +258,39 @@ test("a rejected batch is dispatched again with the verifier's gap, then verific
   const statuses = readJson(join(dir, "plan.json")).flatMap((entry) => entry.questions.map(({ status }) => status));
   assert.deepEqual([...new Set(statuses)], ["unanswered"]);
   assert.ok(existsSync(join(dir, "brief-feature.json")));
+});
+
+test("a batch that failed every try is given up unanswered, and the review goes on", (t) => {
+  const repo = initRepo(t, "pbi-review-repo-");
+  const dir = scratch(t, "pbi-review-");
+  cpSync(join(FIXTURE, "plan.json"), join(dir, "plan.json"));
+  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
+  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
+  review(["plan-check", `--dir=${dir}`]);
+  let given = "";
+  let sent = 0;
+  for (
+    let next = review(["batch-next", `--dir=${dir}`]);
+    next.state === "run";
+    next = review(["batch-next", `--dir=${dir}`])
+  ) {
+    given ||= next.batch;
+    if (next.batch === given) {
+      sent += 1;
+    } else {
+      answerBatch(dir, next.batch);
+    }
+  }
+  assert.equal(sent, 3);
+  assert.equal(readJson(join(dir, "attempts.json"))[given].gaveUp, true);
+  const left = readJson(join(dir, "answers", `${given}.json`)).answers;
+  assert.ok(left.every(({ status, searched }) => status === "unanswered" && /^not investigated: this batch failed 3 times/u.test(searched)));
+  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
+  review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
+  assert.equal(stageOf(dir, "investigate").state, "ready");
+  review(["reject", `--dir=${dir}`, `--failed=${JSON.stringify([{ batch: given, gap: "F1 names no search" }])}`]);
+  assert.equal(stageOf(dir, "verify").state, "ready", "a given-up batch is never sent back");
+  assert.equal(exitOf(["verified", `--dir=${dir}`]), 0);
 });
 
 test("answers refuses an investigator that wrote in the checkout", (t) => {
