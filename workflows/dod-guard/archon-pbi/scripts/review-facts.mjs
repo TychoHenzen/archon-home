@@ -15,8 +15,11 @@ import { oneLine } from "./review-steps.mjs";
 const MAX_COMMITS = 100;
 const MAX_FILES = 300;
 const MAX_NAMED = 5;
+// ASSUMPTION: a file over 1 MB is an asset whose line count no review question
+// needs; its size is still stated, but its content is never read.
+const LINE_COUNT_LIMIT = 1024 * 1024;
 const HEX = /\b[0-9a-f]{7,40}\b/gu;
-const FOUND = /^[0-9a-f]{40,64} (\w+) (\d+)$/u;
+const FOUND = /^([0-9a-f]{40,64}) (\w+) (\d+)$/u;
 const NEWLINE = 10;
 const STATUS = { A: "added", M: "modified", D: "deleted", T: "changed in type" };
 
@@ -60,41 +63,57 @@ function changedFiles(repo, base, head) {
   return files.filter(({ path }) => !path.includes("\n"));
 }
 
-// The byte and line count of each `<commit>:<path>`, or null where that path
-// is not a file at that commit. One cat-file reads them all.
-function blobStats(repo, specs) {
-  if (specs.length === 0) {
+// The object each name resolves to, as { sha, type, bytes }, or null where it
+// names none. One cat-file --batch-check reads them all without any content.
+function objects(repo, names) {
+  if (names.length === 0) {
     return [];
   }
-  const out = gitBytes(repo, ["cat-file", "--batch"], specs.map((spec) => `${spec}\n`).join(""));
-  let offset = 0;
-  return specs.map(() => {
-    const end = out.indexOf(NEWLINE, offset);
-    const found = FOUND.exec(out.subarray(offset, end).toString("utf8"));
-    offset = end + 1;
-    if (!found) {
-      return null;
-    }
-    const bytes = Number(found[2]);
-    const content = out.subarray(offset, offset + bytes);
-    offset += bytes + 1;
-    return found[1] === "blob" ? { bytes, lines: content.filter((byte) => byte === NEWLINE).length } : null;
+  const input = names.map((name) => `${name}\n`).join("");
+  const rows = gitBytes(repo, ["cat-file", "--batch-check"], input).toString("utf8").split("\n");
+  return names.map((_, index) => {
+    const found = FOUND.exec(rows[index] ?? "");
+    return found ? { sha: found[1], type: found[2], bytes: Number(found[3]) } : null;
   });
+}
+
+// The newline count of each blob, read through one cat-file --batch.
+function lineCounts(repo, shas) {
+  const counts = new Map();
+  if (shas.length === 0) {
+    return counts;
+  }
+  const out = gitBytes(repo, ["cat-file", "--batch"], shas.map((sha) => `${sha}\n`).join(""));
+  let offset = 0;
+  for (const sha of shas) {
+    const end = out.indexOf(NEWLINE, offset);
+    const bytes = Number(FOUND.exec(out.subarray(offset, end).toString("utf8"))[3]);
+    counts.set(sha, out.subarray(end + 1, end + 1 + bytes).filter((byte) => byte === NEWLINE).length);
+    offset = end + 1 + bytes + 1;
+  }
+  return counts;
+}
+
+// The size of each `<commit>:<path>`, with its line count when the file is at
+// most LINE_COUNT_LIMIT bytes, or null where that path is not a file there.
+function blobStats(repo, specs) {
+  const blobs = objects(repo, specs).map((object) => (object?.type === "blob" ? object : null));
+  const small = blobs.filter((blob) => blob && blob.bytes <= LINE_COUNT_LIMIT).map(({ sha }) => sha);
+  const lines = lineCounts(repo, [...new Set(small)]);
+  return blobs.map((blob) => blob && { bytes: blob.bytes, lines: lines.get(blob.sha) ?? null });
 }
 
 // The commits the PBI and its sub-issues name, as hex abbreviations that
 // resolve to a commit in the checkout, in the order they first appear.
 function namedCommits(repo, texts) {
   const tokens = [...new Set(texts.join("\n").match(HEX) ?? [])];
-  if (tokens.length === 0) {
-    return [];
-  }
-  const input = tokens.map((token) => `${token}^{commit}\n`).join("");
-  const rows = gitBytes(repo, ["cat-file", "--batch-check"], input).toString("utf8").split("\n");
+  const found = objects(
+    repo,
+    tokens.map((token) => `${token}^{commit}`),
+  );
   const seen = new Set();
   return tokens.flatMap((token, index) => {
-    const found = FOUND.exec(rows[index] ?? "");
-    const sha = found?.[1] === "commit" ? rows[index].split(" ")[0] : null;
+    const sha = found[index]?.type === "commit" ? found[index].sha : null;
     if (sha === null || seen.has(sha)) {
       return [];
     }
@@ -103,8 +122,18 @@ function namedCommits(repo, texts) {
   });
 }
 
-function leftOut(count, what) {
-  return count > 0 ? [`${plural(count, what)} more are not listed here`] : [];
+function sizeOf(stat) {
+  if (!stat) {
+    return "is not a file";
+  }
+  if (stat.lines === null) {
+    return `is ${plural(stat.bytes, "byte")}; its lines are not counted, as it is over 1 MB`;
+  }
+  return `is ${plural(stat.bytes, "byte")} and ${plural(stat.lines, "line")}`;
+}
+
+function leftOut(count, noun) {
+  return count > 0 ? [`${count} more ${noun}${count === 1 ? " is" : "s are"} not listed here`] : [];
 }
 
 // One line per fact. Every line names what it is about, so a line read alone,
@@ -114,7 +143,8 @@ export function gitFacts({ repo, base, baseRef, head, texts }) {
   const commits = git(repo, ["log", "--reverse", "--format=%H %s", `${base}..${head}`]).split("\n").filter(Boolean);
   const files = changedFiles(repo, base, head);
   const kept = files.slice(0, MAX_FILES);
-  const named = namedCommits(repo, texts).slice(0, MAX_NAMED);
+  const allNamed = namedCommits(repo, texts);
+  const named = allNamed.slice(0, MAX_NAMED);
   const points = [
     { label: "the merge base", sha: base },
     { label: "head", sha: head },
@@ -125,11 +155,7 @@ export function gitFacts({ repo, base, baseRef, head, texts }) {
     points.flatMap(({ sha }) => kept.map(({ path }) => `${sha}:${path}`)),
   );
   const sizes = points.flatMap(({ label, sha }, point) =>
-    kept.map(({ path }, file) => {
-      const stat = stats[point * kept.length + file];
-      const what = stat ? `is ${plural(stat.bytes, "byte")} and ${plural(stat.lines, "line")}` : "is not a file";
-      return `at ${label} (${sha.slice(0, 12)}), ${path} ${what}`;
-    }),
+    kept.map(({ path }, file) => `at ${label} (${sha.slice(0, 12)}), ${path} ${sizeOf(stats[point * kept.length + file])}`),
   );
   return [
     "Git facts for this review, written by review prep. Each line states one fact.",
@@ -148,6 +174,7 @@ export function gitFacts({ repo, base, baseRef, head, texts }) {
       `PBI commit ${token} ${ancestry(isAncestor(repo, sha, head))} head`,
       `PBI commit ${token} ${ancestry(isAncestor(repo, sha, base))} the merge base`,
     ]),
+    ...leftOut(allNamed.length - MAX_NAMED, "PBI commit"),
     ...sizes,
   ];
 }
@@ -166,6 +193,17 @@ export function writeGitFacts({ dir, ...facts }) {
   const text = `${gitFacts(facts).join("\n")}\n`;
   writeFileSync(path, text);
   return { path, sha256: sha256(text) };
+}
+
+// Prep's call. The facts help investigators but a review can run without
+// them, so a failure to write them leaves them out of brief.json and says why,
+// and the review runs as it did before the facts file existed.
+export function tryGitFacts({ dir, ...facts }) {
+  try {
+    return { gitFacts: writeGitFacts({ dir, ...facts, texts: issueTexts(dir) }), note: "" };
+  } catch (error) {
+    return { gitFacts: undefined, note: `; no Git facts (${oneLine(error.message)})` };
+  }
 }
 
 // The flags that say what an answer may cite: the checkout under review and,

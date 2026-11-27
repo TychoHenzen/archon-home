@@ -4,7 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { citeFlags, gitFacts, issueTexts, writeGitFacts } from "./review-facts.mjs";
+import { citeFlags, gitFacts, issueTexts, tryGitFacts, writeGitFacts } from "./review-facts.mjs";
+
+// One byte past the size above which a file's lines are not counted.
+const BIG = 1024 * 1024 + 1;
 
 const git = (repo, ...args) =>
   execFileSync(
@@ -36,7 +39,12 @@ function repository(t) {
   const measured = commit(repo, "measured", { "gone.md": "a\nb\n", "kept.md": "one\n" });
   const base = commit(repo, "base", { "other.md": "x\n" });
   git(repo, "checkout", "-q", "-b", "topic");
-  const head = commit(repo, "retire gone.md", { "gone.md": null, "kept.md": "one\ntwo\n", "new.md": "n" });
+  const head = commit(repo, "retire gone.md", {
+    "gone.md": null,
+    "kept.md": "one\ntwo\n",
+    "new.md": "n",
+    "big.bin": "\n".repeat(BIG),
+  });
   git(repo, "checkout", "-q", "main");
   const tip = commit(repo, "moved on", { "later.md": "y\n" });
   git(repo, "update-ref", "refs/remotes/origin/main", tip);
@@ -62,6 +70,7 @@ test("gitFacts states the commits, the changed files and their sizes at each com
     `at the merge base (${short(base)}), gone.md is 4 bytes and 2 lines`,
     `at head (${short(head)}), gone.md is not a file`,
     `at head (${short(head)}), new.md is 1 byte and 0 lines`,
+    `at head (${short(head)}), big.bin is ${BIG} bytes; its lines are not counted, as it is over 1 MB`,
     `PBI commit ${measured.slice(0, 8)} is ${measured}`,
     `PBI commit ${measured.slice(0, 8)} is an ancestor of head`,
     `PBI commit ${measured.slice(0, 8)} is an ancestor of the merge base`,
@@ -81,6 +90,16 @@ test("writeGitFacts records a hash that citeFlags checks before it passes --fact
   assert.deepEqual(citeFlags(dir), [`--root=${repo}`, `--facts=${facts.path}`]);
   writeFileSync(facts.path, "head is someone else\n");
   assert.throws(() => citeFlags(dir), /changed after review prep wrote it/);
+});
+
+test("tryGitFacts leaves the facts out and says why when Git cannot give them", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "review-dir-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "pbi.json"), JSON.stringify({ title: "T", body: "B" }));
+  writeFileSync(join(dir, "sub-issues.json"), "[]");
+  const { gitFacts: facts, note } = tryGitFacts({ dir, repo: dir, base: "0".repeat(40), baseRef: "main", head: "1".repeat(40) });
+  assert.equal(facts, undefined);
+  assert.match(note, /^; no Git facts \(.+\)$/);
 });
 
 test("citeFlags gives a review folder from before the facts file the checkout alone", (t) => {

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { answers, batchLeft, batchNext, reject, verified } from "./review-investigate.mjs";
-import { issueTexts, writeGitFacts } from "./review-facts.mjs";
+import { tryGitFacts } from "./review-facts.mjs";
 import { at, exec, findings, gh, git, headOf, inputs, stage, step, writeJson } from "./review-io.mjs";
 import { build, judged, judgePlan, mergePlan, settledLoop } from "./review-judge.mjs";
 import { post } from "./review-post.mjs";
@@ -69,7 +69,7 @@ function prep({ repository, pr, issue, repo, registry, root }) {
     const slots = findings(["slots", files.diff, files.pbi, files.subIssues, `--out=${at(dir, "slots.json")}`]);
     findings(scanArgs({ registry, repo, dir, base }));
     const scanned = findings(["violations", files.scan, files.diff, `--out=${at(dir, "violations.json")}`]);
-    const gitFacts = writeGitFacts({ dir, repo, base, baseRef: pull.base.ref, head, texts: issueTexts(dir) });
+    const { gitFacts, note } = tryGitFacts({ dir, repo, base, baseRef: pull.base.ref, head });
     writeJson(at(dir, "brief.json"), {
       pullRequest: Number(pr),
       url: pull.html_url,
@@ -84,7 +84,7 @@ function prep({ repository, pr, issue, repo, registry, root }) {
       subIssues: at(dir, "sub-issues.json"),
       instructions: ["AGENTS.md", "CLAUDE.md"].map((name) => join(repo, name)).filter((path) => existsSync(path)),
     });
-    return done({ state: "ready", summary: `${slots.slots} slots, ${scanned.violations} scanner violations` });
+    return done({ state: "ready", summary: `${slots.slots} slots, ${scanned.violations} scanner violations${note}` });
   } catch (error) {
     return done({ state: "blocked", blocked: error.message });
   }
