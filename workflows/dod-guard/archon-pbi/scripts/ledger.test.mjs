@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { heldPark, stuckPark, waitPark } from "./ask.mjs";
-import { bindingsOf, ledger, progressOf, queueState, stallOf } from "./ledger.mjs";
+import { bindingsOf, heldCapacity, ledger, progressOf, queueState, stallOf } from "./ledger.mjs";
 
 const NOW = "2026-11-25T12:00:00.000Z";
 const ago = (minutes) => new Date(Date.parse(NOW) - minutes * 60 * 1000).toISOString();
@@ -65,6 +65,43 @@ test("queueState says whether each queue's trigger can start a run", () => {
   const stalled = state({}, [{ ...queueRun("cb2356da-1", "build", 7), stall: "its step root__finish has logged nothing for 2h 0m" }]);
   assert.equal(stalled.state, "stalled");
   assert.match(stalled.detail, /is stalled: its step root__finish has logged nothing/u);
+});
+
+// Archon refused the CardCleaner build binding with resource_capacity_conflict
+// at every fire from 2026-11-25 13:28 UTC: the binding declared 3, Archon held 1.
+test("queueState calls a queue whose last fire Archon refused blocked, and says why", () => {
+  const resource = "pbi:github.com/owner/repo:build";
+  const refused = (extra) => fired(5, { status: "rejected", error: "resource_capacity_conflict", resource, capacity: 3, held: 1, ...extra });
+  const state = (receipt) => queueState({ queue: "build", binding: binding("build"), receipt, blocker: null }, [], NOW);
+  const conflict = state(refused());
+  assert.equal(conflict.state, "blocked");
+  assert.match(conflict.detail, /Archon refused its last fire at .*: it holds pbi:github\.com\/owner\/repo:build at capacity 1, and the binding declares 3\. Set the binding's capacity to 1/u);
+  assert.match(state(refused({ held: null })).detail, /at a capacity other than the 3 the binding declares/u);
+  assert.match(state(refused({ error: "forge_refused" })).detail, /Archon refused its last fire at .*: forge_refused$/u);
+  // The root rows of that queue say it cannot run.
+  const queues = healthy().map((row) => (row.queue === "build" ? { ...row, receipt: refused() } : row));
+  const result = read({ groups: [group(7, "pbi", "Todo")], queues, issues: [{ number: 7, state: "open", comments: [] }] });
+  assert.equal(result.queues.find((row) => row.queue === "build").state, "blocked");
+});
+
+test("heldCapacity reads the capacity from the binding's newest fire Archon accepted", () => {
+  const resource = "pbi:github.com/owner/repo:build";
+  const build = { ...binding("build"), resource };
+  const summary = (id, refused = false) => ({ id, sourceInstanceId: build.name, refusedBindings: refused ? [{ bindingId: build.name, status: "rejected" }] : [] });
+  const entry = (requestStatus, capacity, extra = {}) => ({ bindings: [{ bindingId: build.name, status: "complete", requestStatus, intent: { resource, capacity }, ...extra }] });
+  const inspected = { r2: entry(null, 3, { status: "pending" }), r3: entry("skipped", 1), r4: entry("admitted", 1) };
+  const asked = [];
+  const inspect = (id) => {
+    asked.push(id);
+    return inspected[id];
+  };
+  const receipts = [summary("r1", true), { ...summary("other"), sourceInstanceId: "elsewhere" }, summary("r2"), summary("r3"), summary("r4")];
+  assert.equal(heldCapacity(build, receipts, inspect), 1);
+  // Refused fires are never inspected, and the search stops at the first proof.
+  assert.deepEqual(asked, ["r2", "r3"]);
+  // A fire on the resource the binding named before proves nothing about this one.
+  const moved = { r9: { bindings: [{ bindingId: build.name, status: "complete", requestStatus: "admitted", intent: { resource: "old", capacity: 2 } }] } };
+  assert.equal(heldCapacity(build, [summary("r9")], (id) => moved[id]), null);
 });
 
 test("progressOf reads the open step, its open tool call, and what the agent last said", () => {
@@ -239,5 +276,14 @@ test("bindingsOf keeps the pbi bindings of one repository", () => {
     [file("pbi:github.com/owner/repo:build"), file("pbi:github.com/owner/other:build"), file("cleanup:owner/repo"), "{not json"],
     "owner/repo",
   );
-  assert.deepEqual(found, [{ queue: "build", name: "id-pbi:github.com/owner/repo:build", workflow: "pbi-build-queue", cwd: "C:/repo", intervalSeconds: 1800 }]);
+  assert.deepEqual(found, [
+    {
+      queue: "build",
+      name: "id-pbi:github.com/owner/repo:build",
+      workflow: "pbi-build-queue",
+      cwd: "C:/repo",
+      intervalSeconds: 1800,
+      resource: "pbi:github.com/owner/repo:build",
+    },
+  ]);
 });
