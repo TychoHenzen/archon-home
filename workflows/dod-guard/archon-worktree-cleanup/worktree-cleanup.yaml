@@ -1,21 +1,25 @@
 name: worktree-cleanup
 description: |
-  Archon's merged-worktree cleanup for projects with git submodules, and the
+  Archon's worktree cleanups for projects with git submodules, and the
   pruning of old run artifacts Archon never removes.
 
-  Worktrees: it runs `archon isolation cleanup --merged`, which removes
-  worktrees whose branch merged and that no run can still claim. Git refuses
-  to remove a worktree with initialized submodules, and Archon initializes
-  them in every worktree, so in such a project archon-worktree-cleanup
-  removes nothing and fails. For each worktree Archon could not remove for
-  that reason alone, this checks that nothing would be lost: the worktree
-  clean, every submodule clean, every submodule commit on a remote, no
-  submodule stash, the worktree not locked. It then empties those submodule
-  folders and the worktree's own submodule clones, as git leaves a submodule
-  never initialized, and runs Archon's cleanup again, so Archon removes the
-  worktree, its local branch and its record as it always does. A worktree
-  that fails a check stays, and the report says why. The main checkout's
-  submodules are never touched.
+  Worktrees: it runs Archon's two cleanups in turn. `archon isolation cleanup
+  --merged` removes worktrees whose branch merged; `archon isolation cleanup
+  <stale_days>`, the age sweep, removes worktrees idle that many days. Both
+  leave a worktree that a run can still claim, or that has unpushed commits
+  or uncommitted changes. Git refuses to remove a worktree with initialized
+  submodules, and Archon initializes them in every worktree, so in such a
+  project neither cleanup removes anything, and neither does the sweep the
+  Archon server runs at start and every 6 hours. For each worktree Archon
+  could not remove for that reason alone, this checks that nothing would be
+  lost: the worktree clean, every submodule clean, every submodule commit on
+  a remote, no submodule stash, the worktree not locked. It then empties
+  those submodule folders and the worktree's own submodule clones, as git
+  leaves a submodule never initialized, and runs that cleanup again, so
+  Archon removes the worktree, its local branch and its record as it always
+  does. A worktree that fails a check stays, and the report says why. The
+  main checkout's submodules are never touched. The report has one part per
+  cleanup, `merged` and `stale`.
 
   Run artifacts: every project's artifacts/runs/<run id> folder that nothing
   has written to for 3 days goes when Archon's record says the run finished
@@ -27,8 +31,8 @@ description: |
   folder reached through one is never touched.
 
   Use when: a timer binding starts it, in place of archon-worktree-cleanup,
-  or an operator runs it by hand. NOT for: unmerged worktrees, which Archon's
-  age sweep handles.
+  or an operator runs it by hand. NOT for: a worktree a live or paused run
+  still holds; cancel or abandon that run first.
 
   Run with: archon workflow run worktree-cleanup
   Check one worktree without changing anything:
@@ -42,6 +46,12 @@ inputs:
     description: >-
       true or false. True also removes worktrees whose pull request was closed
       without merging. Any other value refuses the run.
+  stale_days:
+    default: "14"
+    description: >-
+      A whole number above 0: how many days a worktree must be idle before
+      the age sweep removes it. 14 matches the Archon server's own sweep.
+      Any other value refuses the run.
 
 # Cleanup runs against the registered projects, not a checkout of its own.
 worktree:
@@ -56,16 +66,13 @@ nodes:
   - id: cleanup
     bash: |
       node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" run --include-closed="${INPUTS_INCLUDE_CLOSED:-false}" \
-        --dir="$ARTIFACTS_DIR/worktree-cleanup"
+        --stale-days="${INPUTS_STALE_DAYS:-14}" --dir="$ARTIFACTS_DIR/worktree-cleanup"
     output_format:
       type: object
       properties:
-        cleaned: { type: array }
-        deinitialized: { type: array }
-        kept: { type: array }
-        skipped: { type: array }
-        failed: { type: array }
-      required: [cleaned, deinitialized, kept, skipped, failed]
+        merged: { type: object }
+        stale: { type: object }
+      required: [merged, stale]
 
   # Runs beside cleanup, so a failed worktree removal never stops it. Every
   # project's run folders are pruned, whichever checkout the binding starts

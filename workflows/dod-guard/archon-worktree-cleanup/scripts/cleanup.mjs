@@ -1,30 +1,44 @@
-// Archon's merged-worktree cleanup, with the one removal git refuses made safe.
+// Archon's worktree cleanups, with the one removal git refuses made safe.
 //
-// `archon isolation cleanup --merged` picks the worktrees whose branch merged
-// and that no run can still claim, then runs a plain `git worktree remove` on
-// each. Git refuses a worktree with initialized submodules unless forced, and
-// Archon initializes submodules in every worktree it creates, so in a project
-// with submodules every merged worktree stays and the run fails each time.
+// Archon has two cleanups. `archon isolation cleanup --merged` picks the
+// worktrees whose branch merged; `archon isolation cleanup <days>`, its age
+// sweep, picks the ones idle that long. Both skip a worktree a run can still
+// claim, then run a plain `git worktree remove` on each. Git refuses a
+// worktree with initialized submodules unless forced twice, and Archon
+// initializes submodules in every worktree it creates, so in a project with
+// submodules neither cleanup removes anything. The server's own sweep, at
+// start and every 6 hours, makes the same plain remove and fails the same
+// way; nothing here changes that, it only removes those worktrees after.
 //
-// This runs Archon's cleanup, takes the worktrees it could not remove for that
+// This runs each cleanup, takes the worktrees it could not remove for that
 // reason alone, and checks that removing each loses nothing: the worktree and
 // every submodule clean, every submodule commit on a remote, no submodule
 // stash. It then leaves those submodules uninitialized, as git leaves one that
-// was never checked out, and runs Archon's cleanup again, so Archon removes
-// the worktree, its branch and its own record of them as it always does.
+// was never checked out, and runs that cleanup again, so Archon removes the
+// worktree, its branch and its own record of them as it always does.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
-import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
+import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 
 const FAILED = /^\s*Failed: (\S+) (?:\(|\u2014 )(.*)$/u;
 const SUBMODULES =
   /^Command failed: git -C (.+?) worktree remove (.+)\nfatal: working trees containing submodules cannot be moved or removed/u;
-const SUMMARY = /Merged cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/u;
+const UNCOMMITTED = /^Worktree at .+ has uncommitted changes\.$/u;
+const MERGED_SUMMARY = /Merged cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/u;
 const CLEANED = /^\s*Cleaned: (\S+)\s*$/u;
 const SKIPPED = /^\s*Skipped: (\S+) \((.*)\)\s*$/u;
+const STALE_SUMMARY = /^Cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/mu;
+const CLEANING = /^Cleaning: (.+?)\s*$/u;
+const STATUS = /^\s*Status: (Cleaned|Skipped)\b(?: \u2014 (.*))?/u;
+const STATUS_FAILED = /^\s*Status: Failed - (.*)$/u;
+const CONTAINER_FAILED = /^\s*Failed: ([0-9a-f]{8}) \u2014 (.*)$/u;
 const GITLINK = /^160000 [0-9a-f]+ \d+\t(.+)$/u;
+
+// The server sweeps idle worktrees after 14 days (its STALE_THRESHOLD_DAYS
+// default), so the age pass matches it rather than the CLI's own 7.
+export const STALE_DAYS = 14;
 
 // Git for Windows cannot delete a path longer than 260 characters unless
 // core.longpaths is on, and a Godot shader cache inside a worktree goes past
@@ -76,45 +90,68 @@ function inside(parent, child) {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-// One pass of Archon's cleanup, read from what it prints. Each removal it could
-// not make is one "Failed:" line on stderr, its error running on until the
-// next. A count that disagrees with Archon's own summary means the format
-// changed, so nothing is trusted and the run stops.
-export function readPass({ status, stdout, stderr }) {
-  const failures = [];
+// Each removal Archon could not make, sorted three ways: git's refusal for
+// submodules, which this can make safe; Archon's own refusal of a worktree
+// with uncommitted changes, a skip like any other; and the rest, failures.
+function sortFailures(failures) {
+  const refused = [];
+  const skipped = [];
+  const failed = [];
+  for (const { branch, error } of failures) {
+    const match = SUBMODULES.exec(error);
+    if (match) {
+      refused.push({ branch, repo: match[1].trim(), path: match[2].trim() });
+    } else if (UNCOMMITTED.test(error.trim())) {
+      skipped.push({ branch, reason: "has uncommitted changes" });
+    } else {
+      failed.push({ branch, error: error.trim() });
+    }
+  }
+  return { refused, skipped, failed };
+}
+
+// Collects stderr entries that start on a line `start` matches; an error's
+// further lines run on until a blank line, a JSON log line or the start of
+// any entry, this kind or another.
+const ENTRY_START = /^\s*(?:Status: Failed - |Failed: )/u;
+
+function readEntries(stderr, start) {
+  const entries = [];
   let current = null;
   for (const line of stderr.split(/\r?\n/u)) {
-    const start = FAILED.exec(line);
-    if (start) {
-      current = { branch: start[1], error: start[2] };
-      failures.push(current);
-    } else if (current && line.trim() !== "" && !line.trimStart().startsWith("{")) {
+    const match = start(line);
+    if (match) {
+      current = match;
+      entries.push(current);
+    } else if (current && line.trim() !== "" && !line.trimStart().startsWith("{") && !ENTRY_START.test(line)) {
       current.error += `\n${line}`;
     } else {
       current = null;
     }
   }
-  const summary = SUMMARY.exec(stdout);
-  if (!summary) {
-    throw new Error(`archon isolation cleanup printed no summary (exit ${status}):\n${stdout}\n${stderr}`.trim());
-  }
+  return entries;
+}
+
+const noSummary = ({ status, stdout, stderr }) =>
+  new Error(`archon isolation cleanup printed no summary (exit ${status}):\n${stdout}\n${stderr}`.trim());
+
+const formatChanged = (detail, stderr) => new Error(`${detail}; its output format changed:\n${stderr}`);
+
+// One merged pass, read from what it prints. Each removal it could not make is
+// one "Failed:" line on stderr. A count that disagrees with Archon's own
+// summary means the format changed, so nothing is trusted and the run stops.
+export function readMergedPass({ status, stdout, stderr }) {
+  const summary = MERGED_SUMMARY.exec(stdout);
+  if (!summary) throw noSummary({ status, stdout, stderr });
+  const failures = readEntries(stderr, (line) => {
+    const start = FAILED.exec(line);
+    return start ? { branch: start[1], error: start[2] } : null;
+  });
   const branchFailures = failures.filter((failure) => !/^[0-9a-f]{8}$/u.test(failure.branch));
   if (branchFailures.length !== Number(summary[3])) {
-    throw new Error(
-      `archon reported ${summary[3]} failed but printed ${branchFailures.length} Failed lines; ` +
-        `its output format changed:\n${stderr}`,
-    );
+    throw formatChanged(`archon reported ${summary[3]} failed but printed ${branchFailures.length} Failed lines`, stderr);
   }
-  const refused = [];
-  const failed = [];
-  for (const failure of failures) {
-    const match = SUBMODULES.exec(failure.error);
-    if (match) {
-      refused.push({ branch: failure.branch, repo: match[1].trim(), path: match[2].trim() });
-    } else {
-      failed.push({ branch: failure.branch, error: failure.error.trim() });
-    }
-  }
+  const sorted = sortFailures(failures);
   const cleaned = [];
   const skipped = [];
   for (const line of stdout.split(/\r?\n/u)) {
@@ -123,7 +160,58 @@ export function readPass({ status, stdout, stderr }) {
     const skip = SKIPPED.exec(line);
     if (skip) skipped.push({ branch: skip[1], reason: skip[2] });
   }
-  return { cleaned, skipped, refused, failed };
+  return { cleaned, skipped: [...skipped, ...sorted.skipped], refused: sorted.refused, failed: sorted.failed };
+}
+
+// One age pass. Archon prints a "Cleaning:" block per worktree on stdout,
+// ending in its status, except that a failed removal's status goes to stderr,
+// in the same order. So the blocks left without a status are the failures, one
+// for each "Status: Failed" entry. Counts that disagree with each other or
+// with Archon's summary mean the format changed, and the run stops.
+export function readStalePass({ status, stdout, stderr }) {
+  const summary = STALE_SUMMARY.exec(stdout);
+  if (!summary) throw noSummary({ status, stdout, stderr });
+  const blocks = [];
+  for (const line of stdout.slice(0, summary.index).split(/\r?\n/u)) {
+    const start = CLEANING.exec(line);
+    const state = STATUS.exec(line);
+    if (start) {
+      blocks.push({ branch: start[1], outcome: null });
+    } else if (state && blocks.length > 0 && blocks.at(-1).outcome === null) {
+      blocks.at(-1).outcome = state[1] === "Cleaned" ? { cleaned: true } : { reason: state[2] ?? "" };
+    }
+  }
+  const failures = readEntries(stderr, (line) => {
+    const start = STATUS_FAILED.exec(line);
+    return start ? { branch: null, error: start[1] } : null;
+  });
+  const unfinished = blocks.filter((block) => block.outcome === null);
+  const cleaned = blocks.filter((block) => block.outcome?.cleaned).map((block) => block.branch);
+  const skipped = blocks
+    .filter((block) => block.outcome && !block.outcome.cleaned)
+    .map((block) => ({ branch: block.branch, reason: block.outcome.reason }));
+  const counts = [cleaned.length, skipped.length, failures.length];
+  if (unfinished.length !== failures.length || counts.some((count, i) => count !== Number(summary[i + 1]))) {
+    throw formatChanged(
+      `archon reported ${summary.slice(1).join("/")} cleaned/skipped/failed but printed ` +
+        `${counts.join("/")} with ${unfinished.length} unfinished blocks`,
+      stderr,
+    );
+  }
+  unfinished.forEach((block, i) => {
+    failures[i].branch = block.branch;
+  });
+  const sorted = sortFailures(failures);
+  const containers = readEntries(stderr, (line) => {
+    const start = CONTAINER_FAILED.exec(line);
+    return start ? { branch: `container ${start[1]}`, error: start[2] } : null;
+  });
+  return {
+    cleaned,
+    skipped: [...skipped, ...sorted.skipped],
+    refused: sorted.refused,
+    failed: [...sorted.failed, ...containers.map(({ branch, error }) => ({ branch, error: error.trim() }))],
+  };
 }
 
 function linkedWorktree(git, repo, path) {
@@ -220,9 +308,40 @@ export function deinitialize(git, { path }) {
   }
 }
 
-export function cleanup({ includeClosed, archon = runArchon, git = runGit }) {
-  const args = ["isolation", "cleanup", "--merged", ...(includeClosed ? ["--include-closed"] : [])];
-  const first = readPass(archon(args));
+// Archon's two cleanups: each command and the reader for what it prints.
+export const PASSES = {
+  merged: {
+    args: ({ includeClosed }) => ["isolation", "cleanup", "--merged", ...(includeClosed ? ["--include-closed"] : [])],
+    read: readMergedPass,
+  },
+  stale: {
+    args: ({ staleDays }) => ["isolation", "cleanup", String(staleDays)],
+    read: readStalePass,
+  },
+};
+
+const emptyReport = () => ({ cleaned: [], deinitialized: [], kept: [], skipped: [], failed: [] });
+
+// Each pass runs even when the other could not, and a pass that stops reports
+// why under its own failed.
+export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArchon, git = runGit }) {
+  const report = {};
+  for (const [name, pass] of Object.entries(PASSES)) {
+    try {
+      report[name] = sweep(pass, { includeClosed, staleDays }, { archon, git });
+    } catch (error) {
+      report[name] = { ...emptyReport(), failed: [{ branch: null, error: error.message }] };
+    }
+  }
+  return report;
+}
+
+// One of Archon's cleanups, with each worktree git refused for its submodules
+// checked, deinitialized when that loses nothing, and the cleanup run once
+// more so Archon removes it.
+export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) {
+  const args = pass.args(options);
+  const first = pass.read(archon(args));
   const kept = [];
   const deinitialized = [];
   const failed = [];
@@ -239,7 +358,24 @@ export function cleanup({ includeClosed, archon = runArchon, git = runGit }) {
       failed.push({ branch: worktree.branch, error: error.message });
     }
   }
-  const last = deinitialized.length > 0 ? readPass(archon(args)) : first;
+  if (deinitialized.length === 0) {
+    return finish(first, first, { deinitialized, kept, failed });
+  }
+  let last;
+  try {
+    last = pass.read(archon(args));
+  } catch (error) {
+    // The worktrees already emptied stay listed: Archon removes them on its
+    // next pass, as nothing in them is initialized any more.
+    failed.push({ branch: null, error: error.message });
+    return { cleaned: first.cleaned, deinitialized, kept, skipped: first.skipped, failed };
+  }
+  return finish(first, last, { deinitialized, kept, failed });
+}
+
+// The sweep's report from its first pass and its last: a worktree still
+// refused or failed at the end is a failure unless this kept it on purpose.
+function finish(first, last, { deinitialized, kept, failed }) {
   const keptBranches = new Set(kept.map((entry) => entry.branch));
   const failedBranches = new Set(failed.map((entry) => entry.branch));
   for (const entry of [...last.failed, ...last.refused]) {
@@ -272,9 +408,13 @@ runCli({
   name: "cleanup.mjs",
   commands: {
     run: (args) => {
-      const report = cleanup({ includeClosed: flagOption(args["include-closed"] ?? "false", "include_closed") });
+      const report = cleanup({
+        includeClosed: flagOption(args["include-closed"] ?? "false", "include_closed"),
+        staleDays: countOption(args["stale-days"] ?? String(STALE_DAYS), "stale-days"),
+      });
       if (args.dir) saveReport(args.dir, REPORTS.worktrees, report);
-      return { out: JSON.stringify(report, null, 2), code: report.failed.length > 0 ? 1 : 0 };
+      const failed = Object.values(report).some((pass) => pass.failed.length > 0);
+      return { out: JSON.stringify(report, null, 2), code: failed ? 1 : 0 };
     },
     report: (args) => {
       if (!args.dir) throw new Error("report needs --dir");
