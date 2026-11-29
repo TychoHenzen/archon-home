@@ -30,10 +30,14 @@ function runFolder(ws, run, { project = ["o", "p"], files = { "result.json": "{}
 }
 
 // Archon's `workflow get <id> --json`, answered from `records`: a status, a
-// whole record, or a raw reply.
-function fakeArchon(records) {
+// whole record, or a raw reply. `workflow status --all --json` lists `live`.
+// Only the get calls are recorded.
+function fakeArchon(records, live = []) {
   const calls = [];
   const archon = (args) => {
+    if (args.join(" ") === "workflow status --all --json") {
+      return { status: 0, stdout: JSON.stringify({ runs: live, scopeFallback: false }), stderr: "" };
+    }
     calls.push(args.join(" "));
     assert.deepEqual([args[0], args[1], args[3]], ["workflow", "get", "--json"]);
     const id = args[2];
@@ -119,6 +123,38 @@ test("a run whose status Archon cannot give stays and is reported", (t) => {
   assert.match(reasons[broken], /database is locked/u);
   assert.match(reasons[strange], /is waiting, which is neither finished nor live/u);
   assert.match(reasons[elsewhere], /not this project/u);
+});
+
+test("a finished run that a live run adopted or parents keeps its folder", (t) => {
+  const { ws } = workspaces(t);
+  const adopted = randomUUID();
+  const parent = randomUUID();
+  const adoptedByDone = randomUUID();
+  const paths = [adopted, parent, adoptedByDone].map((id) => runFolder(ws, id));
+  const live = [
+    { id: "r-adopter", status: "paused", adopted_from_run_id: adopted, parent_run_id: null },
+    { id: "r-child", status: "running", adopted_from_run_id: null, parent_run_id: parent },
+    { id: "r-over", status: "completed", adopted_from_run_id: adoptedByDone, parent_run_id: null },
+  ];
+  const { archon } = fakeArchon({ [adopted]: "completed", [parent]: "cancelled", [adoptedByDone]: "completed" }, live);
+
+  const report = pruneRuns({ archon, workspaces: ws, now: LATER() });
+
+  assert.equal(existsSync(paths[0]), true);
+  assert.equal(existsSync(paths[1]), true);
+  assert.equal(existsSync(paths[2]), false);
+  assert.deepEqual(report.kept.map(({ run, reason }) => `${run} ${reason}`).sort(), [`${adopted} live run r-adopter reads it`, `${parent} live run r-child reads it`].sort());
+});
+
+test("when Archon cannot list its live runs, nothing is removed", (t) => {
+  const { ws } = workspaces(t);
+  const done = randomUUID();
+  const path = runFolder(ws, done);
+  const archon = (args) =>
+    args[1] === "status" ? { status: 1, stdout: "", stderr: "database is locked" } : { status: 0, stdout: JSON.stringify({ id: done, status: "completed" }), stderr: "" };
+
+  assert.throws(() => pruneRuns({ archon, workspaces: ws, now: LATER() }), /archon workflow status failed: database is locked/u);
+  assert.equal(existsSync(path), true);
 });
 
 test("a folder Archon has no run of goes once idle", (t) => {

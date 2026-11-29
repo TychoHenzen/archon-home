@@ -469,10 +469,12 @@ folder, in every project whichever checkout the binding starts in, when
 nothing in it has been written to for 3 days and `archon workflow get <run id>`
 says the run is `completed`, `failed` or `cancelled`. A folder whose run
 Archon has no record of goes the same way. A `running`, `pending` or `paused`
-run's folder stays, listed under `kept`. So does one whose status Archon
-cannot give, or gives as anything else, listed under `unknown`. Neither is a
-failure. A failed run can still be resumed or adopted, and one resumed after
-its folder went finds its artifacts gone.
+run's folder stays, listed under `kept`, and so does a finished run's that a
+live run adopted (`--adopt` reads it in place) or is a child of. A folder
+whose status Archon cannot give, or gives as anything else, stays too, listed
+under `unknown`. Neither is a failure. A failed run can still be resumed or
+adopted later, and one resumed or first adopted after its folder went finds
+its artifacts gone.
 
 The delete never follows a link. Each project's `source` folder is a junction
 to the live repository, and a recursive delete through it would empty the

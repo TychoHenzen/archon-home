@@ -20,8 +20,9 @@ description: |
   Run artifacts: every project's artifacts/runs/<run id> folder that nothing
   has written to for 3 days goes when Archon's record says the run finished
   (completed, failed or cancelled), or when Archon has no record of the run.
-  A running, pending or paused run's folder stays, and so does one whose
-  status Archon cannot give; the report lists them. The delete never follows
+  A running, pending or paused run's folder stays, and so does a finished
+  run's that a live run adopted or is a child of, and one whose status
+  Archon cannot give; the report lists them. The delete never follows
   a junction or symlink: one inside a run folder is unlinked, and a run
   folder reached through one is never touched.
 
@@ -68,8 +69,9 @@ nodes:
 
   # Runs beside cleanup, so a failed worktree removal never stops it. Every
   # project's run folders are pruned, whichever checkout the binding starts
-  # in. Fails only on a folder it set out to remove and could not, or a
-  # workspaces folder it cannot read. A folder kept, or whose status is
+  # in. Fails only on a folder it set out to remove and could not, a
+  # workspaces folder it cannot read, or Archon's live runs it cannot list,
+  # in which case it removes nothing. A folder kept, or whose status is
   # unknown, is listed, not a failure. It asks Archon once per idle folder,
   # about half a second each, so a backlog of a thousand folders passes
   # Archon's default of five minutes.

@@ -30,9 +30,10 @@ const RUN_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 // Archon 0.16's run statuses, as `workflow runs --json` counts them.
 // ASSUMPTION: a failed run counts as finished, as the request that added this
 // step asked, although Archon can still resume it (`workflow resume`) or start
-// a run that adopts it (`--adopt`). One resumed or adopted after its folder
-// sat idle for IDLE_DAYS days finds its artifacts gone; daily-review looks at
-// every such run once a day before that.
+// a run that adopts it (`--adopt`). One resumed, or first adopted, after its
+// folder sat idle for IDLE_DAYS days finds its artifacts gone; daily-review
+// looks at every such run once a day before that. A finished run a live run
+// has already adopted keeps its folder (claimedRuns).
 const FINISHED = new Set(["completed", "failed", "cancelled"]);
 const LIVE = new Set(["pending", "running", "paused"]);
 
@@ -177,9 +178,25 @@ export function statusOf(archon, run) {
   return { status: record.status, root: typeof record.output_root === "string" ? record.output_root : null };
 }
 
+// The finished runs a live run still reads, each with the run that reads it.
+// A run started with --adopt reads the adopted run's artifacts folder in
+// place ($ADOPTED_RUN_DIR), and a child run is named by its parent_run_id.
+// ASSUMPTION: Archon's live listing names every run a live run reads through
+// these two fields; it reads no other run's folder.
+export function claimedRuns(archon) {
+  const { runs = [] } = archonJson((_command, args) => archon(args), ["workflow", "status", "--all", "--json"]);
+  const claimed = new Map();
+  for (const run of runs.filter(({ status }) => LIVE.has(status))) {
+    for (const source of [run.adopted_from_run_id, run.parent_run_id]) {
+      if (typeof source === "string" && source !== "") claimed.set(source, run.id);
+    }
+  }
+  return claimed;
+}
+
 // What to do with one idle folder: { remove } with the status it goes for,
 // { keep } with a reason, or { unknown } with why its status is unclear.
-function verdictOf(found, projectRoot) {
+function verdictOf(found, { projectRoot, claimant }) {
   // ASSUMPTION: a folder Archon has no run of (an orphan) goes as a finished
   // run's does once idle IDLE_DAYS days. No run can resume or adopt it, and
   // nothing else in Archon reads it, so it would otherwise stay for good.
@@ -189,13 +206,16 @@ function verdictOf(found, projectRoot) {
     return { unknown: `Archon keeps this run's output under ${found.root}, not this project` };
   }
   if (LIVE.has(found.status)) return { keep: `the run is ${found.status}` };
-  if (FINISHED.has(found.status)) return { remove: found.status };
+  if (FINISHED.has(found.status)) {
+    return claimant ? { keep: `live run ${claimant} reads it` } : { remove: found.status };
+  }
   return { unknown: `Archon says the run is ${found.status}, which is neither finished nor live` };
 }
 
 export function pruneRuns({ archon = runArchon, workspaces = WORKSPACES, now = Date.now(), dryRun = false } = {}) {
   const cutoff = now - IDLE_DAYS * DAY_MS;
   const { folders, odd } = runFolders(workspaces);
+  const claimed = claimedRuns(archon);
   const report = { dryRun, idleDays: IDLE_DAYS, removed: [], kept: [...odd], unknown: [], failed: [], recent: 0, bytes: 0 };
   for (const { project, run, path } of folders) {
     try {
@@ -207,7 +227,8 @@ export function pruneRuns({ archon = runArchon, workspaces = WORKSPACES, now = D
       report.unknown.push({ project, run, reason: `its files could not be read: ${error.code ?? error.message}` });
       continue;
     }
-    const verdict = verdictOf(statusOf(archon, run), join(workspaces, ...project.split("/")));
+    const projectRoot = join(workspaces, ...project.split("/"));
+    const verdict = verdictOf(statusOf(archon, run), { projectRoot, claimant: claimed.get(run) });
     if (verdict.keep) {
       report.kept.push({ project, run, reason: verdict.keep });
       continue;
