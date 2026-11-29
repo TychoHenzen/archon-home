@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,6 +79,20 @@ test("gitFacts states the commits, the changed files and their sizes at each com
     assert.ok(lines.includes(fact), `missing: ${fact}`);
   }
   assert.ok(!lines.some((line) => line.includes("5690ba43")), "a hex word that is no commit is left out");
+});
+
+test("a hex word that names a tree leaves the facts and adds nothing to stderr", (t) => {
+  const { repo, base, head } = repository(t);
+  const tree = git(repo, "rev-parse", `${head}^{tree}`).slice(0, 8);
+  const script = [
+    `import { gitFacts } from ${JSON.stringify(new URL("./review-facts.mjs", import.meta.url).href)};`,
+    `const lines = gitFacts(${JSON.stringify({ repo, base, baseRef: "main", head, texts: [`tree ${tree}`] })});`,
+    "process.stdout.write(JSON.stringify(lines));",
+  ].join("\n");
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stderr, "");
+  assert.ok(!JSON.parse(run.stdout).some((line) => line.includes(tree)), "a tree is no PBI commit");
 });
 
 test("writeGitFacts records a hash that citeFlags checks before it passes --facts", (t) => {
