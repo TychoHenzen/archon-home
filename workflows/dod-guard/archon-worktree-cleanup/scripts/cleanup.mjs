@@ -13,10 +13,10 @@
 // was never checked out, and runs Archon's cleanup again, so Archon removes
 // the worktree, its branch and its own record of them as it always does.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
-import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 
 const FAILED = /^\s*Failed: (\S+) (?:\(|\u2014 )(.*)$/u;
 const SUBMODULES =
@@ -251,11 +251,20 @@ export function cleanup({ includeClosed, archon = runArchon, git = runGit }) {
   return { cleaned, deinitialized, kept, skipped: last.skipped, failed };
 }
 
-function flag(value, name) {
-  if (value !== "true" && value !== "false") {
-    throw new Error(`${name} must be "true" or "false"; received ${JSON.stringify(value)}`);
-  }
-  return value === "true";
+// The workflow's nodes each leave their report in one folder, which the last
+// node reads: Archon refuses a reference to a failed node's output.
+export const REPORTS = { worktrees: "cleanup.json", runs: "prune.json" };
+
+export function saveReport(dir, name, report) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), `${JSON.stringify(report, null, 2)}\n`);
+}
+
+// The run's result: each node's report, or null for a node that stopped
+// before it wrote one, whose own output says why.
+export function readReports(dir) {
+  const read = (name) => (existsSync(join(dir, name)) ? JSON.parse(readFileSync(join(dir, name), "utf8")) : null);
+  return Object.fromEntries(Object.entries(REPORTS).map(([key, name]) => [key, read(name)]));
 }
 
 runCli({
@@ -263,8 +272,13 @@ runCli({
   name: "cleanup.mjs",
   commands: {
     run: (args) => {
-      const report = cleanup({ includeClosed: flag(args["include-closed"] ?? "false", "include_closed") });
+      const report = cleanup({ includeClosed: flagOption(args["include-closed"] ?? "false", "include_closed") });
+      if (args.dir) saveReport(args.dir, REPORTS.worktrees, report);
       return { out: JSON.stringify(report, null, 2), code: report.failed.length > 0 ? 1 : 0 };
+    },
+    report: (args) => {
+      if (!args.dir) throw new Error("report needs --dir");
+      return JSON.stringify(readReports(args.dir), null, 2);
     },
     // Says whether one worktree could go, and touches nothing.
     check: (args) => {

@@ -1,3 +1,5 @@
 # Two merged worktrees with submodules: one is safe and goes, one keeps a
-# submodule commit that is on no remote and stays.
+# submodule commit that is on no remote and stays. No run folder is idle yet.
 cleanup: { cleaned: [archon/task-a], deinitialized: [{ branch: archon/task-a, path: "C:/wt/task-a" }], kept: [{ branch: archon/task-b, path: "C:/wt/task-b", reason: "submodule Assets has 1 commit(s) on no remote" }], skipped: [], failed: [] }
+prune: { dryRun: false, idleDays: 3, removed: [], kept: [], unknown: [], failed: [], recent: 4, bytes: 0 }
+report: { worktrees: { cleaned: [archon/task-a], deinitialized: [{ branch: archon/task-a, path: "C:/wt/task-a" }], kept: [{ branch: archon/task-b, path: "C:/wt/task-b", reason: "submodule Assets has 1 commit(s) on no remote" }], skipped: [], failed: [] }, runs: { dryRun: false, idleDays: 3, removed: [], kept: [], unknown: [], failed: [], recent: 4, bytes: 0 } }

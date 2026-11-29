@@ -36,6 +36,15 @@ export function countOption(value, name) {
   return count;
 }
 
+// A true-or-false option such as a workflow's pick_only, named as the
+// workflow input it comes from. Any other value refuses the run.
+export function flagOption(value, name) {
+  if (value !== "true" && value !== "false") {
+    throw new Error(`${name} must be "true" or "false"; received ${JSON.stringify(value)}`);
+  }
+  return value === "true";
+}
+
 function invoke(commands, args) {
   const command = Object.hasOwn(commands, args.command) ? commands[args.command] : undefined;
   if (!command) {

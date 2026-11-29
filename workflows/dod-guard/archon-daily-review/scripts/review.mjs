@@ -11,8 +11,9 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { busyWith, LIVE } from "../../archon-pbi/scripts/queue.mjs";
+import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } from "../../archon-shared/scripts/backlog.mjs";
-import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 
@@ -78,26 +79,6 @@ const clip = (value, max) => {
 };
 const minutes = (ms) => Math.round(ms / 6000) / 10;
 const positive = (value) => Number.isInteger(value) && value > 0;
-
-// Archon's --json mode reports a failed command as {"ok": false, "error"},
-// with exit 1 for an unknown run but exit 0 for a bad --limit, so the exit
-// code alone does not say whether the call worked. Its run listing also
-// refuses a working folder that is not a git repository, even with --all;
-// the workflow runs in the archon-home checkout, which is one.
-export function archonJson(run, args) {
-  const reply = run("archon", args);
-  const fail = (problem) => {
-    throw new Error(`archon ${args.slice(0, 2).join(" ")} failed: ${problem}`);
-  };
-  let parsed;
-  try {
-    parsed = JSON.parse(reply.stdout);
-  } catch {
-    return fail(reply.status === 0 ? "its output was not JSON" : replyLine(reply));
-  }
-  if (parsed?.ok === false) return fail(String(parsed.error ?? "ok: false"));
-  return reply.status === 0 ? parsed : fail(replyLine(reply));
-}
 
 // --- Runs ---
 
@@ -484,13 +465,6 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self }) {
   };
 }
 
-function flag(value, name) {
-  if (value !== "true" && value !== "false") {
-    throw new Error(`${name} must be "true" or "false"; received ${JSON.stringify(value)}`);
-  }
-  return value === "true";
-}
-
 function whole(value, name, { min, max }) {
   const number = Number(value);
   if (!Number.isInteger(number) || number < min || number > max) {
@@ -502,7 +476,7 @@ function whole(value, name, { min, max }) {
 function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly = "false" }) {
   const span = whole(hours, "hours", { min: 1, max: 168 });
   const max = whole(limit, "limit", { min: 0, max: 50 });
-  const preview = flag(pickOnly, "pick_only");
+  const preview = flagOption(pickOnly, "pick_only");
   const self = process.env.WORKFLOW_ID;
   if (!self) {
     throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");

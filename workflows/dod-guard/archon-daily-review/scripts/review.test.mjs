@@ -17,12 +17,10 @@ import {
   shapeProblems,
   staleOf,
   workflowStats,
-  archonJson,
 } from "./review.mjs";
 
 const PARK = (blocked, unblocks) => `## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: ${blocked}\nUnblocks when: ${unblocks}`;
 const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
-const nope = (stderr) => ({ status: 1, stdout: "", stderr });
 
 let serial = 0;
 // Archon's run listing names a run's project by id only; it has no
@@ -222,15 +220,6 @@ function fakeRun(routes) {
 }
 const commentsRoute = (comments) => ["gh api --paginate --slurp repos/o/r/issues/9/comments", ok([comments])];
 const parkComment = { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("waits on #4", "#4 merges") };
-
-test("archonJson reads Archon's ok:false as a failure whatever the exit code, and names its error", () => {
-  const badLimit = { status: 0, stdout: JSON.stringify({ ok: false, error: "--limit must be a positive integer" }), stderr: "" };
-  assert.throws(() => archonJson(() => badLimit, ["workflow", "runs"]), /archon workflow runs failed: --limit must be a positive integer/u);
-  const notGit = { status: 1, stdout: JSON.stringify({ ok: false, error: "Error: Not in a git repository." }, null, 2), stderr: "" };
-  assert.throws(() => archonJson(() => notGit, ["workflow", "runs"]), /failed: Error: Not in a git repository\./u);
-  assert.throws(() => archonJson(() => nope("boom"), ["workflow", "get"]), /archon workflow get failed: boom/u);
-  assert.deepEqual(archonJson(() => ok({ runs: [] }), ["workflow", "runs"]), { runs: [] });
-});
 
 test("shapeProblems refuses a file that acts outside what the digest showed", () => {
   const problems = shapeProblems(

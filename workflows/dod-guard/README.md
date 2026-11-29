@@ -460,6 +460,40 @@ Setting `worktree.initSubmodules: false` in a project's `.archon/config.yaml`
 avoids the problem for its new worktrees, but only for a project whose runs
 never need the submodules.
 
+### Run artifacts
+
+Archon writes each run's artifacts to
+`~/.archon/workspaces/<owner>/<project>/artifacts/runs/<run id>/` and never
+removes them. Beside the worktree cleanup, the `prune` node removes every such
+folder, in every project whichever checkout the binding starts in, when
+nothing in it has been written to for 3 days and `archon workflow get <run id>`
+says the run is `completed`, `failed` or `cancelled`. A folder whose run
+Archon has no record of goes the same way. A `running`, `pending` or `paused`
+run's folder stays, listed under `kept`, and so does a finished run's that a
+live run adopted (`--adopt` reads it in place) or is a child of. A folder
+whose status Archon cannot give, or gives as anything else, stays too, listed
+under `unknown`. Neither is a failure. A failed run can still be resumed or
+adopted later, and one resumed or first adopted after its folder went finds
+its artifacts gone.
+
+The delete never follows a link. Each project's `source` folder is a junction
+to the live repository, and a recursive delete through it would empty the
+repository, so the walk unlinks every junction or symlink it meets inside a
+run folder and never enters it. Only a path of exactly that shape, whose real
+path is the path itself, is deleted, so a run folder reached through a
+junction is never touched.
+
+To see which folders would go and how many bytes they hold, without removing
+any:
+
+```bash
+node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/prune.mjs run --dry-run=true
+```
+
+The `report` node returns both reports as the run's result: `worktrees` from
+the cleanup and `runs` from the prune, or null for a node that stopped before
+it saved one.
+
 ```bash
 archon workflow test worktree-cleanup
 ```
