@@ -1,2 +1,5 @@
 # Nothing merged waits: Archon removes nothing and nothing is deinitialized.
+# Every run folder was written to within the idle days, so none goes.
 cleanup: { cleaned: [], deinitialized: [], kept: [], skipped: [{ branch: codex/9-open, reason: "PR is open (active review)" }], failed: [] }
+prune: { dryRun: false, idleDays: 3, removed: [], kept: [], unknown: [], failed: [], recent: 12, bytes: 0 }
+report: { worktrees: { cleaned: [], deinitialized: [], kept: [], skipped: [{ branch: codex/9-open, reason: "PR is open (active review)" }], failed: [] }, runs: { dryRun: false, idleDays: 3, removed: [], kept: [], unknown: [], failed: [], recent: 12, bytes: 0 } }

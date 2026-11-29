@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { cleanup, deinitialize, gitEnv, keepReason, readPass, runGit } from "./cleanup.mjs";
+import { cleanup, deinitialize, gitEnv, keepReason, readPass, readReports, REPORTS, runGit, saveReport } from "./cleanup.mjs";
 
 // Local submodule URLs need the file protocol, and commits need an identity.
 Object.assign(process.env, {
@@ -244,4 +244,11 @@ test("with nothing to deinitialize, Archon runs once and its own failures stay f
   const report = cleanup({ includeClosed: false, archon, git: runGit });
   assert.deepEqual(calls, ["isolation cleanup --merged"]);
   assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down)" }]);
+});
+
+test("the run's result holds each node's saved report, and null for a node that saved none", (t) => {
+  const dir = join(scratch(t, "wt-report-"), "worktree-cleanup");
+  assert.deepEqual(readReports(dir), { worktrees: null, runs: null });
+  saveReport(dir, REPORTS.runs, { removed: [], bytes: 0 });
+  assert.deepEqual(readReports(dir), { worktrees: null, runs: { removed: [], bytes: 0 } });
 });

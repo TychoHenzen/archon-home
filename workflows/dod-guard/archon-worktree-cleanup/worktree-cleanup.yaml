@@ -1,19 +1,29 @@
 name: worktree-cleanup
 description: |
-  Archon's merged-worktree cleanup for projects with git submodules. It runs
-  `archon isolation cleanup --merged`, which removes worktrees whose branch
-  merged and that no run can still claim. Git refuses to remove a worktree
-  with initialized submodules, and Archon initializes them in every worktree,
-  so in such a project archon-worktree-cleanup removes nothing and fails.
+  Archon's merged-worktree cleanup for projects with git submodules, and the
+  pruning of old run artifacts Archon never removes.
 
-  For each worktree Archon could not remove for that reason alone, this
-  checks that nothing would be lost: the worktree clean, every submodule
-  clean, every submodule commit on a remote, no submodule stash, the worktree
-  not locked. It then empties those submodule folders and the worktree's own
-  submodule clones, as git leaves a submodule never initialized, and runs
-  Archon's cleanup again, so Archon removes the worktree, its local branch
-  and its record as it always does. A worktree that fails a check stays, and
-  the report says why. The main checkout's submodules are never touched.
+  Worktrees: it runs `archon isolation cleanup --merged`, which removes
+  worktrees whose branch merged and that no run can still claim. Git refuses
+  to remove a worktree with initialized submodules, and Archon initializes
+  them in every worktree, so in such a project archon-worktree-cleanup
+  removes nothing and fails. For each worktree Archon could not remove for
+  that reason alone, this checks that nothing would be lost: the worktree
+  clean, every submodule clean, every submodule commit on a remote, no
+  submodule stash, the worktree not locked. It then empties those submodule
+  folders and the worktree's own submodule clones, as git leaves a submodule
+  never initialized, and runs Archon's cleanup again, so Archon removes the
+  worktree, its local branch and its record as it always does. A worktree
+  that fails a check stays, and the report says why. The main checkout's
+  submodules are never touched.
+
+  Run artifacts: every project's artifacts/runs/<run id> folder that nothing
+  has written to for 3 days goes when Archon's record says the run finished
+  (completed, failed or cancelled), or when Archon has no record of the run.
+  A running, pending or paused run's folder stays, and so does one whose
+  status Archon cannot give; the report lists them. The delete never follows
+  a junction or symlink: one inside a run folder is unlinked, and a run
+  folder reached through one is never touched.
 
   Use when: a timer binding starts it, in place of archon-worktree-cleanup,
   or an operator runs it by hand. NOT for: unmerged worktrees, which Archon's
@@ -22,6 +32,8 @@ description: |
   Run with: archon workflow run worktree-cleanup
   Check one worktree without changing anything:
     node <pack>/archon-worktree-cleanup/scripts/cleanup.mjs check --repo=<checkout> --path=<worktree>
+  See which run folders would go, and their size, without removing any:
+    node <pack>/archon-worktree-cleanup/scripts/prune.mjs run --dry-run=true
 
 inputs:
   include_closed:
@@ -34,7 +46,7 @@ inputs:
 worktree:
   enabled: false
 
-returns: cleanup
+returns: report
 
 nodes:
   # Fails only on what it could not do: a removal that failed for another
@@ -42,7 +54,8 @@ nodes:
   # not a failure; it is listed under kept.
   - id: cleanup
     bash: |
-      node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" run --include-closed="${INPUTS_INCLUDE_CLOSED:-false}"
+      node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" run --include-closed="${INPUTS_INCLUDE_CLOSED:-false}" \
+        --dir="$ARTIFACTS_DIR/worktree-cleanup"
     output_format:
       type: object
       properties:
@@ -52,3 +65,42 @@ nodes:
         skipped: { type: array }
         failed: { type: array }
       required: [cleaned, deinitialized, kept, skipped, failed]
+
+  # Runs beside cleanup, so a failed worktree removal never stops it. Every
+  # project's run folders are pruned, whichever checkout the binding starts
+  # in. Fails only on a folder it set out to remove and could not, or a
+  # workspaces folder it cannot read. A folder kept, or whose status is
+  # unknown, is listed, not a failure. It asks Archon once per idle folder,
+  # about half a second each, so a backlog of a thousand folders passes
+  # Archon's default of five minutes.
+  - id: prune
+    timeout: 1800000
+    bash: |
+      node "$PACK_DIR/archon-worktree-cleanup/scripts/prune.mjs" run --dir="$ARTIFACTS_DIR/worktree-cleanup"
+    output_format:
+      type: object
+      properties:
+        dryRun: { type: boolean }
+        idleDays: { type: integer }
+        removed: { type: array }
+        kept: { type: array }
+        unknown: { type: array }
+        failed: { type: array }
+        recent: { type: integer }
+        bytes: { type: integer }
+      required: [dryRun, idleDays, removed, kept, unknown, failed, recent, bytes]
+
+  # Reads the reports the other nodes saved, not their outputs: Archon
+  # refuses a reference to a failed node's output. A node that stopped before
+  # saving one is null here.
+  - id: report
+    depends_on: [cleanup, prune]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" report --dir="$ARTIFACTS_DIR/worktree-cleanup"
+    output_format:
+      type: object
+      properties:
+        worktrees: { type: [object, 'null'] }
+        runs: { type: [object, 'null'] }
+      required: [worktrees, runs]
