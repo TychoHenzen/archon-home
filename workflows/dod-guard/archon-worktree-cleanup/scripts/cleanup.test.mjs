@@ -311,6 +311,26 @@ test("an age sweep removes an idle worktree git refused for its submodules and s
   assert.equal(existsSync(join(dirty.path, "Assets", "a.txt")), true);
 });
 
+test("a second pass that cannot be read still reports the worktrees already deinitialized", (t) => {
+  const p = project(t);
+  const done = worktree(p, "archon/task-done");
+  const fake = fakeArchon(p.repo, [done]);
+  let call = 0;
+  const archon = (args) => {
+    call += 1;
+    return call === 1 ? fake.archon(args) : { status: 1, stdout: "something new\n", stderr: "" };
+  };
+
+  const report = sweep(PASSES.merged, { includeClosed: false }, { archon, git: runGit });
+
+  assert.deepEqual(report.deinitialized, [{ branch: "archon/task-done", path: done.path }]);
+  assert.deepEqual(report.cleaned, []);
+  assert.equal(report.failed.length, 1);
+  assert.equal(report.failed[0].branch, null);
+  assert.match(report.failed[0].error, /no summary/u);
+  assert.equal(plainRemove(p.repo, done.path).status, 0);
+});
+
 test("cleanup runs the merged pass and then the age pass, and one that cannot be read does not stop the other", () => {
   const calls = [];
   const archon = (args) => {

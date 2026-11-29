@@ -358,7 +358,24 @@ export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) 
       failed.push({ branch: worktree.branch, error: error.message });
     }
   }
-  const last = deinitialized.length > 0 ? pass.read(archon(args)) : first;
+  if (deinitialized.length === 0) {
+    return finish(first, first, { deinitialized, kept, failed });
+  }
+  let last;
+  try {
+    last = pass.read(archon(args));
+  } catch (error) {
+    // The worktrees already emptied stay listed: Archon removes them on its
+    // next pass, as nothing in them is initialized any more.
+    failed.push({ branch: null, error: error.message });
+    return { cleaned: first.cleaned, deinitialized, kept, skipped: first.skipped, failed };
+  }
+  return finish(first, last, { deinitialized, kept, failed });
+}
+
+// The sweep's report from its first pass and its last: a worktree still
+// refused or failed at the end is a failure unless this kept it on purpose.
+function finish(first, last, { deinitialized, kept, failed }) {
   const keptBranches = new Set(kept.map((entry) => entry.branch));
   const failedBranches = new Set(failed.map((entry) => entry.branch));
   for (const entry of [...last.failed, ...last.refused]) {
