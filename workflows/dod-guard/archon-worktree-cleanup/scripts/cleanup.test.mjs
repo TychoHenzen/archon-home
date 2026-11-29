@@ -379,8 +379,16 @@ test(
       return path;
     };
 
+    // The control reads no global or system config, so it shows git without
+    // the setting even where the user's global config sets it. Passing
+    // `-c core.longpaths=false` alone did not bring the refusal back.
+    const empty = join(root, "empty.gitconfig");
+    writeFileSync(empty, "");
     const plain = deepWorktree("plain");
-    const refused = plainRemove(repo, plain);
+    const refused = spawnSync("git", ["-C", repo, "worktree", "remove", plain], {
+      encoding: "utf8",
+      env: { ...process.env, GIT_CONFIG_GLOBAL: empty, GIT_CONFIG_NOSYSTEM: "1" },
+    });
     assert.notEqual(refused.status, 0);
     assert.match(refused.stderr, /Filename too long/u);
     assert.equal(existsSync(plain), true);

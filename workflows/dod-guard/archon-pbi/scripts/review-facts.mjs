@@ -26,10 +26,13 @@ const STATUS = { A: "added", M: "modified", D: "deleted", T: "changed in type" }
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-// Runs git with `input` on stdin and returns its output as bytes.
+// Runs git with `input` on stdin and returns its output as bytes. stderr is
+// piped, not inherited: cat-file already reports a hex word that peels to no
+// commit as "missing" on stdout, and its error line would otherwise reach the
+// node's own stderr, which Archon logs as a warning on every review.
 function gitBytes(repo, args, input = "") {
   try {
-    return execFileSync("git", args, { cwd: repo, input, maxBuffer: 256 * 1024 * 1024 });
+    return execFileSync("git", args, { cwd: repo, input, maxBuffer: 256 * 1024 * 1024, stdio: "pipe" });
   } catch (error) {
     throw new Error(oneLine(error.stderr?.toString() || error.message));
   }
