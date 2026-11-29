@@ -83,10 +83,10 @@ root's `codex/<n>-` branch, and `pick` passes over a root whose branch another
 worktree still has checked out, naming that worktree. A run that was cancelled
 or crashed never reaches `close`, so its worktree keeps the branch and that
 root waits. `git -C <path> switch --detach` frees the branch at once and
-removes nothing, and it works in a locked worktree too. Otherwise Archon's age
-sweep, `archon isolation cleanup`, removes the worktree after 7 days without
-activity. `worktree-cleanup` does not help here: it removes merged
-worktrees only.
+removes nothing, and it works in a locked worktree too. Otherwise the worktree
+goes after 14 days without activity: the Archon server's own age sweep removes
+it, and in a project with submodules, where git refuses that removal,
+`worktree-cleanup`'s age pass does.
 
 An In Progress root is first read by an assessment session that names its
 owner from the handoff, the pull request and its review. An owner the queue
@@ -420,26 +420,33 @@ archon workflow test pbi-ask
 
 ## worktree-cleanup
 
-Archon's own `archon-worktree-cleanup` runs `git worktree remove` on each
-merged worktree, and git refuses a worktree with initialized submodules.
-Archon initializes submodules in every worktree it creates, so in a project
-with submodules that workflow removes nothing and fails on every run. Run this
-one instead, from the same kind of binding:
+Every removal Archon makes outside a failed setup is a plain
+`git worktree remove`: its own `archon-worktree-cleanup`, its age sweep
+`archon isolation cleanup <days>`, and the sweep the Archon server runs when it
+starts and every 6 hours after. Git refuses a worktree with initialized
+submodules unless forced twice, and Archon initializes submodules in every
+worktree it creates. So in a project with submodules Archon removes none of
+its worktrees, and the server logs a failure for each on every sweep. That
+stays true until Archon changes; no setting skips the server's sweep. Run this
+workflow instead of `archon-worktree-cleanup`, from the same kind of binding:
 
 ```bash
 archon workflow run worktree-cleanup
 ```
 
-It runs `archon isolation cleanup --merged` and takes only the worktrees
-Archon picked but git refused for submodules. A worktree goes only when it is
-clean, unlocked, and every submodule is clean, has no stash and has every
-commit on a remote. Those submodule folders are emptied and the worktree's own
-submodule clones dropped, which is how git leaves a submodule never
-initialized, and Archon's cleanup runs again to remove the worktree, its local
-branch and Archon's record of it. Any other worktree stays and the report
-lists it under `kept` with the reason; that is not a failure. The run fails
-only for a removal that went wrong some other way, or Archon output it cannot
-read.
+It runs Archon's merged cleanup, `archon isolation cleanup --merged`, then its
+age sweep, `archon isolation cleanup <stale_days>` (14 by default, as the
+server's sweep uses), and from each takes only the worktrees Archon picked but
+git refused for submodules. A worktree goes only when it is clean, unlocked,
+and every submodule is clean, has no stash and has every commit on a remote.
+Those submodule folders are emptied and the worktree's own submodule clones
+dropped, which is how git leaves a submodule never initialized, and that
+cleanup runs again to remove the worktree, its local branch and Archon's
+record of it. Any other worktree stays and the report lists it under `kept`
+with the reason, or under `skipped` when Archon itself left it, for example
+for uncommitted changes; neither is a failure. The report has one part per
+cleanup, `merged` and `stale`. The run fails only for a removal that went
+wrong some other way, or Archon output it cannot read.
 
 To see whether one worktree would go, without changing anything:
 
@@ -458,7 +465,8 @@ them.
 
 Setting `worktree.initSubmodules: false` in a project's `.archon/config.yaml`
 avoids the problem for its new worktrees, but only for a project whose runs
-never need the submodules.
+never need the submodules. CardCleaner's runs need `Assets/`: the project
+does not load without it.
 
 ### Run artifacts
 

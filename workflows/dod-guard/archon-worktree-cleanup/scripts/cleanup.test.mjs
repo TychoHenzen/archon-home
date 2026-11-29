@@ -5,7 +5,20 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { cleanup, deinitialize, gitEnv, keepReason, readPass, readReports, REPORTS, runGit, saveReport } from "./cleanup.mjs";
+import {
+  cleanup,
+  deinitialize,
+  gitEnv,
+  keepReason,
+  PASSES,
+  readMergedPass,
+  readReports,
+  readStalePass,
+  REPORTS,
+  runGit,
+  saveReport,
+  sweep,
+} from "./cleanup.mjs";
 
 // Local submodule URLs need the file protocol, and commits need an identity.
 Object.assign(process.env, {
@@ -90,6 +103,62 @@ function fakeArchon(repo, worktrees) {
   return { archon, calls };
 }
 
+// Archon's age sweep over these worktrees, printed the way Archon 0.16 prints
+// it: a block per worktree on stdout, a failed status on stderr. Like
+// Archon, it refuses a dirty worktree before git is asked.
+function fakeStaleArchon(repo, worktrees) {
+  const calls = [];
+  const archon = (args) => {
+    calls.push(args.join(" "));
+    const live = worktrees.filter((entry) => existsSync(entry.path));
+    const out = [`Finding eligible worktrees inactive for ${args[2]}+ days and eligible containers created ${args[2]}+ days ago...`];
+    out.push(live.length === 0 ? "No stale worktree environments found." : `Found ${live.length} stale worktree environment(s):`);
+    const err = [];
+    const counts = { cleaned: 0, skipped: 0, failed: 0 };
+    for (const { branch, path } of live) {
+      out.push("", `Cleaning: ${branch}`, `  Path: ${path}`);
+      err.push('{"level":40,"msg":"worktree_destroy_failed"}');
+      if (git(path, ["status", "--porcelain"]) !== "") {
+        err.push(`  Status: Failed - Worktree at ${path} has uncommitted changes.`);
+        counts.failed += 1;
+        continue;
+      }
+      const result = plainRemove(repo, path);
+      if (result.status === 0) {
+        err.pop();
+        out.push("  Status: Cleaned");
+        counts.cleaned += 1;
+      } else {
+        err.push(`  Status: Failed - Command failed: git -C ${repo} worktree remove ${path}\n${result.stderr.trim()}\n`);
+        counts.failed += 1;
+      }
+    }
+    out.push("", `Cleanup complete: ${counts.cleaned} cleaned, ${counts.skipped} skipped, ${counts.failed} failed`);
+    return { status: counts.failed > 0 ? 1 : 0, stdout: out.join("\n"), stderr: err.join("\n") };
+  };
+  return { archon, calls };
+}
+
+const ARCHON_0_16_STALE = {
+  status: 1,
+  stdout:
+    "Finding eligible worktrees inactive for 14+ days and eligible containers created 14+ days ago...\n" +
+    "Found 4 stale worktree environment(s):\n\n" +
+    "Cleaning: archon/task-done\n  Path: C:\\Users\\me\\.archon\\worktrees\\task-done\n  Status: Cleaned\n\n" +
+    "Cleaning: archon/task-sub\n  Path: C:\\Users\\me\\.archon\\worktrees\\task-sub\n\n" +
+    "Cleaning: archon/task-busy\n  Path: C:\\wt\\task-busy\n  Status: Skipped \u2014 run 1234abcd is paused\n\n" +
+    "Cleaning: archon/task-dirty\n  Path: C:\\wt\\task-dirty\n\n" +
+    "Cleanup complete: 1 cleaned, 1 skipped, 2 failed\n\n" +
+    "Container environments:\n  Removed: 0a1b2c3d\nContainer cleanup: 1 removed, 0 skipped, 1 failed\n",
+  stderr:
+    '{"level":40,"envId":"3110d14f","msg":"worktree_destroy_failed"}\n' +
+    "  Status: Failed - Command failed: git -C C:\\Projects\\game worktree remove C:\\Users\\me\\.archon\\worktrees\\task-sub\n" +
+    "fatal: working trees containing submodules cannot be moved or removed\n\n" +
+    '{"level":40,"envId":"77aa01bc","msg":"worktree_destroy_failed"}\n' +
+    "  Status: Failed - Worktree at C:\\wt\\task-dirty has uncommitted changes.\n" +
+    "  Failed: 9f8e7d6c \u2014 docker rm failed\n",
+};
+
 const ARCHON_0_14 = {
   status: 1,
   stdout:
@@ -103,8 +172,8 @@ const ARCHON_0_14 = {
     "  Failed: archon/task-b (Command failed: git -C C:\\Projects\\game worktree remove C:\\wt\\task-b\nfatal: something else\n (exit code 128))\n",
 };
 
-test("a pass reads Archon's own lines: cleaned, skipped, and each failure with its paths", () => {
-  const pass = readPass(ARCHON_0_14);
+test("a merged pass reads Archon's own lines: cleaned, skipped, and each failure with its paths", () => {
+  const pass = readMergedPass(ARCHON_0_14);
   assert.deepEqual(pass.cleaned, ["archon/task-done"]);
   assert.deepEqual(pass.skipped, [{ branch: "codex/310-open", reason: "PR is open (active review)" }]);
   assert.deepEqual(pass.refused, [
@@ -115,9 +184,45 @@ test("a pass reads Archon's own lines: cleaned, skipped, and each failure with i
   assert.match(pass.failed[0].error, /fatal: something else/u);
 });
 
-test("a pass whose lines disagree with Archon's summary, or have none, stops the run", () => {
-  assert.throws(() => readPass({ ...ARCHON_0_14, stdout: ARCHON_0_14.stdout.replace("2 failed", "3 failed") }), /format changed/u);
-  assert.throws(() => readPass({ status: 1, stdout: "boom", stderr: "" }), /no summary/u);
+test("a merged pass whose lines disagree with Archon's summary, or have none, stops the run", () => {
+  assert.throws(
+    () => readMergedPass({ ...ARCHON_0_14, stdout: ARCHON_0_14.stdout.replace("2 failed", "3 failed") }),
+    /format changed/u,
+  );
+  assert.throws(() => readMergedPass({ status: 1, stdout: "boom", stderr: "" }), /no summary/u);
+});
+
+test("an age pass pairs each stderr failure with its block and sorts Archon's own refusals as skips", () => {
+  const pass = readStalePass(ARCHON_0_16_STALE);
+  assert.deepEqual(pass.cleaned, ["archon/task-done"]);
+  assert.deepEqual(pass.skipped, [
+    { branch: "archon/task-busy", reason: "run 1234abcd is paused" },
+    { branch: "archon/task-dirty", reason: "has uncommitted changes" },
+  ]);
+  assert.deepEqual(pass.refused, [
+    { branch: "archon/task-sub", repo: "C:\\Projects\\game", path: "C:\\Users\\me\\.archon\\worktrees\\task-sub" },
+  ]);
+  assert.deepEqual(pass.failed, [{ branch: "container 9f8e7d6c", error: "docker rm failed" }]);
+});
+
+test("an age pass whose blocks, failures and summary disagree, or that has no summary, stops the run", () => {
+  const { stdout, stderr } = ARCHON_0_16_STALE;
+  assert.throws(() => readStalePass({ ...ARCHON_0_16_STALE, stdout: stdout.replace("2 failed", "3 failed") }), /format changed/u);
+  assert.throws(
+    () => readStalePass({ ...ARCHON_0_16_STALE, stderr: stderr.replace(/ {2}Status: Failed - Worktree.*\n/u, "") }),
+    /format changed/u,
+  );
+  assert.throws(
+    () => readStalePass({ ...ARCHON_0_16_STALE, stdout: stdout.replace("  Status: Cleaned\n", "") }),
+    /format changed/u,
+  );
+  assert.throws(() => readStalePass({ status: 1, stdout: "boom", stderr: "" }), /no summary/u);
+  const none = readStalePass({
+    status: 0,
+    stdout: "No stale worktree environments found.\n\nCleanup complete: 0 cleaned, 0 skipped, 0 failed\n",
+    stderr: "",
+  });
+  assert.deepEqual(none, { cleaned: [], skipped: [], refused: [], failed: [] });
 });
 
 test("a clean merged worktree with clean submodules can go", (t) => {
@@ -166,14 +271,14 @@ test("deinitializing lets a plain remove succeed and leaves the main checkout's 
   assert.equal(existsSync(join(p.repo, "Assets", "a.txt")), true);
 });
 
-test("cleanup removes what is safe, keeps what is not, and says why", (t) => {
+test("a merged sweep removes what is safe, keeps what is not, and says why", (t) => {
   const p = project(t);
   const done = worktree(p, "archon/task-done");
   const unpushed = worktree(p, "archon/task-unpushed");
   commitOnNoRemote(unpushed);
   const { archon, calls } = fakeArchon(p.repo, [done, unpushed]);
 
-  const report = cleanup({ includeClosed: true, archon, git: runGit });
+  const report = sweep(PASSES.merged, { includeClosed: true }, { archon, git: runGit });
 
   assert.deepEqual(calls, ["isolation cleanup --merged --include-closed", "isolation cleanup --merged --include-closed"]);
   assert.deepEqual(report.cleaned, ["archon/task-done"]);
@@ -184,6 +289,41 @@ test("cleanup removes what is safe, keeps what is not, and says why", (t) => {
   assert.deepEqual(report.failed, []);
   assert.equal(existsSync(done.path), false);
   assert.equal(existsSync(join(unpushed.path, "Assets", "b.txt")), true);
+});
+
+test("an age sweep removes an idle worktree git refused for its submodules and skips a dirty one", (t) => {
+  const p = project(t);
+  const idle = worktree(p, "archon/task-idle");
+  const dirty = worktree(p, "archon/task-dirty");
+  writeFileSync(join(dirty.path, "new.txt"), "n\n");
+  const { archon, calls } = fakeStaleArchon(p.repo, [idle, dirty]);
+
+  const report = sweep(PASSES.stale, { staleDays: 14 }, { archon, git: runGit });
+
+  assert.deepEqual(calls, ["isolation cleanup 14", "isolation cleanup 14"]);
+  assert.deepEqual(report.cleaned, ["archon/task-idle"]);
+  assert.deepEqual(report.deinitialized, [{ branch: "archon/task-idle", path: idle.path }]);
+  assert.deepEqual(report.kept, []);
+  assert.deepEqual(report.skipped, [{ branch: "archon/task-dirty", reason: "has uncommitted changes" }]);
+  assert.deepEqual(report.failed, []);
+  assert.equal(existsSync(idle.path), false);
+  assert.equal(existsSync(join(dirty.path, "new.txt")), true);
+  assert.equal(existsSync(join(dirty.path, "Assets", "a.txt")), true);
+});
+
+test("cleanup runs the merged pass and then the age pass, and one that cannot be read does not stop the other", () => {
+  const calls = [];
+  const archon = (args) => {
+    calls.push(args.join(" "));
+    return args.includes("--merged")
+      ? { status: 1, stdout: "something new\n", stderr: "" }
+      : { status: 0, stdout: "No stale worktree environments found.\n\nCleanup complete: 0 cleaned, 0 skipped, 0 failed\n", stderr: "" };
+  };
+  const report = cleanup({ includeClosed: false, staleDays: 21, archon, git: runGit });
+  assert.deepEqual(calls, ["isolation cleanup --merged", "isolation cleanup 21"]);
+  assert.equal(report.merged.failed.length, 1);
+  assert.match(report.merged.failed[0].error, /no summary/u);
+  assert.deepEqual(report.stale, { cleaned: [], deinitialized: [], kept: [], skipped: [], failed: [] });
 });
 
 test("the git environment adds core.longpaths after the config entries already set", () => {
@@ -241,7 +381,7 @@ test("with nothing to deinitialize, Archon runs once and its own failures stay f
       stderr: "  Failed: archon/x (Command failed: gh pr view\nnetwork down)\n",
     };
   };
-  const report = cleanup({ includeClosed: false, archon, git: runGit });
+  const report = sweep(PASSES.merged, { includeClosed: false }, { archon, git: runGit });
   assert.deepEqual(calls, ["isolation cleanup --merged"]);
   assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down)" }]);
 });
