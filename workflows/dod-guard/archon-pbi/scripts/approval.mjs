@@ -84,7 +84,7 @@ export function approvalShown({ repository, issue, question }, deps = DEPS) {
     hash: examplesHash(body),
     options: [
       { id: "approve", label: "Approve", does: "Record the approval and move the issue to Todo for the build queue" },
-      { id: "revise", label: "Revise", does: "Send the examples back to refinement with what you write" },
+      { id: "revise", label: "Revise", does: "Send the examples back to refinement with what you write in the box, and see them again" },
     ],
   };
 }
@@ -106,7 +106,12 @@ export function choiceOf(answer) {
   return { approve, text };
 }
 
-const REVISE_UNSAID = "The owner did not approve the examples and did not say what to change.";
+// ASSUMPTION: a revise with no words still goes back to refine-spec, which
+// checks every example against its source and the issue's comments, and the
+// owner is asked once more. Any hold would be released by reask anyway, and
+// both the CLI and BeeHAIve's console send words with the choice.
+const REVISE_UNSAID =
+  "The owner chose revise without saying what to change. Check every example against its source and the issue's comments, and fix those that do not match.";
 
 // pbi-ask's decide node. An approval records the hash shown and moves the
 // issue to Todo; the owner's words, if any, go on as a pending answer the
@@ -125,7 +130,11 @@ export function decideApproval({ repository, issue, question, hash, answer }, de
       problems.push(`the approval is recorded, but #${issue} stays out of Todo: ${problemOf(error)}`);
     }
     if (text) {
-      deps.answer(repository, issue, question, text);
+      try {
+        deps.answer(repository, issue, question, text);
+      } catch (error) {
+        problems.push(`the approval is recorded, but the owner's words did not reach the issue: ${problemOf(error)}`);
+      }
     }
   } else {
     deps.answer(repository, issue, question, text || REVISE_UNSAID);

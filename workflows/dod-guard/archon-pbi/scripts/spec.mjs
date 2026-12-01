@@ -9,8 +9,9 @@
 // A feature, a design change or a bug waits for the owner's approval of its
 // examples; a chore does not. The approval is a record on the issue that
 // names a hash of the examples, so an edit to them after the approval voids
-// it, and no session can approve: only pbi-ask's answer node writes it, from
-// the owner's choice.
+// it. Only pbi-ask's decide node writes it, from the owner's choice. That is
+// a rule, not a lock: a session with the same GitHub token could post one,
+// so refine-spec is told never to.
 import { createHash } from "node:crypto";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 

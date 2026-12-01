@@ -103,6 +103,17 @@ test("the spec flow takes a chore and an approved spec for build", () => {
   ]);
 });
 
+test("a quoted request's own headings never read as the spec's sections", () => {
+  const old = "## Outcome\n\nx\n\n## Examples\n\nold\n\n## Implementation notes\n\n- discovery-triage: none";
+  const quoted = old
+    .split("\n")
+    .map((line) => `> ${line}`.trimEnd())
+    .join("\n");
+  const body = `<!-- archon:spec kind=chore -->\n\n## Request\n\n${quoted}\n\n${EXAMPLES}\n`;
+  assert.equal(examplesOf(body), EXAMPLES);
+  assert.deepEqual(kinds(todo([issue(1, body)]), "spec"), [[1, "eligible", "Todo"]]);
+});
+
 test("the spec flow holds an unapproved spec, and keeps every other refinement reason", () => {
   const request = { id: 8, body: renderRefineRequest({ reason: "E1 is wrong" }), author_association: "OWNER" };
   const snapshot = todo([issue(1, spec("bug")), issue(2, spec("chore"), [request]), issue(3, "")]);

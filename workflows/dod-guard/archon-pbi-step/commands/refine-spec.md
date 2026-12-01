@@ -26,15 +26,16 @@ line from one of them, or from the issue itself.
 ## The body
 
 Replace the issue body with this shape, keeping the issue's original text
-word for word under `## Request` (on a body that is already a spec, keep its
-`## Request` as it is):
+word for word under `## Request` as a quote, every line prefixed with `> `,
+so its own headings never read as this body's sections (on a body that is
+already a spec, keep its `## Request` as it is):
 
 ```markdown
 <!-- archon:spec kind=<feature|design|bug|chore> -->
 
 ## Request
 
-<the original issue text>
+> <the original issue text, every line quoted>
 
 ## Goal
 
@@ -104,8 +105,9 @@ as it says and nothing else.
 - When the issue asks for nothing left to do, follow that skill's "Close
   instead of refining" and declare `closed`.
 
-Never change the issue's Project Status. The step after this one moves a
-chore to Todo, or asks the owner to approve the examples.
+Never change the issue's Project Status, and never post a `## Spec approved`
+comment: only the owner approves. The step after this one moves a chore to
+Todo, or asks the owner to approve the examples.
 
 Declare `advanced` once the body and labels read back as written, `closed`
 for a close, and `blocked` only for what the stage rules allow.

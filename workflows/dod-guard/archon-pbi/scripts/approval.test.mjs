@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approvalShown, choiceOf, decideApproval, specApproval } from "./approval.mjs";
-import { approvalQuestion, approvalRecord, examplesHash } from "./spec.mjs";
+import { waitingPark } from "./ask.mjs";
+import { planOfPark } from "./reask.mjs";
+import { approvalQuestion, approvalRecord, examplesHash, isApprovalQuestion } from "./spec.mjs";
 
 const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12";
 const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n${EXAMPLES}\n\n## Out of scope\n\n- y\n`;
@@ -59,6 +61,12 @@ test("a spec with no marker, no examples, a failed Todo or a failed ask is block
   assert.match(specApproval(at, fake({ asked: unasked }).deps).blocked, /could not be asked: park failed/u);
 });
 
+test("an approval question reask asks again from the park is still an approval", () => {
+  const plan = planOfPark({ ...waitingPark(approvalQuestion(5)), unblocksWhen: "" });
+  assert.equal(plan.act, "ask");
+  assert.equal(isApprovalQuestion(plan.question), true);
+});
+
 test("the question shows the examples as the issue holds them, with their hash", () => {
   const shown = approvalShown({ ...at, question: approvalQuestion(5) }, fake().deps);
   assert.equal(shown.text, `${approvalQuestion(5)}\n\n${EXAMPLES}`);
@@ -98,6 +106,18 @@ test("a revise posts the owner's words for refine-spec and unparks", () => {
     ["answer", 5, "E1 shows the count"],
     ["unpark", 5],
   ]);
+});
+
+test("an approval whose words fail to post still unparks the approved issue", () => {
+  const { calls, deps } = fake();
+  deps.answer = () => {
+    throw new Error("gh failed");
+  };
+  const answer = JSON.stringify({ decisions: ["approve"], text: "name the button Go" });
+  const out = decideApproval({ ...at, question: "q", hash: HASH, answer }, deps);
+  assert.equal(out.unparked, true);
+  assert.match(out.problem, /the owner's words did not reach the issue: gh failed/u);
+  assert.deepEqual(calls.at(-1), ["unpark", 5]);
 });
 
 test("an approval whose record fails leaves the park on for reask", () => {
