@@ -295,7 +295,10 @@ start with "no test-first profile". The build:
 
 The scripts judge the checkout, not what a session says. A session's
 commit, which its prompt forbids, is undone into the tree and judged with
-the rest, and a turn that never reached its check counts as a failed try.
+the rest. Archon retries a session that fails for a transient reason; one
+that fails outright ends the example loop, as it ends next-ticket's task
+loop. The turn then counts as a failed try, its changes are thrown away,
+and the root is blocked for the resolver.
 From the draft pull request on, the merge queue treats the root like any
 other: one review, one fix pass, then the merge.
 

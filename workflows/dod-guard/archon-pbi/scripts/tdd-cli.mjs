@@ -287,6 +287,9 @@ function greenCheck({ repo, profile, state, turn }) {
   }
   git(repo, ["add", "-A"]);
   git(repo, ["commit", "-q", "-m", `${turn.name} (#${state.issue})`, "-m", `Example: ${turn.id}`]);
+  // ASSUMPTION: a run that dies between this push and the state write leaves
+  // origin ahead of the turn's base, so the next push here is refused and the
+  // root blocks; the next start reads the trailer back from origin and goes on.
   try {
     const head = pushed(repo, state.branch);
     return { outcome: "green", detail: `${turn.id} passes with every gate green at ${head.slice(0, 8)}` };

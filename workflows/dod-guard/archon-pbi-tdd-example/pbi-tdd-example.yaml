@@ -113,9 +113,8 @@ nodes:
     when: "$next.output.state == 'run'"
     bash: |
       set -euo pipefail
-      result=$attempt.output
       node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" check --dir=$INPUTS.dir \
-        --repo="$(pwd)" --repository=$INPUTS.repository --result="$result"
+        --repo="$(pwd)" --repository=$INPUTS.repository --result=$attempt.output
     output_format:
       type: object
       properties:
