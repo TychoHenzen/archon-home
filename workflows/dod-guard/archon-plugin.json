@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "workflow-pack",
   "name": "dod-guard",
-  "description": "dod-guard workflows for Archon: the pbi refine, build and merge queues that deliver the linked Project PBIs unattended, the pbi discovery queue that files what they find outside their PBIs, the pbi upkeep queue that files Dependabot alerts, a merged-worktree cleanup that handles submodules, a daily review that clears settled parks and failed runs and reports what to tune, quick-pbi interviewed refinement from idea to Todo, blind rewrite, doc reconcile, clean house, codex migrate, skill debug, skill migrate, wiring audit and usability review",
+  "description": "dod-guard workflows for Archon: the pbi refine, build and merge queues that deliver the linked Project PBIs unattended, the pbi discovery queue that files what they find outside their PBIs, the pbi upkeep queue that files Dependabot alerts, a merged-worktree cleanup that handles submodules, a daily review that clears settled parks and failed runs and reports what to tune, quick-pbi interviewed refinement from idea to Todo, blind rewrite, doc reconcile, clean house, skill debug and skill migrate",
   "compatibility": { "archon": ">=0.14.0" },
   "entrypoints": {
     "blind-rewrite": "archon-blind-rewrite/blind-rewrite.yaml",
@@ -15,11 +15,8 @@
     "quick-pbi": "archon-quick-pbi/quick-pbi.yaml",
     "doc-reconcile": "archon-doc-reconcile/doc-reconcile.yaml",
     "clean-house": "archon-clean-house/clean-house.yaml",
-    "codex-migrate": "archon-codex-migrate/codex-migrate.yaml",
     "skill-debug": "archon-skill-debug/skill-debug.yaml",
     "skill-migrate": "archon-skill-migrate/skill-migrate.yaml",
-    "wiring-audit": "archon-wiring-audit/wiring-audit.yaml",
-    "usability-review": "archon-usability-review/usability-review.yaml",
     "worktree-cleanup": "archon-worktree-cleanup/worktree-cleanup.yaml",
     "daily-review": "archon-daily-review/daily-review.yaml"
   }

@@ -702,13 +702,12 @@ it.
 
 ## Cleanup and migration
 
-These four change the repository and end with a draft pull request
+These three change the repository and end with a draft pull request
 (`--input open_pr=false` stops at the commits):
 
 ```bash
 archon workflow run doc-reconcile --branch docs/reconcile
 archon workflow run clean-house --branch chore/clean-house
-archon workflow run codex-migrate --branch chore/codex-migrate
 archon workflow run skill-debug --branch fix/skill-debug-<name> --input skill=<name>
 ```
 
@@ -717,8 +716,6 @@ archon workflow run skill-debug --branch fix/skill-debug-<name> --input skill=<n
 - clean-house surveys duplicate and obsolete implementations read-only, offers
   each Strong or Fair pair on a form, and deletes only what the maintainer
   picks, in one revertible commit.
-- codex-migrate proposes slices, runs each picked slice in its own session,
-  and commits a slice only when its verification passes.
 - skill-debug scores a skill's recent runs from the session transcripts and
   turns each finding the maintainer accepts into one verified edit.
 
@@ -736,14 +733,3 @@ file for newer models. A maintainer picks the scaffolding to cut on a form. The
 writer never sees the target, and a script rejects writer input that repeats
 the original's wording. The target is restored byte for byte. Nothing is
 committed, and the draft and its report stay in the run's artifacts.
-
-## wiring-audit and usability-review
-
-```bash
-archon workflow run wiring-audit --branch audit/<name> --input request="<the feature and its goal>"
-archon workflow run usability-review --branch review/<name> --input request="<the feature and its user>"
-```
-
-Both are read-only and take `--input issue=<number>` to read the PBI. A session
-writes structured findings, and a script checks every citation against the
-checkout. The report is the run's output.
