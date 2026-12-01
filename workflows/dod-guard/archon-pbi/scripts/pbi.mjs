@@ -297,8 +297,9 @@ function routeCommand({ queue, repository, dir, issue, history, flow = "plan" })
   const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
   const note = [answer?.note, routed.note].filter(Boolean).join(" ");
   const reviewed = verdicts.get(number)?.reviewed === true;
-  const build = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number)?.build ?? "plan";
-  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: read, build };
+  const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
+  const build = group?.build ?? "plan";
+  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build };
   writeJson(join(dir, "route.json"), out);
   return JSON.stringify(out);
 }

@@ -37,6 +37,18 @@ The three laws of test-driven development hold for the whole build:
 3. The implementer writes no more code than makes the one failing case pass,
    so the order of your cases drives the design. Choose it with care.
 
+## When no case can fail first
+
+On an example's first turn, check that a case for it can fail on the branch
+as it is now. Some examples have no such case, for instance when the branch
+already has the behavior, when the example is about a time or a frame rate,
+or when it asks only that every check passes. Declare `blocked` on such an
+example and say in `summary` which of these three it is, so the workflow
+sends it back to refinement. Do not write a test of the code's internals,
+of its structure, or of some other measurement that stands in for the
+example, because that test could pass without showing what the example
+describes.
+
 ## Choosing the next case
 
 - Keep a test list for the current example in this conversation: each
@@ -101,5 +113,6 @@ case asked for too big a step, so write a smaller one that comes first.
 - `covered`, with the cases that pin the example, in `summary`. Change
   nothing on that turn.
 - `blocked` only when no test can observe the example as written, for
-  example because it contradicts the issue or the code. Say why in
+  example because it contradicts the issue or the code, or because no case
+  for it can fail first, as "When no case can fail first" says. Say why in
   `summary`, and leave the working tree unchanged.

@@ -20,7 +20,10 @@ description: |
 
   With the flow input "spec", refine-spec writes examples and design
   decisions instead of a plan, and the approval node asks the owner once to
-  approve the examples of anything but a chore (archon-pbi/scripts/spec.mjs).
+  approve the examples. A chore changes nothing a player or user observes,
+  so no test of it can fail first: refine-spec marks it, refine-backlog-item
+  writes its step plans in the same step, and it takes the plan path from
+  then on (archon-pbi/scripts/spec.mjs).
 
 inputs:
   repository:
@@ -162,9 +165,12 @@ nodes:
         || { echo "$branch is not at origin/$branch" >&2; exit 1; }
       git rev-parse HEAD
 
+  # The plan path's refinement. In a spec queue it also refines a chore,
+  # right after refine-spec marked it one (spec.mjs).
   - id: refine
-    depends_on: [pick]
-    when: "$pick.output.owner == 'refine' && $pick.output.flow != 'spec'"
+    depends_on: [pick, refine-spec]
+    trigger_rule: none_failed_min_one_success
+    when: "$pick.output.owner == 'refine' && $pick.output.flow != 'spec' || $pick.output.owner == 'refine' && $refine-spec.output.outcome == 'chore'"
     command: refine
     model: medium
     context: fresh
@@ -189,6 +195,8 @@ nodes:
 
   # The spec path: design decisions and examples only, no plan
   # (commands/refine-spec.md). It never moves the Status; approval does.
+  # chore: the issue changes nothing a player or user observes, so it marks
+  # the body a chore and refine runs next, with step plans.
   - id: refine-spec
     depends_on: [pick]
     when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
@@ -206,15 +214,16 @@ nodes:
     output_format:
       type: object
       properties:
-        outcome: { type: string, enum: [advanced, closed, blocked] }
+        outcome: { type: string, enum: [advanced, chore, closed, blocked] }
         blocked: { type: string }
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  # A chore, or a spec the owner approved, goes to Todo; any other spec puts
-  # its examples to the owner through pbi-ask and parks (approval.mjs).
+  # A spec the owner approved goes to Todo; any other spec puts its examples
+  # to the owner through pbi-ask and parks (approval.mjs). A chore never gets
+  # here, because refine-spec declares it `chore` rather than `advanced`.
   - id: approval
     depends_on: [pick, refine-spec]
     when: "$refine-spec.output.outcome == 'advanced'"

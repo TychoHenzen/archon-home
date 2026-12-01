@@ -75,12 +75,23 @@ function completePr(raw) {
 
 // The plan path refines with refine-backlog-item. The spec path (spec.mjs)
 // runs refine-spec, then the approval node, and a spec that advanced counts
-// as advanced only once that node asked the owner or moved it to Todo.
+// as advanced only once that node asked the owner or moved it to Todo. A
+// chore that refine-spec marked goes on to refine-backlog-item in the same
+// step, whose result is the step's.
 function refineStage(raw) {
   if (raw.refine) {
     return raw.refine;
   }
   const spec = raw.spec ?? null;
+  if (spec?.outcome === "chore") {
+    return {
+      ...blocked(
+        `refine-spec marked #${raw.pick.issue} as a chore, which takes the plan path, but refine-backlog-item ended without writing its step plans.`,
+        "Someone reads the run's log to see why refine-backlog-item ended early, and fixes that.",
+      ),
+      summary: spec.summary,
+    };
+  }
   if (spec?.outcome !== "advanced") {
     return spec;
   }
