@@ -58,6 +58,10 @@ nodes:
         action: { type: string, enum: [refine, next-ticket, assess, park, stop] }
         issue: { type: integer }
         flow: { type: string, enum: [plan, spec] }
+        # Which build the root's body takes: a spec body (spec.mjs) is built
+        # test first (tdd.mjs), whatever the queue's flow; any other body by
+        # next-ticket's step plans.
+        build: { type: string, enum: [plan, tdd] }
         reason: { type: string }
         # On a stop, where the root is now: held, done, missing or a queue.
         at: { type: string }
@@ -109,7 +113,8 @@ nodes:
     when: "$route.output.action == 'assess'"
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" fit --queue=$INPUTS.queue \
-        --issue=$route.output.issue --reviewed=$route.output.reviewed --assess=$assess.output
+        --issue=$route.output.issue --reviewed=$route.output.reviewed --build=$route.output.build \
+        --assess=$assess.output
     output_format: *assessed
 
   - id: pick
@@ -130,6 +135,7 @@ nodes:
         owner: { type: string }
         issue: { type: integer }
         flow: { type: string }
+        build: { type: string }
         pull_request: { type: integer }
         branch: { type: string }
         finding_ids: { type: string }
@@ -228,7 +234,7 @@ nodes:
   # fresh session per task, then the verified push and handoff.
   - id: start
     depends_on: [pick]
-    when: "$pick.output.owner == 'next-ticket'"
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd'"
     command: next-ticket-start
     # Judgement, not execution: whether the branch can be resumed or adopted,
     # and which tasks its commits already deliver.
@@ -323,11 +329,108 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  - id: submit
-    depends_on: [checkout]
-    when: "$pick.output.owner == 'submit-draft-pr'"
+  # The spec build (archon-pbi/scripts/tdd.mjs): a spec root has examples, not
+  # step plans. Per example, one session writes a failing test and another
+  # makes it pass (pbi-tdd-example); scripts judge both. Then one refactor
+  # that may only shrink the code, and the draft pull request on the
+  # ordinary path, all in this one implementation step.
+  - id: tdd-start
+    depends_on: [pick]
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" start --repository=$INPUTS.repository \
+        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready, blocked] }
+        branch: { type: string }
+        left: { type: integer }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, branch, blocked, unblocks_when, summary]
+
+  - id: examples
+    depends_on: [tdd-start]
+    when: "$tdd-start.output.outcome == 'ready'"
+    loop_group:
+      max_iterations: 60
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" left --dir="$ARTIFACTS_DIR/pbi/tdd/"$pick.output.issue'
+      nodes:
+        - id: example
+          include: pbi-tdd-example
+          with:
+            dir: "$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue"
+            issue: "$pick.output.issue"
+            repository: "$INPUTS.repository"
+
+  # Runs however the loop ended, so a last turn that crashed is counted and
+  # its leftovers cleared before settle could keep them. Its condition reads
+  # only pick: tdd-start may have been skipped.
+  - id: tdd-state
+    depends_on: [tdd-start, examples]
+    trigger_rule: all_done
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" status --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [done, blocked] }
+        blocked: { type: string }
+      required: [state, blocked]
+
+  - id: refactor
+    depends_on: [tdd-start, tdd-state]
+    when: "$tdd-state.output.state == 'done'"
+    command: tdd-refactor
+    # Judgement: what in the finished change is worth less than its lines.
+    model: large
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      repository: "$INPUTS.repository"
+      branch: "$tdd-start.output.branch"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [done, unchanged] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  # Keeps the refactor only with the tests untouched, the code no larger and
+  # every gate green, else throws it away; then checks origin holds the head.
+  # It judges the checkout, not the session's word, so it runs even when the
+  # refactor session failed, and leaves nothing untested for settle.
+  - id: tdd-finish
+    depends_on: [tdd-state, refactor]
+    trigger_rule: all_done
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" \
+        --repo="$(pwd)" --repository=$INPUTS.repository
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready, blocked] }
+        refactor: { type: string, enum: [kept, discarded, unchanged, none] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, refactor, blocked, unblocks_when, summary]
+
+  # submit-draft-pr's ordinary path: a spec issue has no handoff by design.
+  - id: tdd-submit
+    depends_on: [tdd-finish]
+    when: "$tdd-finish.output.outcome == 'ready'"
     command: submit
-    # Execution: scripted checks and one pull request write.
     model: small
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
@@ -344,6 +447,20 @@ nodes:
         question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
+
+  - id: submit
+    depends_on: [checkout]
+    when: "$pick.output.owner == 'submit-draft-pr'"
+    command: submit
+    # Execution: scripted checks and one pull request write.
+    model: small
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      note: "$pick.output.note"
+    output_format: *stage
 
   - id: fix
     depends_on: [checkout]
@@ -532,7 +649,7 @@ nodes:
 
   # Joins the stage that ran into the one step settle records.
   - id: step
-    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, submit, review, fix, merge, complete, triage, repair]
+    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, tdd-start, tdd-state, tdd-finish, tdd-submit, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: all_done
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -546,6 +663,10 @@ nodes:
         start: read(process.env.INPUTS_START),
         tasks: read(process.env.INPUTS_TASKS),
         finish: read(process.env.INPUTS_FINISH),
+        tddStart: read(process.env.INPUTS_TDD_START),
+        tddState: read(process.env.INPUTS_TDD_STATE),
+        tddFinish: read(process.env.INPUTS_TDD_FINISH),
+        tddSubmit: read(process.env.INPUTS_TDD_SUBMIT),
         submit: read(process.env.INPUTS_SUBMIT),
         review: read(process.env.INPUTS_REVIEW),
         fix: read(process.env.INPUTS_FIX),
@@ -562,6 +683,10 @@ nodes:
       start: { from: "$start.output", if_skipped: null }
       tasks: { from: "$task-state.output", if_skipped: null }
       finish: { from: "$finish.output", if_skipped: null }
+      tdd_start: { from: "$tdd-start.output", if_skipped: null }
+      tdd_state: { from: "$tdd-state.output", if_skipped: null }
+      tdd_finish: { from: "$tdd-finish.output", if_skipped: null }
+      tdd_submit: { from: "$tdd-submit.output", if_skipped: null }
       submit: { from: "$submit.output", if_skipped: null }
       review: { from: "$review.output", if_skipped: null }
       fix: { from: "$fix.output", if_skipped: null }

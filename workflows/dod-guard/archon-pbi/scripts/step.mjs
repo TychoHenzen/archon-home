@@ -16,7 +16,36 @@ function blocked(blocked, unblocksWhen) {
   return { outcome: "blocked", blocked, unblocks_when: unblocksWhen };
 }
 
+// A spec root's build (tdd.mjs): start, the example loop, the refactor, the
+// push, then the draft pull request on the ordinary path. The refactor never
+// stops the build: its check keeps or throws away the change either way.
+function testFirst(raw) {
+  const { tddStart: start, tddState: state, tddFinish: finish } = raw;
+  if (start.outcome !== "ready") {
+    return start;
+  }
+  if (state === null) {
+    return null;
+  }
+  if (state.state === "blocked") {
+    return {
+      ...blocked(
+        state.blocked,
+        "Someone corrects the example on the issue, or the code it needs, then sends the root back to implementation.",
+      ),
+      summary: start.summary,
+    };
+  }
+  if (finish?.outcome !== "ready") {
+    return finish ?? null;
+  }
+  return raw.tddSubmit ?? null;
+}
+
 function nextTicket(raw) {
+  if (raw.tddStart) {
+    return testFirst(raw);
+  }
   if (raw.start === null) {
     return null;
   }

@@ -23,7 +23,8 @@ export const QUEUES = ["refine", "build", "merge"];
 // missing step plan (todoRoot).
 const OWNERS = {
   refine: ["refine"],
-  // The build queue stops at the draft pull request.
+  // The build queue stops at the draft pull request. A spec root's build
+  // (tdd.mjs) opens it itself, inside its next-ticket step.
   build: ["refine", "next-ticket", "submit-draft-pr"],
   // A pull request gets one review (fit refuses a second), then its fix, then the merge.
   merge: ["next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "fix-pr-review", "repair-check", "complete-pr"],
@@ -339,8 +340,11 @@ function leftReason(issue, at, group) {
 // refinement and a Todo root's implementation start without assess; every
 // other stage needs the pull request and branch that assess reads, so assess
 // is told which stage the resolver chose.
-function rerouted(issue, status, { owner, note, reason }) {
-  const direct = owner === "refine" || (owner === "next-ticket" && status === "Todo");
+// A spec root in the build queue has no pull request yet, and its build reads
+// nothing assess would, so it starts directly too.
+function rerouted(issue, { status, build }, queue, { owner, note, reason }) {
+  const starts = status === "Todo" || (queue === "build" && build === "tdd");
+  const direct = owner === "refine" || (owner === "next-ticket" && starts);
   const action = direct ? owner : "assess";
   const choose = direct ? "" : ` The workflow chose ${stageName(owner)} (${owner}) for this step.`;
   return { action, issue, reason: `the workflow sent it back to ${stageName(owner)}: ${reason}`, note: `${note}${choose}` };
@@ -367,10 +371,16 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
     return stop(issue, leftReason(issue, at, group), at);
   }
   if (reroute) {
-    return rerouted(issue, group.status, reroute);
+    return rerouted(issue, group, queue, reroute);
   }
   if (queue === "refine") {
     return refineRoot(group, history);
+  }
+  // A spec root's build (tdd.mjs) resumes from its own commits and ends at
+  // the draft pull request, so in the build queue it always runs next. It
+  // has no handoff by design, which assess would read as unimplemented.
+  if (queue === "build" && group.build === "tdd") {
+    return { action: "next-ticket", issue, reason: `${group.status}, a spec built test first` };
   }
   const replan = planRepair(queue, issue, history);
   if (replan) {
@@ -395,6 +405,18 @@ export function misfit(queue, issue, owner, reason) {
       `picked ${stageName(owner)}, which the ${queue} queue never runs. Its reason: ${reason}`,
     unblocks_when:
       "Someone checks the pull request, its review and its open review threads, and settles which reading is right.",
+  };
+}
+
+// What the queue says when assess picks implementation for a spec root that
+// already has its pull request: the spec build ended at that pull request, and
+// it has no handoff by design, so "no pushed handoff" is no reason to rebuild.
+export function builtSpec(issue, pullRequest) {
+  return {
+    blocked:
+      `#${issue} is a spec built test first, and its pull request #${pullRequest} is open, so implementation does not ` +
+      "run again. A spec issue is on the ordinary path and never has an implementation handoff.",
+    unblocks_when: "The code review, its fix, a failed-check repair or the merge stage takes the pull request on.",
   };
 }
 

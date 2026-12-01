@@ -26,6 +26,16 @@ below: a person's remark, a CodeQL or bot alert and a MINOR finding count the
 same as a BLOCKER. Where the Owners table says only BLOCKER or MAJOR, these
 conditions win.
 
+An issue on the ordinary path, as "Choose the path" in
+`project-workflow.md` defines it (no structured record, no `## Step plan:`
+or `## Implementation handoff` comment), has no handoff and no checkpoint by
+design. A spec issue, whose body starts with `<!-- archon:spec`, is one. For
+such an issue, read rules 1 and 3 below as:
+
+- 1. `next-ticket`: no `codex/` branch exists.
+- 3. `submit-draft-pr`: no pull request from the branch, or its
+  `## Convergence` lacks the line `- Handoff: none, ordinary path`.
+
 Choose the first owner whose condition holds:
 
 1. `next-ticket`: no pushed handoff names the branch's head, or no branch exists.
