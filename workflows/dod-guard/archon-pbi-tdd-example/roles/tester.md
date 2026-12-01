@@ -78,15 +78,16 @@ After you declare `done`, a script throws your change away, and your next
 brief says why, unless all of this holds:
 
 - Every changed path is under `UnitTests/` or `Game/Smoke/`.
-- The diff adds exactly one case and removes none. A case taken from
-  `[MemberData]` or `[ClassData]` is refused, because those hide how many
-  cases they add.
-- After formatting, the build either passes or fails only because names the
-  code lacks are missing (errors CS0103, CS0117, CS0234, CS0246, CS1061,
-  CS1501, CS1729 and CS7036).
-- When it builds, exactly one unit test fails, and it is your new tagged
-  case. For a new smoke check, every unit test passes and only your new
-  check fails.
+- The diff adds exactly one case and removes none. The script refuses a case
+  that gets its data from `[MemberData]` or `[ClassData]`, because those
+  attributes hide how many cases they add.
+- The build either passes, or fails only because your test refers to names
+  the code does not define yet (errors CS0103, CS0117, CS0234, CS0246,
+  CS1061, CS1501, CS1729 and CS7036). The script does not format your test,
+  so write the `using` lines the new names will need.
+- When it builds, exactly one unit test fails, and it is the case you added
+  with `[Trait("Example", "E<n>")]`. For a new smoke check, every unit test
+  passes and only your new check fails.
 
 The script then commits your test without pushing it. It goes out with the
 change that makes it pass.

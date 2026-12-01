@@ -105,10 +105,14 @@ nodes:
 
   # The script's verdict on the turn: what passes is committed, anything
   # else thrown away. A turn whose session failed never reaches this node;
-  # the next turn's `next` counts it as a failed try.
+  # the next turn's `next` counts it as a failed try. The implementer's and
+  # refactorer's checks run every CI gate, which took 82 seconds on a
+  # one-test write-off branch, and that time grows with the branch, so the
+  # node gets 20 minutes instead of Archon's default of five.
   - id: check
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
+    timeout: 1200000
     bash: |
       set -euo pipefail
       result=$attempt.output

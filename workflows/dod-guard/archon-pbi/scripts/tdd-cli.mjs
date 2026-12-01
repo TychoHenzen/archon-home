@@ -238,10 +238,9 @@ function redCheck({ repo, profile, state, turn }) {
   if (shape) {
     return shape;
   }
-  const format = exec(repo, profile.format);
-  if (!format.ok) {
-    return wrong(`dotnet format failed: ${tail(format.output, 800)}`);
-  }
+  // No formatting here: on a test that names a type the code lacks, the
+  // formatter's style fixes drop the using that type needs, because they
+  // cannot see a use for it. The green check formats once the code compiles.
   const build = exec(repo, profile.compile);
   const scene = scenes[0] ?? "";
   let all = null;
