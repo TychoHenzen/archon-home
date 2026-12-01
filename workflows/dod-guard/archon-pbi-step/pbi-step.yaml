@@ -306,12 +306,16 @@ nodes:
 
   # complete-pr: complete.mjs runs complete-pr's ordinary-path proof and its
   # guarded merge helper, which waits up to about 30 minutes for the required
-  # checks. A structured ticket, or one the proof refuses, goes on to the
-  # session below with route "session".
+  # checks. A base that moves during that wait makes the helper sync the
+  # branch and stop, and complete.mjs merges once more at the synced head,
+  # so the node allows two full waits and the reads around them. A structured
+  # ticket, or one the proof refuses, goes on to the session below with
+  # route "session". The head is the one checkout just verified against
+  # origin.
   - id: merge
     depends_on: [checkout]
     when: "$pick.output.owner == 'complete-pr'"
-    timeout: 2700000
+    timeout: 5400000
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-pbi/scripts/complete.mjs" run --repository=$INPUTS.repository \
