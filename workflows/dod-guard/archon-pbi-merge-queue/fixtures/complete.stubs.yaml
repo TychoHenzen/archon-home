@@ -1,5 +1,5 @@
-# A merge-ready root: assess chooses complete-pr, which merges it on its
-# head branch.
+# An ordinary-path root: assess chooses complete-pr, and complete.mjs merges
+# it on its head branch with no session.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "#7 is reviewed and has no unresolved review thread" }
 root__route: { action: assess, issue: 5, reason: '#7 is reviewed and has no unresolved review thread' }
@@ -7,7 +7,7 @@ root__assess: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_
 root__fit: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
 root__pick: { owner: complete-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__checkout: abc123
-root__complete: { outcome: advanced, blocked: "", unblocks_when: "", summary: merged }
+root__merge: { route: merged, outcome: advanced, blocked: "", unblocks_when: "", summary: "complete-pr merged #7 as abc1234." }
 root__step: ok
 root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", steps: [] }

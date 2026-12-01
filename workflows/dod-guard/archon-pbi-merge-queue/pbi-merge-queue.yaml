@@ -1,26 +1,30 @@
 name: pbi-merge-queue
 description: |
-  Merge one reviewed PBI on the repository's linked GitHub Project, with
-  dod-guard's complete-pr and goal-sdlc's standards. A root is merge-ready
-  when it is In Progress with one open pull request from its own codex/
-  branch, a posted review-pr review, and no unresolved review thread of any
-  kind, as complete-pr requires. The PBIs are the GitHub issues themselves: every step re-reads the
+  Review, fix and merge one PBI's pull request on the repository's linked
+  GitHub Project, with dod-guard's review-pr, fix-pr-review and complete-pr
+  and goal-sdlc's standards. The queue holds a root from the moment it is In
+  Progress with one open pull request from its own codex/ branch, draft or
+  not. The PBIs are the GitHub issues themselves: every step re-reads the
   Project, and the run keeps no record of its own beyond its step history.
 
   Before it picks, the run applies dod-guard's closure plan: delivered issues
   are closed and set Done, even ones merged by hand. Only this queue writes
-  it. pick takes merge-ready roots in Project order. Each step runs one owner
-  as a fresh session: complete-pr's guarded merge, a required-check repair,
-  or, after a conflict, conflict triage and submit-draft-pr at the merge
-  commit. A pull request gets one review, so a moved head gets fresh checks
-  and never a second review. A root that cannot advance goes to a resolver
+  it. pick takes those roots in Project order. Each step runs one owner:
+  review-pr once (planner, investigators, a verifier, four lens judges and a
+  merge pass as separate sessions), fix-pr-review on its threads, a
+  required-check repair, after a conflict conflict triage and submit-draft-pr
+  at the merge commit, and the merge. complete-pr refuses to merge while any
+  review thread is open. An ordinary ticket merges by script with no
+  session; a structured or refused one goes to the complete-pr session. A
+  pull request gets one review, so a moved head gets fresh checks and never
+  a second review. A root that cannot advance goes to a resolver
   session, which sends it back with a written direction, holds it quietly
   for the next run, or, only for a permission, a secret or a forbidden
   action, asks the owner through a separate pbi-ask run. The queue run itself
   never pauses.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
-  reviewed pull requests should be merged unattended, usually from a timer
+  draft pull requests should be reviewed and merged unattended, usually from a timer
   binding.
   NOT for: refining or building (pbi-refine-queue, pbi-build-queue), or one
   request end to end (/quick-pbi).

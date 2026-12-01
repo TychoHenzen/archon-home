@@ -1,0 +1,14 @@
+# A structured root: complete.mjs hands it on, and the complete-pr session
+# merges it.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "#7 is reviewed and has no unresolved review thread" }
+root__route: { action: assess, issue: 5, reason: '#7 is reviewed and has no unresolved review thread' }
+root__assess: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
+root__fit: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
+root__pick: { owner: complete-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
+root__checkout: abc123
+root__merge: { route: session, outcome: advanced, blocked: "", unblocks_when: "", summary: "ordinary-proof sorted #7 structured (requirements)" }
+root__complete: { outcome: advanced, blocked: "", unblocks_when: "", summary: merged }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", steps: [] }

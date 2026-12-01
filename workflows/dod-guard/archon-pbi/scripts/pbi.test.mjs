@@ -316,7 +316,10 @@ test("fit refuses a second review on a reviewed pull request and lets complete-p
     assert.equal(again.owner, "blocked", queue);
     assert.match(again.blocked, /^#5's pull request #7 already has its one review-pr review, so the workflow runs no second one\./u);
   }
-  assert.equal(fit("build", "review-pr", false).owner, "review-pr", "the first review still runs");
+  assert.equal(fit("merge", "review-pr", false).owner, "review-pr", "the first review still runs");
+  const early = fit("build", "review-pr", false);
+  assert.equal(early.owner, "blocked", "the build queue stops at the draft pull request");
+  assert.match(early.blocked, /picked the code review stage, which the build queue never runs/u);
 });
 
 const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", ...fields });
@@ -556,7 +559,7 @@ test("pick clears the last root's pick and route, and refuses to run outside an 
 });
 
 // Two Todo roots ready for build, one Backlog root for refinement, and an
-// In Progress root that is not merge-ready.
+// In Progress root the merge queue does not hold.
 const gateGroup = (rootIssueNumber, kind, status) => ({
   rootIssueNumber,
   order: rootIssueNumber,

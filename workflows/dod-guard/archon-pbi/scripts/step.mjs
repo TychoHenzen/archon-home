@@ -9,7 +9,6 @@ const SINGLE_STAGE = {
   "submit-draft-pr": "submit",
   "review-pr": "review",
   "fix-pr-review": "fix",
-  "complete-pr": "complete",
   "conflict-triage": "triage",
   "repair-check": "repair",
 };
@@ -37,6 +36,15 @@ function nextTicket(raw) {
   return raw.finish;
 }
 
+// complete-pr runs complete.mjs first, and the session only for a ticket the
+// script hands on (route "session"), so the session's result wins when it ran.
+function completePr(raw) {
+  if (raw.complete) {
+    return raw.complete;
+  }
+  return raw.merge?.route === "merged" ? raw.merge : null;
+}
+
 function resultOf(raw) {
   const { owner } = raw.pick;
   if (owner === "park" || owner === "blocked") {
@@ -44,6 +52,9 @@ function resultOf(raw) {
   }
   if (owner === "next-ticket") {
     return nextTicket(raw);
+  }
+  if (owner === "complete-pr") {
+    return completePr(raw);
   }
   const node = SINGLE_STAGE[owner];
   if (!node) {

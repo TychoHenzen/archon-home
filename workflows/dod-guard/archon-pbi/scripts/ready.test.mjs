@@ -15,40 +15,26 @@ const pull = ({ number = 70, reviews = [{ databaseId: 900, body: MARKER }], thre
   reviewThreads: page(threads),
 });
 
-test("a pull request with no review-pr review is not merge-ready", () => {
+// The merge queue takes over the moment the draft exists (owner,
+// 2026-12-01): it runs the one review, its fix and the merge.
+test("an open pull request with no review yet is merge-queue work", () => {
   const verdict = pullReadiness(pull({ reviews: [{ databaseId: 1, body: "looks good" }] }));
-  assert.deepEqual(verdict, { ready: false, pullRequest: 70, reason: "#70 has no review-pr review", reviewed: false });
+  assert.deepEqual(verdict, {
+    ready: true,
+    pullRequest: 70,
+    reason: "#70 is open and has no review-pr review yet",
+    reviewed: false,
+  });
 });
 
-// complete-pr refuses to merge while any review thread is open, so a root
-// with one is not merge-ready: the merge queue could only stop on it. It
-// stays in the build queue, whose fix stage answers or fixes the thread.
-test("every unresolved thread keeps the root in the build queue, whoever wrote it", () => {
-  const threads = [
-    thread(11, "**BLOCKER** breaks"),
-    thread(12, "**MINOR** naming"),
-    thread(13, "could this be shorter?"),
-    { isResolved: false, comments: { nodes: [{ databaseId: 14, body: "CodeQL: uncontrolled path", pullRequestReview: null }] } },
-    thread(15, "**MAJOR** old", true),
-  ];
-  const verdict = pullReadiness(pull({ threads }));
-  assert.equal(verdict.ready, false);
-  assert.equal(verdict.reason, "#70 has unresolved review threads: GH-11 GH-12 GH-13 GH-14");
-  assert.equal(verdict.reviewed, true, "the fix pass follows the one review; it never earns a second");
-});
-
-test("an unresolved thread whose first comment cannot be read still blocks", () => {
-  const verdict = pullReadiness(pull({ threads: [{ isResolved: false, comments: { nodes: [] } }] }));
-  assert.equal(verdict.ready, false);
-  assert.equal(verdict.reason, "#70 has unresolved review threads: a thread with no readable comment");
-});
-
-test("a reviewed pull request whose threads are all resolved is merge-ready", () => {
-  const threads = [thread(21, "**MINOR** naming", true), thread(22, "could this be shorter?", true)];
+// Unresolved threads are the merge queue's fix stage now, so they no longer
+// hold the root in the build queue.
+test("unresolved threads leave the root in the merge queue, marked reviewed", () => {
+  const threads = [thread(11, "**BLOCKER** breaks"), thread(12, "could this be shorter?")];
   assert.deepEqual(pullReadiness(pull({ threads })), {
     ready: true,
     pullRequest: 70,
-    reason: "#70 is reviewed and has no unresolved review thread",
+    reason: "#70 is open and is reviewed",
     reviewed: true,
   });
 });
@@ -56,15 +42,13 @@ test("a reviewed pull request whose threads are all resolved is merge-ready", ()
 // The owner wants one review, one fix pass, then the merge. The review's
 // marker names the head it read (abc1234); the fix and the base-branch merge
 // after it moved the head, and the root still counts as reviewed.
-test("a review of an older head still makes the root merge-ready after a fix or merge commit", () => {
-  const fixed = [thread(31, "**BLOCKER** breaks", true), thread(32, "**MAJOR** slow", true)];
-  const verdict = pullReadiness(pull({ threads: fixed }));
-  assert.equal(verdict.ready, true);
-  assert.equal(verdict.reviewed, true);
+test("a review of an older head still counts after a fix or merge commit", () => {
+  assert.equal(pullReadiness(pull()).reviewed, true);
 });
 
-test("findings past the first page are not guessed at", () => {
-  assert.match(pullReadiness(pull({ more: true })).reason, /were not all read/u);
+test("a pull request with more than 100 reviews counts as reviewed, so no second review starts", () => {
+  const verdict = pullReadiness(pull({ reviews: [{ databaseId: 1, body: "looks good" }], more: true }));
+  assert.equal(verdict.reviewed, true);
 });
 
 const branches = [

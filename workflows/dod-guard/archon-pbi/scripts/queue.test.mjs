@@ -67,15 +67,18 @@ test("each queue takes its own root from one classified snapshot", () => {
     number: 70,
     isCrossRepository: false,
     reviews: { pageInfo: { hasNextPage: false }, nodes: marker ? [{ databaseId: 1, body: marker }] : [] },
-    reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
   });
+  // The merge queue owns a root from the moment its draft exists, review or no review.
   const unreviewed = readinessOf(classified, read(pull("")));
   assert.equal(pickRoot("refine", classified, unreviewed).issue, 2);
-  assert.equal(pickRoot("build", classified, unreviewed).issue, 3);
-  assert.equal(pickRoot("merge", classified, unreviewed).issue, null);
+  assert.equal(pickRoot("build", classified, unreviewed).issue, null);
+  assert.equal(pickRoot("merge", classified, unreviewed).issue, 3);
   const reviewed = readinessOf(classified, read(pull("<!-- dod-guard:review-pr head=abc1234 recommendation=APPROVE -->")));
   assert.equal(pickRoot("build", classified, reviewed).issue, null);
   assert.equal(pickRoot("merge", classified, reviewed).issue, 3);
+  const noPull = readinessOf(classified, () => []);
+  assert.equal(pickRoot("build", classified, noPull).issue, 3, "with no pull request the build queue keeps it");
+  assert.equal(pickRoot("merge", classified, noPull).issue, null);
 });
 
 // #480 on 2026-11-25: refinement corrected its plan and moved it back to
