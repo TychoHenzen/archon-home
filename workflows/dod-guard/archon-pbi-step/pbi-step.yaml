@@ -18,6 +18,10 @@ description: |
   pbi-ask, only for a permission, a secret, money or a forbidden action. A
   root that still cannot advance is held on its issue, and the run stops.
 
+  With the flow input "spec", refine-spec writes examples and design
+  decisions instead of a plan, and the approval node asks the owner once to
+  approve the examples of anything but a chore (archon-pbi/scripts/spec.mjs).
+
 inputs:
   repository:
     description: The owner/name of the repository whose linked Project the queue works through.
@@ -27,6 +31,12 @@ inputs:
     description: >-
       The root issue the run holds. Every step routes it by its GitHub state
       and stops once it has moved to another queue, is held, or is complete.
+  flow:
+    default: "plan"
+    description: >-
+      plan or spec, the queue's own flow input. spec refines with refine-spec
+      (examples only, design decisions only) and one owner approval
+      (archon-pbi/scripts/spec.mjs).
 
 # The queue's loop reads the route's action: "stop" ends it.
 returns: route
@@ -40,13 +50,14 @@ nodes:
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" route --queue=$INPUTS.queue \
-        --repository=$INPUTS.repository --issue=$INPUTS.issue \
+        --repository=$INPUTS.repository --issue=$INPUTS.issue --flow=$INPUTS.flow \
         --dir="$ARTIFACTS_DIR/pbi" --history="$ARTIFACTS_DIR/pbi/history.json"
     output_format:
       type: object
       properties:
         action: { type: string, enum: [refine, next-ticket, assess, park, stop] }
         issue: { type: integer }
+        flow: { type: string, enum: [plan, spec] }
         reason: { type: string }
         # On a stop, where the root is now: held, done, missing or a queue.
         at: { type: string }
@@ -118,6 +129,7 @@ nodes:
       properties:
         owner: { type: string }
         issue: { type: integer }
+        flow: { type: string }
         pull_request: { type: integer }
         branch: { type: string }
         finding_ids: { type: string }
@@ -146,7 +158,7 @@ nodes:
 
   - id: refine
     depends_on: [pick]
-    when: "$pick.output.owner == 'refine'"
+    when: "$pick.output.owner == 'refine' && $pick.output.flow != 'spec'"
     command: refine
     model: medium
     context: fresh
@@ -168,6 +180,49 @@ nodes:
         question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
+
+  # The spec path: design decisions and examples only, no plan
+  # (commands/refine-spec.md). It never moves the Status; approval does.
+  - id: refine-spec
+    depends_on: [pick]
+    when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
+    command: refine-spec
+    # The one stage that decides what gets built, run once per issue.
+    model: large
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      repository: "$INPUTS.repository"
+      reason: "$pick.output.reason"
+      note: "$pick.output.note"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [advanced, closed, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        question: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
+
+  # A chore, or a spec the owner approved, goes to Todo; any other spec puts
+  # its examples to the owner through pbi-ask and parks (approval.mjs).
+  - id: approval
+    depends_on: [pick, refine-spec]
+    when: "$refine-spec.output.outcome == 'advanced'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" approval --repository=$INPUTS.repository \
+        --issue=$pick.output.issue --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [ready, asked, blocked] }
+        blocked: { type: string }
+        problem: { type: string }
+      required: [state, blocked, problem]
 
   # next-ticket: start (branch, assignee, In Progress, readiness), one
   # fresh session per task, then the verified push and handoff.
@@ -477,7 +532,7 @@ nodes:
 
   # Joins the stage that ran into the one step settle records.
   - id: step
-    depends_on: [pick, refine, start, task-state, finish, submit, review, fix, merge, complete, triage, repair]
+    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: all_done
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -486,6 +541,8 @@ nodes:
       console.log(JSON.stringify({
         pick: read(process.env.INPUTS_PICK),
         refine: read(process.env.INPUTS_REFINE),
+        spec: read(process.env.INPUTS_SPEC),
+        approval: read(process.env.INPUTS_APPROVAL),
         start: read(process.env.INPUTS_START),
         tasks: read(process.env.INPUTS_TASKS),
         finish: read(process.env.INPUTS_FINISH),
@@ -500,6 +557,8 @@ nodes:
     with:
       pick: "$pick.output"
       refine: { from: "$refine.output", if_skipped: null }
+      spec: { from: "$refine-spec.output", if_skipped: null }
+      approval: { from: "$approval.output", if_skipped: null }
       start: { from: "$start.output", if_skipped: null }
       tasks: { from: "$task-state.output", if_skipped: null }
       finish: { from: "$finish.output", if_skipped: null }

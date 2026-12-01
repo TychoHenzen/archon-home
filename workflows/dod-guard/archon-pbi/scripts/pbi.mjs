@@ -19,6 +19,7 @@ import {
   postAnswer,
   readAnswer,
 } from "./ask.mjs";
+import { approvalShown, decideApproval, specApproval } from "./approval.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
@@ -27,6 +28,7 @@ import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snap
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import { capped, misfit, oneLine, ownersOf, pickRoot, refineGate, routeRoot, secondReview, settle, stageName } from "./route.mjs";
+import { flowOf, isApprovalQuestion } from "./spec.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -192,13 +194,13 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
 // workflow name and WORKFLOW_ID this run's id, which Archon gives every node.
 // With --pick-only=true it says which root it would take and changes nothing
 // on GitHub, so the merge queue does not apply the closure plan either.
-function choose({ queue, workflow, repository, dir, pickOnly, todoLimit }) {
+function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, flow }) {
   const busy = busyReason(workflow);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }
   const preview = pickOnly === "true";
-  const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview });
+  const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview, flow });
   return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit });
 }
 
@@ -208,7 +210,8 @@ function choose({ queue, workflow, repository, dir, pickOnly, todoLimit }) {
 // clears the last root's first: close must not read them as the new one's.
 // --todo-limit belongs to the refine queue alone, which must pass it: its
 // workflow input holds the one default.
-function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly = "false", "todo-limit": todo }) {
+// --flow is the queue's `flow` input: "spec" reads spec bodies as spec.mjs says.
+function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly = "false", "todo-limit": todo, flow = "plan" }) {
   ownersOf(queue);
   const refine = queue === "refine";
   if (!refine && todo !== undefined) {
@@ -217,7 +220,7 @@ function pickCommand({ queue, workflow, repository, dir, "pick-only": pickOnly =
   const todoLimit = refine ? countOption(todo, "todo-limit") : null;
   rmSync(join(dir, "pick.json"), { force: true });
   rmSync(join(dir, "route.json"), { force: true });
-  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit });
+  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, flow: flowOf(flow) });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
   return JSON.stringify(picked);
 }
@@ -266,9 +269,10 @@ function handoffReader(repository, issue, { branches }) {
 
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
-function routeCommand({ queue, repository, dir, issue, history }) {
+function routeCommand({ queue, repository, dir, issue, history, flow = "plan" }) {
   const number = issueOf(issue);
-  const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
+  const read = flowOf(flow);
+  const { classified, verdicts } = readQueue({ queue, repository, dir, only: number, flow: read });
   const reroutes = reroutesOf(dir);
   const pending = pendingReroute(reroutes, number);
   const handoff = handoffReader(repository, number, classified);
@@ -281,7 +285,7 @@ function routeCommand({ queue, repository, dir, issue, history }) {
   const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
   const note = [answer?.note, routed.note].filter(Boolean).join(" ");
   const reviewed = verdicts.get(number)?.reviewed === true;
-  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed };
+  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: read };
   writeJson(join(dir, "route.json"), out);
   return JSON.stringify(out);
 }
@@ -598,13 +602,36 @@ function followed(repository, id) {
 }
 
 // pbi-ask's first node. The wait node reads node outputs, and a top-level
-// input reaches only the environment.
-function questionCommand({ issue, question }) {
+// input reaches only the environment. A spec approval (approval.mjs) shows
+// the issue's examples as they read now, and offers approve or revise.
+function questionCommand({ repository, issue, question }) {
   const text = String(question ?? "").trim();
   if (!text) {
     throw new Error(`pbi-ask for #${issue} was started without a question`);
   }
-  return JSON.stringify({ text });
+  if (!isApprovalQuestion(text)) {
+    return JSON.stringify({ kind: "question", text, hash: "", options: [] });
+  }
+  return JSON.stringify({ kind: "approval", ...approvalShown({ repository, issue: issueOf(issue), question: text }) });
+}
+
+// pbi-ask's decide node: the owner's approve or revise, carried out.
+function decideCommand({ repository, issue, question, hash, answer }) {
+  const out = decideApproval({ repository, issue: issueOf(issue), question, hash, answer });
+  return { out: JSON.stringify(out), code: out.unparked ? 0 : 1 };
+}
+
+// pbi-step's approval node, after refine-spec advanced a root. It never
+// fails: Archon fails the step node that reads a failed node's output, and a
+// read that failed is a stop for the resolver like any other.
+function approvalCommand({ repository, issue, repo }) {
+  const number = issueOf(issue);
+  try {
+    return JSON.stringify(specApproval({ repository, issue: number, cwd: repo }));
+  } catch (error) {
+    const blocked = `the approval step for #${number} failed: ${oneLine(error.message)}`;
+    return JSON.stringify({ state: "blocked", blocked, problem: "" });
+  }
 }
 
 // pbi-ask's last node: the answer goes on the issue, and the park comes off.
@@ -731,6 +758,8 @@ runCli({
     act: actCommand,
     question: questionCommand,
     answer: answerCommand,
+    decide: decideCommand,
+    approval: approvalCommand,
     tasks: tasksCommand,
     next: nextCommand,
     record: recordCommand,

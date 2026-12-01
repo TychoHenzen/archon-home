@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
+import { flowOf, specGroup } from "./spec.mjs";
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");
@@ -58,17 +59,21 @@ function onlyItsBranch(taken, today, number) {
 // decision's, which a held root has none of; `projectStatus` is the root's
 // Status field on the Project, which every root has. `unfinishedTodo` marks a
 // Todo root that nothing but its own unfinished branch holds (route.mjs).
-export function classify(input) {
+// With `flow` "spec", a spec body that lacks only the step-plan records is no
+// refinement fault (spec.mjs).
+export function classify(input, { flow = "plan" } = {}) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
   const { groups, missingEvidence } = classifyQueue(taken, { today });
-  const projectStatus = (records, number) => (records ?? []).find(({ issueNumber }) => issueNumber === number)?.projectStatus;
+  const rootOf = (records, number) => (records ?? []).find(({ issueNumber }) => issueNumber === number);
+  const read = flowOf(flow) === "spec" ? specGroup : (group) => group;
   return {
     groups: groups.map(({ rootIssueNumber, order, decision, records }) => {
       const unfinishedBranch = decision.unfinishedBranch === true;
-      const onProject = projectStatus(records, rootIssueNumber) ?? null;
+      const root = rootOf(records, rootIssueNumber);
+      const onProject = root?.projectStatus ?? null;
       const todo = unfinishedBranch && onProject === "Todo";
-      return {
+      const group = {
         rootIssueNumber,
         order,
         kind: decision.kind,
@@ -79,6 +84,7 @@ export function classify(input) {
         unfinishedTodo: todo && onlyItsBranch(taken, today, rootIssueNumber),
         openPullRequest: decision.openPullRequest === true,
       };
+      return read(group, root?.issue);
     }),
     missingEvidence,
     branches: taken.branches,
@@ -98,8 +104,8 @@ export function readinessOf(classified, readPulls, only = null) {
   return verdicts;
 }
 
-export function readQueue({ queue, repository, dir, only = null, apply = true }) {
-  const classified = classify(snapshot({ queue, repository, dir, apply }));
+export function readQueue({ queue, repository, dir, only = null, apply = true, flow = "plan" }) {
+  const classified = classify(snapshot({ queue, repository, dir, apply }), { flow });
   return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
 }
 

@@ -1,0 +1,113 @@
+// The spec path (a queue's `flow` input set to "spec"; owner, 2026-12-01).
+// Refinement settles design decisions only: it writes examples a player or
+// user can observe, each with the design line it comes from and why it
+// matters, and leaves files, code and tasks to implementation. A spec body
+// therefore has none of the records dod-guard's step plans keep under
+// `## Implementation notes`, and the classifier reads it as needing
+// refinement. This module says when such a body is ready for build anyway.
+//
+// A feature, a design change or a bug waits for the owner's approval of its
+// examples; a chore does not. The approval is a record on the issue that
+// names a hash of the examples, so an edit to them after the approval voids
+// it, and no session can approve: only pbi-ask's answer node writes it, from
+// the owner's choice.
+import { createHash } from "node:crypto";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+
+const { parseIssueBodyRecords } = await importDodGuard("lib", "issue-body-records.mjs");
+const { recordField, recordPrefix, trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
+
+export const FLOWS = new Set(["plan", "spec"]);
+export const KINDS = new Set(["feature", "design", "bug", "chore"]);
+const SPEC = /<!-- archon:spec kind=([a-z]+) -->/u;
+const APPROVAL = Object.freeze({ heading: "## Spec approved", marker: "<!-- pbi-spec-approved -->" });
+const HASH = /^Examples: ([0-9a-f]{64})$/mu;
+
+// The question pbi-ask turns into an approve-or-revise choice. reask.mjs
+// asks a lost question again from the park's own text, so the kind of
+// question has to be readable from the text alone.
+export const APPROVAL_QUESTION = "Spec approval for #";
+
+// An empty value is an unset input, so it takes the input's default.
+export function flowOf(value) {
+  const flow = String(value ?? "").trim() || "plan";
+  if (!FLOWS.has(flow)) {
+    throw new Error(`flow must be plan or spec, not ${flow}`);
+  }
+  return flow;
+}
+
+// The kind the spec's marker states, or null for a body that is no spec.
+export function specKind(body) {
+  return SPEC.exec(String(body ?? ""))?.[1] ?? null;
+}
+
+// ASSUMPTION: a marker with a kind outside KINDS still waits for approval, so
+// a misspelled kind costs the owner one question, never an unchecked build.
+export const needsApproval = (kind) => kind !== "chore";
+
+// The `## Examples` section, from its heading to the next `## ` heading.
+export function examplesOf(body) {
+  const text = String(body ?? "").replace(/\r\n/gu, "\n");
+  const start = text.search(/^## Examples[ \t]*$/mu);
+  if (start < 0) {
+    return "";
+  }
+  const rest = text.slice(start);
+  const next = rest.slice(1).search(/^## /mu);
+  return (next < 0 ? rest : rest.slice(0, next + 1)).trim();
+}
+
+export function examplesHash(body) {
+  return createHash("sha256").update(examplesOf(body)).digest("hex");
+}
+
+// `hash` is that of the examples the owner was shown, so an edit made while
+// the question waited leaves the approval naming the old text, and the root
+// waits for approval again.
+export function approvalRecord(hash) {
+  if (!/^[0-9a-f]{64}$/u.test(String(hash))) {
+    throw new Error(`an approval names the hash of the examples shown, not ${hash}`);
+  }
+  return [recordPrefix(APPROVAL), "", `Examples: ${hash}`].join("\n");
+}
+
+export function approvalQuestion(number) {
+  return `${APPROVAL_QUESTION}${number}: do the examples below describe what you want built? Approve them, or choose revise and say what to change.`;
+}
+
+export const isApprovalQuestion = (text) => String(text ?? "").startsWith(APPROVAL_QUESTION);
+
+// Whether a trusted approval record names the examples the body holds now.
+export function approved(issue) {
+  const hash = examplesHash(issue.body);
+  return trustedRecords(issue.comments, APPROVAL).some(({ body }) => recordField(body, HASH) === hash);
+}
+
+// The errors dod-guard's record parser gives a body with no records at all:
+// exactly what a spec body lacks by design. Read from the parser itself, so
+// a reworded error in dod-guard cannot keep every spec root out of build.
+function missingRecords(number) {
+  return new Set(parseIssueBodyRecords("").errors.map((error) => `issue #${number} ${error}`));
+}
+
+// A classifier group for a spec root, read again: the missing records are no
+// fault, every other reason stands (a refine request, an unreadable
+// supersedes record), and a root whose kind needs approval waits for it. A
+// root left with no reason is ready for build, since the classifier decides
+// refinement last, after the branch and the blockers.
+export function specGroup(group, issue) {
+  const kind = specKind(issue?.body);
+  if (group.kind !== "needs-refinement" || kind === null) {
+    return group;
+  }
+  const missing = missingRecords(group.rootIssueNumber);
+  const reasons = group.reasons.filter((reason) => !missing.has(reason));
+  if (needsApproval(kind) && !approved(issue)) {
+    reasons.push(`issue #${group.rootIssueNumber} waits for the owner's approval of its examples`);
+  }
+  if (reasons.length > 0) {
+    return { ...group, reasons };
+  }
+  return { ...group, kind: "eligible", status: group.projectStatus, reasons: [] };
+}

@@ -1,0 +1,10 @@
+# A spec approval the owner sends back: their words go on the issue for
+# refine-spec, and the park comes off.
+question:
+  kind: approval
+  text: "Spec approval for #5: do the examples below describe what you want built?\n\n## Examples\n\n### E1: ..."
+  hash: "0000000000000000000000000000000000000000000000000000000000000000"
+  options: [{ id: approve, label: Approve }, { id: revise, label: Revise }]
+approve: { decisions: [revise], text: "E1 should show the total, not the count." }
+decide: { approved: false, answered: true, unparked: true, problem: "" }
+result: { approved: false, answered: true, unparked: true, problem: "" }

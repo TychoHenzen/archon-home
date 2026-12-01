@@ -40,7 +40,7 @@ take the same root:
 
 | Queue | Holds a root that is | Owners it runs |
 | --- | --- | --- |
-| `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item |
+| `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item, or refine-spec on the spec flow |
 | `pbi-build-queue` | in Todo, or In Progress with no open pull request | next-ticket, submit-draft-pr, and refine-backlog-item once for a missing step plan |
 | `pbi-merge-queue` | In Progress with an open pull request from its own branch | review-pr once, fix-pr-review, a required-check repair, after a conflict triage and submit-draft-pr, and complete-pr |
 
@@ -246,6 +246,29 @@ snapshot, says idle with that reason, and stops. `pick_only=true` reports the
 same idle rather than a preview. The defaults sit in each workflow's
 `inputs`, so a timer binding with `"inputs": {}` gets them. Set
 `--input todo_limit=<n>` or `--input waiting_limit=<n>` to change them.
+
+### The spec flow
+
+Each queue takes a `flow` input, `plan` by default. Set `"flow": "spec"` in
+the `launch.inputs` of a repository's refine, build and merge bindings
+together. On the spec flow refinement settles design only: refine-spec
+(`archon-pbi-step/commands/refine-spec.md`) writes examples of what a player
+or user observes, each with the design line it rests on and why it matters,
+plus the design decisions the sources left open. It writes no files, tasks
+or step plans; implementation decides those.
+
+The body carries a `<!-- archon:spec kind=... -->` marker. A `chore` goes
+to Todo at once. A `feature`, `design` or `bug` waits for one owner answer:
+the approval step parks it and `pbi-ask` shows its examples with approve or
+revise. Approve posts a `## Spec approved` record naming a hash of the
+examples shown and moves the issue to Todo; an edit to the examples after
+that voids it. Revise posts the owner's words, which the next refine-spec
+follows. The classifier reads a spec body as unrefined, since it has no step
+plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only
+the step-plan records are missing and the approval, where needed, holds.
+
+The build side of the spec flow is not in place yet: next-ticket needs step
+plans, so keep `plan` on every binding until a spec build owner lands.
 
 ### Discoveries
 

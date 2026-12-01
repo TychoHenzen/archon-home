@@ -5,7 +5,6 @@
 import { openingStageName } from "./route.mjs";
 
 const SINGLE_STAGE = {
-  refine: "refine",
   "submit-draft-pr": "submit",
   "review-pr": "review",
   "fix-pr-review": "fix",
@@ -45,10 +44,37 @@ function completePr(raw) {
   return raw.merge?.route === "merged" ? raw.merge : null;
 }
 
+// The plan path refines with refine-backlog-item. The spec path (spec.mjs)
+// runs refine-spec, then the approval node, and a spec that advanced counts
+// as advanced only once that node asked the owner or moved it to Todo.
+function refineStage(raw) {
+  if (raw.refine) {
+    return raw.refine;
+  }
+  const spec = raw.spec ?? null;
+  if (spec?.outcome !== "advanced") {
+    return spec;
+  }
+  const approval = raw.approval ?? null;
+  if (approval === null) {
+    return blocked(
+      `refine-spec wrote #${raw.pick.issue}'s spec, but the approval step ended without a result.`,
+      "Someone reads the run's log to see why the approval step failed, and fixes that.",
+    );
+  }
+  if (approval.state === "blocked") {
+    return { ...blocked(approval.blocked, "Someone fixes what stopped the approval step."), summary: spec.summary };
+  }
+  return spec;
+}
+
 function resultOf(raw) {
   const { owner } = raw.pick;
   if (owner === "park" || owner === "blocked") {
     return blocked(raw.pick.blocked, raw.pick.unblocks_when);
+  }
+  if (owner === "refine") {
+    return refineStage(raw);
   }
   if (owner === "next-ticket") {
     return nextTicket(raw);

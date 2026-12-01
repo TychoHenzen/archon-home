@@ -7,6 +7,10 @@ description: |
   posted on the issue as a comment the next queue step follows, and the
   issue is unparked.
 
+  A spec approval (archon-pbi/scripts/approval.mjs) shows the issue's
+  examples and offers approve or revise. Approve records the approval and
+  moves the issue to Todo; revise posts what the owner wrote for refine-spec.
+
   A queue run cannot wait itself: a paused run still holds its queue, so
   every other issue would wait behind the question. This run holds nothing.
 
@@ -22,7 +26,7 @@ inputs:
   question:
     description: The question in plain English, as the park comment on the issue shows it.
 
-returns: answer
+returns: result
 
 model: small
 
@@ -41,17 +45,32 @@ mutates_checkout: false
 nodes:
   # A top-level input reaches only the environment, and the wait node reads
   # node outputs, so this node hands the question on.
+  # `kind` is approval for a spec approval: `text` then ends with the
+  # issue's examples as they read now, and `hash` is theirs.
   - id: question
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" question --issue="${INPUTS_ISSUE:-}" --question="${INPUTS_QUESTION:-}"
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" question --repository="${INPUTS_REPOSITORY:-}" \
+        --issue="${INPUTS_ISSUE:-}" --question="${INPUTS_QUESTION:-}"
     output_format:
       type: object
       properties:
+        kind: { type: string, enum: [question, approval] }
         text: { type: string, pattern: '\S' }
-      required: [text]
+        hash: { type: string }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              does: { type: string }
+            required: [id]
+      required: [kind, text, hash, options]
 
   - id: ask
     depends_on: [question]
+    when: "$question.output.kind == 'question'"
     wait:
       attention: "$question.output.text"
       labels:
@@ -77,3 +96,59 @@ nodes:
         unparked: { type: boolean }
         problem: { type: string }
       required: [answered, unparked, problem]
+
+  # A spec approval: approve or revise, with words for either. Archon lets
+  # only one wait own the run at a time, so this one follows ask, which the
+  # same question skips; all_done runs it after that skip.
+  - id: approve
+    depends_on: [question, ask]
+    trigger_rule: all_done
+    when: "$question.output.kind == 'approval'"
+    wait:
+      attention: "$question.output.text"
+      form: multi_select
+      options: "$question.output.options"
+      labels:
+        stage: pbi
+        kind: approval
+
+  # Approve records the hash of the examples shown and moves the issue to
+  # Todo; revise posts the owner's words for refine-spec. The park comes off
+  # either way, once the record is written.
+  - id: decide
+    depends_on: [question, approve]
+    bash: |
+      asked_text=$question.output.text
+      shown=$question.output.hash
+      choice=$approve.output
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" decide --repository="${INPUTS_REPOSITORY:-}" \
+        --issue="${INPUTS_ISSUE:-}" --question="$asked_text" --hash="$shown" --answer="$choice"
+    output_format:
+      type: object
+      properties:
+        approved: { type: boolean }
+        answered: { type: boolean }
+        unparked: { type: boolean }
+        problem: { type: string }
+      required: [approved, answered, unparked, problem]
+
+  # The run's result, from whichever of the two answers ran.
+  - id: result
+    depends_on: [answer, decide]
+    trigger_rule: none_failed_min_one_success
+    runtime: bun
+    script: |
+      const answered = JSON.parse(process.env.INPUTS_ANSWERED);
+      const decided = JSON.parse(process.env.INPUTS_DECIDED);
+      console.log(JSON.stringify(decided ?? { approved: false, ...answered }));
+    with:
+      answered: { from: "$answer.output", if_skipped: null }
+      decided: { from: "$decide.output", if_skipped: null }
+    output_format:
+      type: object
+      properties:
+        approved: { type: boolean }
+        answered: { type: boolean }
+        unparked: { type: boolean }
+        problem: { type: string }
+      required: [approved, answered, unparked, problem]

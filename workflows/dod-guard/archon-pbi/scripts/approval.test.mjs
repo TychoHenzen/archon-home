@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { approvalShown, choiceOf, decideApproval, specApproval } from "./approval.mjs";
+import { approvalQuestion, approvalRecord, examplesHash } from "./spec.mjs";
+
+const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12";
+const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n${EXAMPLES}\n\n## Out of scope\n\n- y\n`;
+const HASH = examplesHash(spec("feature"));
+
+// Records every write, and reads back the issue it is given.
+function fake({ body = spec("feature"), comments = [], todo = () => {}, asked = { asked: true, parked: true, problem: "" } } = {}) {
+  const calls = [];
+  const deps = {
+    read: () => ({ body, comments }),
+    todo: (repository, issue) => {
+      calls.push(["todo", issue]);
+      todo();
+    },
+    ask: (args) => {
+      calls.push(["ask", args.issue, args.question]);
+      return asked;
+    },
+    comment: (repository, issue, text) => calls.push(["comment", issue, text]),
+    answer: (repository, issue, question, text) => calls.push(["answer", issue, text]),
+    park: ({ action, issue }) => {
+      calls.push([action, issue]);
+      return { ok: true };
+    },
+  };
+  return { calls, deps };
+}
+
+const at = { repository: "o/r", issue: 5, cwd: "." };
+
+test("a chore goes to Todo without a question", () => {
+  const { calls, deps } = fake({ body: spec("chore") });
+  assert.deepEqual(specApproval(at, deps), { state: "ready", blocked: "", problem: "" });
+  assert.deepEqual(calls, [["todo", 5]]);
+});
+
+test("a feature asks the owner once, and an approved one goes to Todo", () => {
+  const asking = fake();
+  assert.equal(specApproval(at, asking.deps).state, "asked");
+  assert.deepEqual(asking.calls, [["ask", 5, approvalQuestion(5)]]);
+  const record = { body: approvalRecord(HASH), author_association: "OWNER" };
+  const ready = fake({ comments: [record] });
+  assert.equal(specApproval(at, ready.deps).state, "ready");
+  assert.deepEqual(ready.calls, [["todo", 5]]);
+});
+
+test("a spec with no marker, no examples, a failed Todo or a failed ask is blocked", () => {
+  assert.match(specApproval(at, fake({ body: "## Outcome\n\nx" }).deps).blocked, /no archon:spec marker/u);
+  assert.match(specApproval(at, fake({ body: "<!-- archon:spec kind=bug -->\n" }).deps).blocked, /no ## Examples/u);
+  const refused = () => {
+    throw new Error("no Project");
+  };
+  assert.match(specApproval(at, fake({ body: spec("chore"), todo: refused }).deps).blocked, /could not be set to Todo: no Project/u);
+  const unasked = { asked: false, parked: false, problem: "park failed" };
+  assert.match(specApproval(at, fake({ asked: unasked }).deps).blocked, /could not be asked: park failed/u);
+});
+
+test("the question shows the examples as the issue holds them, with their hash", () => {
+  const shown = approvalShown({ ...at, question: approvalQuestion(5) }, fake().deps);
+  assert.equal(shown.text, `${approvalQuestion(5)}\n\n${EXAMPLES}`);
+  assert.equal(shown.hash, HASH);
+  assert.deepEqual(
+    shown.options.map(({ id }) => id),
+    ["approve", "revise"],
+  );
+});
+
+test("only approve chosen alone approves", () => {
+  const answer = (decisions, text = "") => JSON.stringify({ decisions, text });
+  assert.deepEqual(choiceOf(answer(["approve"], " ok ")), { approve: true, text: "ok" });
+  assert.equal(choiceOf(answer(["approve", "revise"])).approve, false);
+  assert.equal(choiceOf(answer([], "looks fine")).approve, false);
+  assert.equal(choiceOf("not json").approve, false);
+});
+
+test("an approval records the hash shown, moves to Todo, then unparks", () => {
+  const { calls, deps } = fake();
+  const answer = JSON.stringify({ decisions: ["approve"], text: "" });
+  const out = decideApproval({ ...at, question: "q", hash: HASH, answer }, deps);
+  assert.deepEqual(out, { approved: true, answered: true, unparked: true, problem: "" });
+  assert.deepEqual(calls, [
+    ["comment", 5, approvalRecord(HASH)],
+    ["todo", 5],
+    ["unpark", 5],
+  ]);
+});
+
+test("a revise posts the owner's words for refine-spec and unparks", () => {
+  const { calls, deps } = fake();
+  const answer = JSON.stringify({ decisions: ["revise"], text: "E1 shows the count" });
+  const out = decideApproval({ ...at, question: "q", hash: HASH, answer }, deps);
+  assert.equal(out.approved, false);
+  assert.deepEqual(calls, [
+    ["answer", 5, "E1 shows the count"],
+    ["unpark", 5],
+  ]);
+});
+
+test("an approval whose record fails leaves the park on for reask", () => {
+  const { calls, deps } = fake();
+  deps.comment = () => {
+    throw new Error("gh failed");
+  };
+  const answer = JSON.stringify({ decisions: ["approve"], text: "" });
+  assert.throws(() => decideApproval({ ...at, question: "q", hash: HASH, answer }, deps), /gh failed/u);
+  assert.deepEqual(calls, []);
+});
