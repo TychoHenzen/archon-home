@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
-import { flowOf, specGroup, specKind } from "./spec.mjs";
+import { flowOf, rootFlow, specGroup, testFirst } from "./spec.mjs";
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");
@@ -84,9 +84,12 @@ export function classify(input, { flow = "plan" } = {}) {
         unfinishedTodo: todo && onlyItsBranch(taken, today, rootIssueNumber),
         openPullRequest: decision.openPullRequest === true,
         // The body decides the build, not the flow: a spec is built test
-        // first (tdd.mjs), and a root refined on the plan path keeps its
-        // step plans after a binding moves to the spec flow.
-        build: specKind(root?.issue?.body) === null ? "plan" : "tdd",
+        // first (tdd.mjs), and a chore or a root refined on the plan path
+        // keeps its step plans after a binding moves to the spec flow.
+        build: testFirst(root?.issue?.body) ? "tdd" : "plan",
+        // The flow this root's refinement takes: a chore takes the plan
+        // path in a spec queue too (spec.mjs).
+        flow: rootFlow(flow, root?.issue?.body),
       };
       return read(group, root?.issue);
     }),

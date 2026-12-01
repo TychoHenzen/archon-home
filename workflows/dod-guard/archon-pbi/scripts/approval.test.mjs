@@ -34,10 +34,12 @@ function fake({ body = spec("feature"), comments = [], todo = () => {}, asked = 
 
 const at = { repository: "o/r", issue: 5, cwd: "." };
 
-test("a chore goes to Todo without a question", () => {
+test("a chore written as a spec is blocked, never moved to Todo or asked about", () => {
   const { calls, deps } = fake({ body: spec("chore") });
-  assert.deepEqual(specApproval(at, deps), { state: "ready", blocked: "", problem: "" });
-  assert.deepEqual(calls, [["todo", 5]]);
+  const out = specApproval(at, deps);
+  assert.equal(out.state, "blocked");
+  assert.match(out.blocked, /a chore takes the plan path/u);
+  assert.deepEqual(calls, []);
 });
 
 test("a feature asks the owner once, and an approved one goes to Todo", () => {
@@ -56,7 +58,9 @@ test("a spec with no marker, no examples, a failed Todo or a failed ask is block
   const refused = () => {
     throw new Error("no Project");
   };
-  assert.match(specApproval(at, fake({ body: spec("chore"), todo: refused }).deps).blocked, /could not be set to Todo: no Project/u);
+  const approvedRecord = { body: approvalRecord(HASH), author_association: "OWNER" };
+  const failedTodo = fake({ comments: [approvedRecord], todo: refused });
+  assert.match(specApproval(at, failedTodo.deps).blocked, /could not be set to Todo: no Project/u);
   const unasked = { asked: false, parked: false, problem: "park failed" };
   assert.match(specApproval(at, fake({ asked: unasked }).deps).blocked, /could not be asked: park failed/u);
 });

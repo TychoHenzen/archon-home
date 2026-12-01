@@ -1,12 +1,12 @@
-# The spec flow on a Backlog chore: refine-spec writes its examples, and the
-# approval step moves it to Todo without a question, so it moves on to the
-# build queue.
+# The spec flow on a Backlog chore: refine-spec marks it a chore, which no
+# test-first build can finish, and refine-backlog-item writes its step plans
+# in the same step and moves it to Todo. The approval step never runs.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
 root__pick: { owner: refine, issue: 5, flow: spec, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
-root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "one example" }
-root__approval: { state: ready, blocked: "", problem: "" }
+root__refine-spec: { outcome: chore, blocked: "", unblocks_when: "", summary: "a chore: only the frame time changes" }
+root__refine: { outcome: advanced, blocked: "", unblocks_when: "", summary: moved to Todo }
 root__step: ok
 root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", again: false, steps: [] }

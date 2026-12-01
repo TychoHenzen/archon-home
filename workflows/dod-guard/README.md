@@ -257,17 +257,37 @@ or user observes, each with the design line it rests on and why it matters,
 plus the design decisions the sources left open. It writes no files, tasks
 or step plans; implementation decides those.
 
-The body carries a `<!-- archon:spec kind=... -->` marker. A `chore` goes
-to Todo at once. A `feature`, `design` or `bug` waits for one owner answer:
-the approval step parks it and `pbi-ask` shows its examples with approve or
-revise. Approve posts a `## Spec approved` record naming a hash of the
-examples shown and moves the issue to Todo; an edit to the examples after
-that voids it. Revise posts the owner's words, which the next refine-spec
-follows. The classifier reads a spec body as unrefined, since it has no step
-plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only
-the step-plan records are missing and the approval, where needed, holds.
+The body carries a `<!-- archon:spec kind=... -->` marker, and refine-spec
+decides the kind first. A `chore` changes nothing a player or user
+observes, which includes performance work whose only result is a
+measurement. For a chore, refine-spec only adds the chore marker to the
+body. refine-backlog-item then writes the chore's step plans in that same
+refinement step and moves the issue to Todo. From then on a chore is
+refined and built by its step plans in either flow, because a test-first
+build needs examples that fail on today's code and a chore has none.
+Write-off #30 was a frame-time chore built test first. It took 37 turns and
+left the frame time slower.
 
-The build queue builds a spec root test first, in its next-ticket step
+A `feature`, `design` or `bug` waits for one owner answer: the approval step
+parks it and `pbi-ask` shows its examples with approve or revise. When the
+owner approves, `pbi-ask` posts a `## Spec approved` record naming a hash of
+the examples shown and moves the issue to Todo. If anyone edits the examples
+after that, the approval no longer holds. When the owner chooses revise,
+`pbi-ask` posts the owner's words, and the next refine-spec run follows
+them. The classifier reads a spec body as unrefined, since it has no step
+plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only
+the step-plan records are missing and the owner's approval holds.
+
+An example describes behavior that today's code gets wrong or lacks, so a
+test written for it can fail on the first run. refine-spec writes behavior
+that must keep working in a `Keeps:` acceptance line and a measured result
+in a `Measured:` line, and no example just says that every check passes. No
+stage or resolver may loosen a result the request states unless the owner
+has been asked first (`archon-pbi/stage-rules.md`,
+`archon-pbi-step/commands/resolve.md`).
+
+In its next-ticket step, the build queue builds a feature, design or bug
+spec root test first
 (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`). It has a test-first profile
 for `TychoHenzen/write-off` only; a spec root anywhere else stops at the
 start with "no test-first profile". The build:
@@ -315,7 +335,9 @@ start with "no test-first profile". The build:
 3. Finish checks that every example is closed, the checkout is clean and
    origin holds the head.
 4. Submit opens the draft pull request on the ordinary path: a spec issue
-   has no handoff, and criterion `E<n>`'s evidence is its closing commit.
+   has no handoff, and criterion `E<n>`'s evidence is its closing commit. A
+   `Keeps:` line's evidence is a passing test that submit names, and a
+   `Measured:` line's is its command's output at the head.
 
 The scripts judge the checkout, not what a session says. Sessions are not
 allowed to commit; if one does, the script resets the commit, leaves its

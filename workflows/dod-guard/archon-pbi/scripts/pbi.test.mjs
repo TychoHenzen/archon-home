@@ -70,6 +70,17 @@ test("stepOf records a spec as advanced only once its approval step ran", () => 
   assert.equal(stepOf({ pick: pick("refine"), refine: advanced, spec: null, approval: null }).outcome, "advanced");
 });
 
+// refine-spec hands a chore to refine-backlog-item in the same step, so the
+// step is what refine-backlog-item did, and a chore it never refined stops.
+test("stepOf records a chore by refine-backlog-item's result", () => {
+  const chore = { ...advanced, outcome: "chore", summary: "a chore: only the frame time changes" };
+  assert.equal(stepOf({ pick: pick("refine"), spec: chore, refine: advanced, approval: null }).outcome, "advanced");
+  const lost = stepOf({ pick: pick("refine"), spec: chore, refine: null, approval: null });
+  assert.equal(lost.outcome, "blocked");
+  assert.match(lost.blocked, /marked #\d+ as a chore, which takes the plan path/u);
+  assert.equal(lost.summary, chore.summary);
+});
+
 test("stepOf blocks a stage that ended without a result", () => {
   const step = stepOf({ pick: pick("review-pr"), review: null });
   assert.equal(step.outcome, "blocked");

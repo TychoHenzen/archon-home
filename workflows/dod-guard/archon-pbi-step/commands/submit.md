@@ -19,5 +19,11 @@ in the branch commit whose trailer reads `Example: E<n>`
 (`git log --format="%h %(trailers:key=Example,valueonly)"`): the workflow
 made that commit only after the tester declared the example covered, once
 every test case for that example had passed and every CI gate was green.
+For a `Keeps:` criterion, the evidence is a passing test at the branch's
+head commit that exercises that behavior, and you name the test. For a
+`Measured:` criterion, run the command on its line at the head commit. Its
+output is the evidence and must fall within the bound the line states, and
+you give the value. When you cannot prove a criterion, leave it unchecked
+and name it in `summary`, so the review finds it.
 Declare
 `blocked` on any stop the skill names.

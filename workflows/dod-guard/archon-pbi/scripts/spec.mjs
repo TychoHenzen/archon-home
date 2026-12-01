@@ -6,8 +6,17 @@
 // `## Implementation notes`, and the classifier reads it as needing
 // refinement. This module says when such a body is ready for build anyway.
 //
+// Only a feature, a design change or a bug takes the spec path to the end
+// (owner, 2026-12-01). The test-first build (tdd.mjs) finishes an example
+// only once a new test has failed on it and then passed, and a chore changes
+// nothing a player or user observes, so no test of it can fail first: write-off
+// #30's build spent 37 turns on a chore's frame-time example and left the
+// frame slower. refine-spec marks a chore and hands it to refine-backlog-item
+// in the same step, and from then on the chore takes the plan path in every
+// queue: step plans, then next-ticket's ordinary build.
+//
 // A feature, a design change or a bug waits for the owner's approval of its
-// examples; a chore does not. The approval is a record on the issue that
+// examples. The approval is a record on the issue that
 // names a hash of the examples, so an edit to them after the approval voids
 // it. Only pbi-ask's decide node writes it, from the owner's choice. That is
 // a rule, not a lock: a session with the same GitHub token could post one,
@@ -43,9 +52,22 @@ export function specKind(body) {
   return SPEC.exec(String(body ?? ""))?.[1] ?? null;
 }
 
-// ASSUMPTION: a marker with a kind outside KINDS still waits for approval, so
-// a misspelled kind costs the owner one question, never an unchecked build.
-export const needsApproval = (kind) => kind !== "chore";
+export const CHORE = "chore";
+
+// Whether the body is a spec the test-first build takes: any marked kind but
+// a chore. ASSUMPTION: a marker with a kind outside KINDS counts as a spec
+// and still waits for approval, so a misspelled kind costs the owner one
+// question, never an unchecked build.
+export function testFirst(body) {
+  const kind = specKind(body);
+  return kind !== null && kind !== CHORE;
+}
+
+// The flow one root takes in a queue whose own flow is `flow`: a chore takes
+// the plan path whatever the queue's flow, so it is refined with step plans.
+export function rootFlow(flow, body) {
+  return flowOf(flow) === "spec" && specKind(body) !== CHORE ? "spec" : "plan";
+}
 
 // The `## Examples` section, from its heading to the next `## ` heading.
 export function examplesOf(body) {
@@ -94,17 +116,17 @@ function missingRecords(number) {
 
 // A classifier group for a spec root, read again: the missing records are no
 // fault, every other reason stands (a refine request, an unreadable
-// supersedes record), and a root whose kind needs approval waits for it. A
-// root left with no reason is ready for build, since the classifier decides
-// refinement last, after the branch and the blockers.
+// supersedes record), and the root waits for the owner's approval. A root
+// left with no reason is ready for build, since the classifier decides
+// refinement last, after the branch and the blockers. A chore keeps the
+// plan path's reasons, so it waits for its step plans.
 export function specGroup(group, issue) {
-  const kind = specKind(issue?.body);
-  if (group.kind !== "needs-refinement" || kind === null) {
+  if (group.kind !== "needs-refinement" || !testFirst(issue?.body)) {
     return group;
   }
   const missing = missingRecords(group.rootIssueNumber);
   const reasons = group.reasons.filter((reason) => !missing.has(reason));
-  if (needsApproval(kind) && !approved(issue)) {
+  if (!approved(issue)) {
     reasons.push(`issue #${group.rootIssueNumber} waits for the owner's approval of its examples`);
   }
   if (reasons.length > 0) {

@@ -10,7 +10,9 @@ import {
   examplesOf,
   flowOf,
   isApprovalQuestion,
+  rootFlow,
   specKind,
+  testFirst,
 } from "./spec.mjs";
 
 const { renderRefineRequest } = await importDodGuard("lib", "refine-request-record.mjs");
@@ -56,13 +58,41 @@ const todo = (issues) => ({
 const kinds = (snapshot, flow) =>
   classify(snapshot, { flow }).groups.map(({ rootIssueNumber, kind, status }) => [rootIssueNumber, kind, status]);
 
-test("classify marks a spec root to be built test first and any other root by its plan", () => {
-  const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total.")]);
+test("classify builds a spec test first, and a chore or any other root by its plan", () => {
+  const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total."), issue(7, spec("chore"))]);
   const builds = classify(snapshot, { flow: "spec" }).groups.map(({ rootIssueNumber, build }) => [rootIssueNumber, build]);
   assert.deepEqual(builds, [
     [5, "tdd"],
     [6, "plan"],
+    [7, "plan"],
   ]);
+});
+
+// write-off #30, a chore whose only result was a frame time, spent 37
+// test-first turns without a test that could fail first. A chore is refined
+// with step plans instead, in a spec queue too.
+test("a chore's refinement takes the plan flow in a spec queue, and an unrefined root the queue's", () => {
+  const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total."), issue(7, spec("chore"))]);
+  const flows = (flow) => classify(snapshot, { flow }).groups.map(({ rootIssueNumber, flow: own }) => [rootIssueNumber, own]);
+  assert.deepEqual(flows("spec"), [
+    [5, "spec"],
+    [6, "spec"],
+    [7, "plan"],
+  ]);
+  assert.deepEqual(flows("plan"), [
+    [5, "plan"],
+    [6, "plan"],
+    [7, "plan"],
+  ]);
+  assert.equal(rootFlow("", spec("bug")), "plan");
+});
+
+test("testFirst takes every marked kind but a chore", () => {
+  assert.equal(testFirst(spec("feature")), true);
+  assert.equal(testFirst(spec("bug")), true);
+  assert.equal(testFirst(spec("featur")), true, "a misspelled kind still waits for approval");
+  assert.equal(testFirst(spec("chore")), false);
+  assert.equal(testFirst("## Request\n\nx"), false);
 });
 
 test("flowOf takes plan for an unset flow and refuses any other value", () => {
@@ -103,11 +133,11 @@ test("the plan flow reads a spec body as unrefined, as it always did", () => {
   assert.deepEqual(kinds(snapshot, "plan"), [[1, "needs-refinement", null]]);
 });
 
-test("the spec flow takes a chore and an approved spec for build", () => {
+test("the spec flow takes an approved spec for build, and a chore waits for its step plans", () => {
   const feature = spec("feature");
   const snapshot = todo([issue(1, spec("chore")), issue(2, feature, [approval(feature)])]);
   assert.deepEqual(kinds(snapshot, "spec"), [
-    [1, "eligible", "Todo"],
+    [1, "needs-refinement", null],
     [2, "eligible", "Todo"],
   ]);
 });
@@ -118,9 +148,9 @@ test("a quoted request's own headings never read as the spec's sections", () => 
     .split("\n")
     .map((line) => `> ${line}`.trimEnd())
     .join("\n");
-  const body = `<!-- archon:spec kind=chore -->\n\n## Request\n\n${quoted}\n\n${EXAMPLES}\n`;
+  const body = `<!-- archon:spec kind=feature -->\n\n## Request\n\n${quoted}\n\n${EXAMPLES}\n`;
   assert.equal(examplesOf(body), EXAMPLES);
-  assert.deepEqual(kinds(todo([issue(1, body)]), "spec"), [[1, "eligible", "Todo"]]);
+  assert.deepEqual(kinds(todo([issue(1, body, [approval(body)])]), "spec"), [[1, "eligible", "Todo"]]);
 });
 
 test("the spec flow holds an unapproved spec, and keeps every other refinement reason", () => {

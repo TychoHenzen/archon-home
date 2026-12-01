@@ -22,6 +22,9 @@ Why the queue sent it here: $INPUTS.reason
   with a guarded edit of the issue body.
 - When it names refinement reasons from the selector, fix those, and leave a
   Todo root at Todo.
+- When the body's first line is `<!-- archon:spec kind=chore -->`, keep that
+  line first in every body you write. refine-spec put it there, and it tells
+  a spec queue to refine and build this root by its step plans.
 - Carry out "Research and discovery triage" yourself, in its order: plan the
   questions, investigate code, callers and tests, then decide the
   classification and criteria.

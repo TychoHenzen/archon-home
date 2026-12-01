@@ -23,6 +23,27 @@ Read the issue and its comments, the repository's instructions (`AGENTS.md`,
 documents, specifications, the game rules. Every example below rests on a
 line from one of them, or from the issue itself.
 
+## First, decide whether it is a chore
+
+A chore changes nothing a player or user observes: tooling, docs,
+dependencies, internal structure, or performance work whose only result is
+a measurement such as a frame time. A chore takes the plan path, because
+the test-first build starts every example with a test that must fail on
+today's code, and a chore has no such example. Write-off #30, a frame-time
+chore written as a spec, spent 37 test-first turns and left the frame
+slower.
+
+On a body that is already a spec, keep its kind. Otherwise, when the issue
+is a chore, add `<!-- archon:spec kind=chore -->` as the first line of the
+issue body and change nothing else in it. Write the body to a UTF-8 file,
+check, apply and read it back as the last bullet under "The body" says,
+then declare `chore` and stop there. Do not list or clear refine requests
+and do not apply labels: refine-backlog-item runs right after this stage, in
+the same step, and it reads the refine requests, writes the step plans,
+applies the labels and moves the issue to Todo.
+
+Every other issue continues below.
+
 ## The body
 
 Replace the issue body with this shape, keeping the issue's original text
@@ -31,7 +52,7 @@ so its own headings never read as this body's sections (on a body that is
 already a spec, keep its `## Request` as it is):
 
 ```markdown
-<!-- archon:spec kind=<feature|design|bug|chore> -->
+<!-- archon:spec kind=<feature|design|bug> -->
 
 ## Request
 
@@ -59,6 +80,8 @@ already a spec, keep its `## Request` as it is):
 
 - [ ] E1: <the observable result, one line>
 - [ ] E2: ...
+- [ ] Keeps: <behavior a player or user has today that must still work>
+- [ ] Measured: <what is measured>, by `<command>`: <the bound as the request states it>
 
 ## Out of scope
 
@@ -67,18 +90,32 @@ already a spec, keep its `## Request` as it is):
 
 - `kind`: `feature` adds behavior a player or user sees; `design` changes
   behavior they already see; `bug` fixes behavior that contradicts its
-  source; `chore` changes nothing they see (tooling, docs, dependencies,
-  internal structure). Every kind but `chore` waits for the owner's
-  approval of its examples before any build starts.
+  source. Each waits for the owner's approval of its examples before the
+  test-first build starts.
+- An example is behavior that today's code gets wrong or lacks, so a test
+  written for it fails on the default branch before anything changes. The
+  build refuses a first test that already passes, so behavior the code
+  already has is never an example, and neither is a time, a rate, a size or
+  every check passing.
 - Write as few examples as cover the request, each one concrete (real
   values, a real screen or command, the exact result) and checkable by one
   test. An example names only what a player or user observes, never how the
   code does it.
+- Behavior the change must not break goes in a `Keeps:` line, and a result
+  that only a measurement shows goes in a `Measured:` line with the command
+  that measures it and the bound as the request states it. Write only the
+  ones the request or its sources name. Never write a line saying the checks
+  stay green, because every build already needs that.
+- When the request states a result, such as a number, a bound or a
+  behavior, the spec keeps it as stated. When you think it cannot be met as
+  written, or should be looser, do not loosen it or leave it out: declare
+  `blocked` and put the question for the owner in `question`.
 - Quote each source line exactly as it is written. Where no source settles
   a question, decide it yourself as the stage rules' "No one is watching"
   says, and list it under `## Design decisions`; the example then cites that
   decision as its source.
-- One acceptance line per example, in the same order.
+- One acceptance line per example, in the same order, then the `Keeps:` and
+  `Measured:` lines.
 - Write the body to a UTF-8 file, check it with
   `node C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/lib/github-text-check.mjs --kind=issueBody --file=<path>`,
   apply it with `gh issue edit $INPUTS.issue --repo $INPUTS.repository --body-file <path>`,
@@ -88,10 +125,16 @@ already a spec, keep its `## Request` as it is):
 
 The owner approves the examples as they read, and any change to the
 `## Examples` section voids that approval. When the direction is empty and
-no refine request is open, change nothing in `## Examples` unless an example
-contradicts its source; then fix only that example. When the direction
-carries the owner's answer to a spec approval, change the examples exactly
-as it says and nothing else.
+no refine request is open, change nothing in `## Examples` unless an
+example contradicts its source, or breaks the rule above because the
+default branch already passes it or only a measurement shows it. Fix only
+that example: correct it, or move it to a `Keeps:` or `Measured:` line.
+When the direction carries the owner's answer to a spec approval, change
+the examples exactly as it says and nothing else.
+
+The owner's approval covers only `## Examples`, so nothing else catches a
+`Keeps:` or `Measured:` line that a later pass loosened. Change those lines
+only as the owner's direction says.
 
 ## Refine requests, labels, closing
 
@@ -106,8 +149,10 @@ as it says and nothing else.
   instead of refining" and declare `closed`.
 
 Never change the issue's Project Status, and never post a `## Spec approved`
-comment: only the owner approves. The step after this one moves a chore to
-Todo, or asks the owner to approve the examples.
+comment: only the owner approves. The step after this one asks the owner to
+approve the examples, or moves a spec they already approved to Todo.
 
-Declare `advanced` once the body and labels read back as written, `closed`
-for a close, and `blocked` only for what the stage rules allow.
+Declare `chore` once a chore's marker line reads back, `advanced` once the
+body and labels read back as written, `closed` for a close, and `blocked`
+only for what the stage rules allow or for a stated result you would
+otherwise loosen.

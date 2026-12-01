@@ -1,7 +1,8 @@
 // The owner's one checkpoint on the spec path (spec.mjs). pbi-step's approval
-// node runs after refine-spec wrote a spec: a chore, or a spec the owner
-// already approved, goes to Todo; any other spec puts one question to the
-// owner through pbi-ask. pbi-ask shows the examples as the issue holds them
+// node runs after refine-spec wrote a spec: a spec the owner already
+// approved goes to Todo; any other spec puts one question to the owner
+// through pbi-ask. A chore never gets here, since refine-spec hands it to
+// the plan path (spec.mjs). pbi-ask shows the examples as the issue holds them
 // when the owner reads the question, and its decide node turns the owner's
 // choice into either an approval record and Todo, or a revise note for
 // refine-spec. Either way the issue is unparked, so a queue takes it again.
@@ -15,8 +16,8 @@ import {
   approvalRecord,
   approved,
   examplesHash,
+  CHORE,
   examplesOf,
-  needsApproval,
   specKind,
 } from "./spec.mjs";
 
@@ -52,10 +53,15 @@ export function specApproval({ repository, issue, cwd }, deps = DEPS) {
   if (kind === null) {
     return blocked(`refine-spec reported #${issue} refined, but its body has no archon:spec marker`);
   }
+  if (kind === CHORE) {
+    return blocked(
+      `refine-spec wrote #${issue} as a chore with examples, but a chore takes the plan path: refine-backlog-item writes its step plans, and no test-first build runs`,
+    );
+  }
   if (examplesOf(read.body) === "") {
     return blocked(`refine-spec reported #${issue} refined, but its body has no ## Examples section`);
   }
-  if (!needsApproval(kind) || approved(read)) {
+  if (approved(read)) {
     try {
       deps.todo(repository, issue);
       return { state: "ready", blocked: "", problem: "" };
