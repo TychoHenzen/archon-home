@@ -304,13 +304,35 @@ nodes:
       note: "$pick.output.note"
     output_format: *stage
 
-  - id: complete
+  # complete-pr: complete.mjs runs complete-pr's ordinary-path proof and its
+  # guarded merge helper, which waits up to about 30 minutes for the required
+  # checks. A structured ticket, or one the proof refuses, goes on to the
+  # session below with route "session".
+  - id: merge
     depends_on: [checkout]
     when: "$pick.output.owner == 'complete-pr'"
+    timeout: 2700000
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/complete.mjs" run --repository=$INPUTS.repository \
+        --pr=$pick.output.pull_request --head="$(git rev-parse HEAD)"
+    output_format:
+      type: object
+      properties:
+        route: { type: string, enum: [merged, session] }
+        outcome: { type: string, enum: [advanced, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [route, outcome, blocked, unblocks_when, summary]
+
+  - id: complete
+    depends_on: [merge]
+    when: "$merge.output.route == 'session'"
     command: complete
-    # Judgement on live state before an irreversible merge: whether the
-    # checks, the review and the recorded evidence still hold at the head, and
-    # syncing the branch when its base moved.
+    # Judgement on live state before an irreversible merge of a structured
+    # ticket: whether the checks, the review and the recorded evidence still
+    # hold at the head, and rebinding the handoff when the base moved.
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
@@ -451,7 +473,7 @@ nodes:
 
   # Joins the stage that ran into the one step settle records.
   - id: step
-    depends_on: [pick, refine, start, task-state, finish, submit, review, fix, complete, triage, repair]
+    depends_on: [pick, refine, start, task-state, finish, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: all_done
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -466,6 +488,7 @@ nodes:
         submit: read(process.env.INPUTS_SUBMIT),
         review: read(process.env.INPUTS_REVIEW),
         fix: read(process.env.INPUTS_FIX),
+        merge: read(process.env.INPUTS_MERGE),
         complete: read(process.env.INPUTS_COMPLETE),
         triage: read(process.env.INPUTS_TRIAGE),
         repair: read(process.env.INPUTS_REPAIR),
@@ -479,6 +502,7 @@ nodes:
       submit: { from: "$submit.output", if_skipped: null }
       review: { from: "$review.output", if_skipped: null }
       fix: { from: "$fix.output", if_skipped: null }
+      merge: { from: "$merge.output", if_skipped: null }
       complete: { from: "$complete.output", if_skipped: null }
       triage: { from: "$triage.output", if_skipped: null }
       repair: { from: "$repair.output", if_skipped: null }

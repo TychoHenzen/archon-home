@@ -1,18 +1,15 @@
-// When an In Progress root is merge-ready, and so belongs to the merge queue
-// rather than the build queue: its codex/<n>- branch has one open pull
-// request from this repository, that pull request carries a review-pr
-// review, and no review thread is unresolved. complete-pr refuses to merge
-// while any thread is open, whatever its author, severity or outdated state,
-// so a root with one open goes to the build queue's fix stage, never to a
-// merge queue that could only stop on it. These are the facts assess.md's
-// review-pr, fix-pr-review, repair-check and complete-pr conditions read, so
-// the queue and assess agree.
+// When an In Progress root belongs to the merge queue rather than the build
+// queue: its codex/<n>- branch has one open pull request from this
+// repository. The merge queue takes over the moment the draft exists and runs
+// the one review, its fix and the merge (owner, 2026-12-01); before that the
+// build queue held a root until its review threads were all resolved, so the
+// merge queue's own session had nothing left to do but run complete-pr.
 //
-// The review's head is not compared with the pull request's: fix-pr-review,
-// repair-check and a conflict merge push after the review, and a pull
-// request gets one review, so a moved head needs fresh checks, never a second
-// review. `reviewed` says whether the one review exists, which fit
-// (pbi.mjs) reads so no stage runs a second one.
+// `reviewed` says whether the one review-pr review exists, which fit
+// (pbi.mjs) reads so no stage runs a second one. The review's head is not
+// compared with the pull request's: a fix, a check repair or a conflict merge
+// pushes after the review, and a moved head needs fresh checks, never a
+// second review.
 import { spawnSync } from "node:child_process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
@@ -22,29 +19,15 @@ function notReady(reason, pullRequest = 0, reviewed = false) {
   return { ready: false, pullRequest, reason, reviewed };
 }
 
-// A thread's label is its first comment's id, which fix-pr-review takes as
-// GH-<id> for any author's comment.
-function threadLabel(thread) {
-  const id = thread.comments.nodes[0]?.databaseId;
-  return id ? `GH-${id}` : "a thread with no readable comment";
-}
-
 // `pull` is one pull request as PULL_REQUEST_QUERY reads it.
 export function pullReadiness(pull) {
   const number = pull.number;
   const reviews = pull.reviews.nodes.map((review) => ({ id: review.databaseId, body: review.body }));
-  const reviewed = existingReview(reviews).found;
-  if (pull.reviews.pageInfo.hasNextPage || pull.reviewThreads.pageInfo.hasNextPage) {
-    return notReady(`#${number} has more than 100 reviews or review threads, so its findings were not all read`, number, reviewed);
-  }
-  if (!reviewed) {
-    return notReady(`#${number} has no review-pr review`, number);
-  }
-  const open = pull.reviewThreads.nodes.filter((thread) => !thread.isResolved).map(threadLabel);
-  if (open.length > 0) {
-    return notReady(`#${number} has unresolved review threads: ${open.join(" ")}`, number, true);
-  }
-  return { ready: true, pullRequest: number, reason: `#${number} is reviewed and has no unresolved review thread`, reviewed: true };
+  // ASSUMPTION: a pull request with more than 100 reviews has its review-pr
+  // review among them; reading it as unreviewed could start a second review.
+  const reviewed = existingReview(reviews).found || pull.reviews.pageInfo.hasNextPage;
+  const state = reviewed ? "is reviewed" : "has no review-pr review yet";
+  return { ready: true, pullRequest: number, reason: `#${number} is open and ${state}`, reviewed };
 }
 
 // The root's delivery branches, from the closure snapshot's branch list.
@@ -77,10 +60,6 @@ query($owner: String!, $name: String!, $branch: String!) {
         number
         isCrossRepository
         reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId body } }
-        reviewThreads(first: 100) {
-          pageInfo { hasNextPage }
-          nodes { isResolved comments(first: 1) { nodes { databaseId } } }
-        }
       }
     }
   }

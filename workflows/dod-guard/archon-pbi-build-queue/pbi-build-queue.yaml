@@ -1,8 +1,8 @@
 name: pbi-build-queue
 description: |
   Take one Todo or In Progress PBI on the repository's linked GitHub Project
-  to a reviewed pull request with no unresolved review thread, with
-  dod-guard's lifecycle skills and goal-sdlc's standards. The PBIs are the
+  to a draft pull request, with dod-guard's lifecycle skills and goal-sdlc's
+  standards. The PBIs are the
   GitHub issues themselves: every step re-reads the Project, and the run keeps
   no record of its own beyond its step history.
 
@@ -11,11 +11,9 @@ description: |
   branch, and a Todo root with work already on its own branch is resumed
   like an In Progress one. Each step runs one owner as a fresh session on its model-routing
   tier: next-ticket (one session per step plan, climbing tiers on repeated
-  failure), submit-draft-pr, review-pr (planner, investigators, a verifier,
-  four lens judges and a merge pass as separate sessions), fix-pr-review or
-  conflict triage, and refine-backlog-item once when a step plan is missing.
-  The run stops once the root is merge-ready, which hands it to
-  pbi-merge-queue, or is held. A root that cannot advance goes to a resolver
+  failure), submit-draft-pr, and refine-backlog-item once when a step plan
+  is missing. The run stops once the root has its draft pull request, which
+  hands it to pbi-merge-queue, or is held. A root that cannot advance goes to a resolver
   session, which sends it back with a written direction, or holds it until
   another issue closes. Only a root it cannot move is held on its issue while
   a separate pbi-ask run asks the owner in Archon. The queue run itself never

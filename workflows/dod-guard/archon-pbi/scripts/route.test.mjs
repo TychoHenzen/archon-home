@@ -30,13 +30,15 @@ test("queueOf puts each root in exactly one queue by its GitHub state", () => {
 
 test("ownersOf refuses a queue that does not exist", () => {
   assert.throws(() => ownersOf("ship"), /unknown queue ship/u);
-  assert.ok(!ownersOf("build").includes("complete-pr"));
-  assert.ok(!ownersOf("merge").includes("fix-pr-review"));
-  assert.ok(!ownersOf("merge").includes("review-pr"), "a merge-ready root is reviewed, and gets one review");
+  // The build queue stops at the draft; the merge queue reviews, fixes and merges it.
+  for (const owner of ["review-pr", "fix-pr-review", "repair-check", "complete-pr"]) {
+    assert.ok(!ownersOf("build").includes(owner), owner);
+    assert.ok(ownersOf("merge").includes(owner), owner);
+  }
 });
 
 // A reviewed root whose head moved after the review (a fix, a check repair,
-// a merge of the base branch) is still merge-ready: the build queue lets it
+// a merge of the base branch) still belongs to the merge queue: the build queue lets it
 // go, and the merge queue sends it to assess, whose fit allows complete-pr
 // and refuses review-pr.
 test("a reviewed root with a later commit leaves the build queue for the merge queue", () => {
@@ -66,7 +68,7 @@ test("the refine queue mends a Todo body before new Backlog, and the other queue
   assert.equal(pickRoot("merge", backlog, verdicts()).issue, null);
 });
 
-test("the build queue resumes In Progress work first and leaves merge-ready roots alone", () => {
+test("the build queue resumes In Progress work first and leaves roots the merge queue holds alone", () => {
   const groups = queue([
     group(1, "eligible", "Todo"),
     group(2, "in-progress", "In Progress"),

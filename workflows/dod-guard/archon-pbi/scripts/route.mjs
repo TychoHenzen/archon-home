@@ -6,9 +6,11 @@
 // alone decides its queue, so no two queues ever hold the same root:
 //
 // - refine: a Backlog root, or a Todo root whose body fails refinement.
-// - build: a Todo root, an In Progress root that is not merge-ready, or a
+// - build: a Todo root, an In Progress root with no pull request yet, or a
 //   Todo root held only by its own unfinished delivery branch.
-// - merge: an In Progress root that is merge-ready (ready.mjs says when).
+// - merge: an In Progress root whose draft pull request exists (ready.mjs
+//   says when). From there the merge queue owns the one review, its fix and
+//   the merge (owner, 2026-12-01).
 //
 // No queue keeps a record of its own. Every step re-reads GitHub, and the
 // run's history (one entry per finished step) is its only memory.
@@ -21,9 +23,10 @@ export const QUEUES = ["refine", "build", "merge"];
 // missing step plan (todoRoot).
 const OWNERS = {
   refine: ["refine"],
-  build: ["refine", "next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "fix-pr-review"],
-  // No review-pr: a merge-ready root is reviewed, and a pull request gets one review.
-  merge: ["next-ticket", "conflict-triage", "submit-draft-pr", "repair-check", "complete-pr"],
+  // The build queue stops at the draft pull request.
+  build: ["refine", "next-ticket", "submit-draft-pr"],
+  // A pull request gets one review (fit refuses a second), then its fix, then the merge.
+  merge: ["next-ticket", "conflict-triage", "submit-draft-pr", "review-pr", "fix-pr-review", "repair-check", "complete-pr"],
 };
 
 // What a reader of a park comment calls each stage. The owner ids are the

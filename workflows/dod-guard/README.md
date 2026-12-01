@@ -41,18 +41,23 @@ take the same root:
 | Queue | Holds a root that is | Owners it runs |
 | --- | --- | --- |
 | `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item |
-| `pbi-build-queue` | in Todo, or In Progress and not merge-ready | next-ticket, submit-draft-pr, review-pr, fix-pr-review, conflict triage, and refine-backlog-item once for a missing step plan |
-| `pbi-merge-queue` | In Progress and merge-ready | complete-pr, a required-check repair, and after a conflict, triage and submit-draft-pr |
+| `pbi-build-queue` | in Todo, or In Progress with no open pull request | next-ticket, submit-draft-pr, and refine-backlog-item once for a missing step plan |
+| `pbi-merge-queue` | In Progress with an open pull request from its own branch | review-pr once, fix-pr-review, a required-check repair, after a conflict triage and submit-draft-pr, and complete-pr |
 
-A root is merge-ready when it has one open pull request from its own
-`codex/<n>-` branch, a posted review-pr review, and no unresolved review
-thread. complete-pr refuses to merge while any thread is open, so every one
-counts, whoever wrote it and whatever its severity: a person's remark, a
-CodeQL alert or a MINOR finding keeps the root in the build queue, where
-fix-pr-review fixes or answers it and resolves the thread. A pull request
-gets one review: its findings get one fix pass, and then it merges. A head
-that moved after the review (a fix, a check repair, a merge of the base
+The build queue stops at the draft pull request. Once a root has one open
+pull request from its own `codex/<n>-` branch, draft or not, the merge queue
+holds it: one review-pr review, one fix-pr-review pass on its threads, and
+then the merge. complete-pr refuses to merge while any thread is open, so
+every one counts, whoever wrote it and whatever its severity: a person's
+remark, a CodeQL alert or a MINOR finding goes to fix-pr-review, which fixes
+or answers it and resolves the thread. A pull request gets one review, and
+a head that moved after it (a fix, a check repair, a merge of the base
 branch) gets fresh checks, never a second review.
+
+An ordinary ticket merges with no session: `complete.mjs` runs complete-pr's
+ordinary proof and its guarded merge helper directly, and syncs a branch that
+fell behind its base once. A ticket the proof sorts as structured, or
+refuses, goes to the complete-pr session as before.
 
 A run has four parts. `preflight` checks the repository, the run's own
 worktree and a clean checkout; the build and merge queues also check push
@@ -403,8 +408,9 @@ node archon-pbi/scripts/ledger.mjs read --repository=TychoHenzen/CardCleaner
 
 Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its
 own steps: a refinement, a refinement that closed its root, and one that left
-its root held so the run goes on to the next; next-ticket,
-review-pr and an owner the build queue never runs; complete-pr; for the
+its root held so the run goes on to the next; next-ticket and an owner the
+build queue never runs; review-pr, and complete-pr by script and by session;
+for the
 discovery queue, a pass that files, tracks and drops, and one whose session
 stopped; and for the upkeep queue, a pass that files one package and comments
 on another:
