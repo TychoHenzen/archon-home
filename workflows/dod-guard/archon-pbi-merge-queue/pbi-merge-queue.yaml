@@ -40,6 +40,14 @@ inputs:
       true reports which root the run would take and stops: no step runs and
       nothing is written on GitHub.
 
+  flow:
+    default: "plan"
+    description: >-
+      plan or spec. spec refines with refine-spec (examples and design
+      decisions only, one owner approval) and reads a spec body as refined
+      (archon-pbi/scripts/spec.mjs). Every queue of one repository takes the
+      same flow.
+
 returns: close
 
 model: small
@@ -64,7 +72,7 @@ nodes:
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=merge --workflow=pbi-merge-queue \
         --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
-        --pick-only="${INPUTS_PICK_ONLY:-false}"
+        --pick-only="${INPUTS_PICK_ONLY:-false}" --flow="${INPUTS_FLOW:-plan}"
     output_format:
       type: object
       properties:
@@ -90,6 +98,7 @@ nodes:
             repository: "$preflight.output.repository"
             queue: merge
             issue: "$pick.output.issue"
+            flow: "$INPUTS.flow"
 
   # Reads pick.json and the step history, not pick's output: Archon refuses a
   # reference to a failed node's output. A run that ended still holding its

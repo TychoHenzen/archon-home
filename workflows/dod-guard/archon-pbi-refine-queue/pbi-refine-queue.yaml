@@ -51,6 +51,14 @@ inputs:
       The refine queue takes no root while this many Todo roots or more are
       ready for pbi-build-queue. Held Todo roots do not count.
 
+  flow:
+    default: "plan"
+    description: >-
+      plan or spec. spec refines with refine-spec (examples and design
+      decisions only, one owner approval) and reads a spec body as refined
+      (archon-pbi/scripts/spec.mjs). Every queue of one repository takes the
+      same flow.
+
 returns: report
 
 model: small
@@ -94,7 +102,8 @@ nodes:
           bash: |
             node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
               --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
-              --pick-only="${INPUTS_PICK_ONLY:-false}" --todo-limit="${INPUTS_TODO_LIMIT:-8}"
+              --pick-only="${INPUTS_PICK_ONLY:-false}" --todo-limit="${INPUTS_TODO_LIMIT:-8}" \
+              --flow="${INPUTS_FLOW:-plan}"
           output_format:
             type: object
             properties:
@@ -121,6 +130,7 @@ nodes:
                   repository: "$preflight.output.repository"
                   queue: refine
                   issue: "$pick.output.issue"
+                  flow: "$INPUTS.flow"
 
         # Reads pick.json and the step history, not pick's output: Archon
         # refuses a reference to a failed node's output. A root the steps

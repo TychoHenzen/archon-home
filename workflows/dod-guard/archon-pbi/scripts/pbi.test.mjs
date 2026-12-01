@@ -38,6 +38,19 @@ test("stepOf takes next-ticket's result from the stage that ended it", () => {
   assert.equal(finished.outcome, "advanced");
 });
 
+test("stepOf records a spec as advanced only once its approval step ran", () => {
+  const refine = { pick: pick("refine"), refine: null };
+  assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "asked" } }).outcome, "advanced");
+  assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "ready" } }).outcome, "advanced");
+  const failed = stepOf({ ...refine, spec: advanced, approval: null });
+  assert.match(failed.blocked, /the approval step ended without a result/u);
+  const stopped = stepOf({ ...refine, spec: advanced, approval: { state: "blocked", blocked: "no marker" } });
+  assert.deepEqual([stopped.outcome, stopped.blocked, stopped.summary], ["blocked", "no marker", "done"]);
+  const closed = { ...advanced, outcome: "closed" };
+  assert.equal(stepOf({ ...refine, spec: closed, approval: null }).outcome, "closed");
+  assert.equal(stepOf({ pick: pick("refine"), refine: advanced, spec: null, approval: null }).outcome, "advanced");
+});
+
 test("stepOf blocks a stage that ended without a result", () => {
   const step = stepOf({ pick: pick("review-pr"), review: null });
   assert.equal(step.outcome, "blocked");
