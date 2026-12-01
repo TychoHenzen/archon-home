@@ -27,20 +27,26 @@ line from one of them, or from the issue itself.
 
 A chore changes nothing a player or user observes: tooling, docs,
 dependencies, internal structure, or performance work whose only result is
-a measurement such as a frame time. A chore takes the plan path, because
-the test-first build starts every example with a test that must fail on
-today's code, and a chore has no such example. Write-off #30, a frame-time
-chore written as a spec, spent 37 test-first turns and left the frame
-slower.
+a measurement such as a frame time. A chore is refined and built by step
+plans instead of examples, because the test-first build starts every
+example with a test that must fail on today's code, and a chore has no such
+example. In write-off #30, a frame-time chore was written as a spec, and
+the build spent 37 test-first turns on it and left the frame slower.
 
-On a body that is already a spec, keep its kind. Otherwise, when the issue
-is a chore, add `<!-- archon:spec kind=chore -->` as the first line of the
-issue body and change nothing else in it. Write the body to a UTF-8 file,
-check, apply and read it back as the last bullet under "The body" says,
-then declare `chore` and stop there. Do not list or clear refine requests
-and do not apply labels: refine-backlog-item runs right after this stage, in
-the same step, and it reads the refine requests, writes the step plans,
-applies the labels and moves the issue to Todo.
+When the body is already a spec, leave its kind as it is, unless the
+direction says the issue is a chore, or none of its examples describes
+behavior that today's code gets wrong. In either of those cases, treat the
+issue as a chore.
+
+For a chore, make `<!-- archon:spec kind=chore -->` the first line of the
+issue body, in place of any marker line already there, and change nothing
+else in it. Write the body to a UTF-8 file, then check the file, apply it to
+the issue and read the issue back, following the last bullet under "The
+body". Then declare `chore` as your outcome and stop there. Do not list or
+clear refine requests, and do not apply labels, because refine-backlog-item
+runs right after this stage, in the same step. It reads the refine
+requests, writes the step plans, applies the labels and moves the issue to
+Todo.
 
 Every other issue continues below.
 
