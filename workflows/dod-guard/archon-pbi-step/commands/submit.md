@@ -17,5 +17,7 @@ criterion of the issue's `## Acceptance criteria` that the evidence proves,
 checked. On a spec issue built test first, criterion `E<n>` has its evidence
 in the branch commit whose trailer reads `Example: E<n>`
 (`git log --format="%h %(trailers:key=Example,valueonly)"`): the workflow
-made it only once that example's tests and every CI gate passed. Declare
+made that commit only after the tester declared the example covered, once
+every test case for that example had passed and every CI gate was green.
+Declare
 `blocked` on any stop the skill names.

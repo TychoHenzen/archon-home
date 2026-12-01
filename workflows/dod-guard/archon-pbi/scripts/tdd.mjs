@@ -1,36 +1,55 @@
-// The spec path's build (owner, 2026-12-01): test first, by two independent
-// sessions per example. One writes a test the example would pass and nothing
-// else; the other makes that test pass and may not touch the tests. Scripts,
-// not the sessions, judge each turn: the test has to fail before the change
-// (red), and every gate CI runs has to pass after it (green). Once every
-// example is green, one refactor may only make the code smaller.
+// The spec path's build (owner, 2026-12-01): formal test-driven development
+// by three sessions that take turns, one small step per turn.
 //
-// This module holds the judgement and the turn state, a plain object the
-// workflow keeps in its artifacts folder. tdd-cli.mjs runs git, dotnet and
-// Godot and hands their results in.
+//   - The tester adds one failing test case (red), or declares the example
+//     covered once passing tests pin everything it says.
+//   - The implementer writes the least code that makes that case pass
+//     (green), or hands a test that asks for too much back to the tester.
+//   - The refactorer then improves the design with every test still green,
+//     towards a known pattern only where the code already shows the smell
+//     that pattern removes.
+//
+// Each role is one session for the whole build (`context: same` in
+// pbi-tdd-example.yaml), so it remembers its own earlier turns. What the
+// other two did since reaches it through the brief this module writes for
+// every turn. Scripts, not the sessions, judge each turn from the checkout
+// (tdd-checks.mjs).
+//
+// This module holds the turn state, a plain object the workflow keeps in its
+// artifacts folder. tdd-cli.mjs runs git, dotnet and Godot.
 import { examplesOf } from "./spec.mjs";
 
-// Each turn gets two tries, the second on the stronger model and told why the
-// first failed.
-export const LADDER = ["medium", "large"];
+export const ROLE_NAMES = { test: "tester", implement: "implementer", refactor: "refactorer" };
 
-const MODEL_NAMES = { medium: "sonnet", large: "opus" };
+// Tries per turn, all in the role's one session, each told why the last one
+// was thrown away. A tester or implementer that runs out blocks the example.
+// A refactorer that runs out is skipped, since the code it started from is
+// green and pushed.
+export const TRIES = { test: 3, implement: 3, refactor: 2 };
+
+// ASSUMPTION: an example that needs more red-green cycles than this is too
+// big for one example, or its tests are too small to ever finish it. Either
+// way the owner should look, so it blocks.
+export const MAX_CYCLES = 12;
+
+// How many verdicts the state keeps for the briefs.
+const LOG_SIZE = 40;
 
 // ASSUMPTION: the pilot runs on write-off alone (owner, 2026-12-01), so its
 // commands live here; a spec root in another repository stops at start with
 // "no test-first profile" until one is added.
 const GODOT = "C:/Development/Godot_v4.7.1-stable_mono_win64/Godot_v4.7.1-stable_mono_win64_console.exe";
 
+const UNIT = ["test", "UnitTests/WriteOff.UnitTests.csproj", "-c", "Release", "--no-build", "-nologo"];
+
 export const PROFILES = {
   "TychoHenzen/write-off": {
-    // What the test writer may change, and the implementer may not.
+    // What the tester may change, and the implementer and refactorer may not.
     tests: ["UnitTests/", "Game/Smoke/"],
     format: ["dotnet", ["format", "WriteOff.sln", "--exclude", "addons/"]],
     compile: ["dotnet", ["build", "WriteOff.sln", "-c", "Release", "-nologo", "-v:q"]],
-    unit: (id) => [
-      "dotnet",
-      ["test", "UnitTests/WriteOff.UnitTests.csproj", "-c", "Release", "--no-build", "-nologo", "--filter", `Example=${id}`],
-    ],
+    unit: ["dotnet", UNIT],
+    unitOf: (id) => ["dotnet", [...UNIT, "--filter", `Example=${id}`]],
     smoke: (godot = GODOT) => ["node", ["tools/godot-smoke/smoke.mjs", `--godot=${godot}`, "--copy-sidecars"]],
     // The required CI jobs, in the order CI's own log would fail them. The
     // format job is met by formatting before them.
@@ -60,102 +79,136 @@ export function examplesFrom(body) {
   return examples;
 }
 
-// The ids that `git log --format=%(trailers:key=Example,valueonly)` prints for
-// the branch: each green commit carries its example's id, so a run that
-// stopped resumes at the first example without one.
-export function doneIds(trailers) {
-  return new Set(
-    String(trailers)
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter((line) => /^E\d+$/u.test(line)),
-  );
+const trailerIds = (trailers) =>
+  String(trailers)
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => /^E\d+$/u.test(line));
+
+// The ids that `git log --format=%(trailers:key=Example,valueonly)` prints
+// for the branch: the commit that closes an example carries its id, so a run
+// that stopped resumes at the first example without one.
+export const doneIds = (trailers) => new Set(trailerIds(trailers));
+
+// The same for `Cycle`, which every green commit carries: how many cases of
+// each example already pass.
+export function cycleCounts(trailers) {
+  const counts = {};
+  for (const id of trailerIds(trailers)) {
+    counts[id] = (counts[id] ?? 0) + 1;
+  }
+  return counts;
 }
 
-export function newState({ issue, branch, examples, done }) {
+// `turn` is the step to take next. `tries` holds why each earlier try at it
+// was thrown away; `tester` carries the tester's tries of this cycle through
+// the implementer's turn, so a test handed back counts against them.
+const turnOf = (role, tries = [], tester = []) => ({ role, tries, tester });
+
+export function newState({ issue, repository, branch, base, examples, done, cycles = {} }) {
   if (examples.length === 0) {
     throw new Error(`#${issue}'s spec has no "### E<n>: <name>" example under ## Examples`);
   }
   return {
     issue,
+    repository,
     branch,
-    examples: examples.map(({ id, name }) => ({ id, name, done: done.has(id), test: "", attempts: [], blocked: "" })),
+    base,
+    examples: examples.map(({ id, name }) => ({ id, name, done: done.has(id), cycles: cycles[id] ?? 0, blocked: "" })),
+    turn: turnOf("test"),
+    red: null,
+    log: [],
     pending: null,
   };
 }
 
-const ROLES = { test: "test writer", implement: "implementer" };
+const current = (state) => state.examples.find(({ done }) => !done);
 
-function triesOf(example, phase) {
-  return example.attempts.filter((attempt) => attempt.phase === phase);
-}
-
-function failuresOf(tries) {
-  return tries.map((attempt, index) => `try ${index + 1} on ${attempt.model}: ${attempt.detail}`).join("\n");
-}
-
-// The next turn: write the test of the first example not yet green, or make
-// that test pass once it is red.
-export function nextExample(state) {
-  const example = state.examples.find(({ done }) => !done);
+// The next turn: who acts, on which example.
+export function nextTurn(state) {
+  const example = current(state);
   if (!example) {
     return { state: "done" };
   }
   if (example.blocked) {
     return { state: "blocked", id: example.id, blocked: example.blocked };
   }
-  const phase = example.test ? "implement" : "test";
-  const tries = triesOf(example, phase);
-  return {
-    state: "run",
-    phase,
-    id: example.id,
-    name: example.name,
-    model: LADDER[tries.length],
-    test: example.test,
-    failures: failuresOf(tries),
-  };
+  return { state: "run", role: state.turn.role, id: example.id, name: example.name };
 }
 
-function blockedText(state, example, phase, attempts) {
-  const last = attempts.at(-1);
-  const where = `${example.id} (${example.name}) of #${state.issue}`;
-  if (last.outcome === "blocked") {
-    return `The ${ROLES[phase]} for ${where} stopped: ${last.detail}`;
+const clip = (text, size) => {
+  const flat = String(text).replace(/\s+/gu, " ").trim();
+  return flat.length > size ? `${flat.slice(0, size - 3)}...` : flat;
+};
+
+function withExample(state, id, changes) {
+  return { ...state, examples: state.examples.map((example) => (example.id === id ? { ...example, ...changes } : example)) };
+}
+
+// After the refactorer's turn, kept or not, the tester takes the next cycle,
+// unless the example has used up its cycles.
+function nextCycle(state, example) {
+  const { cycles } = state.examples.find(({ id }) => id === example.id);
+  if (cycles >= MAX_CYCLES) {
+    const blocked =
+      `${example.id} (${example.name}) of #${state.issue} took ${cycles} test cases without the tester declaring it covered, ` +
+      "so it is probably too big for one example. The cases that pass are pushed.";
+    return withExample({ ...state, turn: turnOf("test") }, example.id, { blocked });
   }
-  const tried = triesOf({ attempts }, phase)
-    .map((attempt) => `${MODEL_NAMES[attempt.model] ?? attempt.model}: ${attempt.detail}`)
-    .join("; ");
-  const goal = phase === "test" ? "write a test that fails before the change" : "make the test pass with every gate green";
-  return `Both tries to ${goal} for ${where} failed. ${tried}`;
+  return { ...state, turn: turnOf("test") };
 }
 
-// `outcome` is the script's verdict on the turn: red (the test fails as it
-// should; `test` is its commit), green (the example is done), wrong (this try
-// failed) or blocked (the session said the example cannot be done as written).
-export function recordTurn(state, { id, phase, model, outcome, detail, test = "" }) {
-  const examples = state.examples.map((example) => {
-    if (example.id !== id) {
-      return example;
+// `outcome` is the check's verdict on the turn. The tester's turn ends red,
+// covered, wrong or blocked; the implementer's green, handback, wrong or
+// blocked; the refactorer's kept, unchanged or wrong. `sha` is the commit a
+// red, green, covered or kept turn made.
+export function recordTurn(state, { outcome, detail, sha = "" }) {
+  const example = current(state);
+  const { role, tries, tester } = state.turn;
+  const where = `${example.id} (${example.name}) of #${state.issue}`;
+  const log = [...state.log, { role, id: example.id, outcome, detail: clip(detail, 1500), sha }].slice(-LOG_SIZE);
+  const next = { ...state, log, pending: null };
+  const block = (blocked) => withExample({ ...next, red: null }, example.id, { blocked: clip(blocked, 900) });
+  const spent = (all, who) => `The ${who} for ${where} failed ${all.length} tries in a row. The last: ${clip(all.at(-1), 400)}`;
+  switch (`${role}:${outcome}`) {
+    case "test:red":
+      return { ...next, turn: turnOf("implement", [], tries), red: { sha, detail } };
+    case "test:covered":
+      return withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true });
+    case "implement:green":
+      return withExample({ ...next, turn: turnOf("refactor"), red: null }, example.id, { cycles: example.cycles + 1 });
+    case "implement:handback": {
+      const again = [...tester, `the implementer handed your test back: ${detail}`];
+      return again.length >= TRIES.test ? block(spent(again, "tester")) : { ...next, turn: turnOf("test", again), red: null };
     }
-    const attempts = [...example.attempts, { phase, model, outcome, detail }];
-    if (outcome === "red") {
-      return { ...example, test, attempts };
+    case "refactor:kept":
+    case "refactor:unchanged":
+      return nextCycle(next, example);
+    case "test:wrong":
+    case "implement:wrong":
+    case "refactor:wrong": {
+      const again = [...tries, detail];
+      if (again.length < TRIES[role]) {
+        return { ...next, turn: { ...state.turn, tries: again } };
+      }
+      return role === "refactor" ? nextCycle(next, example) : block(spent(again, ROLE_NAMES[role]));
     }
-    if (outcome === "green") {
-      return { ...example, done: true, attempts };
-    }
-    const spent = outcome === "blocked" || triesOf({ attempts }, phase).length >= LADDER.length;
-    return { ...example, attempts, blocked: spent ? blockedText(state, example, phase, attempts) : "" };
-  });
-  return { ...state, examples, pending: null };
+    case "test:blocked":
+    case "implement:blocked":
+      return block(`The ${ROLE_NAMES[role]} for ${where} stopped: ${detail}`);
+    default:
+      throw new Error(`the ${ROLE_NAMES[role]}'s turn cannot end "${outcome}"`);
+  }
 }
 
 // The turn a session is about to take, kept until its check records a
 // verdict. A session that fails, or a check that throws, leaves it standing.
 // `base` is the commit the turn started from: whatever the session did,
 // committed or not, is judged and thrown away against it.
-export const begin = (state, { id, phase, model, base }) => ({ ...state, pending: { id, phase, model, base } });
+export const begin = (state, { base }) => ({
+  ...state,
+  pending: { role: state.turn.role, id: current(state).id, base },
+});
 
 // A turn that never reached its verdict counts as a failed try, so a crashing
 // session cannot loop on the same turn forever. The caller throws its
@@ -164,104 +217,80 @@ export function abandoned(state) {
   if (!state.pending) {
     return state;
   }
-  const { id, phase, model } = state.pending;
   const detail = "the turn ended before its check recorded a verdict, so its changes were thrown away";
-  return recordTurn(state, { id, phase, model, outcome: "wrong", detail });
+  return recordTurn(state, { outcome: "wrong", detail });
 }
 
-// Compile errors that say only that a name the test uses does not exist yet:
-// the test pins a type, member or signature the implementer still has to add.
-export const MISSING_NAME = new Set(["CS0103", "CS0117", "CS0234", "CS0246", "CS1061", "CS1501", "CS1729", "CS7036"]);
+const DID = {
+  "test:red": "added a failing test",
+  "test:covered": "declared the example covered",
+  "test:wrong": "had a test thrown away",
+  "test:blocked": "stopped the build",
+  "implement:green": "made the failing test pass",
+  "implement:wrong": "had a change thrown away",
+  "implement:handback": "handed the test back to the tester",
+  "implement:blocked": "stopped the build",
+  "refactor:kept": "refactored",
+  "refactor:unchanged": "left the code as it was",
+  "refactor:wrong": "had a refactor thrown away",
+};
 
-export function compileErrors(output) {
-  const codes = new Set();
-  const lines = new Set();
-  for (const line of String(output).split(/\r?\n/u)) {
-    const code = /\berror (CS\d{4})\b/u.exec(line)?.[1];
-    if (code) {
-      codes.add(code);
-      lines.add(line.trim());
-    }
-  }
-  return { codes: [...codes], lines: [...lines] };
+function newsLine({ role, id, outcome, detail, sha }) {
+  const commit = sha ? ` in commit ${sha.slice(0, 8)}` : "";
+  return `- The ${ROLE_NAMES[role]} ${DID[`${role}:${outcome}`] ?? outcome} on ${id}${commit}: ${clip(detail, 400)}`;
 }
 
-// dotnet test's summary line; a filter that matches nothing prints none.
-export function testCounts(output) {
-  const match = /Failed:\s*(\d+),\s*Passed:\s*(\d+),\s*Skipped:\s*(\d+),\s*Total:\s*(\d+)/u.exec(String(output));
-  if (!match) {
-    return { failed: 0, total: 0 };
+// What the other two roles did since this role last acted, newest last.
+function news(state, role) {
+  const mine = state.log.findLastIndex((entry) => entry.role === role);
+  const since = state.log.slice(mine + 1).slice(-8);
+  if (since.length > 0) {
+    return since.map(newsLine);
   }
-  return { failed: Number(match[1]), total: Number(match[4]) };
+  return [mine === -1 ? "Nothing yet: this is the build's first turn." : "Nothing: the turn below is yours again."];
 }
 
-// The last part of a long output, which is where dotnet and Godot say what failed.
-export function tail(text, size = 1500) {
-  const trimmed = String(text).trim();
-  return trimmed.length > size ? `...${trimmed.slice(-size)}` : trimmed;
-}
+const TASK = {
+  test: (state, example) =>
+    example.cycles === 0
+      ? `Add the one test case that starts ${example.id}: its simplest case, failing.`
+      : `Add the one next failing test case for ${example.id}, or declare ${example.id} covered when its ${example.cycles} passing case(s) already pin everything the example says.`,
+  implement: (state) =>
+    `Make the tester's failing test pass with the least code. The test is in commit ${state.red.sha.slice(0, 8)} (\`git show ${state.red.sha}\`). The check saw: ${state.red.detail}`,
+  refactor: (state) =>
+    "The implementer just made a test pass. Read the production code this branch has changed so far " +
+    `(\`git diff origin/${state.base}...HEAD -- . ":!UnitTests" ":!Game/Smoke"\`), find the worst smell in it, and remove that smell with one refactoring. When no smell is worth a change, change nothing.`,
+};
 
-const shown = (lines) => tail(lines.slice(0, 4).join("\n"), 800);
-
-// The red verdict. `build` is the compile ({ok, output}); `unit` is the
-// filtered run of the example's tagged tests, or null; `smoke` lists the
-// example's smoke checks and those that failed, or null.
-export function redVerdict({ build, unit, smoke }) {
-  if (!build.ok) {
-    const { codes, lines } = compileErrors(build.output);
-    if (codes.length > 0 && codes.every((code) => MISSING_NAME.has(code))) {
-      return { outcome: "red", detail: `does not compile yet, for names the code lacks: ${shown(lines)}` };
-    }
-    const why = lines.length > 0 ? shown(lines) : tail(build.output, 800);
-    return { outcome: "wrong", detail: `the test does not compile, for a reason other than a missing name: ${why}` };
+// The brief for the turn nextTurn names: what happened since the role last
+// acted, what this turn asks, and why an earlier try was thrown away.
+export function briefFor(state, { file, head }) {
+  const example = current(state);
+  const { role, tries } = state.turn;
+  const lines = [
+    `# Your turn as the ${ROLE_NAMES[role]}`,
+    "",
+    `Issue #${state.issue} in ${state.repository}, branch \`${state.branch}\`, checked out at ${head.slice(0, 8)}.`,
+    `The example is ${example.id} (${example.name}); its text is in \`${file}\`. ${example.cycles} of its test cases pass so far.`,
+    "",
+    "## Since your last turn",
+    "",
+    ...news(state, role),
+    "",
+    "## This turn",
+    "",
+    TASK[role](state, example),
+  ];
+  if (tries.length > 0) {
+    lines.push(
+      "",
+      `The workflow threw away your last try and reset the checkout to ${head.slice(0, 8)}, because ${tries.at(-1)}`,
+      "",
+      `This is try ${tries.length + 1} of ${TRIES[role]}.`,
+    );
   }
-  const total = (unit?.total ?? 0) + (smoke?.checks.length ?? 0);
-  if (total === 0) {
-    return { outcome: "wrong", detail: "the tagged tests ran nothing: no test matched the example's trait filter" };
-  }
-  const passing = (unit ? unit.total - unit.failed : 0) + (smoke ? smoke.checks.length - smoke.failing.length : 0);
-  if (passing > 0) {
-    return {
-      outcome: "wrong",
-      detail: `${passing} of the example's ${total} tests pass before any change, so they do not test what the example adds`,
-    };
-  }
-  return { outcome: "red", detail: `${total} test(s) fail before the change` };
-}
-
-const under = (path, roots) => roots.some((root) => path.startsWith(root));
-
-// Godot writes these beside a new script or asset on import; the gates make
-// them, so either side may carry them.
-export const isSidecar = (path) => /\.(uid|import)$/u.test(path);
-
-// The test writer's changes outside the test folders.
-export const outsideTests = (changed, roots) => changed.filter((path) => !under(path, roots));
-
-// The implementer's changes inside them.
-export const insideTests = (changed, roots) => changed.filter((path) => under(path, roots) && !isSidecar(path));
-
-// `git diff --numstat` lines; binary files show "-" and count as no lines.
-export function lineCounts(numstat, roots) {
-  let added = 0;
-  let removed = 0;
-  for (const line of String(numstat).split(/\r?\n/u)) {
-    const [plus, minus, path] = line.split("\t");
-    if (path && !under(path, roots) && !isSidecar(path)) {
-      added += Number(plus) || 0;
-      removed += Number(minus) || 0;
-    }
-  }
-  return { added, removed };
-}
-
-// A refactor stands only when it leaves the code no larger. Everything else
-// it might be judged by (tests, gates) the caller checks first.
-export function refactorVerdict({ added, removed }) {
-  if (added > removed) {
-    return { keep: false, detail: `the refactor added ${added} lines and removed ${removed}, so it is discarded` };
-  }
-  return { keep: true, detail: `the refactor removed ${removed - added} lines net` };
+  lines.push("", "The other sessions may have changed files since your last turn, so read a file again before you edit it.");
+  return `${lines.join("\n")}\n`;
 }
 
 // codex/<n>-<slug>, as next-ticket's "Prepare and start" names a branch: under

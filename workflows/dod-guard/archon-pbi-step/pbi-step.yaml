@@ -330,10 +330,10 @@ nodes:
       required: [outcome, blocked, unblocks_when, summary]
 
   # The spec build (archon-pbi/scripts/tdd.mjs): a spec root has examples, not
-  # step plans. Per example, one session writes a failing test and another
-  # makes it pass (pbi-tdd-example); scripts judge both. Then one refactor
-  # that may only shrink the code, and the draft pull request on the
-  # ordinary path, all in this one implementation step.
+  # step plans. A tester, an implementer and a refactorer, each one session
+  # for the whole build, take turns one small step at a time
+  # (pbi-tdd-example), and scripts judge every turn. Then the draft pull
+  # request on the ordinary path, all in this one implementation step.
   - id: tdd-start
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
@@ -352,13 +352,15 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, branch, blocked, unblocks_when, summary]
 
+  # One round is one turn. A cycle is three turns (red, green, refactor),
+  # plus the tries a check throws away, and an example can take up to
+  # MAX_CYCLES cycles, so the cap only stops a build that never converges.
   - id: examples
     depends_on: [tdd-start]
     when: "$tdd-start.output.outcome == 'ready'"
     loop_group:
-      max_iterations: 60
+      max_iterations: 400
       on_exhausted: complete
-      fresh_context: true
       until_bash: 'node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" left --dir="$ARTIFACTS_DIR/pbi/tdd/"$pick.output.issue'
       nodes:
         - id: example
@@ -384,47 +386,25 @@ nodes:
         blocked: { type: string }
       required: [state, blocked]
 
-  - id: refactor
-    depends_on: [tdd-start, tdd-state]
-    when: "$tdd-state.output.state == 'done'"
-    command: tdd-refactor
-    # Judgement: what in the finished change is worth less than its lines.
-    model: large
-    context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
-    settingSources: [project]
-    with:
-      issue: "$pick.output.issue"
-      repository: "$INPUTS.repository"
-      branch: "$tdd-start.output.branch"
-    output_format:
-      type: object
-      properties:
-        outcome: { type: string, enum: [done, unchanged] }
-        summary: { type: string, pattern: '\S' }
-      required: [outcome, summary]
-
-  # Keeps the refactor only with the tests untouched, the code no larger and
-  # every gate green, else throws it away; then checks origin holds the head.
-  # It judges the checkout, not the session's word, so it runs even when the
-  # refactor session failed, and leaves nothing untested for settle.
+  # Checks every example is closed, the checkout is clean and origin holds
+  # its head, and leaves nothing untested for settle. Its condition reads
+  # only pick, like tdd-state's.
   - id: tdd-finish
-    depends_on: [tdd-state, refactor]
+    depends_on: [tdd-state]
     trigger_rule: all_done
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" \
-        --repo="$(pwd)" --repository=$INPUTS.repository
+        --repo="$(pwd)"
     output_format:
       type: object
       properties:
         outcome: { type: string, enum: [ready, blocked] }
-        refactor: { type: string, enum: [kept, discarded, unchanged, none] }
         blocked: { type: string }
         unblocks_when: { type: string }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, refactor, blocked, unblocks_when, summary]
+      required: [outcome, blocked, unblocks_when, summary]
 
   # submit-draft-pr's ordinary path: a spec issue has no handoff by design.
   - id: tdd-submit

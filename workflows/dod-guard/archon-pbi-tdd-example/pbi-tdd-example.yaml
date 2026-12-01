@@ -1,10 +1,10 @@
 name: pbi-tdd-example
 description: |
-  One turn of pbi-step's spec build (archon-pbi/scripts/tdd.mjs): the next
-  example's test writer or its implementer, each a fresh session on the tier
-  its ladder has reached, then the script that judges the turn and commits it
-  or throws it away. A building block of pbi-step, not a workflow to run on
-  its own.
+  One turn of pbi-step's spec build (archon-pbi/scripts/tdd.mjs): the tester,
+  the implementer or the refactorer takes the next small step, each in its
+  own session that lasts the whole build, then a script judges the turn and
+  commits it or throws it away. A building block of pbi-step, not a workflow
+  to run on its own.
 
 inputs:
   dir:
@@ -24,102 +24,105 @@ nodes:
       type: object
       properties:
         state: { type: string, enum: [run, done, blocked] }
-        phase: { type: string }
+        role: { type: string }
         id: { type: string }
         name: { type: string }
-        model: { type: string }
-        test: { type: string }
-        failures: { type: string }
-        file: { type: string }
+        brief: { type: string }
         blocked: { type: string }
-      required: [state, phase, id, model, test, failures, file]
+      required: [state, role, id, brief]
 
-  # The test writer: one test the example would pass, in the test folders only.
-  - id: test-medium
+  # Each role is one session for the whole build: `context: same` resumes it
+  # on every round of the example loop where the role acts, so it remembers
+  # its own earlier turns. Its model is fixed, because a different model
+  # would start a new session. The brief file says what the other two did.
+  - id: tester
     depends_on: [next]
-    when: "$next.output.state == 'run' && $next.output.phase == 'test' && $next.output.model == 'medium'"
-    command: tdd-test
-    model: medium
-    context: fresh
+    when: "$next.output.state == 'run' && $next.output.role == 'test'"
+    command: tdd-tester
+    # Judgement: which one small case the example needs next, and when the
+    # example is fully pinned.
+    model: large
+    context: same
     allowed_tools: &tools [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
-    with: &turn-with
-      issue: "$INPUTS.issue"
-      repository: "$INPUTS.repository"
-      example: "$next.output.id"
-      file: "$next.output.file"
-      test: "$next.output.test"
-      failures: "$next.output.failures"
-    output_format: &turn-result
+    with: &turn
+      brief: "$next.output.brief"
+    output_format:
       type: object
       properties:
-        outcome: { type: string, enum: [done, blocked] }
+        outcome: { type: string, enum: [done, covered, blocked] }
         summary: { type: string, pattern: '\S' }
       required: [outcome, summary]
 
-  - id: test-large
+  - id: implementer
     depends_on: [next]
-    when: "$next.output.state == 'run' && $next.output.phase == 'test' && $next.output.model == 'large'"
-    command: tdd-test
-    model: large
-    context: fresh
-    allowed_tools: *tools
-    settingSources: [project]
-    with: *turn-with
-    output_format: *turn-result
-
-  # The implementer: the least code that makes the red test pass, tests untouched.
-  - id: implement-medium
-    depends_on: [next]
-    when: "$next.output.state == 'run' && $next.output.phase == 'implement' && $next.output.model == 'medium'"
-    command: tdd-implement
+    when: "$next.output.state == 'run' && $next.output.role == 'implement'"
+    command: tdd-implementer
+    # Execution: the least code for one failing case.
     model: medium
-    context: fresh
+    context: same
     allowed_tools: *tools
     settingSources: [project]
-    with: *turn-with
-    output_format: *turn-result
+    with: *turn
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [done, handback, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
 
-  - id: implement-large
+  - id: refactorer
     depends_on: [next]
-    when: "$next.output.state == 'run' && $next.output.phase == 'implement' && $next.output.model == 'large'"
-    command: tdd-implement
+    when: "$next.output.state == 'run' && $next.output.role == 'refactor'"
+    command: tdd-refactorer
+    # Judgement: which smell the code shows, and which refactoring removes it.
     model: large
-    context: fresh
+    context: same
     allowed_tools: *tools
     settingSources: [project]
-    with: *turn-with
-    output_format: *turn-result
+    with: *turn
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [refactored, unchanged] }
+        smell: { type: string }
+        refactoring: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, smell, refactoring, summary]
 
   - id: attempt
-    depends_on: [next, test-medium, test-large, implement-medium, implement-large]
+    depends_on: [next, tester, implementer, refactorer]
     trigger_rule: none_failed_min_one_success
     when: "$next.output.state == 'run'"
     runtime: bun
     script: |
-      const results = [process.env.INPUTS_A, process.env.INPUTS_B, process.env.INPUTS_C, process.env.INPUTS_D];
+      const results = [process.env.INPUTS_A, process.env.INPUTS_B, process.env.INPUTS_C];
       console.log(JSON.stringify(results.map((value) => JSON.parse(value)).find((value) => value !== null)));
     with:
-      a: { from: "$test-medium.output", if_skipped: null }
-      b: { from: "$test-large.output", if_skipped: null }
-      c: { from: "$implement-medium.output", if_skipped: null }
-      d: { from: "$implement-large.output", if_skipped: null }
+      a: { from: "$tester.output", if_skipped: null }
+      b: { from: "$implementer.output", if_skipped: null }
+      c: { from: "$refactorer.output", if_skipped: null }
 
-  # The script's verdict on the turn: red or green is committed, anything else
-  # thrown away. A turn whose session failed never reaches this node; the
-  # next turn's `next` counts it as a failed try.
+  # The script's verdict on the turn: what passes is committed, anything
+  # else thrown away. A turn whose session failed never reaches this node;
+  # the next turn's `next` counts it as a failed try. The implementer's and
+  # refactorer's checks run every CI gate, which took 82 seconds on a
+  # one-test write-off branch, and that time grows with the branch, so the
+  # node gets 20 minutes instead of Archon's default of five.
   - id: check
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
+    timeout: 1200000
     bash: |
       set -euo pipefail
+      result=$attempt.output
       node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" check --dir=$INPUTS.dir \
-        --repo="$(pwd)" --repository=$INPUTS.repository --result=$attempt.output
+        --repo="$(pwd)" --repository=$INPUTS.repository --result="$result"
     output_format:
       type: object
       properties:
         id: { type: string }
-        phase: { type: string }
-        outcome: { type: string, enum: [red, green, wrong, blocked] }
+        role: { type: string }
+        outcome: { type: string, enum: [red, covered, green, handback, kept, unchanged, wrong, blocked] }
         detail: { type: string }
-      required: [id, phase, outcome, detail]
+      required: [id, role, outcome, detail]
