@@ -272,33 +272,59 @@ The build queue builds a spec root test first, in its next-ticket step
 for `TychoHenzen/write-off` only; a spec root anywhere else stops at the
 start with "no test-first profile". The build:
 
-1. Start checks out or creates the issue's `codex/<n>-<slug>` branch and
-   marks every example whose green commit is already on it as done, so a
-   stopped build resumes where it left off.
-2. Per example, `pbi-tdd-example` runs two sessions that never see each
-   other's work in progress. The test writer may change only `UnitTests/`
-   and `Game/Smoke/`, and tags its tests `[Trait("Example", "E<n>")]`. A
-   script keeps the test only when it fails before any change, or does not
-   compile for names the code still lacks, and commits it locally. The
-   implementer may not touch the tests. A script keeps its change only when
-   the format, the build with warnings as errors, every test with the
-   coverage gate and the smoke run all pass, then commits it with the
-   trailer `Example: E<n>` and pushes. Each turn gets two tries, the second
-   on the larger model and told why the first failed; a second failure, or
-   a session that says the example cannot be done as written, blocks the
-   root with both reasons.
-3. One refactor session may make the branch's code smaller. A script keeps
-   it only with the tests untouched, no more lines than before, and every
-   gate green.
-4. Submit opens the draft pull request on the ordinary path: a spec issue
-   has no handoff, and criterion `E<n>`'s evidence is its green commit.
+1. Start checks out or creates the issue's `codex/<n>-<slug>` branch. It
+   marks every example whose closing commit (trailer `Example: E<n>`) is
+   already on the branch as done, and counts each open example's passing
+   cases from their `Cycle: E<n>` trailers, so a stopped build resumes where
+   it left off.
+2. The example loop, `pbi-tdd-example`, runs one turn per round. Three
+   sessions take the turns, a tester, an implementer and a refactorer, and
+   each lasts the whole build (`context: same`), so it remembers its own
+   earlier turns. Before every turn a script writes a brief under
+   `pbi/tdd/<n>/turns/` that says what the other two did since that role
+   last acted, and why its last try was thrown away, if it was.
+   - The tester adds exactly one test case per turn: one `[Fact]`, one
+     `[InlineData]` row or one new scene in `Game/Smoke/`, tagged
+     `[Trait("Example", "E<n>")]`, and changes nothing outside `UnitTests/`
+     and `Game/Smoke/`. A script keeps the test only when that case, and
+     only that case, fails, or when the test does not compile because it
+     uses names the code does not have yet. The script commits the red test
+     locally. When the example's passing cases pin everything it says, the
+     tester declares it covered instead, and the script pushes an empty
+     commit with the trailer `Example: E<n>`.
+   - The implementer writes the least code that makes the case pass and may
+     not touch the tests. It may hand a test that asks for too big a step
+     back to the tester, and the script then throws the red test away. A
+     script keeps the implementer's change only when the formatter, the
+     build with warnings as errors, every test with the coverage gate and
+     the smoke run all pass, then commits it with the trailer `Cycle: E<n>`
+     and pushes.
+   - The refactorer then removes the worst smell in the branch's production
+     code with one refactoring, moving toward a known design pattern only
+     where the code already shows the smell that pattern removes, or it
+     changes nothing. A script keeps the refactoring only with the tests
+     untouched and every gate green, and pushes it.
 
-The scripts judge the checkout, not what a session says. A session's
-commit, which its prompt forbids, is undone into the tree and judged with
-the rest. Archon retries a session that fails for a transient reason; one
-that fails outright ends the example loop, as it ends next-ticket's task
-loop. The turn then counts as a failed try, its changes are thrown away,
-and the root is blocked for the resolver.
+   The tester and the implementer each get three tries per turn in their
+   own session, and each try is told why the last one was thrown away. A
+   test handed back counts as one of the tester's tries. A role that runs
+   out of tries, or a session that says the example cannot be done as
+   written, blocks the root. A refactorer that fails twice is skipped,
+   since the code it started from is green. An example that takes more
+   than 12 test cases blocks the root too.
+3. Finish checks that every example is closed, the checkout is clean and
+   origin holds the head.
+4. Submit opens the draft pull request on the ordinary path: a spec issue
+   has no handoff, and criterion `E<n>`'s evidence is its closing commit.
+
+The scripts judge the checkout, not what a session says. Sessions are not
+allowed to commit; if one does, the script resets the commit, leaves its
+changes in the working tree and judges them with the rest. Archon retries a
+session that fails for a transient reason; one that fails outright ends the
+example loop, as it ends next-ticket's task loop. The turn then counts as a
+failed try, its changes are thrown away, and the root is blocked for the
+resolver. The role sessions start fresh in the next build of the same root,
+which picks up from the branch's trailers.
 From the draft pull request on, the merge queue treats the root like any
 other: one review, one fix pass, then the merge.
 

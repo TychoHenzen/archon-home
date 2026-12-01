@@ -1,6 +1,7 @@
 // The script nodes of the spec path's build (tdd.mjs says what it is). Each
 // command runs git, gh, dotnet or Godot in the run's checkout, hands the
-// results to tdd.mjs to judge, and prints JSON for its node's output_format.
+// results to tdd.mjs and tdd-checks.mjs to judge, and prints JSON for its
+// node's output_format.
 //
 // Every check leaves the checkout clean: a turn that passes is committed, and
 // one that fails is thrown away. Settle would otherwise commit and push the
@@ -17,20 +18,27 @@ import {
   abandoned,
   begin,
   branchName,
+  briefFor,
+  cycleCounts,
   doneIds,
   examplesFrom,
-  insideTests,
-  lineCounts,
   newState,
-  nextExample,
-  outsideTests,
+  nextTurn,
   PROFILES,
+  ROLE_NAMES,
   recordTurn,
+} from "./tdd.mjs";
+import {
+  caseCount,
+  caseVerdict,
+  failingSmoke,
+  insideTests,
+  oneLine,
+  outsideTests,
   redVerdict,
-  refactorVerdict,
   tail,
   testCounts,
-} from "./tdd.mjs";
+} from "./tdd-checks.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -76,9 +84,9 @@ function profileOf(repository) {
 }
 
 // Drops whatever the turn left in the working tree. `to` is the commit to go
-// back to: HEAD keeps the turn's earlier commits, origin/<branch> drops a
-// test commit that never went green.
-function discard(repo, to = "HEAD") {
+// back to: the turn's base keeps the work before it, origin/<branch> also
+// drops a red test that never went green.
+function discard(repo, to) {
   git(repo, ["reset", "-q", "--hard", to]);
   git(repo, ["clean", "-fdq"]);
 }
@@ -149,14 +157,16 @@ function startCommand({ repository, issue, dir, repo }) {
       throw new Error(`assigning #${number} failed: ${replyLine(assigned)}`);
     }
     inStatus(runProcess, { repository, issue: number, project: linkedProject(runProcess, repository), name: "In Progress" });
-    const trailers = git(repo, ["log", "--format=%(trailers:key=Example,valueonly)", `origin/${base}..HEAD`]);
-    const state = newState({ issue: number, branch, examples, done: doneIds(trailers) });
-    mkdirSync(dir, { recursive: true });
+    const range = `origin/${base}..HEAD`;
+    const done = doneIds(git(repo, ["log", "--format=%(trailers:key=Example,valueonly)", range]));
+    const cycles = cycleCounts(git(repo, ["log", "--format=%(trailers:key=Cycle,valueonly)", range]));
+    const state = newState({ issue: number, repository, branch, base, examples, done, cycles });
+    mkdirSync(join(dir, "turns"), { recursive: true });
     writeJson(statePath(dir), state);
     for (const { id, text } of examples) {
       writeFileSync(join(dir, `${id}.md`), `${text}\n`);
     }
-    const left = state.examples.filter(({ done }) => !done).length;
+    const left = state.examples.filter(({ done: closed }) => !closed).length;
     const summary = `${branch}: ${left} of ${examples.length} examples left to build`;
     return JSON.stringify({ outcome: "ready", branch, left, blocked: "", unblocks_when: "", summary });
   } catch (error) {
@@ -175,88 +185,105 @@ function settled(dir, repo) {
     return state;
   }
   const after = abandoned(state);
-  discard(repo, nextExample(after).state === "blocked" ? `origin/${state.branch}` : state.pending.base);
+  discard(repo, nextTurn(after).state === "blocked" ? `origin/${state.branch}` : state.pending.base);
   writeJson(statePath(dir), after);
   return after;
 }
 
+// The next turn, and its brief in a file of its own, so the role's session
+// reads this turn's brief and never one it read before.
 function nextCommand({ dir, repo }) {
   const state = settled(dir, repo);
-  const next = nextExample(state);
-  const file = next.state === "run" ? join(dir, `${next.id}.md`) : "";
+  const next = nextTurn(state);
+  let brief = "";
   if (next.state === "run") {
-    writeJson(statePath(dir), begin(state, { ...next, base: git(repo, ["rev-parse", "HEAD"]) }));
+    const head = git(repo, ["rev-parse", "HEAD"]);
+    brief = join(dir, "turns", `${String(state.log.length + 1).padStart(3, "0")}-${ROLE_NAMES[next.role]}.md`);
+    writeFileSync(brief, briefFor(state, { file: join(dir, `${next.id}.md`), head }));
+    writeJson(statePath(dir), begin(state, { base: head }));
   }
-  return JSON.stringify({ phase: "", id: "", name: "", model: "", test: "", failures: "", blocked: "", ...next, file });
+  return JSON.stringify({ role: "", id: "", name: "", blocked: "", ...next, brief });
 }
 
 const wrong = (detail) => ({ outcome: "wrong", detail });
 const trait = (id) => new RegExp(`Trait\\(\\s*"Example"\\s*,\\s*"${id}"\\s*\\)`, "u");
 
-// The smoke checks a change touches: a scene in Game/Smoke/, or the script of one.
-function smokeChecks(repo, changed) {
-  const names = changed
-    .filter((path) => path.startsWith("Game/Smoke/") && /\.(cs|tscn)$/u.test(path))
-    .map((path) => basename(path).replace(/\.(cs|tscn)$/u, ""))
-    .filter((name) => existsSync(join(repo, "Game", "Smoke", `${name}.tscn`)));
-  return [...new Set(names)];
+function run(repo, command) {
+  const result = exec(repo, command);
+  return { ...testCounts(result.output), output: result.output };
 }
 
-function smokeResult(repo, profile, checks) {
-  const run = exec(repo, profile.smoke(godot()));
-  const failing = checks.filter((check) => run.output.includes(`${check} never printed SMOKE OK`));
-  if (!run.ok && failing.length === 0) {
-    return { problem: `the smoke run failed before the example's checks ran: ${tail(run.output, 800)}` };
-  }
-  return { checks, failing };
-}
-
-// The test writer's turn: only test folders changed, the example's tests are
-// tagged, and they fail. A red test is committed, never pushed: it goes out
-// with the change that makes it pass.
+// The tester's case turn: only the test folders changed, exactly one new
+// case, and that case, and only that case, fails. A red test is committed,
+// never pushed: it goes out with the change that makes it pass.
 function redCheck({ repo, profile, state, turn }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
-    return wrong("the test writer changed nothing");
+    return wrong("the tester changed nothing.");
   }
   const stray = outsideTests(changed, profile.tests);
   if (stray.length > 0) {
-    return wrong(`the test writer changed paths outside the test folders: ${someOf(stray)}`);
+    return wrong(`the tester changed paths outside the test folders: ${someOf(stray)}.`);
   }
-  const tagged = changed.filter(
-    (path) =>
-      path.startsWith("UnitTests/") &&
-      path.endsWith(".cs") &&
-      existsSync(join(repo, path)) &&
-      trait(turn.id).test(readFileSync(join(repo, path), "utf8")),
+  git(repo, ["add", "-A"]);
+  const cases = caseCount(git(repo, ["diff", "--cached", "-U0", "--", "UnitTests/"]));
+  const scenes = git(repo, ["diff", "--cached", "--name-only", "--diff-filter=A", "--", "Game/Smoke/"])
+    .split(/\r?\n/u)
+    .filter((path) => path.endsWith(".tscn"))
+    .map((path) => basename(path, ".tscn"));
+  const tagged = changed.some(
+    (path) => path.startsWith("UnitTests/") && path.endsWith(".cs") && existsSync(join(repo, path)) && trait(turn.id).test(readFileSync(join(repo, path), "utf8")),
   );
-  const checks = smokeChecks(repo, changed);
-  if (tagged.length + checks.length === 0) {
-    return wrong(`no changed test carries [Trait("Example", "${turn.id}")], and no smoke check in Game/Smoke/ changed`);
+  const shape = caseVerdict({ cases, scenes, tagged, id: turn.id });
+  if (shape) {
+    return shape;
   }
   const format = exec(repo, profile.format);
   if (!format.ok) {
     return wrong(`dotnet format failed: ${tail(format.output, 800)}`);
   }
   const build = exec(repo, profile.compile);
-  let unit = null;
+  const scene = scenes[0] ?? "";
+  let all = null;
+  let own = null;
   let smoke = null;
-  if (build.ok && tagged.length > 0) {
-    unit = testCounts(exec(repo, profile.unit(turn.id)).output);
-  }
-  if (build.ok && checks.length > 0) {
-    smoke = smokeResult(repo, profile, checks);
-    if (smoke.problem) {
-      return wrong(smoke.problem);
+  if (build.ok) {
+    all = run(repo, profile.unit);
+    if (scene) {
+      const result = exec(repo, profile.smoke(godot()));
+      smoke = { failing: failingSmoke(result.output), output: result.output };
+    } else {
+      own = run(repo, profile.unitOf(turn.id));
     }
   }
-  const verdict = redVerdict({ build, unit, smoke });
+  const verdict = redVerdict({ scene, build, all, own, smoke, id: turn.id });
   if (verdict.outcome !== "red") {
     return verdict;
   }
   git(repo, ["add", "-A"]);
   git(repo, ["commit", "-q", "-m", `Test ${turn.id}: ${turn.name} (#${state.issue})`]);
-  return { ...verdict, test: git(repo, ["rev-parse", "HEAD"]) };
+  return { ...verdict, sha: git(repo, ["rev-parse", "HEAD"]) };
+}
+
+// The tester's covered turn: nothing changed, and at least one case of the
+// example passes. The empty commit's `Example: <id>` trailer is how a later
+// run knows the example is done.
+function coveredCheck({ repo, state, turn }) {
+  const changed = changedPaths(repo);
+  if (changed.length > 0) {
+    return wrong(`the tester declared ${turn.id} covered but changed files: ${someOf(changed)}.`);
+  }
+  const example = state.examples.find(({ id }) => id === turn.id);
+  if (example.cycles === 0) {
+    return wrong(`no test case of ${turn.id} passes yet, so it cannot be covered.`);
+  }
+  git(repo, ["commit", "-q", "--allow-empty", "-m", `Cover ${turn.id}: ${turn.name} (#${state.issue})`, "-m", `Example: ${turn.id}`]);
+  try {
+    const head = pushed(repo, state.branch);
+    return { outcome: "covered", detail: `${example.cycles} passing case(s) pin ${turn.id}`, sha: head };
+  } catch (error) {
+    return { outcome: "blocked", detail: `the workflow could not push the commit that closes ${turn.id}: ${error.message}` };
+  }
 }
 
 // Formats, then runs CI's required jobs in order. Returns the first failure, or "".
@@ -271,30 +298,59 @@ function gatesFail(repo, profile) {
 }
 
 // The implementer's turn: the tests untouched, every gate green. The green
-// commit carries `Example: <id>`, which is how a later run knows it is done.
+// commit carries `Cycle: <id>`, so a later run counts the example's passing cases.
 function greenCheck({ repo, profile, state, turn }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
-    return wrong("the implementer changed nothing");
+    return wrong("the implementer changed nothing.");
   }
   const touched = insideTests(changed, profile.tests);
   if (touched.length > 0) {
-    return wrong(`the implementer changed the tests, which only the test writer may do: ${someOf(touched)}`);
+    return wrong(`the implementer changed the tests, which only the tester may do: ${someOf(touched)}.`);
   }
   const failed = gatesFail(repo, profile);
   if (failed) {
     return wrong(failed);
   }
+  const example = state.examples.find(({ id }) => id === turn.id);
   git(repo, ["add", "-A"]);
-  git(repo, ["commit", "-q", "-m", `${turn.name} (#${state.issue})`, "-m", `Example: ${turn.id}`]);
+  git(repo, ["commit", "-q", "-m", `Pass ${turn.id} case ${example.cycles + 1}: ${turn.name} (#${state.issue})`, "-m", `Cycle: ${turn.id}`]);
   // ASSUMPTION: a run that dies between this push and the state write leaves
-  // origin ahead of the turn's base, so the next push here is refused and the
-  // root blocks; the next start reads the trailer back from origin and goes on.
+  // origin ahead of the turn's base; the next start reads the trailer back
+  // from origin and goes on from there.
   try {
     const head = pushed(repo, state.branch);
-    return { outcome: "green", detail: `${turn.id} passes with every gate green at ${head.slice(0, 8)}` };
+    return { outcome: "green", detail: `the case passes with every gate green`, sha: head };
   } catch (error) {
     return { outcome: "blocked", detail: `the workflow could not push the green commit: ${error.message}` };
+  }
+}
+
+// The refactorer's turn: the tests untouched and every gate green, or the
+// change is thrown away and the green code stays. Judged from the checkout,
+// so a turn that declared "unchanged" but changed files is judged the same.
+function refactorCheck({ repo, profile, state, said }) {
+  const changed = changedPaths(repo);
+  if (changed.length === 0) {
+    return { outcome: "unchanged", detail: oneLine(said.summary, 400) || "the refactorer changed nothing." };
+  }
+  const touched = insideTests(changed, profile.tests);
+  if (touched.length > 0) {
+    return wrong(`the refactorer changed the tests, which stay as the tester wrote them: ${someOf(touched)}.`);
+  }
+  const failed = gatesFail(repo, profile);
+  if (failed) {
+    return wrong(`the refactor broke a gate: ${failed}`);
+  }
+  const refactoring = oneLine(said.refactoring, 50) || "tidy the code";
+  const body = [`Smell: ${oneLine(said.smell, 200) || "not named"}`, String(said.summary ?? "").trim()].filter(Boolean).join("\n\n");
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-q", "-m", `Refactor for #${state.issue}: ${refactoring}`, "-m", body]);
+  try {
+    const head = pushed(repo, state.branch);
+    return { outcome: "kept", detail: `${refactoring}, for ${oneLine(said.smell, 200) || "a smell it did not name"}`, sha: head };
+  } catch (error) {
+    return wrong(`the workflow could not push the refactor: ${error.message}`);
   }
 }
 
@@ -312,38 +368,45 @@ function declared(result) {
   return { outcome: "done", summary: "the session ended without declaring a result" };
 }
 
+function verdictOf({ repo, profile, state, turn, said }) {
+  const args = { repo, profile, state, turn, said };
+  if (turn.role === "refactor") {
+    return refactorCheck(args);
+  }
+  if (said.outcome === "blocked") {
+    return { outcome: "blocked", detail: oneLine(said.summary, 900) };
+  }
+  if (turn.role === "implement") {
+    return said.outcome === "handback" ? { outcome: "handback", detail: oneLine(said.summary, 900) } : greenCheck(args);
+  }
+  return said.outcome === "covered" ? coveredCheck(args) : redCheck(args);
+}
+
 function checkCommand({ dir, repo, repository, result }) {
   const state = readJson(statePath(dir));
-  const turn = nextExample(state);
-  if (turn.state !== "run" || state.pending?.id !== turn.id || state.pending?.phase !== turn.phase) {
+  const turn = nextTurn(state);
+  if (turn.state !== "run" || state.pending?.role !== turn.role || state.pending?.id !== turn.id) {
     throw new Error(`no ${turn.id ?? ""} turn is waiting for its check: the examples are ${turn.state}`);
   }
   const profile = profileOf(repository);
-  const said = declared(result);
-  // A commit the session made, though its prompt forbids one, becomes a
-  // change in the tree again, so the checks below see all of its work.
+  // A commit the session made, though its rules forbid one, becomes a change
+  // in the tree again, so the checks below see all of its work.
   git(repo, ["reset", "-q", state.pending.base]);
-  let verdict;
-  if (said.outcome === "blocked") {
-    verdict = { outcome: "blocked", detail: said.summary };
-  } else {
-    verdict = turn.phase === "test" ? redCheck({ repo, profile, state, turn }) : greenCheck({ repo, profile, state, turn });
+  const verdict = verdictOf({ repo, profile, state, turn, said: declared(result) });
+  if (["wrong", "blocked", "handback"].includes(verdict.outcome)) {
+    discard(repo, state.pending.base);
   }
-  if (verdict.outcome === "wrong" || verdict.outcome === "blocked") {
-    discard(repo);
-  }
-  const recorded = recordTurn(state, { id: turn.id, phase: turn.phase, model: turn.model, ...verdict });
+  const recorded = recordTurn(state, verdict);
   writeJson(statePath(dir), recorded);
-  const after = nextExample(recorded);
-  if (after.state === "blocked") {
+  if (verdict.outcome === "handback" || nextTurn(recorded).state === "blocked") {
     discard(repo, `origin/${state.branch}`);
   }
-  return JSON.stringify({ id: turn.id, phase: turn.phase, outcome: verdict.outcome, detail: verdict.detail });
+  return JSON.stringify({ id: turn.id, role: turn.role, outcome: verdict.outcome, detail: verdict.detail });
 }
 
 // The example loop's until_bash: exit 0 once no turn is left to run.
 function leftCommand({ dir }) {
-  return { out: "", code: nextExample(readJson(statePath(dir))).state === "run" ? 1 : 0 };
+  return { out: "", code: nextTurn(readJson(statePath(dir))).state === "run" ? 1 : 0 };
 }
 
 // Runs after the loop however it ended, so a last turn that crashed is
@@ -354,82 +417,41 @@ function statusCommand({ dir, repo }) {
   if (!existsSync(statePath(dir))) {
     return JSON.stringify({ state: "blocked", blocked: "The spec build never started; the start step says why." });
   }
-  const next = nextExample(settled(dir, repo));
+  const next = nextTurn(settled(dir, repo));
   if (next.state === "run") {
     return JSON.stringify({
       state: "blocked",
-      blocked: `The example loop stopped with ${next.id} still to ${next.phase === "test" ? "test" : "implement"}; the run's log says why.`,
+      blocked: `The example loop stopped with the ${ROLE_NAMES[next.role]}'s turn on ${next.id} still to run; the run's log says why.`,
     });
   }
   return JSON.stringify({ state: next.state, blocked: next.blocked ?? "" });
 }
 
-// The refactor stands only with the tests untouched, the code no larger and
-// every gate green; otherwise it is thrown away and the green code stays.
-// It is judged from the checkout, so a refactor session that failed or
-// declared nothing is judged the same way.
-function refactored(repo, state, profile) {
-  // Every green commit is on origin, so the refactor started there. A commit
-  // the session made becomes a change in the tree again.
-  git(repo, ["reset", "-q", `origin/${state.branch}`]);
-  const changed = changedPaths(repo);
-  if (changed.length === 0) {
-    return { refactor: "unchanged", detail: "the refactor changed nothing" };
-  }
-  const reject = (detail) => {
-    discard(repo);
-    return { refactor: "discarded", detail };
-  };
-  const touched = insideTests(changed, profile.tests);
-  if (touched.length > 0) {
-    return reject(`the refactor changed the tests: ${someOf(touched)}`);
-  }
-  git(repo, ["add", "-A"]);
-  const verdict = refactorVerdict(lineCounts(git(repo, ["diff", "--cached", "--numstat"]), profile.tests));
-  if (!verdict.keep) {
-    return reject(verdict.detail);
-  }
-  const failed = gatesFail(repo, profile);
-  if (failed) {
-    return reject(`the refactor broke a gate: ${failed}`);
-  }
-  git(repo, ["add", "-A"]);
-  git(repo, ["commit", "-q", "-m", `Simplify the code for #${state.issue}`]);
-  return { refactor: "kept", detail: verdict.detail };
-}
-
-// Judges the refactor, then checks the checkout is clean and origin holds
-// its head. Like status, it always prints a result for the step to read.
-function finishCommand({ dir, repo, repository }) {
-  const print = (outcome, refactor, blocked, unblocksWhen, summary = blocked) =>
-    JSON.stringify({ outcome, refactor, blocked, unblocks_when: unblocksWhen, summary });
+// Checks every example is closed, the checkout is clean and origin holds its
+// head. Like status, it always prints a result for the step to read.
+function finishCommand({ dir, repo }) {
+  const print = (outcome, blocked, unblocksWhen, summary = blocked) =>
+    JSON.stringify({ outcome, blocked, unblocks_when: unblocksWhen, summary });
   if (!existsSync(statePath(dir))) {
-    return print("blocked", "none", "The spec build never started.", "The start step's message says what to fix.");
+    return print("blocked", "The spec build never started.", "The start step's message says what to fix.");
   }
   const state = readJson(statePath(dir));
-  const next = nextExample(state);
+  const next = nextTurn(state);
   if (next.state !== "done") {
-    return print(
-      "blocked",
-      "none",
-      next.blocked || `#${state.issue}'s examples are not all built.`,
-      "The example loop's verdicts say what to fix.",
-    );
+    return print("blocked", next.blocked || `#${state.issue}'s examples are not all built.`, "The example loop's verdicts say what to fix.");
   }
   try {
-    const { refactor, detail } = refactored(repo, state, profileOf(repository));
     const dirty = changedPaths(repo);
     if (dirty.length > 0) {
-      discard(repo);
-      return print("blocked", refactor, `#${state.issue}'s build left uncommitted paths: ${someOf(dirty)}.`, "Someone reads the run's log.");
+      discard(repo, `origin/${state.branch}`);
+      return print("blocked", `#${state.issue}'s build left uncommitted paths: ${someOf(dirty)}.`, "Someone reads the run's log.");
     }
     const head = pushed(repo, state.branch);
-    return print("ready", refactor, "", "", `${state.branch} is pushed at ${head.slice(0, 8)}; refactor ${refactor}: ${detail}`);
+    return print("ready", "", "", `${state.branch} is pushed at ${head.slice(0, 8)} with every example covered.`);
   } catch (error) {
     discard(repo, `origin/${state.branch}`);
     return print(
       "blocked",
-      "none",
       `#${state.issue}'s build could not finish: ${error.message}`,
       "Someone fixes what the message names, then the queue runs the build again.",
     );
