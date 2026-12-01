@@ -43,6 +43,18 @@ export function tail(text, size = 1500) {
 
 const shown = (lines) => tail(lines.slice(0, 4).join("\n"), 800);
 
+// dotnet test opens with a banner of paths and versions, so a failure report
+// starts at its first "Failed <test>" line and keeps what follows.
+export function failures(output, size = 1200) {
+  const text = String(output).trim();
+  const at = text.search(/^\s*Failed \S/mu);
+  if (at < 0) {
+    return tail(text, size);
+  }
+  const report = text.slice(at).trim();
+  return report.length > size ? `${report.slice(0, size)}...` : report;
+}
+
 // One test case per [Fact] or [Property], and per [InlineData] row. A
 // [MemberData] or [ClassData] source hides how many cases it holds.
 const CASE = /[[,]\s*(?:Xunit\.)?(?:Fact|Property|InlineData)\b/gu;
@@ -133,12 +145,12 @@ export function redVerdict({ scene, build, all, own, smoke, id }) {
     return wrong("the new test passes already, so it pins nothing the code lacks. Write a case the code gets wrong today.");
   }
   if (all.failed > 1) {
-    return wrong(`${all.failed} unit tests fail, and only the new one may: ${tail(all.output, 800)}`);
+    return wrong(`${all.failed} unit tests fail, and only the new one may: ${failures(all.output, 800)}`);
   }
   if (own.failed !== 1) {
-    return wrong(`the one failing test is not the new test tagged [Trait("Example", "${id}")]: ${tail(all.output, 800)}`);
+    return wrong(`the one failing test is not the new test tagged [Trait("Example", "${id}")]: ${failures(all.output, 800)}`);
   }
-  return red(`the new test fails: ${tail(own.output, 1200)}`);
+  return red(`the new test fails: ${failures(own.output)}`);
 }
 
 const under = (path, roots) => roots.some((root) => path.startsWith(root));

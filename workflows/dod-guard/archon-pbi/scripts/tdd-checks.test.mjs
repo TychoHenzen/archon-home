@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { caseCount, caseVerdict, failingSmoke, insideTests, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
+import { caseCount, caseVerdict, failingSmoke, failures, insideTests, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
 
 const diff = (...lines) => ["diff --git a/UnitTests/BoxTests.cs b/UnitTests/BoxTests.cs", "--- a/UnitTests/BoxTests.cs", "+++ b/UnitTests/BoxTests.cs", "@@ -1,0 +2,3 @@", ...lines].join("\n");
 
@@ -49,6 +49,13 @@ test("redVerdict refuses a broken test, a passing one, a broken neighbour and an
   assert.match(smoke([]), /BoxShows passes already/u);
   assert.match(smoke(["BoxShows", "Other"]), /other smoke checks fail too.*Other/u);
   assert.match(smoke(["BoxShows"], runOf(1, 40)), /1 unit test\(s\) fail/u);
+});
+
+test("failures drops dotnet test's banner and starts at the first failing test", () => {
+  const run = "Test run for C:\\w\\UnitTests.dll\r\nVSTest version 17.11.1 (x64)\r\n\r\n  Failed WriteOff.UnitTests.BoxTests.Shows [7 ms]\r\n  Error Message:\r\n   Assert.Equal() Failure";
+  assert.equal(failures(run), "Failed WriteOff.UnitTests.BoxTests.Shows [7 ms]\r\n  Error Message:\r\n   Assert.Equal() Failure");
+  assert.equal(failures(`  Failed A.B [1 ms]\n${"x".repeat(50)}`, 20), "Failed A.B [1 ms]\nxx...");
+  assert.equal(failures("Failed: 1, Passed: 2"), "Failed: 1, Passed: 2", "a summary with no failing test stays whole");
 });
 
 test("testCounts reads dotnet test's summary and counts nothing without one", () => {
