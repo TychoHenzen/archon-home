@@ -56,6 +56,15 @@ const todo = (issues) => ({
 const kinds = (snapshot, flow) =>
   classify(snapshot, { flow }).groups.map(({ rootIssueNumber, kind, status }) => [rootIssueNumber, kind, status]);
 
+test("classify marks a spec root to be built test first and any other root by its plan", () => {
+  const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total.")]);
+  const builds = classify(snapshot, { flow: "spec" }).groups.map(({ rootIssueNumber, build }) => [rootIssueNumber, build]);
+  assert.deepEqual(builds, [
+    [5, "tdd"],
+    [6, "plan"],
+  ]);
+});
+
 test("flowOf takes plan for an unset flow and refuses any other value", () => {
   assert.equal(flowOf(undefined), "plan");
   assert.equal(flowOf(""), "plan");

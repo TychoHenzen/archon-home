@@ -27,7 +27,19 @@ import { moveIssue, takesIssues } from "./move.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
-import { capped, misfit, oneLine, ownersOf, pickRoot, refineGate, routeRoot, secondReview, settle, stageName } from "./route.mjs";
+import {
+  builtSpec,
+  capped,
+  misfit,
+  oneLine,
+  ownersOf,
+  pickRoot,
+  refineGate,
+  routeRoot,
+  secondReview,
+  settle,
+  stageName,
+} from "./route.mjs";
 import { flowOf, isApprovalQuestion } from "./spec.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
@@ -285,7 +297,8 @@ function routeCommand({ queue, repository, dir, issue, history, flow = "plan" })
   const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
   const note = [answer?.note, routed.note].filter(Boolean).join(" ");
   const reviewed = verdicts.get(number)?.reviewed === true;
-  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: read };
+  const build = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number)?.build ?? "plan";
+  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: read, build };
   writeJson(join(dir, "route.json"), out);
   return JSON.stringify(out);
 }
@@ -298,10 +311,13 @@ function reroutesOf(dir) {
 // assess picks among every In Progress owner; the queue runs only its own.
 // A pull request gets one review: `reviewed` is route's word that it has it,
 // and then review-pr is refused in every queue, whatever assess read.
-function fitCommand({ queue, issue, assess, reviewed }) {
+function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
   const picked = JSON.parse(assess);
   if (picked.owner === "review-pr" && String(reviewed) === "true") {
     return JSON.stringify({ ...picked, owner: "blocked", ...secondReview(issueOf(issue), picked.pull_request) });
+  }
+  if (picked.owner === "next-ticket" && build === "tdd" && picked.pull_request > 0) {
+    return JSON.stringify({ ...picked, owner: "blocked", ...builtSpec(issueOf(issue), picked.pull_request) });
   }
   if (picked.owner === "blocked" || ownersOf(queue).includes(picked.owner)) {
     return JSON.stringify(picked);

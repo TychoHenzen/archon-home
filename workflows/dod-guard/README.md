@@ -267,8 +267,40 @@ follows. The classifier reads a spec body as unrefined, since it has no step
 plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only
 the step-plan records are missing and the approval, where needed, holds.
 
-The build side of the spec flow is not in place yet: next-ticket needs step
-plans, so keep `plan` on every binding until a spec build owner lands.
+The build queue builds a spec root test first, in its next-ticket step
+(`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`). It has a test-first profile
+for `TychoHenzen/write-off` only; a spec root anywhere else stops at the
+start with "no test-first profile". The build:
+
+1. Start checks out or creates the issue's `codex/<n>-<slug>` branch and
+   marks every example whose green commit is already on it as done, so a
+   stopped build resumes where it left off.
+2. Per example, `pbi-tdd-example` runs two sessions that never see each
+   other's work in progress. The test writer may change only `UnitTests/`
+   and `Game/Smoke/`, and tags its tests `[Trait("Example", "E<n>")]`. A
+   script keeps the test only when it fails before any change, or does not
+   compile for names the code still lacks, and commits it locally. The
+   implementer may not touch the tests. A script keeps its change only when
+   the format, the build with warnings as errors, every test with the
+   coverage gate and the smoke run all pass, then commits it with the
+   trailer `Example: E<n>` and pushes. Each turn gets two tries, the second
+   on the larger model and told why the first failed; a second failure, or
+   a session that says the example cannot be done as written, blocks the
+   root with both reasons.
+3. One refactor session may make the branch's code smaller. A script keeps
+   it only with the tests untouched, no more lines than before, and every
+   gate green.
+4. Submit opens the draft pull request on the ordinary path: a spec issue
+   has no handoff, and criterion `E<n>`'s evidence is its green commit.
+
+The scripts judge the checkout, not what a session says. A session's
+commit, which its prompt forbids, is undone into the tree and judged with
+the rest. Archon retries a session that fails for a transient reason; one
+that fails outright ends the example loop, as it ends next-ticket's task
+loop. The turn then counts as a failed try, its changes are thrown away,
+and the root is blocked for the resolver.
+From the draft pull request on, the merge queue treats the root like any
+other: one review, one fix pass, then the merge.
 
 ### Discoveries
 

@@ -1,0 +1,19 @@
+# Spec build: start, one example tested and then implemented, the refactor,
+# finish, and the draft pull request on the ordinary path.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "Todo" }
+reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
+root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built test first", build: tdd }
+root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "", note: "", answer: 0, build: tdd }
+root__tdd-start: { outcome: ready, branch: codex/5-boxes, left: 1, blocked: "", unblocks_when: "", summary: started }
+example__next: { state: run, phase: test, id: E1, name: one box, model: medium, test: "", failures: "", blocked: "", file: E1.md }
+example__test-medium: { outcome: done, summary: wrote the test }
+example__attempt: { outcome: done, summary: wrote the test }
+example__check: { id: E1, phase: test, outcome: red, detail: the test fails }
+root__tdd-state: { state: done, blocked: "" }
+root__refactor: { outcome: unchanged, summary: nothing to simplify }
+root__tdd-finish: { outcome: ready, refactor: unchanged, blocked: "", unblocks_when: "", summary: pushed }
+root__tdd-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }

@@ -38,6 +38,25 @@ test("stepOf takes next-ticket's result from the stage that ended it", () => {
   assert.equal(finished.outcome, "advanced");
 });
 
+// A spec build (tdd.mjs) ends at whichever of its steps stopped it: the start,
+// the example loop, the finish, or the draft pull request.
+test("stepOf takes a spec build's result from the step that ended it", () => {
+  const start = { outcome: "ready", summary: "codex/3-x: 2 of 2 examples left to build" };
+  const done = { state: "done", blocked: "" };
+  const pushed = { outcome: "ready", refactor: "kept", blocked: "", unblocks_when: "", summary: "pushed" };
+  const spec = (extra) => stepOf({ pick: pick("next-ticket"), tddStart: start, tddState: null, tddFinish: null, tddSubmit: null, ...extra });
+  const taken = { outcome: "blocked", blocked: "#3 is assigned to someone else", unblocks_when: "They hand it back.", summary: "taken" };
+  const notStarted = spec({ tddStart: taken, tddState: { state: "blocked", blocked: "never started" } });
+  assert.deepEqual([notStarted.outcome, notStarted.blocked], ["blocked", "#3 is assigned to someone else"]);
+  const stuck = spec({ tddState: { state: "blocked", blocked: "Both tries failed for E1" } });
+  assert.deepEqual([stuck.outcome, stuck.blocked, stuck.summary], ["blocked", "Both tries failed for E1", start.summary]);
+  const unpushed = { ...pushed, outcome: "blocked", refactor: "none", blocked: "not on origin" };
+  assert.equal(spec({ tddState: done, tddFinish: unpushed }).blocked, "not on origin");
+  assert.equal(spec({ tddState: done, tddFinish: pushed, tddSubmit: advanced }).outcome, "advanced");
+  assert.match(spec({ tddState: done, tddFinish: pushed }).blocked, /ended without reporting a result/u);
+  assert.match(spec({}).blocked, /ended without reporting a result/u, "a state step that failed");
+});
+
 test("stepOf records a spec as advanced only once its approval step ran", () => {
   const refine = { pick: pick("refine"), refine: null };
   assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "asked" } }).outcome, "advanced");
@@ -319,6 +338,17 @@ test("fit passes on an owner the queue runs and blocks one it never runs", (t) =
 // The owner wants one review, one fix pass, then the merge: a root whose pull
 // request has its review and a later fix or merge commit goes to complete-pr,
 // and review-pr is refused there in both queues.
+// A spec build opens its own draft pull request, so once one is open the
+// build never runs again: the merge queue takes the root from there.
+test("fit refuses a spec build on a root whose pull request is open", (t) => {
+  const cwd = scratch(t, "pbi-fit-");
+  const fit = (build) => JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--build=${build}`, `--assess=${assessed("next-ticket")}`], cwd).stdout);
+  const again = fit("tdd");
+  assert.equal(again.owner, "blocked");
+  assert.match(again.blocked, /^#5 is a spec built test first, and its pull request #7 is open/u);
+  assert.equal(fit("plan").owner, "next-ticket");
+});
+
 test("fit refuses a second review on a reviewed pull request and lets complete-pr through", (t) => {
   const cwd = scratch(t, "pbi-fit-");
   const fit = (queue, owner, reviewed) =>

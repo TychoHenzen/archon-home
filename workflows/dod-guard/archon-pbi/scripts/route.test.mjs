@@ -41,6 +41,25 @@ test("ownersOf refuses a queue that does not exist", () => {
 // a merge of the base branch) still belongs to the merge queue: the build queue lets it
 // go, and the merge queue sends it to assess, whose fit allows complete-pr
 // and refuses review-pr.
+// A spec root's build resumes from its own commits and opens its own draft
+// pull request, so the build queue sends it straight to next-ticket, even
+// In Progress, where a planned root goes to assess.
+test("the build queue sends a spec root straight to next-ticket", () => {
+  const spec = (status, build = "tdd") => queue([group(5, status === "Todo" ? "eligible" : "in-progress", status, { build })]);
+  assert.deepEqual(routeRoot("build", spec("In Progress"), verdicts(), [], 5), {
+    action: "next-ticket",
+    issue: 5,
+    reason: "In Progress, a spec built test first",
+  });
+  assert.equal(routeRoot("build", spec("Todo"), verdicts(), [], 5).reason, "Todo, a spec built test first");
+  assert.equal(routeRoot("build", spec("In Progress", "plan"), verdicts(), [], 5).action, "assess");
+  const back = { owner: "next-ticket", note: "", reason: "E1's test was wrong" };
+  assert.equal(routeRoot("build", spec("In Progress"), verdicts(), [], 5, back).action, "next-ticket");
+  assert.equal(routeRoot("build", spec("In Progress", "plan"), verdicts(), [], 5, back).action, "assess");
+  const reviewing = queue([group(5, "in-progress", "In Progress", { build: "tdd", openPullRequest: true })]);
+  assert.equal(routeRoot("merge", reviewing, verdicts([ready(5)]), [], 5).action, "assess");
+});
+
 test("a reviewed root with a later commit leaves the build queue for the merge queue", () => {
   const moved = queue([group(5, "in-progress", "In Progress", { openPullRequest: true })]);
   const reviewed = verdicts([ready(5)]);

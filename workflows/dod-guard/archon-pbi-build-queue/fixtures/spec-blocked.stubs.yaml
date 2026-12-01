@@ -1,0 +1,13 @@
+# Spec build that cannot start: no example runs and no refactor, but the
+# state and finish steps still report, so the step can block the root.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "Todo" }
+reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
+root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built test first", build: tdd }
+root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "", note: "", answer: 0, build: tdd }
+root__tdd-start: { outcome: blocked, branch: "", left: 0, blocked: "#5 is assigned to someone else", unblocks_when: "The assignee hands it back.", summary: "#5 is assigned to someone else" }
+root__tdd-state: { state: blocked, blocked: "The spec build never started; the start step says why." }
+root__tdd-finish: { outcome: blocked, refactor: none, blocked: "The spec build never started.", unblocks_when: "The start step's message says what to fix.", summary: "The spec build never started." }
+root__step: ok
+root__settle: { decision: none, parked: true }
+close: { parked: true, issue: 5, reason: "#5 is assigned to someone else", problem: "", steps: [] }
