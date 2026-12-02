@@ -35,6 +35,8 @@ const HUNG_AFTER = 0.5 * HOUR;
 // counts from its first start, so it may read as stalled until it commits.
 const SPINNING_AFTER = 3 * HOUR;
 const CLIP = 160;
+// The run statuses Archon gives a run that is over and holds no queue.
+const ENDED = new Set(["completed", "failed", "cancelled"]);
 const ORDER = { stuck: 0, asking: 1, working: 2, queued: 3 };
 // Archon fixes a resource's capacity the first time a fire takes a slot on it,
 // and refuses every later fire that declares another number.
@@ -171,8 +173,15 @@ export function queueState({ queue, binding, receipt, blocker }, live, now) {
   if (binding.intervalSeconds > 0 && silentFor !== null && silentFor * HOUR > SILENT_INTERVALS * binding.intervalSeconds * 1000) {
     return { ...base, state: "silent", detail: `its trigger last fired ${Math.floor(silentFor)}h ago` };
   }
-  // ASSUMPTION: a fire skipped for a run Archon does not list as live is held
-  // by a run nothing will finish (0b03b065 sat pending for a day this way).
+  // A fire skipped for a run that has since ended is not a stuck queue: the
+  // write-off build run cac48537 ended at 11:05 on 2026-12-02 and the 11:28
+  // fire started the next run, so the next fire clears it.
+  if (receipt.status === "skipped" && receipt.blocker?.kind === "run" && ENDED.has(blocker?.status)) {
+    return { ...base, state: "idle", detail: `run ${shortId(receipt.blocker.id)} held its last fire and has ${blocker.status}, so the next fire can start a run` };
+  }
+  // ASSUMPTION: a fire skipped for a run that has not ended and that Archon
+  // does not list as live is held by a run nothing will finish (0b03b065 sat
+  // pending for a day this way).
   if (receipt.status === "skipped" && receipt.blocker?.kind === "run") {
     const status = blocker?.status ?? "unknown";
     const since = blocker?.started_at ? `, started ${blocker.started_at}` : "";

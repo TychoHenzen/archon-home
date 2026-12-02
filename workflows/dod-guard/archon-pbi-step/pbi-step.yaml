@@ -90,10 +90,13 @@ nodes:
     mutates_checkout: false
     allowed_tools: [Read, Grep, Glob, Bash]
     settingSources: [project]
+    # build is route's word on the path (spec.mjs): a chore keeps the spec
+    # marker but takes the plan build, so assess must not read the marker.
     with:
       issue: "$route.output.issue"
       repository: "$INPUTS.repository"
       note: "$route.output.note"
+      build: "$route.output.build"
     output_format: &assessed
       type: object
       properties:
