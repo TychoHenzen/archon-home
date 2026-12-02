@@ -97,8 +97,10 @@ An In Progress root first has its owner named from the handoff, the pull
 request, its review, its threads and its checks. A script (`assess.mjs`)
 applies `commands/assess.md`'s rules to that read. The assessment session runs
 only for what the rules do not settle: the owner's pending answer, a failed
-read, two branches or pull requests, or a mergeability GitHub has not worked
-out yet. An owner the queue never runs means GitHub's facts and the
+read, two branches or pull requests, a mergeability GitHub has not worked
+out yet, a plan build whose issue carries no step plan, handoff or
+structured record, or a reroute to a stage whose branch or pull request is
+gone. An owner the queue never runs means GitHub's facts and the
 assessment disagree, so the step stops, and the resolver below decides what
 happens next.
 

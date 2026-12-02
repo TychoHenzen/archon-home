@@ -117,9 +117,12 @@ function stageOf(result, pr) {
 // glitched job is the session's to handle.
 export function waitForChecks(run, { repository, head }) {
   const args = [helper("wait-required-checks.mjs"), `--repo=${repository}`, `--head-sha=${head}`, "--queue-limit-minutes=30"];
-  const { status, stdout, stderr } = run(process.execPath, args, { timeout: CHECKS_WAIT_MS });
+  const { status, stdout, stderr, timedOut } = run(process.execPath, args, { timeout: CHECKS_WAIT_MS });
   const result = jsonOf(stdout)?.result;
   const at = head.slice(0, 7);
+  if (timedOut) {
+    return `The wait for the required checks at ${at} stopped after ${CHECKS_WAIT_MS / 60000} minutes with no result.`;
+  }
   if (result) {
     return `The wait for the required checks at ${at} ended ${result}.`;
   }
@@ -143,7 +146,9 @@ export function complete({ repository, pr, head, run }) {
 
 function spawn(file, args, { timeout } = {}) {
   const result = spawnSync(file, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout });
-  return { status: result.status ?? 2, stdout: result.stdout ?? "", stderr: result.stderr ?? String(result.error ?? "") };
+  // A process killed at the timeout has no status and an empty stderr.
+  const timedOut = result.error?.code === "ETIMEDOUT";
+  return { status: result.status ?? 2, stdout: result.stdout ?? "", stderr: result.stderr || String(result.error ?? ""), timedOut };
 }
 
 runCli({

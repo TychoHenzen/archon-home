@@ -14,7 +14,7 @@ function runner(answers) {
     calls.push([script.split(/[\\/]/u).at(-1), ...args]);
     const next = answers.shift();
     assert.ok(next, `no answer scripted for ${script}`);
-    return { status: next.status, stdout: JSON.stringify(next.json ?? {}), stderr: next.stderr ?? "" };
+    return { status: next.status, stdout: JSON.stringify(next.json ?? {}), stderr: next.stderr ?? "", timedOut: next.timedOut ?? false };
   };
   return { run, calls };
 }
@@ -71,6 +71,10 @@ test("the stage waits for the required checks at the head before the session", (
     assert.equal(waited.outcome, "advanced");
     assert.match(waited.summary, /stuck_in_queue|HTTP 502|no result/u);
   }
+  const killed = runner([structured, { status: null, timedOut: true, stderr: "Error: spawnSync node ETIMEDOUT" }]);
+  const timedOut = complete({ ...inputs, head: HEAD, run: killed.run });
+  assert.equal(timedOut.route, "session");
+  assert.match(timedOut.summary, /stopped after 40 minutes with no result\./u);
 });
 
 // The helper syncs a branch behind its base once and stops; the new head has

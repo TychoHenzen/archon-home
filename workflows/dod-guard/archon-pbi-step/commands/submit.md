@@ -48,6 +48,8 @@ has a run at the head, record a run that is still queued or in progress as a
 before it merges, and the merge stage waits for those checks without a
 session. When a required context has no run at the head yet, wait for it to
 appear in one Bash call that reads `gh pr checks <number> --required` every
-20 seconds for at most 8 minutes, and then go on with what that call read.
+20 seconds for at most 8 minutes, and give that call a timeout of 600000 ms so
+the tool does not cut it off at its 2-minute default. Then go on with what
+that call read.
 
 Declare `blocked` on any other stop the skill names.

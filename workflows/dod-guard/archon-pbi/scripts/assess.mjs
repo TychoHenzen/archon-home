@@ -41,6 +41,8 @@ const OWNERS = new Set([
   "repair-check",
   "complete-pr",
 ]);
+// The owners that work on an open pull request.
+const NEEDS_PULL = new Set(["conflict-triage", "review-pr", "fix-pr-review", "repair-check", "complete-pr"]);
 // A check run's conclusions that mean it failed. A cancelled required check
 // blocks the merge as a failed one does.
 const FAILED_RUN = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
@@ -171,17 +173,26 @@ function partly(pull, checks) {
 }
 
 // The reroute's chosen stage wins over the rules ("Direction" in
-// stage-rules.md); the read only fills in what that stage works on.
+// stage-rules.md); the read only fills in what that stage works on. A stage
+// whose branch or pull request is gone goes to the session, which can say so.
+// The direction note itself reaches the chosen stage's own session, so a note
+// that narrows the findings still narrows them there.
 function followReroute(facts, pull, branch) {
   const { chose } = facts;
   if (!OWNERS.has(chose)) {
     return undecided(`the workflow chose ${chose}, which is not an In Progress stage`);
   }
-  const missing = chose === "fix-pr-review" && pull ? partly(pull, facts.checks) : "";
+  if (NEEDS_PULL.has(chose) && pull === null) {
+    return undecided(`the workflow chose ${chose}, but #${facts.issue} has no open pull request`);
+  }
+  if (chose === "submit-draft-pr" && branch === null) {
+    return undecided(`the workflow chose ${chose}, but #${facts.issue} has no branch`);
+  }
+  const missing = chose === "fix-pr-review" ? partly(pull, facts.checks) : "";
   if (missing) {
     return undecided(missing);
   }
-  const findings = chose === "fix-pr-review" && pull ? unresolvedThreads(pull) : [];
+  const findings = chose === "fix-pr-review" ? unresolvedThreads(pull) : [];
   if (findings === null) {
     return undecided(`#${pull.number} has an unresolved thread with no comment`);
   }

@@ -211,6 +211,19 @@ test("a reroute's chosen stage wins, with the pull request and threads read for 
   assert.equal(run({}, { chose: "refine" }).by, "session");
 });
 
+test("a reroute to a stage whose branch or pull request is gone goes to the session", () => {
+  for (const chose of ["conflict-triage", "review-pr", "fix-pr-review", "repair-check", "complete-pr"]) {
+    const result = run({}, { chose });
+    assert.equal(result.by, "session", chose);
+    assert.match(result.reason, /no open pull request/u);
+  }
+  const submit = run({ refs: [] }, { chose: "submit-draft-pr" });
+  assert.equal(submit.by, "session");
+  assert.match(submit.reason, /no branch/u);
+  assert.equal(run({}, { chose: "submit-draft-pr" }).owner, "submit-draft-pr");
+  assert.equal(run({ refs: [] }, { chose: "next-ticket" }).owner, "next-ticket");
+});
+
 test("whatever the rules cannot settle goes to the session", () => {
   const two = run({ refs: [branch(), branch("codex/5-other")] });
   assert.equal(two.by, "session");
