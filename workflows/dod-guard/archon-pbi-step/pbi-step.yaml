@@ -427,7 +427,8 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  # submit-draft-pr's ordinary path: a spec issue has no handoff by design.
+  # submit-draft-pr's ordinary path: a test-first build has no handoff by
+  # design. A chore with a spec marker takes the plan build and the submit node.
   - id: tdd-submit
     depends_on: [tdd-finish]
     when: "$tdd-finish.output.outcome == 'ready'"
