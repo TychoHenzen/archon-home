@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { assess } from "./assess.mjs";
+
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+const BRANCH = "codex/5-thing";
+const ORDINARY = "## Convergence\n\n- Handoff: none, ordinary path\n";
+
+const branch = (name = BRANCH, sha = HEAD) => ({ ref: `refs/heads/${name}`, object: { sha } });
+const review = { databaseId: 1, body: `<!-- dod-guard:review-pr head=${HEAD} recommendation=APPROVE -->` };
+const thread = (id, isResolved = false) => ({ isResolved, comments: { nodes: [{ databaseId: id }] } });
+const pull = ({ mergeable = "MERGEABLE", head = HEAD, body = "", reviews = [], threads = [], more = false } = {}) => ({
+  number: 7,
+  isCrossRepository: false,
+  mergeable,
+  headRefOid: head,
+  body,
+  reviews: { pageInfo: { hasNextPage: more }, nodes: reviews },
+  reviewThreads: { pageInfo: { hasNextPage: false }, nodes: threads },
+});
+const reviewed = (extra = {}) => pull({ reviews: [review], ...extra });
+const check = (name, conclusion, { isRequired = true, startedAt = "2026-12-01T00:00:00Z" } = {}) => ({
+  __typename: "CheckRun",
+  name,
+  status: conclusion ? "COMPLETED" : "IN_PROGRESS",
+  conclusion,
+  startedAt,
+  isRequired,
+});
+const checksAt = (nodes = [check("ci", "SUCCESS")], oid = HEAD) => ({
+  oid,
+  statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } },
+});
+
+const row = (headSha, state = "present") => ({ context: "ci", provider: "github-actions", workflow: "ci", runId: 1, ref: "x", headSha, state });
+const fenced = (value) => ["```json", JSON.stringify(value), "```"];
+function handoff({ head = HEAD, checkpoint = [row(HEAD)], at = "2026-12-01T00:00:00Z", id = 100 } = {}) {
+  const lines = ["## Implementation handoff", "", "## Acceptance matrix", "", ...fenced({ headSha: head, rows: [] })];
+  if (checkpoint) {
+    lines.push("", "## Preflight checkpoint", "", ...fenced(checkpoint));
+  }
+  return { id, user: { login: "me" }, author_association: "OWNER", created_at: at, body: lines.join("\n") };
+}
+const stepPlan = { id: 50, user: { login: "me" }, author_association: "OWNER", created_at: "2026-11-30T00:00:00Z", body: "## Step plan: T1\n\nDo it." };
+
+// A fake gh: answers each read from `state`, records every call, and fails a
+// read whose answer is an Error. `pulls` may be a list of answers, one per read.
+function github({ refs = [branch()], pulls = [], checks = checksAt(), comments = [stepPlan, handoff()], fail = "" } = {}) {
+  const calls = [];
+  const answers = Array.isArray(pulls[0]) ? [...pulls] : [pulls];
+  const gh = (args) => {
+    const [, what] = args;
+    const query = args.find((arg) => arg.startsWith("query=")) ?? "";
+    const kind = what === "graphql" ? (query.includes("pullRequests(") ? "pulls" : "checks") : what;
+    calls.push(kind);
+    if (fail && kind.includes(fail)) {
+      throw new Error(`gh ${fail} failed: HTTP 502`);
+    }
+    if (kind === "pulls") {
+      const nodes = answers.length > 1 ? answers.shift() : answers[0];
+      return JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
+    }
+    if (kind === "checks") {
+      return JSON.stringify({ data: { repository: { pullRequest: { commits: { nodes: [{ commit: checks }] } } } } });
+    }
+    if (kind.includes("matching-refs")) {
+      return JSON.stringify(refs);
+    }
+    if (kind === "user") {
+      return "me\n";
+    }
+    if (kind === "--paginate") {
+      return JSON.stringify([comments]);
+    }
+    if (kind === "repos/o/r/issues/5") {
+      return JSON.stringify({ body: "## Acceptance criteria\n\n- [ ] it works\n" });
+    }
+    throw new Error(`unexpected gh ${args.join(" ")}`);
+  };
+  return { gh, calls };
+}
+
+function run(state = {}, inputs = {}) {
+  const { gh, calls } = github(state);
+  const waits = [];
+  const result = assess({ repository: "o/r", issue: "5", build: "plan", ...inputs }, gh, (ms) => waits.push(ms));
+  return { ...result, calls, waits };
+}
+
+const owner = (state, inputs) => run(state, inputs).owner;
+
+test("a root with no delivery branch goes to implementation on either build", () => {
+  assert.equal(owner({ refs: [] }), "next-ticket");
+  assert.equal(owner({ refs: [] }, { build: "tdd" }), "next-ticket");
+  const result = run({ refs: [] });
+  assert.equal(result.by, "script");
+  assert.equal(result.branch, "");
+  assert.equal(result.pull_request, 0);
+});
+
+test("a structured root whose handoff names another head goes back to implementation", () => {
+  const result = run({ comments: [stepPlan, handoff({ head: OLD })], pulls: [reviewed()] });
+  assert.equal(result.owner, "next-ticket");
+  assert.equal(result.branch, BRANCH);
+  assert.equal(result.pull_request, 7);
+  assert.match(result.reason, /no pushed handoff names codex\/5-thing's head aaaaaaa/u);
+  assert.equal(owner({ comments: [stepPlan] }), "next-ticket");
+});
+
+test("a conflict comes before every rule after implementation", () => {
+  assert.equal(owner({ pulls: [pull({ mergeable: "CONFLICTING" })] }), "conflict-triage");
+  assert.equal(owner({ pulls: [reviewed({ mergeable: "CONFLICTING", threads: [thread(9)] })] }), "conflict-triage");
+});
+
+test("a mergeability GitHub has not worked out is read again, then left to the session", () => {
+  const settled = run({ pulls: [[pull({ mergeable: "UNKNOWN" })], [pull()]] });
+  assert.equal(settled.owner, "review-pr");
+  assert.deepEqual(settled.waits, [3000]);
+  const unknown = run({ pulls: [pull({ mergeable: "UNKNOWN" })] });
+  assert.equal(unknown.by, "session");
+  assert.equal(unknown.waits.length, 3);
+  assert.match(unknown.reason, /mergeability as UNKNOWN/u);
+});
+
+test("a structured root goes to the draft stage until its checkpoint is bound to the head", () => {
+  assert.equal(owner({ pulls: [] }), "submit-draft-pr");
+  assert.equal(owner({ comments: [stepPlan, handoff({ checkpoint: null })], pulls: [pull()] }), "submit-draft-pr");
+  assert.equal(owner({ comments: [stepPlan, handoff({ checkpoint: [row(OLD)] })], pulls: [pull()] }), "submit-draft-pr");
+  assert.equal(owner({ comments: [stepPlan, handoff({ checkpoint: [] })], pulls: [pull()] }), "submit-draft-pr");
+});
+
+test("pending checks bound to the head still count as a converged draft", () => {
+  assert.equal(owner({ comments: [stepPlan, handoff({ checkpoint: [row(HEAD, "pending")] })], pulls: [pull()] }), "review-pr");
+});
+
+test("the newest handoff is the one read", () => {
+  const older = handoff({ id: 90, at: "2026-11-30T12:00:00Z", checkpoint: null });
+  assert.equal(owner({ comments: [stepPlan, older, handoff()], pulls: [pull()] }), "review-pr");
+});
+
+test("an ordinary root goes to the draft stage until its pull request declares the ordinary path", () => {
+  const tdd = { build: "tdd" };
+  assert.equal(owner({ pulls: [] }, tdd), "submit-draft-pr");
+  assert.equal(owner({ pulls: [pull({ body: "## Convergence\n\n- Handoff: something\n" })] }, tdd), "submit-draft-pr");
+  assert.equal(owner({ pulls: [pull({ body: ORDINARY })] }, tdd), "review-pr");
+});
+
+test("a tdd build reads no issue comments", () => {
+  const { calls } = run({ pulls: [pull({ body: ORDINARY })] }, { build: "tdd" });
+  assert.deepEqual(calls, ["repos/o/r/git/matching-refs/heads/codex/5-", "pulls", "checks"]);
+});
+
+test("a reviewed pull request with unresolved threads goes to the review fix with every thread id", () => {
+  const threads = [thread(11), thread(12, true), thread(13)];
+  const result = run({ pulls: [reviewed({ threads })] });
+  assert.equal(result.owner, "fix-pr-review");
+  assert.equal(result.finding_ids, "GH-11 GH-13");
+  assert.equal(result.pull_request, 7);
+});
+
+test("an unresolved thread before the review is still a review", () => {
+  assert.equal(owner({ pulls: [pull({ threads: [thread(11)] })] }), "review-pr");
+});
+
+test("a failed required check at the head goes to the check repair", () => {
+  const failed = checksAt([check("ci", "FAILURE"), check("lint", "SUCCESS")]);
+  const result = run({ pulls: [reviewed()], checks: failed });
+  assert.equal(result.owner, "repair-check");
+  assert.match(result.reason, /required checks failed at aaaaaaa: ci/u);
+  assert.equal(owner({ pulls: [reviewed()], checks: checksAt([check("ci", "CANCELLED")]) }), "repair-check");
+});
+
+test("a check that is not required, or was rerun green, fails nothing", () => {
+  const optional = checksAt([check("codeql", "FAILURE", { isRequired: false }), check("ci", "SUCCESS")]);
+  assert.equal(owner({ pulls: [reviewed()], checks: optional }), "complete-pr");
+  const rerun = checksAt([
+    check("ci", "FAILURE", { startedAt: "2026-12-01T00:00:00Z" }),
+    check("ci", "SUCCESS", { startedAt: "2026-12-01T01:00:00Z" }),
+  ]);
+  assert.equal(owner({ pulls: [reviewed()], checks: rerun }), "complete-pr");
+});
+
+test("a reviewed pull request with no open thread goes to the merge, even while checks run", () => {
+  assert.equal(owner({ pulls: [reviewed()] }), "complete-pr");
+  assert.equal(owner({ pulls: [reviewed()], checks: checksAt([check("ci", null)]) }), "complete-pr");
+  assert.equal(owner({ pulls: [reviewed({ body: ORDINARY })] }, { build: "tdd" }), "complete-pr");
+});
+
+test("a plan build with no step plan, handoff or structured record is left to the session", () => {
+  const result = run({ comments: [], pulls: [pull()] });
+  assert.equal(result.by, "session");
+  assert.match(result.reason, /carries no step plan, handoff or structured record/u);
+});
+
+test("the owner's answer goes to the session before anything is read", () => {
+  const result = run({}, { answer: "4242" });
+  assert.equal(result.by, "session");
+  assert.deepEqual(result.calls, []);
+  assert.match(result.reason, /comment 4242/u);
+});
+
+test("a reroute's chosen stage wins, with the pull request and threads read for it", () => {
+  const result = run({ pulls: [reviewed({ threads: [thread(21)] })] }, { chose: "complete-pr" });
+  assert.equal(result.owner, "complete-pr");
+  assert.equal(result.finding_ids, "");
+  const fix = run({ pulls: [reviewed({ threads: [thread(21)] })] }, { chose: "fix-pr-review" });
+  assert.equal(fix.owner, "fix-pr-review");
+  assert.equal(fix.finding_ids, "GH-21");
+  assert.ok(!fix.calls.includes("user"), "a reroute reads no issue comments");
+  assert.equal(run({}, { chose: "refine" }).by, "session");
+});
+
+test("whatever the rules cannot settle goes to the session", () => {
+  const two = run({ refs: [branch(), branch("codex/5-other")] });
+  assert.equal(two.by, "session");
+  assert.match(two.reason, /several codex\/5- branches/u);
+  assert.equal(run({ pulls: [pull(), { ...pull(), number: 8 }] }).by, "session");
+  assert.equal(run({ pulls: [pull({ head: OLD })] }).by, "session");
+  assert.equal(run({ pulls: [pull({ more: true })] }).by, "session");
+  assert.equal(run({ pulls: [reviewed()], checks: checksAt(undefined, OLD) }).by, "session");
+  const failed = run({ fail: "pulls" });
+  assert.equal(failed.by, "session");
+  assert.match(failed.reason, /a GitHub read failed: gh pulls failed: HTTP 502/u);
+});
+
+test("the session's placeholder still fits the assessed output", () => {
+  const result = run({ fail: "matching-refs" });
+  assert.deepEqual(Object.keys(result).filter((key) => !["calls", "waits"].includes(key)), [
+    "by",
+    "owner",
+    "pull_request",
+    "branch",
+    "finding_ids",
+    "reason",
+  ]);
+  assert.equal(result.owner, "blocked");
+});
+
+test("inputs that could read as a path or an option are refused", () => {
+  const { gh } = github();
+  assert.throws(() => assess({ repository: "-o/r", issue: "5", build: "plan" }, gh, () => {}), /owner\/name/u);
+  assert.throws(() => assess({ repository: "o/r", issue: "5;x", build: "plan" }, gh, () => {}), /issue number/u);
+  assert.throws(() => assess({ repository: "o/r", issue: "5", build: "spec" }, gh, () => {}), /plan or tdd/u);
+});

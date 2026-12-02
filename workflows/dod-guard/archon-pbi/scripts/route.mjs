@@ -347,7 +347,10 @@ function rerouted(issue, { status, build }, queue, { owner, note, reason }) {
   const direct = owner === "refine" || (owner === "next-ticket" && starts);
   const action = direct ? owner : "assess";
   const choose = direct ? "" : ` The workflow chose ${stageName(owner)} (${owner}) for this step.`;
-  return { action, issue, reason: `the workflow sent it back to ${stageName(owner)}: ${reason}`, note: `${note}${choose}` };
+  const sent = `the workflow sent it back to ${stageName(owner)}: ${reason}`;
+  // `chose` is the same choice for the scripted assess (assess.mjs), which
+  // reads no note.
+  return { action, issue, reason: sent, note: `${note}${choose}`, chose: direct ? "" : owner };
 }
 
 // One step of a queue on the root it holds. The step runs while the root

@@ -44,11 +44,32 @@ test("a structured or refused ticket goes on to the session, and nothing merges"
     { status: 3, json: { outcome: "structured", markers: ["requirements"] } },
     { status: 1, json: { outcome: "refused", reasons: ["criterion 2 is unchecked"] } },
   ]) {
-    const { run, calls } = runner([proof]);
+    const { run, calls } = runner([proof, { status: 0, json: { result: "finished" } }]);
     const result = complete({ ...inputs, head: HEAD, run });
     assert.equal(result.route, "session");
     assert.match(result.summary, /requirements|criterion 2 is unchecked/u);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
+  }
+});
+
+// The session's first job is the wait for the required checks; the stage
+// waits first, with no model turns, and the session runs however it ended.
+test("the stage waits for the required checks at the head before the session", () => {
+  const structured = { status: 3, json: { outcome: "structured", markers: ["requirements"] } };
+  const { run, calls } = runner([structured, { status: 0, json: { result: "finished" } }]);
+  const result = complete({ ...inputs, head: HEAD, run });
+  assert.deepEqual(calls[1], ["wait-required-checks.mjs", "--repo=o/r", `--head-sha=${HEAD}`, "--queue-limit-minutes=30"]);
+  assert.match(result.summary, /required checks at aaaaaaa ended finished\./u);
+  for (const ended of [
+    { status: 1, json: { result: "stuck_in_queue", runId: 9 } },
+    { status: 2, stderr: "gh: HTTP 502" },
+    { status: null, json: {} },
+  ]) {
+    const again = runner([structured, ended]);
+    const waited = complete({ ...inputs, head: HEAD, run: again.run });
+    assert.equal(waited.route, "session");
+    assert.equal(waited.outcome, "advanced");
+    assert.match(waited.summary, /stuck_in_queue|HTTP 502|no result/u);
   }
 });
 

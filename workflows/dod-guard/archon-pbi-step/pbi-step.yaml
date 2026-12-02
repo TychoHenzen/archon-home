@@ -77,13 +77,36 @@ nodes:
         # the stage follows, and the id of the comment that holds it.
         note: { type: string }
         answer: { type: integer }
+        # The stage a reroute chose, which the scripted assess follows; empty
+        # when the step has no reroute.
+        chose: { type: string }
       required: [action, issue]
 
   # The In Progress rows of goal-sdlc's Owners table need the issue, its
-  # handoff, the pull request and its review read together.
-  - id: assess
+  # handoff, the pull request and its review read together. A script applies
+  # assess.md's rules to that read (assess.mjs). Only what the rules cannot
+  # settle on it goes to the assess session: the owner's pending answer, a
+  # failed read, two branches or pull requests, or a mergeability GitHub has
+  # not worked out yet.
+  - id: assess-read
     depends_on: [route]
     when: "$route.output.action == 'assess'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository         --issue=$route.output.issue --build=$route.output.build         --answer=$route.output.answer --chose=$route.output.chose
+    output_format:
+      type: object
+      properties:
+        by: { type: string, enum: [script, session] }
+        owner: { type: string }
+        pull_request: { type: integer }
+        branch: { type: string }
+        finding_ids: { type: string }
+        reason: { type: string }
+      required: [by, owner, pull_request, branch, finding_ids, reason]
+  - id: assess-session
+    depends_on: [route, assess-read]
+    when: "$route.output.action == 'assess' && $assess-read.output.by == 'session'"
     command: assess
     model: medium
     context: fresh
@@ -110,6 +133,20 @@ nodes:
         unblocks_when: { type: string }
         reason: { type: string, pattern: '\S' }
       required: [owner, pull_request, branch, finding_ids, reason]
+  # The choice the rest of the step reads: the session's when it ran, else the script's.
+  - id: assess
+    depends_on: [route, assess-read, assess-session]
+    trigger_rule: none_failed_min_one_success
+    when: "$route.output.action == 'assess'"
+    runtime: bun
+    script: |
+      const { by, ...read } = JSON.parse(process.env.INPUTS_READ);
+      const session = JSON.parse(process.env.INPUTS_SESSION);
+      console.log(JSON.stringify(session ?? read));
+    with:
+      read: "$assess-read.output"
+      session: { from: "$assess-session.output", if_skipped: null }
+    output_format: *assessed
 
   # An owner this queue never runs means GitHub's facts and assess disagree,
   # and a review-pr pick on a reviewed pull request would be a second review:
@@ -484,8 +521,9 @@ nodes:
   # branch and stop, and complete.mjs merges once more at the synced head,
   # so the node allows two full waits and the reads around them. A structured
   # ticket, or one the proof refuses, goes on to the session below with
-  # route "session". The head is the one checkout just verified against
-  # origin.
+  # route "session", after complete.mjs has waited up to 40 minutes for the
+  # required checks at the head, so the session does not poll for them. The
+  # head is the one checkout just verified against origin.
   - id: merge
     depends_on: [checkout]
     when: "$pick.output.owner == 'complete-pr'"
