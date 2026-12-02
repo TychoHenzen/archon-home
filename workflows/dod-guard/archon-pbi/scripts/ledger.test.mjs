@@ -59,6 +59,16 @@ test("queueState says whether each queue's trigger can start a run", () => {
   const blocked = state({ receipt: fired(5, { status: "skipped", blocker: { kind: "run", id: "0b03b065-aaaa" } }), blocker: { status: "pending" } });
   assert.equal(blocked.state, "blocked");
   assert.match(blocked.detail, /run 0b03b065 \(pending\) still holds the queue/u);
+  // The write-off build run cac48537 ended at 11:05 on 2026-12-02 after the
+  // 10:58 fire skipped for it, and the 11:28 fire started the next run.
+  const skippedFor = fired(5, { status: "skipped", blocker: { kind: "run", id: "cac48537-aaaa" } });
+  for (const status of ["completed", "failed", "cancelled"]) {
+    const released = state({ receipt: skippedFor, blocker: { status } });
+    assert.equal(released.state, "idle", status);
+    assert.match(released.detail, new RegExp(`run cac48537 held its last fire and has ${status}`, "u"));
+  }
+  assert.equal(state({ receipt: skippedFor, blocker: { status: "running" } }).state, "blocked");
+  assert.equal(state({ receipt: skippedFor, blocker: null }).state, "blocked");
   const working = state({}, [{ ...queueRun("cb2356da-1", "build", 7), stall: null }]);
   assert.equal(working.state, "working");
   assert.match(working.detail, /in step root__finish for 20 min/u);

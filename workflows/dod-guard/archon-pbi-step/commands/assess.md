@@ -29,8 +29,15 @@ conditions win.
 An issue on the ordinary path, as "Choose the path" in
 `project-workflow.md` defines it (no structured record, no `## Step plan:`
 or `## Implementation handoff` comment), has no handoff and no checkpoint by
-design. A spec issue, whose body starts with `<!-- archon:spec`, is one. For
-such an issue, read rules 1 and 3 below as:
+design. The workflow has already worked out which build this issue takes,
+and it passes that to you as `$INPUTS.build`. A value of `tdd` means the
+workflow builds the issue test first, so the issue is on the ordinary path
+whatever its comments show. A value of `plan` means next-ticket builds it
+from its step plans and pushes it with a handoff comment, even when its body
+starts with a spec marker, because a chore keeps
+`<!-- archon:spec kind=chore -->` and still takes the plan build. Never work
+out the path from the marker yourself. For an issue on the ordinary path,
+read rules 1 and 3 below as:
 
 - 1. `next-ticket`: no `codex/` branch exists.
 - 3. `submit-draft-pr`: no pull request from the branch, or its
