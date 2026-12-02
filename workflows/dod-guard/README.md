@@ -93,10 +93,16 @@ goes after 14 days without activity: the Archon server's own age sweep removes
 it, and in a project with submodules, where git refuses that removal,
 `worktree-cleanup`'s age pass does.
 
-An In Progress root is first read by an assessment session that names its
-owner from the handoff, the pull request and its review. An owner the queue
-never runs means GitHub's facts and the assessment disagree, so the step
-stops, and the resolver below decides what happens next.
+An In Progress root first has its owner named from the handoff, the pull
+request, its review, its threads and its checks. A script (`assess.mjs`)
+applies `commands/assess.md`'s rules to that read. The assessment session runs
+only for what the rules do not settle: the owner's pending answer, a failed
+read, two branches or pull requests, a mergeability GitHub has not worked
+out yet, a plan build whose issue carries no step plan, handoff or
+structured record, or a reroute to a stage whose branch or pull request is
+gone. An owner the queue never runs means GitHub's facts and the
+assessment disagree, so the step stops, and the resolver below decides what
+happens next.
 
 Before that, a root with no open pull request has its pushed handoff checked
 in code (`handoff.mjs`). A handoff can name the branch head and still fail

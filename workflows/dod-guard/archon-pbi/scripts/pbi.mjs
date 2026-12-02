@@ -300,7 +300,7 @@ function routeCommand({ queue, repository, dir, issue, history, flow = "plan" })
   const reviewed = verdicts.get(number)?.reviewed === true;
   const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
   const build = group?.build ?? "plan";
-  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build };
+  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build, chose: routed.chose ?? "" };
   writeJson(join(dir, "route.json"), out);
   return JSON.stringify(out);
 }

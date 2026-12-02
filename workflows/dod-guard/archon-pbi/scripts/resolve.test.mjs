@@ -223,6 +223,7 @@ test("a pending reroute wins over the check that would park the root again", () 
     issue: 5,
     reason: "the workflow sent it back to the refinement stage: the plan misses a file",
     note: "Add src/a.cs to task 2.",
+    chose: "",
   });
 });
 
@@ -232,6 +233,7 @@ test("a reroute to an In Progress stage goes through assess, which is told the s
   const routed = routeRoot("build", working, new Map(), [], 5, pending);
   assert.equal(routed.action, "assess");
   assert.equal(routed.note, "Fix GH-3 only. The workflow chose the review fix stage (fix-pr-review) for this step.");
+  assert.equal(routed.chose, "fix-pr-review");
 });
 
 test("a root that left the queue stops even with a reroute pending", () => {

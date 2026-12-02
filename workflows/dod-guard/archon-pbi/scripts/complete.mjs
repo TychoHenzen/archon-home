@@ -7,7 +7,12 @@
 // held one back. A structured ticket, or one the proof refuses, still goes to
 // that session, which follows complete-pr's SKILL.md.
 //
-// Every process goes through `run(file, args)`, which returns
+// Before that session, the stage waits for the required checks at the head
+// itself. The session's first job is that same wait, which it polls through
+// its own tool calls, each a model turn; a wait here costs none, so the
+// session finds the checks finished.
+//
+// Every process goes through `run(file, args, options)`, which returns
 // { status, stdout, stderr }, so the tests drive the stage offline.
 import { spawnSync } from "node:child_process";
 import process from "node:process";
@@ -20,6 +25,10 @@ const PULL = /^[1-9]\d*$/u;
 // Each part starts with a letter or digit, so neither can read as an option or `..`.
 const REPOSITORY = /^[A-Za-z0-9][\w-]*\/[A-Za-z0-9][\w.-]*$/u;
 const SYNCED = /verified sync head ([0-9a-f]{40})/u;
+// ASSUMPTION: a pull request's required checks finish within 40 minutes of
+// its draft. Past that the session waits as it did before this wait existed,
+// and the merge node's own 90-minute limit still leaves it room.
+const CHECKS_WAIT_MS = 40 * 60 * 1000;
 
 // Stops another stage owns. The stage is still "advanced": the next route
 // reads GitHub and sends the root to conflict triage or the check repair
@@ -102,13 +111,32 @@ function stageOf(result, pr) {
   );
 }
 
+// Waits for the required checks at the head, as complete-pr's own "Wait for
+// required checks" does, and says how the wait ended. Whatever it ended on,
+// the session still runs and reads the checks itself: a stuck run or a
+// glitched job is the session's to handle.
+export function waitForChecks(run, { repository, head }) {
+  const args = [helper("wait-required-checks.mjs"), `--repo=${repository}`, `--head-sha=${head}`, "--queue-limit-minutes=30"];
+  const { status, stdout, stderr, timedOut } = run(process.execPath, args, { timeout: CHECKS_WAIT_MS });
+  const result = jsonOf(stdout)?.result;
+  const at = head.slice(0, 7);
+  if (timedOut) {
+    return `The wait for the required checks at ${at} stopped after ${CHECKS_WAIT_MS / 60000} minutes with no result.`;
+  }
+  if (result) {
+    return `The wait for the required checks at ${at} ended ${result}.`;
+  }
+  return `The wait for the required checks at ${at} ended with no result: ${oneLine(stderr, `exit ${status}`)}.`;
+}
+
 export function complete({ repository, pr, head, run }) {
   if (!(REPOSITORY.test(repository) && PULL.test(String(pr)) && SHA.test(head))) {
     throw new Error(`complete needs owner/name, a pull request number and a full head sha; got ${repository} ${pr} ${head}`);
   }
   const sorted = sortTicket(run, { repository, pr, head });
   if (sorted.path === "session") {
-    return { route: "session", outcome: "advanced", blocked: "", unblocks_when: "", summary: sorted.reason };
+    const waited = waitForChecks(run, { repository, head });
+    return { route: "session", outcome: "advanced", blocked: "", unblocks_when: "", summary: `${sorted.reason}. ${waited}` };
   }
   if (sorted.path === "failed") {
     return blocked(sorted.reason, "GitHub answers the read again; the next run retries.", sorted.reason);
@@ -116,9 +144,11 @@ export function complete({ repository, pr, head, run }) {
   return stageOf(mergeOnce(run, { repository, pr, head }), pr);
 }
 
-function spawn(file, args) {
-  const result = spawnSync(file, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-  return { status: result.status ?? 2, stdout: result.stdout ?? "", stderr: result.stderr ?? String(result.error ?? "") };
+function spawn(file, args, { timeout } = {}) {
+  const result = spawnSync(file, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout });
+  // A process killed at the timeout has no status and an empty stderr.
+  const timedOut = result.error?.code === "ETIMEDOUT";
+  return { status: result.status ?? 2, stdout: result.stdout ?? "", stderr: result.stderr || String(result.error ?? ""), timedOut };
 }
 
 runCli({
