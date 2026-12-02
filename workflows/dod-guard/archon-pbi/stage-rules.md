@@ -35,7 +35,7 @@ rewrite a published commit.
 
 Git moves only the outer repository when you switch, merge or pull, and it
 leaves each submodule at the commit it had before. So after any of those, run
-`git submodule update --init --recursive` before you build, test or commit.
+`git submodule update --recursive` before you build, test or commit.
 If you skip that command, the checkout shows the submodule as changed, and if
 you commit the whole tree you record the old submodule commit in place of the
 one the branch already has. Change a submodule pointer only when the issue

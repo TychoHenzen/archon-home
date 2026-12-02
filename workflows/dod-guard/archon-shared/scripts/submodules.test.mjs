@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { discardSubmodules, syncSubmodules } from "./submodules.mjs";
@@ -56,6 +56,19 @@ test("discardSubmodules drops a moved submodule checkout, its edits and its untr
   assert.equal(git(join(repo, "Assets"), ["rev-parse", "HEAD"]), recorded);
   assert.equal(git(join(repo, "Assets"), ["status", "--porcelain", "-uall"]), "");
   assert.equal(git(repo, ["status", "--porcelain"]), "");
+});
+
+test("both leave a submodule the checkout never initialized uninitialized", (t) => {
+  const origin = initRepo(t, "sub-origin-");
+  writeFileSync(join(origin, "readme.txt"), "x\n");
+  commitAll(origin);
+  addAssets(t, origin);
+  const work = scratch(t, "sub-bare-");
+  git(work, ["clone", "-q", origin, "."]);
+  syncSubmodules(work);
+  discardSubmodules(work);
+  assert.deepEqual(readdirSync(join(work, "Assets")), []);
+  assert.equal(git(work, ["submodule", "status"]).startsWith("-"), true);
 });
 
 test("both are no-ops in a repository without submodules", (t) => {

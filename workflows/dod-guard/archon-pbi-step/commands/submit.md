@@ -37,6 +37,9 @@ base and rebinds the handoff to the head that update makes. So where the
 skill's step 5 of "Early preflight checkpoint" says to route a branch
 synchronization through `complete-pr`, the queue's own merge stage is that
 route, and you declare `advanced`. This applies when the base merges
-cleanly. When the branch conflicts with its base, follow the skill.
+cleanly. To find out without merging, run
+`git merge-tree --write-tree origin/<base> HEAD`, which changes nothing and
+exits 0 when there is no conflict. When the branch conflicts with its base,
+follow the skill.
 
 Declare `blocked` on any other stop the skill names.

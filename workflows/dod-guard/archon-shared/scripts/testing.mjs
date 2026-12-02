@@ -38,8 +38,19 @@ export function commitAll(repo, message = "init") {
 // Lets git clone a local folder as a submodule, which it refuses by default.
 // The setting goes through the environment, so every git the test starts
 // inherits it, including the ones the scripts under test start themselves.
+// It is added after any GIT_CONFIG_* entries already there, and only once.
 function allowLocalSubmodules(t) {
-  const setting = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.file.allow", GIT_CONFIG_VALUE_0: "always" };
+  const count = Number(process.env.GIT_CONFIG_COUNT ?? 0);
+  for (let index = 0; index < count; index += 1) {
+    if (process.env[`GIT_CONFIG_KEY_${index}`] === "protocol.file.allow") {
+      return;
+    }
+  }
+  const setting = {
+    GIT_CONFIG_COUNT: String(count + 1),
+    [`GIT_CONFIG_KEY_${count}`]: "protocol.file.allow",
+    [`GIT_CONFIG_VALUE_${count}`]: "always",
+  };
   const saved = Object.keys(setting).map((key) => [key, process.env[key]]);
   Object.assign(process.env, setting);
   t.after(() => {
