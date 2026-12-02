@@ -27,10 +27,19 @@ agents, `/codex-advisor`, and plugin version reloads.
 ## The checkout
 
 The current directory is the run's own Archon worktree, and no other session
-writes to it. The skills' rules to work in the main checkout, to never create
-or use a worktree, and to read `git worktree list` do not apply. Never create
-another worktree. Switch branches only with a clean tree. Never stash, reset,
-rebase, force-push, or rewrite a published commit.
+writes to it. The rules in the dod-guard skills that tell you to work in the
+main checkout, to never create or use a worktree, and to read
+`git worktree list` do not apply here. Never create another worktree. Switch
+branches only with a clean tree. Never stash, reset, rebase, force-push, or
+rewrite a published commit.
+
+Git moves only the outer repository when you switch, merge or pull, and it
+leaves each submodule at the commit it had before. So after any of those, run
+`git submodule update --recursive` before you build, test or commit.
+If you skip that command, the checkout shows the submodule as changed, and if
+you commit the whole tree you record the old submodule commit in place of the
+one the branch already has. Change a submodule pointer only when the issue
+asks for it, and commit that change yourself.
 
 ## No one is watching
 

@@ -25,5 +25,21 @@ head commit that exercises that behavior, and you name the test. For a
 output is the evidence and must fall within the bound the line states, and
 you give the value. When you cannot prove a criterion, leave it unchecked
 and name it in `summary`, so the review finds it.
-Declare
-`blocked` on any stop the skill names.
+
+The base branch may have moved since the handoff was written, which leaves
+the issue branch behind it. A moved base does not stop you at this stage.
+Never merge the base into the branch here, because the merge makes a new
+head that none of the handoff's evidence names, and the handoff then has to
+be built again from the start. Write the draft and its checkpoint at the
+head the workflow checked out, and record the base as you read it now. The
+merge stage runs `complete-pr`, which brings the branch up to date with the
+base and rebinds the handoff to the head that update makes. So where the
+skill's step 5 of "Early preflight checkpoint" says to route a branch
+synchronization through `complete-pr`, the queue's own merge stage is that
+route, and you declare `advanced`. This applies when the base merges
+cleanly. To find out without merging, run
+`git merge-tree --write-tree origin/<base> HEAD`, which changes nothing and
+exits 0 when there is no conflict. When the branch conflicts with its base,
+follow the skill.
+
+Declare `blocked` on any other stop the skill names.

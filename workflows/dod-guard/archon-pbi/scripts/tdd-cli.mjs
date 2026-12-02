@@ -12,6 +12,7 @@ import { basename, join } from "node:path";
 import process from "node:process";
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { changedPaths } from "./pbi.mjs";
 import {
@@ -89,6 +90,7 @@ function profileOf(repository) {
 function discard(repo, to) {
   git(repo, ["reset", "-q", "--hard", to]);
   git(repo, ["clean", "-fdq"]);
+  discardSubmodules(repo);
 }
 
 function pushed(repo, branch) {
@@ -118,10 +120,12 @@ function branchFor(repo, { repository, number, title }) {
   if (heads.length === 1) {
     // -C drops local commits a stopped run never pushed: only green work is pushed.
     git(repo, ["switch", "-q", "-C", heads[0], `origin/${heads[0]}`]);
+    syncSubmodules(repo);
     return { branch: heads[0], base };
   }
   const branch = branchName(number, title);
   git(repo, ["switch", "-q", "-c", branch, `origin/${base}`]);
+  syncSubmodules(repo);
   git(repo, ["push", "-q", "-u", "origin", branch]);
   return { branch, base };
 }

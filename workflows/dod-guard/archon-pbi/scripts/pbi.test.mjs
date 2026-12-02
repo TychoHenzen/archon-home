@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { changedPaths, guardProblem, inPlaceProblem, pickFrom, pushProblem, repositoryProblem, setAside } from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
@@ -284,6 +284,22 @@ test("record drops a refused attempt's edits once a repeat makes it a plan defec
   assert.equal(git(repo, ["status", "--porcelain"]), "");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
   assert.equal(JSON.parse(pbi(["status", `--dir=${dir}`]).stdout).state, "plan-defect");
+});
+
+test("record puts back a submodule a refused attempt moved once a repeat makes it a plan defect", (t) => {
+  const { repo, dir } = taskRepo(t);
+  const assets = addAssets(t, repo);
+  const recorded = git(join(repo, "Assets"), ["rev-parse", "HEAD"]);
+  const record = () =>
+    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${done}`]);
+  moveAssets(repo, assets, "two\n");
+  writeFileSync(join(repo, "Assets", "stray.txt"), "x\n");
+  assert.equal(JSON.parse(record().stdout).outcome, "failed");
+  const second = record();
+  assert.equal(JSON.parse(second.stdout).outcome, "plan-defect", second.stderr);
+  assert.equal(git(join(repo, "Assets"), ["rev-parse", "HEAD"]), recorded);
+  assert.equal(git(repo, ["status", "--porcelain"]), "");
+  assert.equal(git(repo, ["log", "-1", "--format=%s"]), "add Assets");
 });
 
 test("inPlaceProblem refuses the main checkout and accepts a linked worktree", (t) => {

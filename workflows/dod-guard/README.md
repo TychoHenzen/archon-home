@@ -577,6 +577,19 @@ avoids the problem for its new worktrees, but only for a project whose runs
 never need the submodules. CardCleaner's runs need `Assets/`: the project
 does not load without it.
 
+When git switches a checkout to another branch, it leaves each submodule at
+the commit it had before. A run that moved its worktree to another root's
+branch would then find `Assets/` changed. If the stage stopped there, the
+queue would commit that stage's leftover changes, and that commit would
+record the old `Assets/` commit, undoing any `Assets/` change the branch
+made. To prevent that, every script in these workflows that moves a run's
+checkout to another commit, or throws away a stage's edits, checks each
+initialized submodule out at the commit the new head records right after the
+move, using `archon-shared/scripts/submodules.mjs`. The stage rules tell
+each session to do the same after its own switch, merge or pull, and that
+includes the merges that dod-guard's complete-pr and conflict-triage scripts
+make during the session, since those scripts do not move submodules.
+
 ### Run artifacts
 
 Archon writes each run's artifacts to

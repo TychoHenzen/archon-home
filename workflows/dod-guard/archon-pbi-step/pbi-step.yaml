@@ -149,18 +149,27 @@ nodes:
         answer: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
-  # Stages on an existing pull request work on its head branch.
+  # Stages on an existing pull request work on its head branch. A switch
+  # moves only the outer repository, so each submodule is then checked out
+  # at the commit the branch records (archon-shared/scripts/submodules.mjs
+  # says why). The first update puts back a submodule an earlier root's
+  # branch left behind, which would otherwise fail the clean check here.
+  # ASSUMPTION: a submodule that differs from HEAD's record here holds no
+  # stage's work, because settle already committed and pushed each stage's
+  # leftovers (pbi.mjs keepLeftovers) and fails the run when it cannot.
   - id: checkout
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
     bash: |
       set -euo pipefail
       branch=$pick.output.branch
+      git submodule update --recursive -q
       [ -z "$(git status --porcelain)" ] \
         || { echo "checkout is not clean before switching to $branch" >&2; git status --porcelain >&2; exit 1; }
       git fetch -q origin "$branch"
       if git show-ref --verify -q "refs/heads/$branch"; then git switch -q "$branch"; git merge -q --ff-only "origin/$branch";
       else git switch -q --track "origin/$branch"; fi
+      git submodule update --recursive -q
       [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] \
         || { echo "$branch is not at origin/$branch" >&2; exit 1; }
       git rev-parse HEAD
