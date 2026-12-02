@@ -33,6 +33,7 @@ import {
   readIssueItem,
 } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
+import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -91,12 +92,14 @@ export function gather(run, { repository }) {
 
 // The deciding session reads the code as it is on the default branch now, so
 // a record already fixed there is dropped. The run's own worktree is detached
-// at that commit, which leaves the checkout clean.
+// at that commit with its submodules moved along, which leaves the checkout
+// clean.
 function detachAtBase(repo) {
   const view = ghJson(runProcess, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
   const branch = view.defaultBranchRef.name;
   git(["fetch", "-q", "origin", branch], repo);
   git(["switch", "--detach", "-q", `origin/${branch}`], repo);
+  syncSubmodules(repo);
   return { branch, sha: git(["rev-parse", "HEAD"], repo) };
 }
 

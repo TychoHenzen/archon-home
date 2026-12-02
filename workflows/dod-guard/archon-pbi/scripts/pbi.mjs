@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
   askedIssues,
   askOwner,
@@ -747,6 +748,7 @@ function recordCommand({ dir, repo, task, model, result }) {
 function discardAttempt(repo) {
   run("git", ["reset", "-q", "--hard", "HEAD"], repo);
   run("git", ["clean", "-fdq"], repo);
+  discardSubmodules(repo);
 }
 
 // The task loop's until_bash: exit 0 once no task is left to run, which a
