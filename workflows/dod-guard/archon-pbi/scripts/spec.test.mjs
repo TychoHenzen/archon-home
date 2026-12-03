@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { classify } from "./queue.mjs";
+import { pickRoot, routeRoot } from "./route.mjs";
 import {
   approvalQuestion,
   approvalRecord,
@@ -103,6 +104,37 @@ test("a spec root with sub-issues keeps the plan build and flow", () => {
     groups.map(({ rootIssueNumber, build, flow }) => [rootIssueNumber, build, flow]),
     [[5, "plan", "plan"]],
   );
+});
+
+// Write-off #65 on 2026-12-03: its test-first build stopped, refinement made
+// it a chore and moved it back to Todo, and its pushed branch then held it.
+// The check for "held only by its own branch" read the raw classifier, which
+// faults every spec body for plan records it never has, so no queue took #65
+// and every other Todo root waited behind its branch.
+test("a spec root held only by its own branch is build work, read by the spec rules", () => {
+  const branches = [{ name: "codex/5-total", openPullRequest: false }];
+  const chore = classify({ ...todo([issue(5, spec("chore")), issue(6, spec("chore"))]), branches }, { flow: "spec", repository: REPO });
+  assert.deepEqual(
+    chore.groups.map(({ rootIssueNumber, kind, build, unfinishedTodo }) => [rootIssueNumber, kind, build, unfinishedTodo]),
+    [
+      [5, "hold", "plain", true],
+      [6, "eligible", "plain", false],
+    ],
+  );
+  assert.equal(pickRoot("build", chore, new Map()).issue, 5);
+  const routed = routeRoot("build", chore, new Map(), [], 5);
+  assert.deepEqual([routed.action, routed.reason], ["next-ticket", "Todo, with its branch already pushed, a spec built by the plain build"]);
+
+  // A feature still waits for the owner's approval of its examples first.
+  const body = spec("feature");
+  const feature = (comments) =>
+    classify({ ...todo([issue(5, body, comments)]), branches }, { flow: "spec", repository: "TychoHenzen/write-off" });
+  const unapproved = feature([]);
+  assert.equal(unapproved.groups[0].unfinishedTodo, false);
+  assert.equal(pickRoot("build", unapproved, new Map()).issue, null);
+  const approvedFeature = feature([approval(body)]);
+  assert.deepEqual([approvedFeature.groups[0].build, approvedFeature.groups[0].unfinishedTodo], ["tdd", true]);
+  assert.equal(pickRoot("build", approvedFeature, new Map()).issue, 5);
 });
 
 test("a root with step plans keeps the plan flow in a spec queue, and every other root takes the queue's", () => {
