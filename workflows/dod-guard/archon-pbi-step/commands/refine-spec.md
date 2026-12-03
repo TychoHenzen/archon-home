@@ -61,11 +61,14 @@ shape without `## Examples`, as the list under it says:
 
 ## Examples
 
-### E1: <short name>
+### E1: <a short name in plain words>
 
-- Observe: <what a player or user does, and exactly what they then see>
-- Source: > <the quoted line> (`path:line`, or "issue body")
-- Why: <what goes wrong for them without it>
+<Two to four whole sentences that tell what the player or user does, in
+order, and exactly what they then see, with real values.>
+
+Without this change, <what goes wrong for the player or user, in one sentence>.
+
+Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
 
 ### E2: ...
 
@@ -123,6 +126,50 @@ shape without `## Examples`, as the list under it says:
   `node C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/lib/github-text-check.mjs --kind=issueBody --file=<path>`,
   apply it with `gh issue edit $INPUTS.issue --repo $INPUTS.repository --body-file <path>`,
   and read the body back.
+
+## Write the examples for the owner
+
+The owner approves a spec by reading its examples, often on a phone and
+without the design documents open, so an example the owner cannot follow is
+an example the owner cannot approve. On 2026-12-03 the owner sent write-off
+#58 back with "grammar, half of these are illegible", because each example
+was written as three clipped fragments behind the labels `Observe:`,
+`Source:` and `Why:`.
+
+- Write whole sentences, each with its subject, its verb and its articles
+  ("the player", "a hauler"). Give each action or result a sentence of its
+  own, and never chain clauses with semicolons.
+- Tell what happens in order: what the player or user does first, what they
+  do next, and what they see at the end.
+- The first time a term from the game or the product appears that a
+  newcomer would not know, say in a few words what it is, for example "the
+  runway, the number of days the station's supplies last". Name a screen by
+  what it shows.
+- Start the reason with "Without this change," so that it reads as what goes
+  wrong when the issue is not built, never as a description of the game.
+- Quote the source sentence whole, never cut off in the middle.
+- When the body runs over the text check's cap, shorten the design
+  decisions, the acceptance lines and the out-of-scope list first. Never
+  save space by dropping words from an example.
+
+Here is one example written this way:
+
+```markdown
+### E2: Running out of supplies is not a dead end
+
+A test starts a run with 1 day of supplies and never sells anything, so the
+player runs out of supplies. A distress call comes, and the next morning the
+player wakes up with at least 2 days of supplies. The run then goes on and
+reaches the night screen of day 7.
+
+Without this change, a player who runs short is stuck, with no way to go on.
+
+Source: "The loss never takes you below 2 days of supplies, so you always wake up with some grace." (`docs/GDD.md:368`)
+```
+
+Before you apply the body, reread every example as someone who has never
+seen the game or the product, and rewrite any sentence that reader could
+not follow.
 
 ## On a body that is already a spec
 
