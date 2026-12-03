@@ -1,33 +1,42 @@
 // The spec path (a queue's `flow` input set to "spec"; owner, 2026-12-01).
-// Refinement settles design decisions only: it writes examples a player or
-// user can observe, each with the design line it comes from and why it
-// matters, and leaves files, code and tasks to implementation. A spec body
-// therefore has none of the records dod-guard's step plans keep under
+// Refinement settles design decisions only: it writes what a player or user
+// can observe, each line with the source it comes from and why it matters,
+// and leaves files, code and tasks to implementation. A spec body therefore
+// has none of the records dod-guard's step plans keep under
 // `## Implementation notes`, and the classifier reads it as needing
-// refinement. This module says when such a body is ready for build anyway.
-//
-// Only a feature, a design change or a bug takes the spec path to the end
-// (owner, 2026-12-01). The test-first build (tdd.mjs) finishes an example
-// only once a new test has failed on it and then passed, and a chore changes
-// nothing a player or user observes, so no test of it can fail first: write-off
-// #30's build spent 37 turns on a chore's frame-time example and left the
-// frame slower. refine-spec marks a chore and hands it to refine-backlog-item
-// in the same step, and from then on the chore takes the plan path in every
-// queue: step plans, then next-ticket's ordinary build.
+// refinement. This module says when such a body is ready for build anyway,
+// and which build takes it.
 //
 // A feature, a design change or a bug waits for the owner's approval of its
-// examples. The approval is a record on the issue that
-// names a hash of the examples, so an edit to them after the approval voids
-// it. Only pbi-ask's decide node writes it, from the owner's choice. That is
-// a rule, not a lock: a session with the same GitHub token could post one,
-// so refine-spec is told never to.
+// examples. The approval is a record on the issue that names a hash of the
+// examples, so an edit to them after the approval voids it. Only pbi-ask's
+// decide node writes it, from the owner's choice. That is a rule, not a
+// lock: a session with the same GitHub token could post one, so refine-spec
+// is told never to. Such a root is built test first (tdd.mjs) where the
+// repository has a test-first profile, and by the plain build elsewhere.
+//
+// A chore changes nothing a player or user observes, so it has no examples
+// and needs no approval, and it never takes the test-first build: the
+// test-first build finishes an example only once a new test has failed on it
+// and then passed, and no test of a chore can fail first. Write-off #30's
+// build spent 37 turns on a chore's frame-time example and left the frame
+// slower. A chore takes its own path (owner, 2026-12-03): refine-spec writes
+// its acceptance criteria, the approval step moves it straight to Todo, and
+// the plain build delivers it.
+//
+// A root that already carries dod-guard's structured records or comments
+// (step plans, a handoff) stays on the plan path to the end, whatever the
+// queue's flow: submit-draft-pr and complete-pr read those comments too and
+// treat the ticket as structured.
 import { createHash } from "node:crypto";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
+const { acceptanceCriteria } = await importDodGuard("lib", "acceptance-criteria.mjs");
 const { parseIssueBodyRecords } = await importDodGuard("lib", "issue-body-records.mjs");
 const { recordField, recordPrefix, trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
 
 export const FLOWS = new Set(["plan", "spec"]);
+export const BUILDS = new Set(["plan", "tdd", "plain"]);
 export const KINDS = new Set(["feature", "design", "bug", "chore"]);
 const SPEC = /<!-- archon:spec kind=([a-z]+) -->/u;
 const APPROVAL = Object.freeze({ heading: "## Spec approved", marker: "<!-- pbi-spec-approved -->" });
@@ -54,19 +63,33 @@ export function specKind(body) {
 
 export const CHORE = "chore";
 
-// Whether the body is a spec the test-first build takes: any marked kind but
-// a chore. ASSUMPTION: a marker with a kind outside KINDS counts as a spec
-// and still waits for approval, so a misspelled kind costs the owner one
-// question, never an unchecked build.
+// Whether the body is a spec whose examples wait for the owner's approval:
+// any marked kind but a chore. ASSUMPTION: a marker with a kind outside KINDS
+// counts as a spec and still waits for approval, so a misspelled kind costs
+// the owner one question, never an unchecked build.
 export function testFirst(body) {
   const kind = specKind(body);
   return kind !== null && kind !== CHORE;
 }
 
-// The flow one root takes in a queue whose own flow is `flow`: a chore takes
-// the plan path whatever the queue's flow, so it is refined with step plans.
-export function rootFlow(flow, body) {
-  return flowOf(flow) === "spec" && specKind(body) !== CHORE ? "spec" : "plan";
+// The build a root takes. `structured` is whether dod-guard's
+// structuredMarkers finds step-plan records or comments on the issue, and
+// `profiled` whether the repository has a test-first profile (tdd.mjs). A
+// body with no spec marker and no records has not been refined yet; it is
+// given "plan", which no build stage reaches before refinement.
+export function buildOf({ body, structured, profiled }) {
+  const kind = specKind(body);
+  if (structured || kind === null) {
+    return "plan";
+  }
+  return kind !== CHORE && profiled ? "tdd" : "plain";
+}
+
+// The flow one root's refinement takes in a queue whose own flow is `flow`.
+// A structured root keeps refine-backlog-item, which can correct the step
+// plans it is built from; a spec root, chore or not, refines with refine-spec.
+export function rootFlow(flow, structured) {
+  return structured ? "plan" : flowOf(flow);
 }
 
 // The `## Examples` section, from its heading to the next `## ` heading.
@@ -80,6 +103,11 @@ export function examplesOf(body) {
   const next = rest.slice(1).search(/^## /mu);
   return (next < 0 ? rest : rest.slice(0, next + 1)).trim();
 }
+
+// The text of every checkbox under `## Acceptance criteria`, checked or not.
+// A build delivers these, and dod-guard's ordinary path proves each one in
+// the draft pull request's body, so they are read with complete-pr's parser.
+export const criteriaOf = (body) => acceptanceCriteria(body).map(({ text }) => text);
 
 export function examplesHash(body) {
   return createHash("sha256").update(examplesOf(body)).digest("hex");
@@ -114,19 +142,22 @@ function missingRecords(number) {
   return new Set(parseIssueBodyRecords("").errors.map((error) => `issue #${number} ${error}`));
 }
 
-// A classifier group for a spec root, read again: the missing records are no
-// fault, every other reason stands (a refine request, an unreadable
-// supersedes record), and the root waits for the owner's approval. A root
-// left with no reason is ready for build, since the classifier decides
-// refinement last, after the branch and the blockers. A chore keeps the
-// plan path's reasons, so it waits for its step plans.
-export function specGroup(group, issue) {
-  if (group.kind !== "needs-refinement" || !testFirst(issue?.body)) {
+// A classifier group for an unstructured spec root, read again: the missing
+// records are no fault, every other reason stands (a refine request, an
+// unreadable supersedes record). A feature, a design change or a bug waits
+// for the owner's approval; a chore does not. A root left with no reason is
+// ready for build, since the classifier decides refinement last, after the
+// branch and the blockers.
+export function specGroup(group, issue, structured = false) {
+  if (group.kind !== "needs-refinement" || structured || specKind(issue?.body) === null) {
     return group;
   }
   const missing = missingRecords(group.rootIssueNumber);
   const reasons = group.reasons.filter((reason) => !missing.has(reason));
-  if (!approved(issue)) {
+  if (criteriaOf(issue?.body).length === 0) {
+    reasons.push(`issue #${group.rootIssueNumber} has no checkbox under ## Acceptance criteria for a build to deliver`);
+  }
+  if (testFirst(issue?.body) && !approved(issue)) {
     reasons.push(`issue #${group.rootIssueNumber} waits for the owner's approval of its examples`);
   }
   if (reasons.length > 0) {

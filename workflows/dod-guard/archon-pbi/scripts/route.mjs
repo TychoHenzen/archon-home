@@ -17,6 +17,12 @@
 
 export const QUEUES = ["refine", "build", "merge"];
 
+// Whether `build` (spec.mjs buildOf) is one of the two spec builds, test
+// first or plain. Both start from the root's own branch, need no assess
+// before they run, and end at a draft pull request on dod-guard's ordinary
+// path.
+export const specBuild = (build) => build === "tdd" || build === "plain";
+
 // The owners each queue runs on the root it holds. assess picks among the
 // In Progress owners; one outside this list contradicts the facts that put
 // the root in this queue. The build queue reaches refine only through a
@@ -184,7 +190,8 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
 export function waitingRoots({ groups }) {
   const takes = (queue) => groups.filter((group) => group.status !== "In Progress" && queueOf(group) === queue).length;
   const inStatus = (status) => groups.filter((group) => group.kind !== "complete" && group.projectStatus === status).length;
-  return { build: takes("build"), refine: takes("refine"), todo: inStatus("Todo"), backlog: inStatus("Backlog") };
+  const approving = groups.filter((group) => group.kind !== "complete" && group.awaitingApproval === true).length;
+  return { build: takes("build"), refine: takes("refine"), todo: inStatus("Todo"), backlog: inStatus("Backlog"), approving };
 }
 
 // A refined body pays off only once the build queue reaches its root, and one
@@ -193,15 +200,19 @@ export function waitingRoots({ groups }) {
 // no root, a failing Todo body included, while `limit` Todo roots or more are
 // ready for the build queue. A held Todo root does not count: a gate on held
 // roots could stay shut for good, with the mending that frees them behind it.
+// A spec parked on the owner's approval is refined work waiting too, so it
+// counts: without it, each refine run could put up to three more approval
+// questions to the owner however many already wait.
 // Returns why the queue waits, or "" when it may pick.
 export function refineGate(classified, limit) {
-  const { build, todo } = waitingRoots(classified);
-  if (build < limit) {
+  const { build, todo, approving } = waitingRoots(classified);
+  if (build + approving < limit) {
     return "";
   }
   return (
     `Todo roots ready for the build queue: ${build} of ${todo} in Todo (${todo - build} held or failing refinement), ` +
-    `at or above todo_limit ${limit}; refinement waits until fewer are ready`
+    `and ${approving} waiting for the owner's spec approval, at or above todo_limit ${limit}; ` +
+    `refinement waits until fewer are ready`
   );
 }
 
@@ -340,10 +351,11 @@ function leftReason(issue, at, group) {
 // refinement and a Todo root's implementation start without assess; every
 // other stage needs the pull request and branch that assess reads, so assess
 // is told which stage the resolver chose.
-// A spec root in the build queue has no pull request yet, and its build reads
-// nothing assess would, so it starts directly too.
+// A spec root in the build queue (the test-first or the plain build) has no
+// pull request yet, and its build reads nothing assess would, so it starts
+// directly too.
 function rerouted(issue, { status, build }, queue, { owner, note, reason }) {
-  const starts = status === "Todo" || (queue === "build" && build === "tdd");
+  const starts = status === "Todo" || (queue === "build" && specBuild(build));
   const direct = owner === "refine" || (owner === "next-ticket" && starts);
   const action = direct ? owner : "assess";
   const choose = direct ? "" : ` The workflow chose ${stageName(owner)} (${owner}) for this step.`;
@@ -379,11 +391,13 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
   if (queue === "refine") {
     return refineRoot(group, history);
   }
-  // A spec root's build (tdd.mjs) resumes from its own commits and ends at
-  // the draft pull request, so in the build queue it always runs next. It
-  // has no handoff by design, which assess would read as unimplemented.
-  if (queue === "build" && group.build === "tdd") {
-    return { action: "next-ticket", issue, reason: `${group.status}, a spec built test first` };
+  // A spec root's build, test first (tdd.mjs) or plain (plain.mjs), resumes
+  // from its own branch and ends at the draft pull request, so in the build
+  // queue it always runs next. It has no handoff by design, which assess
+  // would read as unimplemented.
+  if (queue === "build" && specBuild(group.build)) {
+    const how = group.build === "tdd" ? "a spec built test first" : "a spec built by the plain build";
+    return { action: "next-ticket", issue, reason: `${group.status}, ${how}` };
   }
   const replan = planRepair(queue, issue, history);
   if (replan) {
@@ -417,7 +431,7 @@ export function misfit(queue, issue, owner, reason) {
 export function builtSpec(issue, pullRequest) {
   return {
     blocked:
-      `#${issue} is a spec built test first, and its pull request #${pullRequest} is open, so implementation does not ` +
+      `#${issue} is a spec built from its branch, and its pull request #${pullRequest} is open, so implementation does not ` +
       "run again. A spec issue is on the ordinary path and never has an implementation handoff.",
     unblocks_when: "The code review, its fix, a failed-check repair or the merge stage takes the pull request on.",
   };

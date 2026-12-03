@@ -41,7 +41,7 @@ take the same root:
 | Queue | Holds a root that is | Owners it runs |
 | --- | --- | --- |
 | `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item, or refine-spec on the spec flow |
-| `pbi-build-queue` | in Todo, or In Progress with no open pull request | next-ticket, submit-draft-pr, and refine-backlog-item once for a missing step plan |
+| `pbi-build-queue` | in Todo, or In Progress with no open pull request | next-ticket, submit-draft-pr, and refine-backlog-item once for a missing step plan; on the spec flow, the plain or test-first build and its submit |
 | `pbi-merge-queue` | In Progress with an open pull request from its own branch | review-pr once, fix-pr-review, a required-check repair, after a conflict triage and submit-draft-pr, and complete-pr |
 
 The build queue stops at the draft pull request. Once a root has one open
@@ -119,7 +119,7 @@ to Sonnet, large to Opus), by the kind of work it does:
 | Tier | Sessions |
 | --- | --- |
 | small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr, review investigators (first rung) |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, verifier, lens judges and merge pass, discovery decisions |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, verifier, lens judges and merge pass, discovery decisions |
 | large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the last rung of every ladder |
 
 Refinement plans from reading the code and never tries a plan out: the work
@@ -264,12 +264,16 @@ plus the design decisions the sources left open. It writes no files, tasks
 or step plans; implementation decides those.
 
 The body carries a `<!-- archon:spec kind=... -->` marker, and refine-spec
-decides the kind first. A `chore` changes nothing a player or user
-observes, which includes performance work whose only result is a
-measurement. For a chore, refine-spec only adds the chore marker to the
-body. refine-backlog-item then writes the chore's step plans in that same
-refinement step and moves the issue to Todo. From then on a chore is
-refined and built by its step plans in either flow, because a test-first
+decides the kind first. Every kind gets checkboxes under
+`## Acceptance criteria`, which are what the build delivers and what
+complete-pr checks before it merges. A spec with no checkbox goes back to
+refinement and is never built.
+
+A `chore` changes nothing a player or user observes, which includes
+performance work whose only result is a measurement. Its criteria are
+things a maintainer can check, it has no examples, and it needs no
+approval: the approval step moves it straight to Todo, and the plain build
+below delivers it. A chore never takes the test-first build, because that
 build needs examples that fail on today's code and a chore has none.
 Write-off #30 was a frame-time chore built test first. It took 37 turns and
 left the frame time slower.
@@ -282,21 +286,43 @@ after that, the approval no longer holds. When the owner chooses revise,
 `pbi-ask` posts the owner's words, and the next refine-spec run follows
 them. The classifier reads a spec body as unrefined, since it has no step
 plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only
-the step-plan records are missing and the owner's approval holds.
+the step-plan records are missing, the body has criteria, and either the
+owner's approval holds or the spec is a chore. The refine queue counts the
+roots parked on approval as waiting work, so it stops refining once those
+and the roots ready for build reach `todo_limit`.
 
-An example describes behavior that today's code gets wrong or lacks, so a
-test written for it can fail on the first run. refine-spec writes behavior
-that must keep working in a `Keeps:` acceptance line and a measured result
-in a `Measured:` line, and no example just says that every check passes. No
-stage or resolver may loosen a result the request states unless the owner
-has been asked first (`archon-pbi/stage-rules.md`,
+refine-spec writes each example about behavior that today's code gets wrong
+or lacks, so that the test written for the example can fail on its first
+run. refine-spec puts behavior that must keep working on an acceptance line
+starting `Keeps:`, and a measured result on a line starting `Measured:`. It
+never writes an example that only says every check passes. No stage or
+resolver may loosen a result the request states unless it has first asked
+the owner (`archon-pbi/stage-rules.md`,
 `archon-pbi-step/commands/resolve.md`).
 
-In its next-ticket step, the build queue builds a feature, design or bug
-spec root test first
-(`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`). It has a test-first profile
-for `TychoHenzen/write-off` only; a spec root anywhere else stops at the
-start with "no test-first profile". The build:
+A root that already carries dod-guard's step plans, a handoff or another
+structured record stays on the plan path whatever the flow, because
+submit-draft-pr and complete-pr read those records too. Every other spec
+root takes one of two builds in its next-ticket step:
+
+- The plain build delivers a chore in any repository, and a feature, design
+  or bug in a repository with no test-first profile. First,
+  `plain-cli.mjs start` checks that the checkout is clean, claims the issue
+  and checks out the issue's `codex/<n>-<slug>` branch, using
+  `build-start.mjs`, which the test-first build also uses. Then one
+  implementation session (`archon-pbi-step/commands/implement.md`, medium
+  tier) builds every acceptance criterion, adds a test for each example,
+  runs the gates and commits. Last, `plain-cli.mjs finish` checks that the
+  session left the branch checked out, clean and ahead of its base, and
+  pushes the branch. If the session left uncommitted changes, finish blocks
+  the root and leaves the changes untouched, so the next build starts with
+  them in place.
+- The test-first build delivers a feature, design or bug in a repository
+  with a test-first profile (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`).
+  Only `TychoHenzen/write-off` has a profile.
+
+Both builds end at the same submit session, which opens the draft pull
+request on the ordinary path. The test-first build runs these steps:
 
 1. Start checks out or creates the issue's `codex/<n>-<slug>` branch. It
    marks every example whose closing commit (trailer `Example: E<n>`) is
@@ -343,7 +369,9 @@ start with "no test-first profile". The build:
 4. Submit opens the draft pull request on the ordinary path: a spec issue
    has no handoff, and criterion `E<n>`'s evidence is its closing commit. A
    `Keeps:` line's evidence is a passing test that submit names, and a
-   `Measured:` line's is its command's output at the head.
+   `Measured:` line's is its command's output at the head. After a plain
+   build, submit takes each criterion's evidence from the tests and
+   commands the implementation session named, run again at the head.
 
 The scripts judge the checkout, not what a session says. Sessions are not
 allowed to commit; if one does, the script resets the commit, leaves its

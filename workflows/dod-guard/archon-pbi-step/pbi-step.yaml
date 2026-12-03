@@ -18,12 +18,14 @@ description: |
   pbi-ask, only for a permission, a secret, money or a forbidden action. A
   root that still cannot advance is held on its issue, and the run stops.
 
-  With the flow input "spec", refine-spec writes examples and design
-  decisions instead of a plan, and the approval node asks the owner once to
-  approve the examples. A chore changes nothing a player or user observes,
-  so no test of it can fail first: refine-spec marks it, refine-backlog-item
-  writes its step plans in the same step, and it takes the plan path from
-  then on (archon-pbi/scripts/spec.mjs).
+  With the flow input "spec", refine-spec writes design decisions and
+  acceptance criteria instead of a plan, and the approval node asks the owner
+  once to approve a feature's, a design change's or a bug's examples. A
+  chore changes nothing a player or user observes, so it has no examples and
+  goes straight to Todo. A spec root is built test first where the
+  repository has a test-first profile, and otherwise, and always for a chore,
+  by the plain build: one implement session from the acceptance criteria
+  (archon-pbi/scripts/spec.mjs).
 
 inputs:
   repository:
@@ -61,10 +63,10 @@ nodes:
         action: { type: string, enum: [refine, next-ticket, assess, park, stop] }
         issue: { type: integer }
         flow: { type: string, enum: [plan, spec] }
-        # Which build the root's body takes: a spec body (spec.mjs) is built
-        # test first (tdd.mjs), whatever the queue's flow; any other body by
-        # next-ticket's step plans.
-        build: { type: string, enum: [plan, tdd] }
+        # Which build the root takes (spec.mjs buildOf): a spec body is built
+        # test first (tdd.mjs) or by the plain build (plain-cli.mjs), whatever
+        # the queue's flow; a root with step plans by next-ticket's plans.
+        build: { type: string, enum: [plan, tdd, plain] }
         reason: { type: string }
         # On a stop, where the root is now: held, done, missing or a queue.
         at: { type: string }
@@ -113,8 +115,9 @@ nodes:
     mutates_checkout: false
     allowed_tools: [Read, Grep, Glob, Bash]
     settingSources: [project]
-    # build is route's word on the path (spec.mjs): a chore keeps the spec
-    # marker but takes the plan build, so assess must not read the marker.
+    # build is route's word on the path (spec.mjs): a root with step plans
+    # keeps the plan build even with a spec marker, so assess must not read
+    # the marker.
     with:
       issue: "$route.output.issue"
       repository: "$INPUTS.repository"
@@ -214,12 +217,11 @@ nodes:
         || { echo "$branch is not at origin/$branch" >&2; exit 1; }
       git rev-parse HEAD
 
-  # The plan path's refinement. In a spec queue it also refines a chore,
-  # right after refine-spec marked it one (spec.mjs).
+  # The plan path's refinement. In a spec queue a root that already has step
+  # plans keeps it too, since route gives that root the plan flow (spec.mjs).
   - id: refine
-    depends_on: [pick, refine-spec]
-    trigger_rule: none_failed_min_one_success
-    when: "$pick.output.owner == 'refine' && $pick.output.flow != 'spec' || $pick.output.owner == 'refine' && $refine-spec.output.outcome == 'chore'"
+    depends_on: [pick]
+    when: "$pick.output.owner == 'refine' && $pick.output.flow != 'spec'"
     command: refine
     model: medium
     context: fresh
@@ -242,10 +244,8 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  # The spec path: design decisions and examples only, no plan
+  # The spec path: design decisions and acceptance criteria only, no plan
   # (commands/refine-spec.md). It never moves the Status; approval does.
-  # chore: the issue changes nothing a player or user observes, so it marks
-  # the body a chore and refine runs next, with step plans.
   - id: refine-spec
     depends_on: [pick]
     when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
@@ -263,16 +263,15 @@ nodes:
     output_format:
       type: object
       properties:
-        outcome: { type: string, enum: [advanced, chore, closed, blocked] }
+        outcome: { type: string, enum: [advanced, closed, blocked] }
         blocked: { type: string }
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  # A spec the owner approved goes to Todo; any other spec puts its examples
-  # to the owner through pbi-ask and parks (approval.mjs). A chore never gets
-  # here, because refine-spec declares it `chore` rather than `advanced`.
+  # A chore, or a spec the owner approved, goes to Todo; any other spec puts
+  # its examples to the owner through pbi-ask and parks (approval.mjs).
   - id: approval
     depends_on: [pick, refine-spec]
     when: "$refine-spec.output.outcome == 'advanced'"
@@ -292,7 +291,7 @@ nodes:
   # fresh session per task, then the verified push and handoff.
   - id: start
     depends_on: [pick]
-    when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd'"
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd' && $pick.output.build != 'plain'"
     command: next-ticket-start
     # Judgement, not execution: whether the branch can be resumed or adopted,
     # and which tasks its commits already deliver.
@@ -464,11 +463,78 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  # submit-draft-pr's ordinary path: a test-first build has no handoff by
-  # design. A chore with a spec marker takes the plan build and the submit node.
-  - id: tdd-submit
-    depends_on: [tdd-finish]
-    when: "$tdd-finish.output.outcome == 'ready'"
+  # The plain build (archon-pbi/scripts/plain-cli.mjs): every chore, and a
+  # spec in a repository with no test-first profile. One implement session
+  # delivers the issue's acceptance criteria on its branch, and the script
+  # checks and pushes what it committed.
+  - id: plain-start
+    depends_on: [pick]
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'plain'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" start --repository=$INPUTS.repository \
+        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/plain/$pick.output.issue" --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready, blocked] }
+        branch: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, branch, blocked, unblocks_when, summary]
+
+  - id: implement
+    depends_on: [plain-start]
+    when: "$plain-start.output.outcome == 'ready'"
+    command: implement
+    # Judgement and code together: the design is settled, the files and
+    # tests are not.
+    model: medium
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      repository: "$INPUTS.repository"
+      branch: "$plain-start.output.branch"
+      note: "$pick.output.note"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [advanced, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        question: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
+
+  # Checks the session left the branch checked out and clean, with commits
+  # ahead of the base, and that origin holds its head after the push.
+  - id: plain-finish
+    depends_on: [implement]
+    when: "$implement.output.outcome == 'advanced'"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/plain/$pick.output.issue" \
+        --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready, blocked] }
+        branch: { type: string }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
+
+  # submit-draft-pr's ordinary path, for either spec build: neither has a
+  # handoff by design. Archon refuses to read a skipped node's output, so
+  # each side of the condition first checks which build ran.
+  - id: build-submit
+    depends_on: [tdd-finish, plain-finish]
+    trigger_rule: none_failed_min_one_success
+    when: "$pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready'"
     command: submit
     model: small
     context: fresh
@@ -689,7 +755,7 @@ nodes:
 
   # Joins the stage that ran into the one step settle records.
   - id: step
-    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, tdd-start, tdd-state, tdd-finish, tdd-submit, submit, review, fix, merge, complete, triage, repair]
+    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: all_done
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -706,7 +772,10 @@ nodes:
         tddStart: read(process.env.INPUTS_TDD_START),
         tddState: read(process.env.INPUTS_TDD_STATE),
         tddFinish: read(process.env.INPUTS_TDD_FINISH),
-        tddSubmit: read(process.env.INPUTS_TDD_SUBMIT),
+        plainStart: read(process.env.INPUTS_PLAIN_START),
+        implement: read(process.env.INPUTS_IMPLEMENT),
+        plainFinish: read(process.env.INPUTS_PLAIN_FINISH),
+        buildSubmit: read(process.env.INPUTS_BUILD_SUBMIT),
         submit: read(process.env.INPUTS_SUBMIT),
         review: read(process.env.INPUTS_REVIEW),
         fix: read(process.env.INPUTS_FIX),
@@ -726,7 +795,10 @@ nodes:
       tdd_start: { from: "$tdd-start.output", if_skipped: null }
       tdd_state: { from: "$tdd-state.output", if_skipped: null }
       tdd_finish: { from: "$tdd-finish.output", if_skipped: null }
-      tdd_submit: { from: "$tdd-submit.output", if_skipped: null }
+      plain_start: { from: "$plain-start.output", if_skipped: null }
+      implement: { from: "$implement.output", if_skipped: null }
+      plain_finish: { from: "$plain-finish.output", if_skipped: null }
+      build_submit: { from: "$build-submit.output", if_skipped: null }
       submit: { from: "$submit.output", if_skipped: null }
       review: { from: "$review.output", if_skipped: null }
       fix: { from: "$fix.output", if_skipped: null }

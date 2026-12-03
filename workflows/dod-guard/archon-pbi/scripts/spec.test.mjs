@@ -6,6 +6,7 @@ import {
   approvalQuestion,
   approvalRecord,
   approved,
+  criteriaOf,
   examplesHash,
   examplesOf,
   flowOf,
@@ -58,33 +59,58 @@ const todo = (issues) => ({
 const kinds = (snapshot, flow) =>
   classify(snapshot, { flow }).groups.map(({ rootIssueNumber, kind, status }) => [rootIssueNumber, kind, status]);
 
-test("classify builds a spec test first, and a chore or any other root by its plan", () => {
-  const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total."), issue(7, spec("chore"))]);
-  const builds = classify(snapshot, { flow: "spec" }).groups.map(({ rootIssueNumber, build }) => [rootIssueNumber, build]);
-  assert.deepEqual(builds, [
+// submit-draft-pr and complete-pr treat a root with a step plan comment as
+// structured, so the queue must build it from its plans too.
+const STEP_PLAN = { id: 4, body: "## Step plan: task-1\n\nTier: cheap\n", author_association: "OWNER" };
+
+// write-off #30, a chore whose only result was a frame time, spent 37
+// test-first turns without a test that could fail first, so a chore takes
+// the plain build even where the repository has a test-first profile.
+test("classify builds a spec test first where the repository has a profile, and a chore or a spec elsewhere plainly", () => {
+  const snapshot = todo([
+    issue(5, spec("feature")),
+    issue(6, "## Request\n\nShow the total."),
+    issue(7, spec("chore")),
+    issue(8, spec("bug"), [STEP_PLAN]),
+  ]);
+  const builds = (repository) =>
+    classify(snapshot, { flow: "spec", repository }).groups.map(({ rootIssueNumber, build }) => [rootIssueNumber, build]);
+  assert.deepEqual(builds("TychoHenzen/write-off"), [
     [5, "tdd"],
     [6, "plan"],
-    [7, "plan"],
+    [7, "plain"],
+    [8, "plan"],
+  ]);
+  assert.deepEqual(builds(REPO), [
+    [5, "plain"],
+    [6, "plan"],
+    [7, "plain"],
+    [8, "plan"],
   ]);
 });
 
-// write-off #30, a chore whose only result was a frame time, spent 37
-// test-first turns without a test that could fail first. A chore is refined
-// with step plans instead, in a spec queue too.
-test("a chore's refinement takes the plan flow in a spec queue, and an unrefined root the queue's", () => {
-  const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total."), issue(7, spec("chore"))]);
+test("a root with step plans keeps the plan flow in a spec queue, and every other root takes the queue's", () => {
+  const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total."), issue(7, spec("chore")), issue(8, spec("chore"), [STEP_PLAN])]);
   const flows = (flow) => classify(snapshot, { flow }).groups.map(({ rootIssueNumber, flow: own }) => [rootIssueNumber, own]);
   assert.deepEqual(flows("spec"), [
     [5, "spec"],
     [6, "spec"],
-    [7, "plan"],
+    [7, "spec"],
+    [8, "plan"],
   ]);
   assert.deepEqual(flows("plan"), [
     [5, "plan"],
     [6, "plan"],
     [7, "plan"],
+    [8, "plan"],
   ]);
-  assert.equal(rootFlow("", spec("bug")), "plan");
+  assert.deepEqual([rootFlow("", false), rootFlow("spec", false), rootFlow("spec", true)], ["plan", "spec", "plan"]);
+});
+
+test("criteriaOf reads every checkbox under ## Acceptance criteria, as complete-pr does", () => {
+  const body = "## Acceptance criteria\n\n- [ ] E1: 12 shows\n- [x] Keeps: the old total\n\n```\n- [ ] an example\n```\n\n## Out of scope\n\n- [ ] not this";
+  assert.deepEqual(criteriaOf(body), ["E1: 12 shows", "Keeps: the old total"]);
+  assert.deepEqual(criteriaOf("## Goal\n\nx"), []);
 });
 
 test("testFirst takes every marked kind but a chore", () => {
@@ -133,13 +159,17 @@ test("the plan flow reads a spec body as unrefined, as it always did", () => {
   assert.deepEqual(kinds(snapshot, "plan"), [[1, "needs-refinement", null]]);
 });
 
-test("the spec flow takes an approved spec for build, and a chore waits for its step plans", () => {
+test("the spec flow takes a chore and an approved spec for build, and holds a spec with no criteria", () => {
   const feature = spec("feature");
-  const snapshot = todo([issue(1, spec("chore")), issue(2, feature, [approval(feature)])]);
+  const unchecked = feature.replace(/## Acceptance criteria[\s\S]*$/u, "");
+  const snapshot = todo([issue(1, spec("chore")), issue(2, feature, [approval(feature)]), issue(3, unchecked, [approval(unchecked)])]);
   assert.deepEqual(kinds(snapshot, "spec"), [
-    [1, "needs-refinement", null],
+    [1, "eligible", "Todo"],
     [2, "eligible", "Todo"],
+    [3, "needs-refinement", null],
   ]);
+  const held = classify(snapshot, { flow: "spec" }).groups[2];
+  assert.deepEqual(held.reasons, ["issue #3 has no checkbox under ## Acceptance criteria for a build to deliver"]);
 });
 
 test("a quoted request's own headings never read as the spec's sections", () => {
@@ -148,7 +178,7 @@ test("a quoted request's own headings never read as the spec's sections", () => 
     .split("\n")
     .map((line) => `> ${line}`.trimEnd())
     .join("\n");
-  const body = `<!-- archon:spec kind=feature -->\n\n## Request\n\n${quoted}\n\n${EXAMPLES}\n`;
+  const body = `<!-- archon:spec kind=feature -->\n\n## Request\n\n${quoted}\n\n${EXAMPLES}\n\n## Acceptance criteria\n\n- [ ] E1: 12 shows\n`;
   assert.equal(examplesOf(body), EXAMPLES);
   assert.deepEqual(kinds(todo([issue(1, body, [approval(body)])]), "spec"), [[1, "eligible", "Todo"]]);
 });

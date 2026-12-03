@@ -21,23 +21,24 @@ unresolved review threads. A thread's `GH-<id>` is its first comment's
 database id, whoever wrote it.
 
 complete-pr refuses to merge while any review thread is unresolved, whatever
-its author, severity or outdated state. So every unresolved thread counts
-below: a person's remark, a CodeQL or bot alert and a MINOR finding count the
-same as a BLOCKER. Where the Owners table says only BLOCKER or MAJOR, these
-conditions win.
+its author, severity or outdated state. So in the rules below, treat every
+unresolved thread as blocking: a person's remark, a CodeQL or bot alert and a
+MINOR finding all block the merge just as a BLOCKER does. Where the Owners
+table lists only BLOCKER or MAJOR threads as blocking, the rules below take
+precedence over it.
 
-An issue on the ordinary path, as "Choose the path" in
-`project-workflow.md` defines it (no structured record, no `## Step plan:`
-or `## Implementation handoff` comment), has no handoff and no checkpoint by
-design. The workflow has already worked out which build this issue takes,
-and it passes that to you as `$INPUTS.build`. A value of `tdd` means the
-workflow builds the issue test first, so the issue is on the ordinary path
-whatever its comments show. A value of `plan` means next-ticket builds it
+"Choose the path" in `project-workflow.md` defines the ordinary path: the
+issue has no structured record and no `## Step plan:` or
+`## Implementation handoff` comment. An issue on it never gets a handoff
+comment or a preflight checkpoint, by design. The workflow has already
+worked out which build this issue takes, and it passes that to you as
+`$INPUTS.build`. A value of `tdd` or `plain` means the workflow builds the
+issue from its spec, test first or in one implementation session, so the
+issue is on the ordinary path. A value of `plan` means next-ticket builds it
 from its step plans and pushes it with a handoff comment, even when its body
-starts with a spec marker, because a chore keeps
-`<!-- archon:spec kind=chore -->` and still takes the plan build. Never work
-out the path from the marker yourself. For an issue on the ordinary path,
-read rules 1 and 3 below as:
+starts with a spec marker, because an issue that already had step plans
+keeps the plan build. Never work out the path from the marker yourself. For
+an issue on the ordinary path, read rules 1 and 3 below as follows.
 
 - 1. `next-ticket`: no `codex/` branch exists.
 - 3. `submit-draft-pr`: no pull request from the branch, or its

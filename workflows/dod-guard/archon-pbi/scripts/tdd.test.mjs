@@ -6,10 +6,10 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { branchName } from "./build-start.mjs";
 import {
   abandoned,
   begin,
-  branchName,
   briefFor,
   cycleCounts,
   doneIds,

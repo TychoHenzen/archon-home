@@ -27,38 +27,29 @@ line from one of them, or from the issue itself.
 
 A chore changes nothing a player or user observes: tooling, docs,
 dependencies, internal structure, or performance work whose only result is
-a measurement such as a frame time. A chore is refined and built by step
-plans instead of examples, because the test-first build starts every
-example with a test that must fail on today's code, and a chore has no such
-example. In write-off #30, a frame-time chore was written as a spec, and
-the build spent 37 test-first turns on it and left the frame slower.
+a measurement such as a frame time. A chore has no examples, because the
+test-first build starts every example with a test that must fail on
+today's code, and no test of a chore can. In write-off #30, a frame-time
+chore was written as a spec, and the build spent 37 test-first turns on it
+and left the frame slower. So a chore is never built test first, and the
+owner has no examples to approve: one implementation session delivers its
+acceptance criteria.
 
 When the body is already a spec, leave its kind as it is, unless the
 direction says the issue is a chore, or none of its examples describes
 behavior that today's code gets wrong. In either of those cases, treat the
 issue as a chore.
 
-For a chore, make `<!-- archon:spec kind=chore -->` the first line of the
-issue body, in place of any marker line already there, and change nothing
-else in it. Write the body to a UTF-8 file, then check the file, apply it to
-the issue and read the issue back, following the last bullet under "The
-body". Then declare `chore` as your outcome and stop there. Do not list or
-clear refine requests, and do not apply labels, because refine-backlog-item
-runs right after this stage, in the same step. It reads the refine
-requests, writes the step plans, applies the labels and moves the issue to
-Todo.
-
-Every other issue continues below.
-
 ## The body
 
 Replace the issue body with this shape, keeping the issue's original text
 word for word under `## Request` as a quote, every line prefixed with `> `,
 so its own headings never read as this body's sections (on a body that is
-already a spec, keep its `## Request` as it is):
+already a spec, keep its `## Request` as it is). A chore's body has the same
+shape without `## Examples`, as the list under it says:
 
 ```markdown
-<!-- archon:spec kind=<feature|design|bug> -->
+<!-- archon:spec kind=<feature|design|bug|chore> -->
 
 ## Request
 
@@ -96,8 +87,14 @@ already a spec, keep its `## Request` as it is):
 
 - `kind`: `feature` adds behavior a player or user sees; `design` changes
   behavior they already see; `bug` fixes behavior that contradicts its
-  source. Each waits for the owner's approval of its examples before the
-  test-first build starts.
+  source. Each waits for the owner's approval of its examples before its
+  build starts. `chore` is the kind described above, and it waits for no
+  approval.
+- A chore's body has no `## Examples` section, and its `## Goal` is written
+  in a maintainer's terms. Each of its acceptance lines states one thing
+  that is true once the chore is done, and how a maintainer checks it: a
+  command and the result it gives, or a file and what it holds. Its
+  `Keeps:` and `Measured:` lines follow the rules below, like any spec's.
 - An example is behavior that today's code gets wrong or lacks, so a test
   written for it fails on the default branch before anything changes. The
   build refuses a first test that already passes, so behavior the code
@@ -144,21 +141,24 @@ only as the owner's direction says.
 
 ## Refine requests, labels, closing
 
-- Refine requests: follow the "Refine requests" section of
-  `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`
-  to list them and treat each reason as direction, and clear the ones you
-  listed once the body reads back.
-- Labels: follow that skill's "Choose labels" section and steps 1 and 2 of
-  "Apply labels and verify", then read the labels back: exactly one
-  priority, one effort and at least one standard label.
-- When the issue asks for nothing left to do, follow that skill's "Close
-  instead of refining" and declare `closed`.
+- Follow the "Refine requests" section of
+  `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`:
+  list the refine requests on the issue, treat the reason given for each as
+  direction, and clear the ones you listed once you have read the body back
+  and it says what you wrote.
+- Follow that skill's "Choose labels" section and steps 1 and 2 of "Apply
+  labels and verify". Then read the labels back and check that the issue has
+  exactly one priority label, one effort label and at least one standard
+  label.
+- When there is nothing left to do on the issue, follow that skill's "Close
+  instead of refining" section and declare `closed`.
 
 Never change the issue's Project Status, and never post a `## Spec approved`
-comment: only the owner approves. The step after this one asks the owner to
-approve the examples, or moves a spec they already approved to Todo.
+comment: only the owner approves. The next step either asks the owner to
+approve the examples, or, for a chore or a spec the owner already approved,
+moves the issue to Todo.
 
-Declare `chore` once a chore's marker line reads back, `advanced` once the
-body and labels read back as written, `closed` for a close, and `blocked`
-only for what the stage rules allow or for a stated result you would
-otherwise loosen.
+Declare `advanced` once you have read the body and labels back and they
+match what you wrote, chore or not. Declare `closed` if you closed the
+issue. Declare `blocked` only in the cases the stage rules allow, or when
+the only way forward would be to loosen a result the issue states.

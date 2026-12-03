@@ -4,8 +4,10 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { UNASKED, waitingPark } from "./ask.mjs";
 import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot, waitingRoots } from "./route.mjs";
+import { approvalQuestion } from "./spec.mjs";
 
 const { REFINED_BODY } = await importDodGuard("lib", "refined-body.test-support.mjs");
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
@@ -121,21 +123,37 @@ test("a Todo root with work on its branch stays held when anything else holds it
 
 // The refine gate counts what the build queue can take, so it must read the
 // classifier's holds: a parked Todo root and a failing Todo body wait, but
-// not for build, while a Todo root with work on its branch does.
+// not for build, while a Todo root with work on its branch does. A root
+// parked on the owner's spec approval counts apart, whichever way it was
+// asked, and a park on any other question does not.
 test("waitingRoots reads the classifier's holds and every root's Project status", () => {
-  const park = { id: 70, body: renderParkedRecord({ blocked: "Waits on the owner", unblocksWhen: "the owner answers" }), author_association: "OWNER" };
+  const parkOn = (id, blocked, unblocksWhen) => ({ id, body: renderParkedRecord({ blocked, unblocksWhen }), author_association: "OWNER" });
+  const park = parkOn(70, "Waits on the owner", "the owner answers");
+  const asked = waitingPark(approvalQuestion(10));
+  const approving = parkOn(71, asked.blocked, asked.unblocks_when);
+  const unasked = parkOn(72, approvalQuestion(11), UNASKED);
   const refined = (number, fields = {}) => ({ ...issue(number), body: REFINED_BODY, ...fields });
   const closed = { ...issue(9), state: "closed", state_reason: "completed" };
+  const backlog = [8, 10, 11].map((number) => item(number, "Backlog"));
   const taken = {
     ...snapshot,
-    items: [...snapshot.items, item(5, "Todo"), item(6, "Todo"), item(7, "Todo"), item(8, "Backlog"), item(9, "Done")],
-    issues: [...snapshot.issues, refined(5), refined(6), refined(7, { comments: [park] }), { ...issue(8), comments: [park] }, closed],
+    items: [...snapshot.items, item(5, "Todo"), item(6, "Todo"), item(7, "Todo"), ...backlog, item(9, "Done")],
+    issues: [
+      ...snapshot.issues,
+      refined(5),
+      refined(6),
+      refined(7, { comments: [park] }),
+      { ...issue(8), comments: [park] },
+      { ...issue(10), comments: [approving] },
+      { ...issue(11), comments: [unasked] },
+      closed,
+    ],
     branches: [...snapshot.branches, { name: "codex/6-x", openPullRequest: false }],
   };
   const classified = classify(taken);
   const statusOf = (number) => classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number).projectStatus;
   assert.deepEqual([1, 2, 3, 7].map(statusOf), ["Backlog", "Todo", "In Progress", "Todo"]);
-  assert.deepEqual(waitingRoots(classified), { build: 2, refine: 2, todo: 4, backlog: 2 });
+  assert.deepEqual(waitingRoots(classified), { build: 2, refine: 2, todo: 4, backlog: 4, approving: 2 });
 });
 
 // refine-backlog-item closes a stale, duplicate or obsolete Backlog root as

@@ -6,7 +6,9 @@ import { planOfPark } from "./reask.mjs";
 import { approvalQuestion, approvalRecord, examplesHash, isApprovalQuestion } from "./spec.mjs";
 
 const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12";
-const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n${EXAMPLES}\n\n## Out of scope\n\n- y\n`;
+const CRITERIA = "## Acceptance criteria\n\n- [ ] E1: the box shows 12";
+const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n${EXAMPLES}\n\n${CRITERIA}\n\n## Out of scope\n\n- y\n`;
+const chore = "<!-- archon:spec kind=chore -->\n\n## Goal\n\nx\n\n## Acceptance criteria\n\n- [ ] `npm run lint` exits 0\n";
 const HASH = examplesHash(spec("feature"));
 
 // Records every write, and reads back the issue it is given.
@@ -34,12 +36,12 @@ function fake({ body = spec("feature"), comments = [], todo = () => {}, asked = 
 
 const at = { repository: "o/r", issue: 5, cwd: "." };
 
-test("a chore written as a spec is blocked, never moved to Todo or asked about", () => {
-  const { calls, deps } = fake({ body: spec("chore") });
-  const out = specApproval(at, deps);
-  assert.equal(out.state, "blocked");
-  assert.match(out.blocked, /a chore takes the plan path/u);
-  assert.deepEqual(calls, []);
+// A chore has no examples for the owner to approve, so its acceptance
+// criteria are all the plain build needs.
+test("a chore with acceptance criteria goes straight to Todo, and the owner is never asked", () => {
+  const { calls, deps } = fake({ body: chore });
+  assert.deepEqual(specApproval(at, deps), { state: "ready", blocked: "", problem: "" });
+  assert.deepEqual(calls, [["todo", 5]]);
 });
 
 test("a feature asks the owner once, and an approved one goes to Todo", () => {
@@ -52,9 +54,13 @@ test("a feature asks the owner once, and an approved one goes to Todo", () => {
   assert.deepEqual(ready.calls, [["todo", 5]]);
 });
 
-test("a spec with no marker, no examples, a failed Todo or a failed ask is blocked", () => {
+test("a spec with no marker, no criteria, no examples, a failed Todo or a failed ask is blocked", () => {
   assert.match(specApproval(at, fake({ body: "## Outcome\n\nx" }).deps).blocked, /no archon:spec marker/u);
-  assert.match(specApproval(at, fake({ body: "<!-- archon:spec kind=bug -->\n" }).deps).blocked, /no ## Examples/u);
+  const bare = fake({ body: "<!-- archon:spec kind=chore -->\n\n## Goal\n\nx\n" });
+  assert.match(specApproval(at, bare.deps).blocked, /no checkbox under ## Acceptance criteria/u);
+  assert.deepEqual(bare.calls, []);
+  const unexampled = fake({ body: `<!-- archon:spec kind=bug -->\n\n${CRITERIA}\n` });
+  assert.match(specApproval(at, unexampled.deps).blocked, /no ## Examples/u);
   const refused = () => {
     throw new Error("no Project");
   };
