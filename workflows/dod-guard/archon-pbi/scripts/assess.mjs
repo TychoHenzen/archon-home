@@ -16,7 +16,8 @@
 import { spawnSync } from "node:child_process";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { oneLine } from "./route.mjs";
+import { oneLine, specBuild } from "./route.mjs";
+import { BUILDS } from "./spec.mjs";
 
 const { classify } = await importDodGuard("skills", "next-ticket", "scripts", "resume-state-classify.mjs");
 const { selectHandoff } = await importDodGuard("lib", "handoff-comments.mjs");
@@ -71,12 +72,13 @@ function undecided(reason) {
   return { by: "session", owner: "blocked", pull_request: 0, branch: "", finding_ids: "", reason };
 }
 
-// assess.md: a `tdd` build is the ordinary path whatever the comments show; a
+// assess.md: a spec build (`tdd` or `plain`) is the ordinary path, since the
+// route gives it only to a root with no structured record or comment; a
 // `plan` build is the structured path when the issue carries a structured
 // record, step plan or handoff. A plan build with none of them is a ticket
 // from before the paths split, which the rules do not settle.
 function pathOf({ issue, build, body, comments }) {
-  if (build === "tdd") {
+  if (specBuild(build)) {
     return "ordinary";
   }
   const markers = structuredMarkers({ issueNumber: issue, issue: { body }, comments });
@@ -352,8 +354,8 @@ export function read({ repository, issue, build, chose = "" }, gh, wait) {
 
 export function assess(inputs, gh, wait) {
   const { repository, issue, build } = inputs;
-  if (!(REPOSITORY.test(repository) && ISSUE.test(String(issue)) && (build === "plan" || build === "tdd"))) {
-    throw new Error(`assess needs owner/name, an issue number and a build of plan or tdd; got ${repository} ${issue} ${build}`);
+  if (!(REPOSITORY.test(repository) && ISSUE.test(String(issue)) && BUILDS.has(build))) {
+    throw new Error(`assess needs owner/name, an issue number and a build of plan, tdd or plain; got ${repository} ${issue} ${build}`);
   }
   // The owner's answer is free text that directs this step, which only the
   // session can follow, so nothing is read for it.

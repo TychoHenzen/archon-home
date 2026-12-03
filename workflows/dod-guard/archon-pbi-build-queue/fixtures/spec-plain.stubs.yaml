@@ -1,0 +1,15 @@
+# The plain build of a chore: start, the one implement session, the push
+# check, and the draft pull request on the ordinary path. No test-first
+# node runs.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "Todo" }
+reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
+root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built by the plain build", build: plain }
+root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "", note: "", answer: 0, build: plain }
+root__plain-start: { outcome: ready, branch: codex/5-lint, blocked: "", unblocks_when: "", summary: "codex/5-lint: 2 acceptance criteria to deliver, 0 commits on the branch already" }
+root__implement: { outcome: advanced, blocked: "", unblocks_when: "", summary: "both criteria hold: npm run lint exits 0" }
+root__plain-finish: { outcome: ready, branch: codex/5-lint, blocked: "", unblocks_when: "", summary: pushed }
+root__build-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }

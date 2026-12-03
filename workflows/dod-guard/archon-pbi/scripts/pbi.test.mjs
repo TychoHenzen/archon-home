@@ -44,7 +44,7 @@ test("stepOf takes a spec build's result from the step that ended it", () => {
   const start = { outcome: "ready", summary: "codex/3-x: 2 of 2 examples left to build" };
   const done = { state: "done", blocked: "" };
   const pushed = { outcome: "ready", refactor: "kept", blocked: "", unblocks_when: "", summary: "pushed" };
-  const spec = (extra) => stepOf({ pick: pick("next-ticket"), tddStart: start, tddState: null, tddFinish: null, tddSubmit: null, ...extra });
+  const spec = (extra) => stepOf({ pick: pick("next-ticket"), tddStart: start, tddState: null, tddFinish: null, buildSubmit: null, ...extra });
   const taken = { outcome: "blocked", blocked: "#3 is assigned to someone else", unblocks_when: "They hand it back.", summary: "taken" };
   const notStarted = spec({ tddStart: taken, tddState: { state: "blocked", blocked: "never started" } });
   assert.deepEqual([notStarted.outcome, notStarted.blocked], ["blocked", "#3 is assigned to someone else"]);
@@ -52,7 +52,7 @@ test("stepOf takes a spec build's result from the step that ended it", () => {
   assert.deepEqual([stuck.outcome, stuck.blocked, stuck.summary], ["blocked", "Both tries failed for E1", start.summary]);
   const unpushed = { ...pushed, outcome: "blocked", refactor: "none", blocked: "not on origin" };
   assert.equal(spec({ tddState: done, tddFinish: unpushed }).blocked, "not on origin");
-  assert.equal(spec({ tddState: done, tddFinish: pushed, tddSubmit: advanced }).outcome, "advanced");
+  assert.equal(spec({ tddState: done, tddFinish: pushed, buildSubmit: advanced }).outcome, "advanced");
   assert.match(spec({ tddState: done, tddFinish: pushed }).blocked, /ended without reporting a result/u);
   assert.match(spec({}).blocked, /ended without reporting a result/u, "a state step that failed");
 });
@@ -70,15 +70,21 @@ test("stepOf records a spec as advanced only once its approval step ran", () => 
   assert.equal(stepOf({ pick: pick("refine"), refine: advanced, spec: null, approval: null }).outcome, "advanced");
 });
 
-// refine-spec hands a chore to refine-backlog-item in the same step, so the
-// step is what refine-backlog-item did, and a chore it never refined stops.
-test("stepOf records a chore by refine-backlog-item's result", () => {
-  const chore = { ...advanced, outcome: "chore", summary: "a chore: only the frame time changes" };
-  assert.equal(stepOf({ pick: pick("refine"), spec: chore, refine: advanced, approval: null }).outcome, "advanced");
-  const lost = stepOf({ pick: pick("refine"), spec: chore, refine: null, approval: null });
-  assert.equal(lost.outcome, "blocked");
-  assert.match(lost.blocked, /marked #\d+ as a chore, which takes the plan path/u);
-  assert.equal(lost.summary, chore.summary);
+// The plain build (plain-cli.mjs) ends at whichever of its steps stopped it:
+// the start, the implement session, the push check, or the draft pull request.
+test("stepOf takes a plain build's result from the step that ended it", () => {
+  const start = { outcome: "ready", branch: "codex/3-x", blocked: "", unblocks_when: "", summary: "codex/3-x: 2 acceptance criteria" };
+  const pushed = { outcome: "ready", blocked: "", unblocks_when: "", summary: "pushed" };
+  const plain = (extra) => stepOf({ pick: pick("next-ticket"), plainStart: start, implement: null, plainFinish: null, buildSubmit: null, ...extra });
+  const taken = { outcome: "blocked", blocked: "#3 is assigned to someone else", unblocks_when: "They hand it back.", summary: "taken" };
+  assert.equal(plain({ plainStart: taken }).blocked, "#3 is assigned to someone else");
+  const unmet = { outcome: "blocked", blocked: "E2 cannot be met", unblocks_when: "", question: "Drop E2?", summary: "E1 done" };
+  assert.deepEqual([plain({ implement: unmet }).blocked, plain({ implement: unmet }).question], ["E2 cannot be met", "Drop E2?"]);
+  const dirty = { outcome: "blocked", blocked: "left uncommitted paths: a.js", unblocks_when: "", summary: "dirty" };
+  assert.equal(plain({ implement: advanced, plainFinish: dirty }).blocked, "left uncommitted paths: a.js");
+  assert.equal(plain({ implement: advanced, plainFinish: pushed, buildSubmit: advanced }).outcome, "advanced");
+  assert.match(plain({ implement: advanced, plainFinish: pushed }).blocked, /ended without reporting a result/u);
+  assert.match(plain({}).blocked, /ended without reporting a result/u, "an implement session that failed");
 });
 
 test("stepOf blocks a stage that ended without a result", () => {
@@ -370,9 +376,11 @@ test("fit passes on an owner the queue runs and blocks one it never runs", (t) =
 test("fit refuses a spec build on a root whose pull request is open", (t) => {
   const cwd = scratch(t, "pbi-fit-");
   const fit = (build) => JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--build=${build}`, `--assess=${assessed("next-ticket")}`], cwd).stdout);
-  const again = fit("tdd");
-  assert.equal(again.owner, "blocked");
-  assert.match(again.blocked, /^#5 is a spec built test first, and its pull request #7 is open/u);
+  for (const build of ["tdd", "plain"]) {
+    const again = fit(build);
+    assert.equal(again.owner, "blocked", build);
+    assert.match(again.blocked, /^#5 is a spec built from its branch, and its pull request #7 is open/u);
+  }
   assert.equal(fit("plan").owner, "next-ticket");
 });
 

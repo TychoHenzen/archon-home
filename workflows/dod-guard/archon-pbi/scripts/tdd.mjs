@@ -36,8 +36,8 @@ export const MAX_CYCLES = 12;
 const LOG_SIZE = 40;
 
 // ASSUMPTION: the pilot runs on write-off alone (owner, 2026-12-01), so its
-// commands live here; a spec root in another repository stops at start with
-// "no test-first profile" until one is added.
+// commands live here. A spec root in a repository with no profile here takes
+// the plain build instead (spec.mjs buildOf).
 const GODOT = "C:/Development/Godot_v4.7.1-stable_mono_win64/Godot_v4.7.1-stable_mono_win64_console.exe";
 
 const UNIT = ["test", "UnitTests/WriteOff.UnitTests.csproj", "-c", "Release", "--no-build", "-nologo"];
@@ -291,16 +291,4 @@ export function briefFor(state, { file, head }) {
   }
   lines.push("", "The other sessions may have changed files since your last turn, so read a file again before you edit it.");
   return `${lines.join("\n")}\n`;
-}
-
-// codex/<n>-<slug>, as next-ticket's "Prepare and start" names a branch: under
-// 64 characters, the slug lowercase ASCII from the title.
-export function branchName(issue, title) {
-  const prefix = `codex/${issue}-`;
-  const slug = String(title)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  const room = 63 - prefix.length;
-  return `${prefix}${slug.slice(0, room).replace(/-+$/u, "") || "spec"}`;
 }

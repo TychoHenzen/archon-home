@@ -52,9 +52,11 @@ test("the build queue sends a spec root straight to next-ticket", () => {
     reason: "In Progress, a spec built test first",
   });
   assert.equal(routeRoot("build", spec("Todo"), verdicts(), [], 5).reason, "Todo, a spec built test first");
+  assert.equal(routeRoot("build", spec("In Progress", "plain"), verdicts(), [], 5).reason, "In Progress, a spec built by the plain build");
   assert.equal(routeRoot("build", spec("In Progress", "plan"), verdicts(), [], 5).action, "assess");
   const back = { owner: "next-ticket", note: "", reason: "E1's test was wrong" };
   assert.equal(routeRoot("build", spec("In Progress"), verdicts(), [], 5, back).action, "next-ticket");
+  assert.equal(routeRoot("build", spec("In Progress", "plain"), verdicts(), [], 5, back).action, "next-ticket");
   assert.equal(routeRoot("build", spec("In Progress", "plan"), verdicts(), [], 5, back).action, "assess");
   const reviewing = queue([group(5, "in-progress", "In Progress", { build: "tdd", openPullRequest: true })]);
   assert.equal(routeRoot("merge", reviewing, verdicts([ready(5)]), [], 5).action, "assess");
@@ -338,17 +340,30 @@ const waitingQueue = queue([
 ]);
 
 test("waitingRoots counts what each queue can take, and every open Todo and Backlog root apart", () => {
-  assert.deepEqual(waitingRoots(waitingQueue), { build: 3, refine: 2, todo: 5, backlog: 2 });
-  assert.deepEqual(waitingRoots(queue([])), { build: 0, refine: 0, todo: 0, backlog: 0 });
+  assert.deepEqual(waitingRoots(waitingQueue), { build: 3, refine: 2, todo: 5, backlog: 2, approving: 0 });
+  assert.deepEqual(waitingRoots(queue([])), { build: 0, refine: 0, todo: 0, backlog: 0, approving: 0 });
 });
 
 test("refineGate shuts at todo_limit ready Todo roots, naming both counts, and opens one below", () => {
   assert.equal(
     refineGate(waitingQueue, 3),
     "Todo roots ready for the build queue: 3 of 5 in Todo (2 held or failing refinement), " +
-      "at or above todo_limit 3; refinement waits until fewer are ready",
+      "and 0 waiting for the owner's spec approval, at or above todo_limit 3; refinement waits until fewer are ready",
   );
   assert.equal(refineGate(waitingQueue, 4), "");
+});
+
+// Each refine run on the spec flow can park a new spec on the owner's
+// approval, and a parked root is no Todo root ready for build, so without
+// counting those the owner's questions would pile up however many wait.
+test("refineGate counts the specs waiting for the owner's approval with the ready Todo roots", () => {
+  const approval = (number) => group(number, "hold", null, { projectStatus: "Backlog", awaitingApproval: true, reasons: [`issue #${number} is parked`] });
+  const asking = queue([...waitingQueue.groups, approval(10)]);
+  assert.equal(waitingRoots(asking).approving, 1);
+  assert.match(refineGate(asking, 4), /: 3 of 5 in Todo .*and 1 waiting for the owner's spec approval, at or above todo_limit 4;/u);
+  assert.equal(refineGate(asking, 5), "");
+  const done = { ...approval(11), kind: "complete" };
+  assert.equal(waitingRoots(queue([done])).approving, 0, "a closed root waits for nothing");
 });
 
 // A Todo row of parked roots and failing bodies must not shut the gate: the

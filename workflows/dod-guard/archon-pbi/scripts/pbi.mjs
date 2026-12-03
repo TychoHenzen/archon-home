@@ -39,6 +39,7 @@ import {
   routeRoot,
   secondReview,
   settle,
+  specBuild,
   stageName,
 } from "./route.mjs";
 import { flowOf, isApprovalQuestion } from "./spec.mjs";
@@ -318,7 +319,7 @@ function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
   if (picked.owner === "review-pr" && String(reviewed) === "true") {
     return JSON.stringify({ ...picked, owner: "blocked", ...secondReview(issueOf(issue), picked.pull_request) });
   }
-  if (picked.owner === "next-ticket" && build === "tdd" && picked.pull_request > 0) {
+  if (picked.owner === "next-ticket" && specBuild(build) && picked.pull_request > 0) {
     return JSON.stringify({ ...picked, owner: "blocked", ...builtSpec(issueOf(issue), picked.pull_request) });
   }
   if (picked.owner === "blocked" || ownersOf(queue).includes(picked.owner)) {

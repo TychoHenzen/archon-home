@@ -140,15 +140,19 @@ test("the newest handoff is the one read", () => {
 });
 
 test("an ordinary root goes to the draft stage until its pull request declares the ordinary path", () => {
-  const tdd = { build: "tdd" };
-  assert.equal(owner({ pulls: [] }, tdd), "submit-draft-pr");
-  assert.equal(owner({ pulls: [pull({ body: "## Convergence\n\n- Handoff: something\n" })] }, tdd), "submit-draft-pr");
-  assert.equal(owner({ pulls: [pull({ body: ORDINARY })] }, tdd), "review-pr");
+  for (const build of ["tdd", "plain"]) {
+    const spec = { build };
+    assert.equal(owner({ pulls: [] }, spec), "submit-draft-pr", build);
+    assert.equal(owner({ pulls: [pull({ body: "## Convergence\n\n- Handoff: something\n" })] }, spec), "submit-draft-pr", build);
+    assert.equal(owner({ pulls: [pull({ body: ORDINARY })] }, spec), "review-pr", build);
+  }
 });
 
-test("a tdd build reads no issue comments", () => {
-  const { calls } = run({ pulls: [pull({ body: ORDINARY })] }, { build: "tdd" });
-  assert.deepEqual(calls, ["repos/o/r/git/matching-refs/heads/codex/5-", "pulls", "checks"]);
+test("a spec build reads no issue comments", () => {
+  for (const build of ["tdd", "plain"]) {
+    const { calls } = run({ pulls: [pull({ body: ORDINARY })] }, { build });
+    assert.deepEqual(calls, ["repos/o/r/git/matching-refs/heads/codex/5-", "pulls", "checks"], build);
+  }
 });
 
 test("a reviewed pull request with unresolved threads goes to the review fix with every thread id", () => {
@@ -254,5 +258,5 @@ test("inputs that could read as a path or an option are refused", () => {
   const { gh } = github();
   assert.throws(() => assess({ repository: "-o/r", issue: "5", build: "plan" }, gh, () => {}), /owner\/name/u);
   assert.throws(() => assess({ repository: "o/r", issue: "5;x", build: "plan" }, gh, () => {}), /issue number/u);
-  assert.throws(() => assess({ repository: "o/r", issue: "5", build: "spec" }, gh, () => {}), /plan or tdd/u);
+  assert.throws(() => assess({ repository: "o/r", issue: "5", build: "spec" }, gh, () => {}), /plan, tdd or plain/u);
 });

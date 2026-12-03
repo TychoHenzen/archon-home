@@ -7,10 +7,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
-import { flowOf, rootFlow, specGroup, testFirst } from "./spec.mjs";
+import { planOfPark } from "./reask.mjs";
+import { buildOf, flowOf, isApprovalQuestion, rootFlow, specGroup } from "./spec.mjs";
+import { PROFILES } from "./tdd.mjs";
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");
+const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
+const { structuredMarkers } = await importDodGuard("skills", "complete-pr", "scripts", "lib", "ordinary-evidence.mjs");
 
 const CLOSURE = dodGuardPath("skills", "complete-pr", "scripts", "closure.mjs");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -55,22 +59,50 @@ function onlyItsBranch(taken, today, number) {
   return group?.decision.kind === "eligible";
 }
 
+// Whether submit-draft-pr and complete-pr will treat the root as structured:
+// step-plan records in its body, or a step plan or handoff comment by anyone
+// (dod-guard's own test, so the build the queue picks and the path those
+// skills take never disagree). A root with sub-issues counts too, by the
+// classifier's own `hasChildren`, because complete-pr's ordinary path
+// delivers one issue with no children and would refuse a spec build's pull
+// request for it.
+function structuredRoot(root) {
+  const issue = root?.issue ?? {};
+  return (
+    root?.hasChildren === true ||
+    structuredMarkers({ issueNumber: root?.issueNumber, issue, comments: issue.comments ?? [] }).length > 0
+  );
+}
+
+// Whether the root is parked on the owner's spec approval, asked through
+// Archon or on the issue itself (reask.mjs reads both parks the same way).
+function awaitingApproval(root) {
+  return parkedRecords(root?.issue?.comments ?? []).some((park) => {
+    const plan = planOfPark(park);
+    return plan.act === "ask" && isApprovalQuestion(plan.question);
+  });
+}
+
 // The classifier's groups, cut to what route.mjs reads. `status` is the
 // decision's, which a held root has none of; `projectStatus` is the root's
 // Status field on the Project, which every root has. `unfinishedTodo` marks a
 // Todo root that nothing but its own unfinished branch holds (route.mjs).
 // With `flow` "spec", a spec body that lacks only the step-plan records is no
-// refinement fault (spec.mjs).
-export function classify(input, { flow = "plan" } = {}) {
+// refinement fault (spec.mjs). `repository` decides whether a spec is built
+// test first or plain; a caller that leaves it out reads every spec as plain.
+export function classify(input, { flow = "plan", repository = "" } = {}) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
   const { groups, missingEvidence } = classifyQueue(taken, { today });
   const rootOf = (records, number) => (records ?? []).find(({ issueNumber }) => issueNumber === number);
-  const read = flowOf(flow) === "spec" ? specGroup : (group) => group;
+  const spec = flowOf(flow) === "spec";
+  const profiled = Object.hasOwn(PROFILES, repository);
   return {
     groups: groups.map(({ rootIssueNumber, order, decision, records }) => {
       const unfinishedBranch = decision.unfinishedBranch === true;
       const root = rootOf(records, rootIssueNumber);
+      const structured = structuredRoot(root);
+      const body = root?.issue?.body;
       const onProject = root?.projectStatus ?? null;
       const todo = unfinishedBranch && onProject === "Todo";
       const group = {
@@ -83,15 +115,15 @@ export function classify(input, { flow = "plan" } = {}) {
         unfinishedBranch,
         unfinishedTodo: todo && onlyItsBranch(taken, today, rootIssueNumber),
         openPullRequest: decision.openPullRequest === true,
-        // The body decides the build, not the flow: a spec is built test
-        // first (tdd.mjs), and a chore or a root refined on the plan path
-        // keeps its step plans after a binding moves to the spec flow.
-        build: testFirst(root?.issue?.body) ? "tdd" : "plan",
-        // The flow this root's refinement takes: a chore takes the plan
-        // path in a spec queue too (spec.mjs).
-        flow: rootFlow(flow, root?.issue?.body),
+        // The issue decides the build, not the flow (spec.mjs buildOf): a
+        // root refined on the plan path keeps its step plans after a binding
+        // moves to the spec flow.
+        build: buildOf({ body, structured, profiled }),
+        // The flow this root's refinement takes (spec.mjs rootFlow).
+        flow: rootFlow(flow, structured),
+        awaitingApproval: awaitingApproval(root),
       };
-      return read(group, root?.issue);
+      return spec ? specGroup(group, root?.issue, structured) : group;
     }),
     missingEvidence,
     branches: taken.branches,
@@ -112,7 +144,7 @@ export function readinessOf(classified, readPulls, only = null) {
 }
 
 export function readQueue({ queue, repository, dir, only = null, apply = true, flow = "plan" }) {
-  const classified = classify(snapshot({ queue, repository, dir, apply }), { flow });
+  const classified = classify(snapshot({ queue, repository, dir, apply }), { flow, repository });
   return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
 }
 

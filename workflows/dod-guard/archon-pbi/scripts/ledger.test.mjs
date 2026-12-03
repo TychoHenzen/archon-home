@@ -276,24 +276,25 @@ test("the ledger sorts stuck first, counts done roots, and lists pulls no issue 
   assert.deepEqual(result.pulls, [{ number: 518, headRef: "dependabot/x", detail: "no issue owns it, so no queue will review or merge it" }]);
 });
 
-test("bindingsOf keeps the pbi bindings of one repository", () => {
-  const file = (resource, extra = {}) =>
+test("bindingsOf keeps the pbi bindings of one repository, with each queue's flow", () => {
+  const file = (resource, inputs = {}) =>
     JSON.stringify({
-      binding: { bindingId: `id-${resource}`, resource, launch: { cwd: "C:/repo", workflowName: "pbi-build-queue" }, ...extra },
+      binding: { bindingId: `id-${resource}`, resource, launch: { cwd: "C:/repo", workflowName: "pbi-build-queue", inputs } },
       schedule: { intervalSeconds: 1800 },
     });
   const found = bindingsOf(
-    [file("pbi:github.com/owner/repo:build"), file("pbi:github.com/owner/other:build"), file("cleanup:owner/repo"), "{not json"],
+    [
+      file("pbi:github.com/owner/repo:build", { flow: "spec" }),
+      file("pbi:github.com/owner/repo:refine"),
+      file("pbi:github.com/owner/other:build"),
+      file("cleanup:owner/repo"),
+      "{not json",
+    ],
     "owner/repo",
   );
+  const shared = { workflow: "pbi-build-queue", cwd: "C:/repo", intervalSeconds: 1800 };
   assert.deepEqual(found, [
-    {
-      queue: "build",
-      name: "id-pbi:github.com/owner/repo:build",
-      workflow: "pbi-build-queue",
-      cwd: "C:/repo",
-      intervalSeconds: 1800,
-      resource: "pbi:github.com/owner/repo:build",
-    },
+    { ...shared, queue: "build", name: "id-pbi:github.com/owner/repo:build", resource: "pbi:github.com/owner/repo:build", flow: "spec" },
+    { ...shared, queue: "refine", name: "id-pbi:github.com/owner/repo:refine", resource: "pbi:github.com/owner/repo:refine", flow: "" },
   ]);
 });

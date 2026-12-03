@@ -9,17 +9,21 @@ head. When a pull request with that head already exists, run Update mode.
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
 
-Declare `advanced` once the draft exists, its convergence holds, and the
-`## Preflight checkpoint` is read back at the head. On the ordinary path,
-which has no checkpoint, declare `advanced` once the draft's body reads back
-with `- Handoff: none, ordinary path` under `## Convergence` and every
-criterion of the issue's `## Acceptance criteria` that the evidence proves,
-checked. On a spec issue built test first, criterion `E<n>` has its evidence
-in the branch commit whose trailer reads `Example: E<n>`
+Declare `advanced` once the draft exists, its convergence holds, and you
+have read its `## Preflight checkpoint` back at the branch's head. The
+ordinary path has no checkpoint. On it, declare `advanced` once you have
+read the draft's body back and found `- Handoff: none, ordinary path` under
+`## Convergence`, and you have checked in it every criterion of the issue's
+`## Acceptance criteria` that the evidence proves. On a spec issue built
+test first, criterion `E<n>` has its evidence in the branch commit whose
+trailer reads `Example: E<n>`
 (`git log --format="%h %(trailers:key=Example,valueonly)"`): the workflow
 made that commit only after the tester declared the example covered, once
-every test case for that example had passed and every CI gate was green.
-For a `Keeps:` criterion, the evidence is a passing test at the branch's
+every test case for that example had passed and every CI gate was green. A
+spec issue built by the plain build has no such trailers. For each of its
+criteria, run at the head commit the test or the check that the criterion
+names or that exercises it, and name the test or give the output as its
+evidence. For a `Keeps:` criterion, the evidence is a passing test at the branch's
 head commit that exercises that behavior, and you name the test. For a
 `Measured:` criterion, run the command on its line at the head commit. Its
 output is the evidence and must fall within the bound the line states, and

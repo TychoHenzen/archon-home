@@ -1,11 +1,12 @@
 // The owner's one checkpoint on the spec path (spec.mjs). pbi-step's approval
 // node runs after refine-spec wrote a spec: a spec the owner already
 // approved goes to Todo; any other spec puts one question to the owner
-// through pbi-ask. A chore never gets here, since refine-spec hands it to
-// the plan path (spec.mjs). pbi-ask shows the examples as the issue holds them
-// when the owner reads the question, and its decide node turns the owner's
-// choice into either an approval record and Todo, or a revise note for
-// refine-spec. Either way the issue is unparked, so a queue takes it again.
+// through pbi-ask. A chore has nothing for the owner to approve, so it goes
+// to Todo once it has acceptance criteria for the plain build to deliver.
+// pbi-ask shows the examples as the issue holds them when the owner reads the
+// question, and its decide node turns the owner's choice into either an
+// approval record and Todo, or a revise note for refine-spec. Either way the
+// issue is unparked, so a queue takes it again.
 import { ghJson, inStatus, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { askOwner, postAnswer, postComment } from "./ask.mjs";
@@ -15,8 +16,9 @@ import {
   approvalQuestion,
   approvalRecord,
   approved,
-  examplesHash,
   CHORE,
+  criteriaOf,
+  examplesHash,
   examplesOf,
   specKind,
 } from "./spec.mjs";
@@ -53,21 +55,25 @@ export function specApproval({ repository, issue, cwd }, deps = DEPS) {
   if (kind === null) {
     return blocked(`refine-spec reported #${issue} refined, but its body has no archon:spec marker`);
   }
-  if (kind === CHORE) {
-    return blocked(
-      `refine-spec wrote #${issue} as a chore with examples, but a chore takes the plan path: refine-backlog-item writes its step plans, and no test-first build runs`,
-    );
+  if (criteriaOf(read.body).length === 0) {
+    return blocked(`refine-spec reported #${issue} refined, but its body has no checkbox under ## Acceptance criteria`);
   }
-  if (examplesOf(read.body) === "") {
-    return blocked(`refine-spec reported #${issue} refined, but its body has no ## Examples section`);
-  }
-  if (approved(read)) {
+  const toTodo = () => {
     try {
       deps.todo(repository, issue);
       return { state: "ready", blocked: "", problem: "" };
     } catch (error) {
       return blocked(`#${issue}'s spec is ready, but its Status could not be set to Todo: ${problemOf(error)}`);
     }
+  };
+  if (kind === CHORE) {
+    return toTodo();
+  }
+  if (examplesOf(read.body) === "") {
+    return blocked(`refine-spec reported #${issue} refined, but its body has no ## Examples section`);
+  }
+  if (approved(read)) {
+    return toTodo();
   }
   const asked = deps.ask({ repository, issue, question: approvalQuestion(issue), cwd });
   if (!asked.parked) {

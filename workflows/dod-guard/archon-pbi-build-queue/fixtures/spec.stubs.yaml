@@ -12,7 +12,7 @@ example__attempt: { outcome: done, summary: wrote the test }
 example__check: { id: E1, role: test, outcome: red, detail: the test fails }
 root__tdd-state: { state: done, blocked: "" }
 root__tdd-finish: { outcome: ready, blocked: "", unblocks_when: "", summary: pushed }
-root__tdd-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
+root__build-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
 root__step: ok
 root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }

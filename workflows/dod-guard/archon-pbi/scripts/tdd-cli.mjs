@@ -10,15 +10,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
-import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { runProcess } from "./discoveries.mjs";
+import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
 import { changedPaths } from "./pbi.mjs";
 import {
   abandoned,
   begin,
-  branchName,
   briefFor,
   cycleCounts,
   doneIds,
@@ -45,14 +43,6 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const statePath = (dir) => join(dir, "state.json");
 
-function git(repo, args) {
-  const result = spawnSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
-  if (result.status !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${(result.stderr || result.stdout).trim()}`);
-  }
-  return result.stdout.trim();
-}
-
 // One profile command, `[program, args]`, judged by its exit code alone.
 function exec(repo, [program, args]) {
   const command = program === "node" ? process.execPath : program;
@@ -62,19 +52,6 @@ function exec(repo, [program, args]) {
 }
 
 const godot = () => process.env.GODOT || undefined;
-
-function someOf(paths, count = 5) {
-  const listed = paths.slice(0, count).join(", ");
-  return paths.length > count ? `${listed} and ${paths.length - count} more` : listed;
-}
-
-function issueNumber(value) {
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) {
-    throw new Error(`--issue must be an issue number, not ${value}`);
-  }
-  return number;
-}
 
 function profileOf(repository) {
   const profile = Object.hasOwn(PROFILES, repository) ? PROFILES[repository] : null;
@@ -93,42 +70,8 @@ function discard(repo, to) {
   discardSubmodules(repo);
 }
 
-function pushed(repo, branch) {
-  git(repo, ["push", "-q", "origin", `HEAD:refs/heads/${branch}`]);
-  const remote = git(repo, ["ls-remote", "--heads", "origin", branch]).split(/\s+/u)[0] ?? "";
-  const head = git(repo, ["rev-parse", "HEAD"]);
-  if (remote !== head) {
-    throw new Error(`origin/${branch} is at ${remote.slice(0, 8) || "nothing"} after the push, not ${head.slice(0, 8)}`);
-  }
-  return head;
-}
-
 const stopped = (blocked, unblocksWhen) =>
   JSON.stringify({ outcome: "blocked", branch: "", left: 0, blocked, unblocks_when: unblocksWhen, summary: blocked });
-
-function branchFor(repo, { repository, number, title }) {
-  git(repo, ["fetch", "-q", "origin"]);
-  const heads = git(repo, ["ls-remote", "--heads", "origin", `codex/${number}-*`])
-    .split(/\r?\n/u)
-    .filter(Boolean)
-    .map((line) => line.split("\t")[1].replace("refs/heads/", ""));
-  if (heads.length > 1) {
-    throw new Error(`#${number} has several branches on origin: ${heads.join(", ")}`);
-  }
-  const base = ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], "the default branch")
-    .defaultBranchRef.name;
-  if (heads.length === 1) {
-    // -C drops local commits a stopped run never pushed: only green work is pushed.
-    git(repo, ["switch", "-q", "-C", heads[0], `origin/${heads[0]}`]);
-    syncSubmodules(repo);
-    return { branch: heads[0], base };
-  }
-  const branch = branchName(number, title);
-  git(repo, ["switch", "-q", "-c", branch, `origin/${base}`]);
-  syncSubmodules(repo);
-  git(repo, ["push", "-q", "-u", "origin", branch]);
-  return { branch, base };
-}
 
 // next-ticket's start, for a spec: the branch (new, or the one a stopped run
 // pushed), the assignee, In Progress, and the examples still to do.
@@ -137,30 +80,16 @@ function startCommand({ repository, issue, dir, repo }) {
   if (!Object.hasOwn(PROFILES, repository)) {
     return stopped(
       `${repository} has no test-first profile in tdd.mjs, so #${number}'s spec cannot be built there.`,
-      "Someone adds the repository's test commands to PROFILES in tdd.mjs, or refines the issue again on the plan flow.",
-    );
-  }
-  const dirty = changedPaths(repo);
-  if (dirty.length > 0) {
-    return stopped(
-      `The run's checkout has uncommitted paths before #${number}'s build: ${someOf(dirty)}.`,
-      "Someone commits or removes those paths in the run's checkout.",
+      "Someone adds the repository's test commands to PROFILES in tdd.mjs. Until then the route gives the repository's specs the plain build.",
     );
   }
   try {
-    const read = ghJson(runProcess, ["issue", "view", String(number), "--repo", repository, "--json", "title,body,assignees"], `#${number}`);
-    const me = ghJson(runProcess, ["api", "user"], "the signed-in login").login;
-    const others = read.assignees.map(({ login }) => login).filter((login) => login !== me);
-    if (others.length > 0) {
-      return stopped(`#${number} is assigned to ${others.join(", ")}, so another person owns the work.`, "The assignee hands the issue back.");
+    const { read, stop } = readIssue(repo, { repository, number, build: "build" });
+    if (stop) {
+      return stopped(...stop);
     }
     const examples = examplesFrom(read.body);
-    const { branch, base } = branchFor(repo, { repository, number, title: read.title });
-    const assigned = runProcess("gh", ["issue", "edit", String(number), "--repo", repository, "--add-assignee", "@me"]);
-    if (assigned.status !== 0) {
-      throw new Error(`assigning #${number} failed: ${replyLine(assigned)}`);
-    }
-    inStatus(runProcess, { repository, issue: number, project: linkedProject(runProcess, repository), name: "In Progress" });
+    const { branch, base } = takeIssue(repo, { repository, number, title: read.title });
     const range = `origin/${base}..HEAD`;
     const done = doneIds(git(repo, ["log", "--format=%(trailers:key=Example,valueonly)", range]));
     const cycles = cycleCounts(git(repo, ["log", "--format=%(trailers:key=Cycle,valueonly)", range]));

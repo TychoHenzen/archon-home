@@ -16,6 +16,7 @@ import { awaitedOf, holdOf } from "./ask.mjs";
 import { classify, readinessOf, snapshot, worktreeBranches } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
 import { holderOf, queueOf, startable } from "./route.mjs";
+import { flowOf } from "./spec.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
@@ -373,7 +374,8 @@ export function ledger(inputs) {
 const HOME = fileURLToPath(new URL("../../../../", import.meta.url));
 const RESOURCE = /^pbi:github\.com\/([^:]+):([a-z]+)$/u;
 
-// The pbi trigger bindings of `repository`, one per queue.
+// The pbi trigger bindings of `repository`, one per queue. `flow` is the
+// queue's flow input, "" when the binding leaves it to the default.
 export function bindingsOf(files, repository) {
   const found = [];
   for (const text of files) {
@@ -392,6 +394,7 @@ export function bindingsOf(files, repository) {
         cwd: parsed.binding.launch?.cwd ?? "",
         intervalSeconds: Number(parsed.schedule?.intervalSeconds ?? 0),
         resource: parsed.binding.resource,
+        flow: String(parsed.binding.launch?.inputs?.flow ?? ""),
       });
     }
   }
@@ -513,7 +516,11 @@ export function readLedger({ repository, home = HOME, now = new Date().toISOStri
   const dir = mkdtempSync(join(tmpdir(), "pbi-ledger-"));
   try {
     const annotated = snapshot({ queue: "build", repository, dir, apply: false });
-    const classified = classify(annotated);
+    // The ledger reads the build queue's snapshot, so it classifies the way
+    // the build queue does: with its flow, which says whether a spec body is
+    // ready for build, and the repository, which decides the spec's build.
+    const flow = flowOf(bindings.find((binding) => binding.queue === "build")?.flow);
+    const classified = classify(annotated, { flow, repository });
     const readiness = readinessOf(classified, ghPulls(repository));
     const live = liveOf(cwd);
     const receipts = archonJson(["trigger", "list", "--limit", "300"], cwd);
