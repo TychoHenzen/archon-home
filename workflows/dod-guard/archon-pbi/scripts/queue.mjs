@@ -62,10 +62,16 @@ function onlyItsBranch(taken, today, number) {
 // Whether submit-draft-pr and complete-pr will treat the root as structured:
 // step-plan records in its body, or a step plan or handoff comment by anyone
 // (dod-guard's own test, so the build the queue picks and the path those
-// skills take never disagree).
+// skills take never disagree). A root with sub-issues counts too, by the
+// classifier's own `hasChildren`, because complete-pr's ordinary path
+// delivers one issue with no children and would refuse a spec build's pull
+// request for it.
 function structuredRoot(root) {
   const issue = root?.issue ?? {};
-  return structuredMarkers({ issueNumber: root?.issueNumber, issue, comments: issue.comments ?? [] }).length > 0;
+  return (
+    root?.hasChildren === true ||
+    structuredMarkers({ issueNumber: root?.issueNumber, issue, comments: issue.comments ?? [] }).length > 0
+  );
 }
 
 // Whether the root is parked on the owner's spec approval, asked through

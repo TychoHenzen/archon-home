@@ -54,7 +54,26 @@ export function branchName(issue, title) {
   return `${prefix}${slug.slice(0, room).replace(/-+$/u, "") || "spec"}`;
 }
 
-function branchFor(repo, { repository, number, title }) {
+// Pushes the commits a stopped plain build made on `branch` but never pushed.
+// Its session commits as it works and only finish pushes, so a session that
+// stopped blocked, or a run cut off before finish, leaves commits that only
+// the local branch holds, and every run's worktree shares that branch. A
+// plain push is refused unless it fast-forwards origin, so this never
+// overwrites origin's copy. Returns how many commits it pushed.
+export function keepCommits(repo, branch) {
+  const local = `refs/heads/${branch}`;
+  const exists = spawnSync("git", ["rev-parse", "--verify", "-q", local], { cwd: repo, windowsHide: true });
+  if (exists.status !== 0) {
+    return 0;
+  }
+  const unpushed = Number(git(repo, ["rev-list", "--count", `origin/${branch}..${local}`]));
+  if (unpushed > 0) {
+    git(repo, ["push", "-q", "origin", `${local}:${local}`]);
+  }
+  return unpushed;
+}
+
+function branchFor(repo, { repository, number, title, keep }) {
   git(repo, ["fetch", "-q", "origin"]);
   const heads = git(repo, ["ls-remote", "--heads", "origin", `codex/${number}-*`])
     .split(/\r?\n/u)
@@ -66,7 +85,13 @@ function branchFor(repo, { repository, number, title }) {
   const base = ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], "the default branch")
     .defaultBranchRef.name;
   if (heads.length === 1) {
-    // -C drops local commits a stopped run never pushed: only pushed work counts.
+    // -C resets the branch to origin's copy. The test-first build wants that,
+    // because the only commit its scripts leave unpushed is a red test, and
+    // only green work is pushed. The plain build pushes its stopped session's
+    // commits first (keep), so the reset loses nothing.
+    if (keep) {
+      keepCommits(repo, heads[0]);
+    }
     git(repo, ["switch", "-q", "-C", heads[0], `origin/${heads[0]}`]);
     syncSubmodules(repo);
     return { branch: heads[0], base };
@@ -101,9 +126,11 @@ export function readIssue(repo, { repository, number, build }) {
 }
 
 // The second half: the branch checked out, the issue assigned to the
-// workflow's login and In Progress. Returns `{ branch, base }`.
-export function takeIssue(repo, { repository, number, title }) {
-  const taken = branchFor(repo, { repository, number, title });
+// workflow's login and In Progress. With `keep`, the commits a stopped run
+// left unpushed on the branch are pushed first (keepCommits). Returns
+// `{ branch, base }`.
+export function takeIssue(repo, { repository, number, title, keep = false }) {
+  const taken = branchFor(repo, { repository, number, title, keep });
   const assigned = runProcess("gh", ["issue", "edit", String(number), "--repo", repository, "--add-assignee", "@me"]);
   if (assigned.status !== 0) {
     throw new Error(`assigning #${number} failed: ${replyLine(assigned)}`);

@@ -300,10 +300,12 @@ resolver may loosen a result the request states unless it has first asked
 the owner (`archon-pbi/stage-rules.md`,
 `archon-pbi-step/commands/resolve.md`).
 
-A root that already carries dod-guard's step plans, a handoff or another
-structured record stays on the plan path whatever the flow, because
-submit-draft-pr and complete-pr read those records too. Every other spec
-root takes one of two builds in its next-ticket step:
+The queue keeps a root on the plan path whatever the flow when the root
+already carries dod-guard's step plans, a handoff or another structured
+record, because submit-draft-pr and complete-pr read those records too. It
+does the same for a root with sub-issues, because complete-pr's ordinary
+path delivers only an issue with none. Every other spec root takes one of
+two builds in its next-ticket step:
 
 - The plain build delivers a chore in any repository, and a feature, design
   or bug in a repository with no test-first profile. First,
@@ -316,7 +318,9 @@ root takes one of two builds in its next-ticket step:
   session left the branch checked out, clean and ahead of its base, and
   pushes the branch. If the session left uncommitted changes, finish blocks
   the root and leaves the changes untouched, so the next build starts with
-  them in place.
+  them in place. When the session commits and then stops blocked, finish
+  never runs, so the next build's start pushes those commits before it
+  checks the branch out.
 - The test-first build delivers a feature, design or bug in a repository
   with a test-first profile (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`).
   Only `TychoHenzen/write-off` has a profile.

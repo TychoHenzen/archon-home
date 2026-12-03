@@ -7,7 +7,9 @@
 // its node's output_format:
 //
 //   - start claims the issue and checks out its branch, resuming one a
-//     stopped run pushed.
+//     stopped run left. It pushes the commits that run's session made but
+//     finish never pushed first, so a session that stopped blocked loses no
+//     work.
 //   - finish checks the session left the branch clean, with commits of its
 //     own, and pushes it. The draft pull request follows, on dod-guard's
 //     ordinary path, since a spec root has no step plans and no handoff.
@@ -38,7 +40,7 @@ function startCommand({ repository, issue, dir, repo }) {
         "refine-spec writes the issue's acceptance criteria.",
       );
     }
-    const { branch, base } = takeIssue(repo, { repository, number, title: read.title });
+    const { branch, base } = takeIssue(repo, { repository, number, title: read.title, keep: true });
     const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));
     mkdirSync(dir, { recursive: true });
     writeFileSync(statePath(dir), `${JSON.stringify({ issue: number, repository, branch, base })}\n`);

@@ -6,6 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { keepCommits } from "./build-start.mjs";
 
 const CLI = fileURLToPath(new URL("./plain-cli.mjs", import.meta.url));
 const BRANCH = "codex/3-tidy-the-build";
@@ -64,6 +65,27 @@ test("finish stops when the session committed nothing or left the branch", (t) =
   assert.equal(finish(run).blocked, `#3's implementation committed nothing on ${BRANCH}.`);
   git(run.repo, ["switch", "-q", "--detach"]);
   assert.equal(finish(run).blocked, `#3's implementation left the checkout on a detached HEAD, not ${BRANCH}.`);
+});
+
+// A session that commits and then stops blocked never reaches finish, and
+// close leaves the branch to the next run, whose start resets it to origin.
+test("the next start's keepCommits pushes what a stopped session committed, and only by fast-forward", (t) => {
+  const run = started(t);
+  writeFileSync(join(run.repo, "half.js"), "export {};\n");
+  commitAll(run.repo, "Half of the criteria (#3)");
+  const head = git(run.repo, ["rev-parse", "HEAD"]);
+  git(run.repo, ["switch", "-q", "--detach"]);
+  assert.equal(keepCommits(run.repo, BRANCH), 1);
+  assert.equal(git(run.origin, ["rev-parse", BRANCH]), head);
+  assert.equal(keepCommits(run.repo, BRANCH), 0);
+  assert.equal(keepCommits(run.repo, "codex/3-never-made"), 0);
+
+  git(run.repo, ["switch", "-q", BRANCH]);
+  git(run.repo, ["reset", "-q", "--hard", run.base]);
+  writeFileSync(join(run.repo, "other.js"), "export {};\n");
+  commitAll(run.repo, "A different history");
+  assert.throws(() => keepCommits(run.repo, BRANCH), /git push/u);
+  assert.equal(git(run.origin, ["rev-parse", BRANCH]), head);
 });
 
 test("finish reports a build whose start never ran", (t) => {

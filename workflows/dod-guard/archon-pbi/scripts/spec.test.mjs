@@ -89,6 +89,22 @@ test("classify builds a spec test first where the repository has a profile, and 
   ]);
 });
 
+// complete-pr's ordinary path delivers one issue with no sub-issues, so the
+// queue gives a root with sub-issues the plan path, which delivers them
+// together.
+test("a spec root with sub-issues keeps the plan build and flow", () => {
+  const body = spec("feature");
+  const root = { ...issue(5, body, [approval(body)]), children: [{ repository: REPO, number: 9 }] };
+  const child = { ...issue(9, "## Request\n\nShow the subtotal."), parent: { repository: REPO, number: 5 } };
+  const snapshot = todo([root, child]);
+  snapshot.items[1].fields[1].value = { repository: REPO, number: 5 };
+  const groups = classify(snapshot, { flow: "spec", repository: "TychoHenzen/write-off" }).groups;
+  assert.deepEqual(
+    groups.map(({ rootIssueNumber, build, flow }) => [rootIssueNumber, build, flow]),
+    [[5, "plan", "plan"]],
+  );
+});
+
 test("a root with step plans keeps the plan flow in a spec queue, and every other root takes the queue's", () => {
   const snapshot = todo([issue(5, spec("feature")), issue(6, "## Request\n\nShow the total."), issue(7, spec("chore")), issue(8, spec("chore"), [STEP_PLAN])]);
   const flows = (flow) => classify(snapshot, { flow }).groups.map(({ rootIssueNumber, flow: own }) => [rootIssueNumber, own]);
