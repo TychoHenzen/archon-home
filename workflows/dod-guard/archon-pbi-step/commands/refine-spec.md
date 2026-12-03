@@ -18,6 +18,12 @@ So this stage writes no file list, no class or function names, no tasks, no
 step plans and no `## Implementation notes` records, and it never edits the
 repository. It reads code only to learn what a player or user sees today.
 
+That holds even when the direction asks for step plans, a file list or
+tasks. Such a direction is out of date: write the acceptance lines it
+describes, post no step plans, and say in your summary that you left them
+out. One step-plan comment moves an issue off the spec path for good, and
+then no queue builds it. That happened to write-off #65 on 2026-12-03.
+
 Read the issue and its comments, the repository's instructions (`AGENTS.md`,
 `CLAUDE.md`) and the design sources they or the issue name: design
 documents, specifications, the game rules. Every example below rests on a

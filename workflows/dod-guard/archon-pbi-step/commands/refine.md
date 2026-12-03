@@ -23,8 +23,11 @@ Why the queue sent it here: $INPUTS.reason
 - When it names refinement reasons from the selector, fix those, and leave a
   Todo root at Todo.
 - When the body's first line is `<!-- archon:spec kind=chore -->`, keep that
-  line first in every body you write. refine-spec put it there, and it tells
-  a spec queue to refine and build this root by its step plans.
+  line first in every body you write. refine-spec put it there. In a spec
+  queue a chore reaches this stage only when it already has step plans or
+  sub-issues, and those keep it on the plan path, so refine it and correct
+  its step plans as you would for any other issue. A chore with neither goes
+  to refine-spec and the plain build instead.
 - Carry out "Research and discovery triage" yourself, in its order: plan the
   questions, investigate code, callers and tests, then decide the
   classification and criteria.

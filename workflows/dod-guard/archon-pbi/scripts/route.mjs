@@ -397,7 +397,9 @@ export function routeRoot(queue, { groups, missingEvidence }, readiness, history
   // would read as unimplemented.
   if (queue === "build" && specBuild(group.build)) {
     const how = group.build === "tdd" ? "a spec built test first" : "a spec built by the plain build";
-    return { action: "next-ticket", issue, reason: `${group.status}, ${how}` };
+    // A Todo root held only by its own branch has no decision status.
+    const at = unfinishedTodo(group) ? "Todo, with its branch already pushed" : group.status;
+    return { action: "next-ticket", issue, reason: `${at}, ${how}` };
   }
   const replan = planRepair(queue, issue, history);
   if (replan) {

@@ -61,14 +61,18 @@ refuses, goes to the complete-pr session as before.
 
 A run has four parts. `preflight` checks the repository, the run's own
 worktree and a clean checkout; the build and merge queues also check push
-access and quality-guard. `pick` takes one root, or says why it takes none:
-another live run of the same queue, enough refined work already waiting (the
-refine queue only, see "How much work waits" below), or nothing waiting. The
-build queue
-resumes In Progress work first, the furthest along ahead, and starts no Todo
-root while another root has an unfinished branch. A Todo root whose own
-branch already has work on it, as refinement can leave one when it corrects
-a plan, is resumed like In Progress work. The refine queue mends a
+access and quality-guard. `pick` takes one root, or says why it takes none.
+It takes none when another run of the same queue is live, when nothing is
+waiting, or, in the refine queue only, when enough refined work is already
+waiting (see "How much work waits" below). The build queue resumes In
+Progress work first, putting the root that is furthest along at the front,
+and it starts no Todo root while another root has an unfinished branch.
+Refinement can leave a Todo root with work already on its own branch, when
+it corrects a plan or rewrites a spec whose build stopped. The build queue
+resumes that root like In Progress work, but only when the branch is the one
+thing that keeps it from starting. To check this, the queue classifies the
+root again as if the branch did not exist, with the same spec rules it
+applies to every other root. The refine queue mends a
 Todo body before it refines new Backlog. Each iteration of `steps` is one
 `pbi-step`: it routes the root again and runs one owner, and the loop stops
 once the root has moved to another queue, is held, or is complete. `close`

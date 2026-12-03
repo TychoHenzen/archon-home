@@ -51,12 +51,16 @@ const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${num
 
 // Whether the root's own unfinished branch is all that holds it. The
 // classifier stops at that branch and never reads the root's blockers or its
-// refinement, so the root is classified again without the branch: it must
-// then be eligible.
-function onlyItsBranch(taken, today, number) {
+// refinement, so the root is classified again without the branch and read
+// the way every other group is (`summarize`): it must then be eligible. The
+// raw classifier faults every spec body for the plan records it never has,
+// so only specGroup can find a spec root eligible. Write-off #65 was held on
+// 2026-12-03 because this check read the raw classifier: its build stopped,
+// refinement moved it back to Todo, and every Todo root waited behind it.
+function onlyItsBranch(taken, today, number, summarize) {
   const without = { ...taken, branches: taken.branches.filter((branch) => !ownBranch(number)(branch)) };
   const group = classifyQueue(without, { today }).groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
-  return group?.decision.kind === "eligible";
+  return group !== undefined && summarize(group).kind === "eligible";
 }
 
 // Whether submit-draft-pr and complete-pr will treat the root as structured:
@@ -83,47 +87,52 @@ function awaitingApproval(root) {
   });
 }
 
-// The classifier's groups, cut to what route.mjs reads. `status` is the
-// decision's, which a held root has none of; `projectStatus` is the root's
-// Status field on the Project, which every root has. `unfinishedTodo` marks a
-// Todo root that nothing but its own unfinished branch holds (route.mjs).
-// With `flow` "spec", a spec body that lacks only the step-plan records is no
-// refinement fault (spec.mjs). `repository` decides whether a spec is built
-// test first or plain; a caller that leaves it out reads every spec as plain.
+// One classifier group cut to what route.mjs reads, all but `unfinishedTodo`.
+// `status` is the decision's, which a held root has none of; `projectStatus`
+// is the root's Status field on the Project, which every root has. With
+// `flow` "spec", a spec body that lacks only the step-plan records is no
+// refinement fault (spec.mjs specGroup).
+function summarizer({ flow, repository }) {
+  const spec = flowOf(flow) === "spec";
+  const profiled = Object.hasOwn(PROFILES, repository);
+  return ({ rootIssueNumber, order, decision, records }) => {
+    const root = (records ?? []).find(({ issueNumber }) => issueNumber === rootIssueNumber);
+    const structured = structuredRoot(root);
+    const group = {
+      rootIssueNumber,
+      order,
+      kind: decision.kind,
+      status: decision.status ?? null,
+      projectStatus: root?.projectStatus ?? null,
+      reasons: decision.reasons,
+      unfinishedBranch: decision.unfinishedBranch === true,
+      openPullRequest: decision.openPullRequest === true,
+      // The issue decides the build, not the flow (spec.mjs buildOf): a
+      // root refined on the plan path keeps its step plans after a binding
+      // moves to the spec flow.
+      build: buildOf({ body: root?.issue?.body, structured, profiled }),
+      // The flow this root's refinement takes (spec.mjs rootFlow).
+      flow: rootFlow(flow, structured),
+      awaitingApproval: awaitingApproval(root),
+    };
+    return spec ? specGroup(group, root?.issue, structured) : group;
+  };
+}
+
+// The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
+// marks a Todo root that nothing but its own unfinished branch holds
+// (route.mjs). `repository` decides whether a spec is built test first or
+// plain; a caller that leaves it out reads every spec as plain.
 export function classify(input, { flow = "plan", repository = "" } = {}) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
   const { groups, missingEvidence } = classifyQueue(taken, { today });
-  const rootOf = (records, number) => (records ?? []).find(({ issueNumber }) => issueNumber === number);
-  const spec = flowOf(flow) === "spec";
-  const profiled = Object.hasOwn(PROFILES, repository);
+  const summarize = summarizer({ flow, repository });
   return {
-    groups: groups.map(({ rootIssueNumber, order, decision, records }) => {
-      const unfinishedBranch = decision.unfinishedBranch === true;
-      const root = rootOf(records, rootIssueNumber);
-      const structured = structuredRoot(root);
-      const body = root?.issue?.body;
-      const onProject = root?.projectStatus ?? null;
-      const todo = unfinishedBranch && onProject === "Todo";
-      const group = {
-        rootIssueNumber,
-        order,
-        kind: decision.kind,
-        status: decision.status ?? null,
-        projectStatus: onProject,
-        reasons: decision.reasons,
-        unfinishedBranch,
-        unfinishedTodo: todo && onlyItsBranch(taken, today, rootIssueNumber),
-        openPullRequest: decision.openPullRequest === true,
-        // The issue decides the build, not the flow (spec.mjs buildOf): a
-        // root refined on the plan path keeps its step plans after a binding
-        // moves to the spec flow.
-        build: buildOf({ body, structured, profiled }),
-        // The flow this root's refinement takes (spec.mjs rootFlow).
-        flow: rootFlow(flow, structured),
-        awaitingApproval: awaitingApproval(root),
-      };
-      return spec ? specGroup(group, root?.issue, structured) : group;
+    groups: groups.map((found) => {
+      const group = summarize(found);
+      const todo = group.unfinishedBranch && group.projectStatus === "Todo";
+      return { ...group, unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize) };
     }),
     missingEvidence,
     branches: taken.branches,

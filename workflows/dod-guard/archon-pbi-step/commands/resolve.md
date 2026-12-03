@@ -48,14 +48,25 @@ with its checks, its posted review and its open review threads.
 - `refine` (refinement): corrects the issue body, its acceptance criteria and
   its step plans (the `## Step plan: <task-id>` comments). In a spec queue
   it refines a spec root instead, one whose body starts with
-  `<!-- archon:spec kind=feature -->`, `kind=design` or `kind=bug`. There it
-  rewrites only the examples, the design decisions and the acceptance lines,
-  never step plans, file names or tests. A changed example voids the owner's
-  approval, so the root then waits for the owner to approve it again. A root
-  marked `kind=chore` is refined by its step plans in either queue.
+  `<!-- archon:spec kind=feature -->`, `kind=design`, `kind=bug` or
+  `kind=chore`. There it rewrites only the examples, the design decisions and
+  the acceptance lines, never step plans, file names or tests. A changed
+  example voids the owner's approval, so the root then waits for the owner to
+  approve it again. A chore has no examples and needs no approval.
+- Never direct `refine` to write step plans for a spec root, and that
+  includes a chore. Once a `## Step plan:` comment is on a spec root, the
+  queue treats the root as a plan-path issue for good. A plan-path issue
+  needs a full plan refinement, which a spec root has never had, so neither
+  the build queue nor the refine queue takes it any more. Write-off #65
+  stopped every build in its repository that way on 2026-12-03.
 - `next-ticket` (implementation): carries out the step plans on the issue's
-  branch and pushes them with a handoff comment. On a spec root it runs the
-  test-first build instead. A tester writes a test for one example that must
+  branch and pushes them with a handoff comment. On a spec root it runs one
+  of the two spec builds instead, on the issue's own branch. A chore, and
+  any spec in a repository that has no
+  test-first profile, takes the plain build: one implementation session
+  delivers every acceptance line and may change any file, tests included. A
+  feature, design or bug in a repository with a test-first profile takes the
+  test-first build. There a tester writes a test for one example that must
   fail on the branch, an implementer makes it pass, a refactorer tidies the
   code, and they repeat until every example is covered. The tester stops the
   build when no test can show an example as written.
@@ -91,15 +102,18 @@ remove it with a direction you can write down. For example:
   send it to the stage that ran the checks (`next-ticket`, or `repair-check`
   in the merge queue) to rerun that run once and carry on if it passes,
   naming the case in its handoff. After two failed runs it needs a fix, never
-  a third run: send it to `refine` (build queue) to add a task that fixes the
-  test the way the repository's instructions describe, or to `repair-check`
-  (merge queue), with the case's name, both runs and the error.
+  a third run: send it to `refine` (build queue) to add the fix to the issue,
+  as a task on a root with step plans or as an acceptance line on a spec
+  root, so the test is fixed the way the repository's instructions describe.
+  In the merge queue send it to `repair-check`. Either way, give the case's
+  name, both runs and the error.
 - The test-first build stopped because no test can fail first on an
   example, since the branch already does what it says or only a measurement
   shows it: send it to `refine` with a direction to move that example to a
   `Keeps:` or `Measured:` acceptance line. When no example would be left,
-  the direction says the issue is a chore. Never direct the build to test
-  the code's internals in the example's place.
+  the direction says the issue is a chore, which the plain build delivers
+  from its acceptance lines with no step plans. Never direct the build to
+  test the code's internals in the example's place.
 - Work the workflow kept as a commit after a stage stopped: read the commit.
   Send it to the stage that continues from it. When some of its changes do
   not belong to the issue's plan, the direction says to revert those in a new
