@@ -216,9 +216,29 @@ Refinement makes the one close outside that plan. When refine-backlog-item's
 research shows a Backlog root is already done on the default branch, a
 duplicate of another open issue, or obsolete, it closes the root as not
 planned, with the evidence in a `## Closed by refinement` comment, and sets it
-Done. The root is then complete, so the build queue never takes it. It never
-closes over a product judgment, nor a root that has sub-issues, a pull request
-or a branch. quick-pbi asks the person on hand before it closes.
+Done. The root is then complete, so the build queue never takes it.
+refine-backlog-item never closes a root over a product judgment, or one that
+has sub-issues, a pull request or a branch. quick-pbi asks the person on hand
+before it closes.
+
+On the spec flow refine-spec also reads the repository's other open issues
+before it writes a spec, from the snapshot the queue just took
+(`archon-pbi/scripts/others.mjs`). The queue refines the oldest issues
+first, so when the owner opens a newer issue that changes direction, the
+older one usually reaches refinement first, and this check is what keeps the
+build queue from building the design the owner moved away from. A higher
+issue number is the newer request. When a newer issue replaces the root's
+design, refine-spec closes the root as not planned with `Superseded by #<n>`,
+which the owner chose on 2026-12-04 over only linking the two. When the root
+replaces an older issue that nothing has started on and no other issue
+supersedes yet, refine-spec names it in a supersedes record under
+`## Implementation notes`: dod-guard's classifier
+then holds the older issue, and the closure plan closes it once the root is
+delivered. An older issue that is already being built is never superseded,
+and refine-spec links the root as blocked by it instead. refine-spec also
+drops from the root's scope any part that another open issue already asks
+for, and leaves that part to that issue. A root that needs another issue's
+behavior first is linked as blocked by that issue.
 
 Left out of the skill on purpose: peer-session checks, agent retirement,
 plugin reload between stages, and the friction log. Archon's run log and fresh
