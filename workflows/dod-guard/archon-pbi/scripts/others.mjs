@@ -4,13 +4,18 @@
 // ones to read in full. It reads the snapshot that pbi-step's route took
 // just before the step, so it makes no GitHub request of its own.
 //
-// Each entry says whether work on the root has started and why the queues
-// hold it, because refine-spec may name an older root in a supersedes record
-// only while nothing has started on it and no other root's record names it.
+// refine-spec may name an older root in a supersedes record only while
+// nothing has started on it and no other root's record names it, and may
+// link a blocker only when that makes no two roots wait for each other, so
+// the list carries each of those facts read straight from the snapshot.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { classify } from "./queue.mjs";
+
+const { indexSnapshot } = await importDodGuard("lib", "closure-index.mjs");
+const { rootsNaming, supersedesRecords } = await importDodGuard("lib", "supersedes-record.mjs");
 
 // ASSUMPTION: about 240 characters of a body tell the session whether to
 // read the rest; write-off held some 30 open roots on 2026-12-04, so the
@@ -19,6 +24,8 @@ const GIST = 240;
 const REASON = 200;
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/gu, " ").trim();
+// The classifier reads a state in any case, so this does too.
+const isOpen = (found) => String(found?.state ?? "").toLowerCase() === "open";
 
 function clip(text, limit) {
   const line = oneLine(text);
@@ -64,15 +71,68 @@ function started({ projectStatus, rootIssueNumber }, item, branches) {
   return linked.length > 0 ? `pull request ${linked.map(({ number }) => `#${number}`).join(", ")}` : "";
 }
 
+// The top of an issue's parent chain within the repository: the root the
+// queues hold together with all its sub-issues.
+function rootFinder(taken) {
+  const issues = new Map(taken.issues.map((found) => [found.number, found]));
+  return (number) => {
+    let current = number;
+    const seen = new Set();
+    while (!seen.has(current)) {
+      seen.add(current);
+      const parent = issues.get(current)?.parent;
+      if (!parent || parent.repository !== taken.repository || !issues.has(parent.number)) {
+        return current;
+      }
+      current = parent.number;
+    }
+    return current;
+  };
+}
+
+// Every root that waits on `issue`, directly or through other roots: the
+// classifier holds a root while any of its issues has an open blocker, so
+// linking `issue` as blocked by one of these would make the two wait for
+// each other for good. Sorted by number.
+export function waitingOn(taken, issue) {
+  const rootOf = rootFinder(taken);
+  const waiters = new Map();
+  for (const found of taken.issues.filter(isOpen)) {
+    for (const blocker of found.blockedBy ?? []) {
+      if (blocker?.repository !== taken.repository || String(blocker?.state ?? "").toLowerCase() === "closed") {
+        continue;
+      }
+      const target = rootOf(blocker.number);
+      waiters.set(target, (waiters.get(target) ?? new Set()).add(rootOf(found.number)));
+    }
+  }
+  const start = rootOf(issue);
+  const reached = new Set();
+  const pending = [start];
+  while (pending.length > 0) {
+    for (const waiter of waiters.get(pending.pop()) ?? []) {
+      if (waiter !== start && !reached.has(waiter)) {
+        reached.add(waiter);
+        pending.push(waiter);
+      }
+    }
+  }
+  return [...reached].sort((a, b) => a - b);
+}
+
 // `taken` is the annotated snapshot (queue.mjs snapshot), `classified` its
 // classification. Every open root but `issue` itself, oldest first.
+// `supersededBy` reads the records themselves, because the classifier names
+// only its first reason to hold a root, and a park comes before them: an
+// issue waiting on the owner's approval would hide that a root replaces it.
 export function otherIssues(taken, classified, issue) {
   const { repository } = taken;
   const issues = new Map(taken.issues.map((found) => [found.number, found]));
   const items = new Map(taken.items.map((found) => [found.content?.number, found]));
+  const { roots } = supersedesRecords(indexSnapshot(taken));
   return classified.groups
     .filter((group) => group.rootIssueNumber !== issue && group.kind !== "complete")
-    .filter((group) => issues.get(group.rootIssueNumber)?.state === "open")
+    .filter((group) => isOpen(issues.get(group.rootIssueNumber)))
     .sort((a, b) => a.rootIssueNumber - b.rootIssueNumber)
     .map((group) => {
       const found = issues.get(group.rootIssueNumber);
@@ -84,6 +144,7 @@ export function otherIssues(taken, classified, issue) {
         started: started(group, items.get(group.rootIssueNumber), taken.branches ?? []),
         subIssues: (found.children ?? []).length,
         blockedBy: (found.blockedBy ?? []).map(reference(repository)),
+        supersededBy: rootsNaming(roots, group.rootIssueNumber).sort((a, b) => a - b),
         held: group.kind === "hold" ? group.reasons.map((reason) => clip(reason, REASON)) : [],
       };
     });
@@ -99,10 +160,15 @@ function issueOf(value) {
 
 // `dir` is the folder pbi-step's route snapshots into, $ARTIFACTS_DIR/pbi.
 function list({ dir, issue }) {
-  const taken = JSON.parse(readFileSync(join(dir, "annotated.json"), "utf8"));
   const number = issueOf(issue);
+  const taken = JSON.parse(readFileSync(join(dir, "annotated.json"), "utf8"));
   const classified = classify(taken, { flow: "spec", repository: taken.repository });
-  return JSON.stringify({ repository: taken.repository, issue: number, others: otherIssues(taken, classified, number) });
+  return JSON.stringify({
+    repository: taken.repository,
+    issue: number,
+    waitingOnThis: waitingOn(taken, number),
+    others: otherIssues(taken, classified, number),
+  });
 }
 
 runCli({

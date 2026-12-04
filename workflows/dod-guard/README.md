@@ -230,8 +230,9 @@ build queue from building the design the owner moved away from. A higher
 issue number is the newer request. When a newer issue replaces the root's
 design, refine-spec closes the root as not planned with `Superseded by #<n>`,
 which the owner chose on 2026-12-04 over only linking the two. When the root
-replaces an older issue that nothing has started on, refine-spec names it in
-a supersedes record under `## Implementation notes`: dod-guard's classifier
+replaces an older issue that nothing has started on and no other issue
+supersedes yet, refine-spec names it in a supersedes record under
+`## Implementation notes`: dod-guard's classifier
 then holds the older issue, and the closure plan closes it once the root is
 delivered. An older issue that is already being built is never superseded,
 and refine-spec links the root as blocked by it instead. refine-spec also

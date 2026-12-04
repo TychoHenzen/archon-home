@@ -65,11 +65,17 @@ node "$PACK_DIR/archon-pbi/scripts/others.mjs" list --dir="$ARTIFACTS_DIR/pbi" -
 It reads the snapshot the queue took just before this step and prints one
 entry per open issue, oldest first: its number, its Project status, its
 title, the gist of its body, what has started on it (`started`, empty when
-nothing has), its number of sub-issues, its blockers (`blockedBy`), and why
-the queues hold it (`held`). If it exits non-zero, list the issues with
+nothing has), its number of sub-issues, its blockers (`blockedBy`), the
+issues whose supersedes record names it (`supersededBy`), and why the
+queues hold it (`held`). Above the entries, `waitingOnThis` lists every
+issue that already waits on this one, directly or through other issues.
+
+If the script exits non-zero, list the issues with
 `gh issue list --repo $INPUTS.repository --state open --limit 200 --json number,title`
 instead, and read a candidate's status with
-`gh issue view <number> --repo $INPUTS.repository --json projectItems`.
+`gh issue view <number> --repo $INPUTS.repository --json projectItems`. That
+list lacks the facts routes 2, 3 and 5 below depend on, so on it take only
+routes 1 and 4.
 
 Read the whole body of every issue whose title or gist touches what this
 issue asks for, with `gh issue view <number> --repo $INPUTS.repository --json body`.
@@ -91,11 +97,15 @@ that is only related takes none.
    the heading `Superseded by #<number>`, and quote the newer issue's
    sentence that replaces this one. That section forbids a close over a
    product judgment, and this close is not one: the owner made that judgment
-   when they opened the newer issue.
-3. It is older and this issue replaces its design. Name it in this issue's
-   supersedes record ("The body" says where) when all of these hold: it is
-   in Backlog or Todo, its `started` is empty, it has no sub-issues, and its
-   `held` names no other issue that supersedes it. The queues then hold the
+   when they opened the newer issue. This route never applies when the
+   newer issue's `blockedBy` names this issue, because that issue was
+   written to build on this one.
+3. It is older and this issue replaces its design. When its `supersededBy`
+   already names another issue, name nothing and take no route for it: the
+   list shows that other issue too, so compare this issue with that one
+   instead. Otherwise, name it in this issue's supersedes record ("The body"
+   says where) when all of these hold: it is in Backlog or Todo, its
+   `started` is empty, and it has no sub-issues. The queues then hold the
    older issue, and the merge queue closes it once this issue is delivered.
    When any of those fails, name nothing and link this issue as blocked by
    the older one instead, so this issue changes what the older one delivers
@@ -112,8 +122,8 @@ To link a blocker, read the blocker's REST id with
 `gh api --method POST repos/$INPUTS.repository/issues/$INPUTS.issue/dependencies/blocked_by -F issue_id=<that id>`,
 and read the list back with
 `gh api repos/$INPUTS.repository/issues/$INPUTS.issue/dependencies/blocked_by --jq '.[].number'`.
-Never link an issue whose `blockedBy` already names this issue, because each
-would then wait for the other.
+Never link an issue that `waitingOnThis` lists, because the two would then
+wait for each other for good.
 
 Name every route you took under `## Design decisions`, one line each, with
 the issue's number and why, so the owner can overrule it by replying. A
