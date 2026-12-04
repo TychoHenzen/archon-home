@@ -18,7 +18,9 @@ read the draft's body back and found `- Handoff: none, ordinary path` under
 test first, criterion `E<n>` has its evidence in the branch commit whose
 trailer reads `Example: E<n>`
 (`git log --format="%h %(trailers:key=Example,valueonly)"`): the workflow
-made that commit only after the tester declared the example covered, once
+made that commit only after the tester declared the example covered, or
+after the example reached the build's limit of three passing cases (its
+subject then starts `Close E<n> at the cycle limit`), and in both cases
 every test case for that example had passed and every CI gate was green. A
 spec issue built by the plain build has no such trailers. For each of its
 criteria, run at the head commit the test or the check that the criterion

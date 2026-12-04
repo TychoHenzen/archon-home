@@ -390,8 +390,15 @@ request on the ordinary path. The test-first build runs these steps:
    test handed back counts as one of the tester's tries. A role that runs
    out of tries, or a session that says the example cannot be done as
    written, blocks the root. A refactorer that fails twice is skipped,
-   since the code it started from is green. An example that takes more
-   than 12 test cases blocks the root too.
+   since the code it started from is green. An example gets at most three
+   passing test cases (`MAX_CYCLES` in `archon-pbi/scripts/tdd.mjs`).
+   Once the third has passed and been refactored, the workflow closes the
+   example with an empty commit carrying its `Example: E<n>` trailer,
+   comments on the issue that it stopped there, and goes on to the next
+   example, so the root still reaches its pull request. A start that finds
+   an example at or over the limit on a stopped run's branch closes it at
+   once. Write-off #68 spent ten cycles and over seven hours on one example
+   before this limit existed.
 3. Finish checks that every example is closed, the checkout is clean and
    origin holds the head.
 4. Submit opens the draft pull request on the ordinary path: a spec issue
