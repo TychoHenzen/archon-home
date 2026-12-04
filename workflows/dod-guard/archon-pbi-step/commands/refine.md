@@ -22,6 +22,9 @@ Why the queue sent it here: $INPUTS.reason
   with a guarded edit of the issue body.
 - When it names refinement reasons from the selector, fix those, and leave a
   Todo root at Todo.
+- Keep every `<!-- pbi-discovery <ref> -->` line of the body in every body
+  you write. pbi-discovery-queue put them there, and the build queue reads
+  them to start the owner's issues before discovery's.
 - When the body's first line is `<!-- archon:spec kind=chore -->`, keep that
   line first in every body you write. refine-spec put it there. In a spec
   queue a chore reaches this stage only when it already has step plans or

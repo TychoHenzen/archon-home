@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { discoveryFiled } from "./discoveries.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
 import { buildOf, flowOf, isApprovalQuestion, rootFlow, specGroup } from "./spec.mjs";
@@ -115,6 +116,9 @@ function summarizer({ flow, repository }) {
       // The flow this root's refinement takes (spec.mjs rootFlow).
       flow: rootFlow(flow, structured),
       awaitingApproval: awaitingApproval(root),
+      // Whether pbi-discovery-queue filed the root, by the marker it leaves
+      // (discoveries.mjs discoveryFiled); the build queue takes it last.
+      discovered: discoveryFiled(root?.issue?.body),
     };
     return spec ? specGroup(group, root?.issue, structured) : group;
   };

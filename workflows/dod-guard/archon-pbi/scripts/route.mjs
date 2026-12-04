@@ -114,15 +114,21 @@ export function queueOf(group, ready = false) {
 // queue resumes In Progress work first, the furthest along ahead of the rest,
 // as dod-guard's classifier ranks them (selectGroup in queue-classifier.mjs),
 // and a Todo root with an unfinished branch beside In Progress work with no
-// pull request. The refine queue mends a Todo root's body before it refines
-// new Backlog.
+// pull request. Of the Todo roots it starts the owner's before the ones
+// pbi-discovery-queue filed (queue.mjs `discovered`), whatever their Project
+// order (owner, 2026-12-04): discovery filed issues faster than the build
+// delivered them, and they went ahead of the owner's own work. The refine
+// queue mends a Todo root's body before it refines new Backlog.
 const RANK = {
   refine: ({ kind }) => (kind === "needs-refinement" ? 0 : 1),
   build: (group) => {
     if (group.status === "In Progress") {
       return group.openPullRequest ? 0 : 1;
     }
-    return unfinishedTodo(group) ? 1 : 2;
+    if (unfinishedTodo(group)) {
+      return 1;
+    }
+    return group.discovered ? 3 : 2;
   },
   merge: () => 0,
 };

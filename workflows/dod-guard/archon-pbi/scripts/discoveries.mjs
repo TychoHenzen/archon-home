@@ -15,6 +15,14 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 const { isRecordComment, recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
 
 export const LABEL = "pbi-discoveries";
+// The line an issue pbi-discovery-queue filed carries for each record it came
+// from, so a pass that stopped half way finds the issue again. refine and
+// refine-spec keep these lines, and the build queue reads them to take the
+// owner's issues before discovery's (route.mjs). The trailing space keeps
+// the discoveries comment's own marker, `<!-- pbi-discoveries -->`, out.
+const FILED = "<!-- pbi-discovery ";
+export const refMarker = (ref) => `${FILED}${ref} -->`;
+export const discoveryFiled = (body) => String(body ?? "").includes(FILED);
 const KIND = Object.freeze({ heading: "## Discoveries", marker: "<!-- pbi-discoveries -->" });
 // The parked record's rule (dod-guard lib/parked-record.mjs): only a comment by
 // someone with write-level standing on the repository is a record, so a

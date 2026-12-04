@@ -121,6 +121,30 @@ test("a Todo root with work on its branch stays held when anything else holds it
   }
 });
 
+// An issue pbi-discovery-queue filed keeps one marker line per record, and
+// refinement keeps them, whether as lines of the body or quoted under a
+// spec's `## Request`.
+test("the build queue reads a discovery's marker and takes the owner's Todo root first", () => {
+  const taken = {
+    ...snapshot,
+    items: [item(4, "Todo"), item(8, "Todo")],
+    issues: [
+      { ...issue(4), body: `${REFINED_BODY}\n\n> <!-- pbi-discovery 12/100/0 -->\n` },
+      { ...issue(8), body: REFINED_BODY },
+    ],
+    branches: [],
+  };
+  const classified = classify(taken);
+  assert.deepEqual(
+    classified.groups.map(({ rootIssueNumber, kind, discovered }) => [rootIssueNumber, kind, discovered]),
+    [
+      [4, "eligible", true],
+      [8, "eligible", false],
+    ],
+  );
+  assert.equal(pickRoot("build", classified, new Map()).issue, 8);
+});
+
 // On 2026-12-01 to 2026-12-03 write-off #64, #66, #67 and #68 each stopped
 // part way through its build, parked or held with commits on its branch. The
 // classifier's park comes before its branch check, so none of them counted as

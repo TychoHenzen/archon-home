@@ -136,8 +136,11 @@ approval covers them.
 Replace the issue body with this shape, keeping the issue's original text
 word for word under `## Request` as a quote, every line prefixed with `> `,
 so its own headings never read as this body's sections (on a body that is
-already a spec, keep its `## Request` as it is). A chore's body has the same
-shape without `## Examples`, as the list under it says:
+already a spec, keep its `## Request` as it is). Its
+`<!-- pbi-discovery <ref> -->` lines, when it has any, stay in that quote:
+the build queue reads them to start the owner's issues before the ones
+pbi-discovery-queue filed. A chore's body has the same shape without
+`## Examples`, as the list under it says:
 
 ```markdown
 <!-- archon:spec kind=<feature|design|bug|chore> -->

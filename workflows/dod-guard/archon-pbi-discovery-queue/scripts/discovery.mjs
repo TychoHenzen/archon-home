@@ -16,6 +16,7 @@ import {
   parseRef,
   postComment,
   readComment,
+  refMarker,
   refOf,
   renderComment,
   runProcess,
@@ -47,7 +48,6 @@ const appliedPath = (dir) => join(dir, "applied.json");
 const KEY = /^[a-z0-9][a-z0-9-]{2,80}$/u;
 const OUTCOMES = ["file", "track", "drop"];
 const TITLE_LIMIT = 200;
-const refMarker = (ref) => `<!-- pbi-discovery ${ref} -->`;
 
 // The repository, checked the way every pbi queue checks it, without push
 // access: this queue writes only issues and comments. The linked Project is

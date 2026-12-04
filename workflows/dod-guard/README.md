@@ -73,6 +73,10 @@ question to the owner. Its pick reason names that root, its branch and why
 it waits. Before 2026-12-04 a parked root did not count, because dod-guard's
 classifier reads the park before the branch, and write-off #64, #66, #67 and
 #68 were each left half built while the queue started the next Todo root.
+Of the Todo roots it can start, the build queue takes the owner's before the
+ones pbi-discovery-queue filed, whatever their Project order. It knows a
+filed discovery by the `<!-- pbi-discovery <ref> -->` lines in its body,
+which refine and refine-spec keep.
 Refinement can leave a Todo root with work already on its own branch, when
 it corrects a plan or rewrites a spec whose build stopped. The build queue
 resumes that root like In Progress work, but only when the branch is the one
