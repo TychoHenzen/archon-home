@@ -246,6 +246,8 @@ nodes:
 
   # The spec path: design decisions and acceptance criteria only, no plan
   # (commands/refine-spec.md). It never moves the Status; approval does.
+  # closed: refine-spec closed the root as done, a duplicate, obsolete, or
+  # superseded by a newer open issue, and set it Done.
   - id: refine-spec
     depends_on: [pick]
     when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"

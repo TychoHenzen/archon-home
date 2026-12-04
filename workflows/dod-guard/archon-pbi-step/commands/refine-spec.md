@@ -13,10 +13,12 @@ Why the queue sent it here: $INPUTS.reason
 ## What this stage decides
 
 Refinement on this repository settles design only: what a player or user
-will observe once the issue is done, and why. Implementation decides how.
-So this stage writes no file list, no class or function names, no tasks, no
-step plans and no `## Implementation notes` records, and it never edits the
-repository. It reads code only to learn what a player or user sees today.
+will observe once the issue is done, and why. Whoever implements the issue
+decides how to build it. So when you refine an issue, don't write a file
+list, class or function names, tasks, step plans, or
+`## Implementation notes` records. The one exception is the supersedes
+record that "Other open issues" describes. Don't edit the repository either, and read code only to
+learn what a player or user sees today.
 
 That holds even when the direction asks for step plans, a file list or
 tasks. Such a direction is out of date: write the acceptance lines it
@@ -45,6 +47,79 @@ When the body is already a spec, leave its kind as it is, unless the
 direction says the issue is a chore, or none of its examples describes
 behavior that today's code gets wrong. In either of those cases, treat the
 issue as a chore.
+
+## Other open issues
+
+Another open issue may already ask for this change, replace it, or be
+replaced by it. The queue takes the oldest issues first, so when the owner
+opens a newer issue that changes direction, the older one usually reaches
+this stage first. Only this check keeps the build queue from building the
+design the owner moved away from.
+
+Before you write the body, list the repository's other open issues:
+
+```
+node "$PACK_DIR/archon-pbi/scripts/others.mjs" list --dir="$ARTIFACTS_DIR/pbi" --issue=$INPUTS.issue
+```
+
+It reads the snapshot the queue took just before this step and prints one
+entry per open issue, oldest first: its number, its Project status, its
+title, the gist of its body, what has started on it (`started`, empty when
+nothing has), its number of sub-issues, its blockers (`blockedBy`), and why
+the queues hold it (`held`). If it exits non-zero, list the issues with
+`gh issue list --repo $INPUTS.repository --state open --limit 200 --json number,title`
+instead, and read a candidate's status with
+`gh issue view <number> --repo $INPUTS.repository --json projectItems`.
+
+Read the whole body of every issue whose title or gist touches what this
+issue asks for, with `gh issue view <number> --repo $INPUTS.repository --json body`.
+GitHub numbers issues in the order they are opened, so of two issues the one
+with the higher number is the newer request, and it is the owner's later
+word.
+
+For each issue you read, take the first of these routes that fits. An issue
+that is only related takes none.
+
+1. It asks for the same change. Close this issue as a duplicate, as the
+   "Close instead of refining" section of
+   `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`
+   says.
+2. It is newer and replaces this issue's design: it asks for different
+   behavior from the same thing, or it removes or reworks what this issue
+   would add. Close this issue as superseded, the way that section closes a
+   duplicate and under the same conditions, but make the first line under
+   the heading `Superseded by #<number>`, and quote the newer issue's
+   sentence that replaces this one. That section forbids a close over a
+   product judgment, and this close is not one: the owner made that judgment
+   when they opened the newer issue.
+3. It is older and this issue replaces its design. Name it in this issue's
+   supersedes record ("The body" says where) when all of these hold: it is
+   in Backlog or Todo, its `started` is empty, it has no sub-issues, and its
+   `held` names no other issue that supersedes it. The queues then hold the
+   older issue, and the merge queue closes it once this issue is delivered.
+   When any of those fails, name nothing and link this issue as blocked by
+   the older one instead, so this issue changes what the older one delivers
+   after it lands.
+4. It already asks for part of what this issue asks for. Leave that part to
+   it, and list the part under `## Out of scope` as owned by `#<number>`.
+   When that issue is newer and asks for different behavior for the part,
+   list the part as replaced by `#<number>`.
+5. This issue needs what it delivers first. Link this issue as blocked by
+   it.
+
+To link a blocker, read the blocker's REST id with
+`gh api repos/$INPUTS.repository/issues/<number> --jq .id`, then run
+`gh api --method POST repos/$INPUTS.repository/issues/$INPUTS.issue/dependencies/blocked_by -F issue_id=<that id>`,
+and read the list back with
+`gh api repos/$INPUTS.repository/issues/$INPUTS.issue/dependencies/blocked_by --jq '.[].number'`.
+Never link an issue whose `blockedBy` already names this issue, because each
+would then wait for the other.
+
+Name every route you took under `## Design decisions`, one line each, with
+the issue's number and why, so the owner can overrule it by replying. A
+close names its route in the close comment instead. On a body that is
+already a spec, a route never changes `## Examples`, because the owner's
+approval covers them.
 
 ## The body
 
@@ -94,6 +169,23 @@ Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
 - <what a reader might expect that this issue does not do>
 ```
 
+- `## Implementation notes` holds nothing but the supersedes record, which
+  names each older issue this one replaces (route 3 of "Other open
+  issues"). Leave the section out when there is none, and put it last when
+  there is. When the body you replace already has a supersedes record, keep
+  it word for word, adding any new number to its list, because without the
+  record the build queue can build the design this issue replaced. The
+  record takes this shape, with the issue numbers as a JSON list:
+
+  ~~~markdown
+  ## Implementation notes
+
+  ### supersedes
+
+  ```json
+  [62]
+  ```
+  ~~~
 - `kind`: `feature` adds behavior a player or user sees; `design` changes
   behavior they already see; `bug` fixes behavior that contradicts its
   source. Each waits for the owner's approval of its examples before its
@@ -203,8 +295,9 @@ only as the owner's direction says.
   labels and verify". Then read the labels back and check that the issue has
   exactly one priority label, one effort label and at least one standard
   label.
-- When there is nothing left to do on the issue, follow that skill's "Close
-  instead of refining" section and declare `closed`.
+- When there is nothing left to do on the issue, or route 1 or 2 of "Other
+  open issues" applies, follow that skill's "Close instead of refining"
+  section and declare `closed`.
 
 Never change the issue's Project Status, and never post a `## Spec approved`
 comment: only the owner approves. The next step either asks the owner to
