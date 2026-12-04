@@ -30,6 +30,14 @@ description: |
   a junction or symlink: one inside a run folder is unlinked, and a run
   folder reached through one is never touched.
 
+  Git safe.directory entries: on Windows Archon adds every new worktree to
+  the global safe.directory list and never removes the entry. After the
+  worktree cleanup, every entry naming a folder under
+  workspaces/<owner>/<project>/worktrees/ that no longer exists goes, in one
+  `git config --global --unset-all` write, since each write rewrites the whole
+  ~/.gitconfig. An entry whose folder exists stays, and so does every entry
+  outside Archon's worktrees.
+
   Use when: a timer binding starts it, in place of archon-worktree-cleanup,
   or an operator runs it by hand. NOT for: a worktree a live or paused run
   still holds; cancel or abandon that run first.
@@ -39,6 +47,8 @@ description: |
     node <pack>/archon-worktree-cleanup/scripts/cleanup.mjs check --repo=<checkout> --path=<worktree>
   See which run folders would go, and their size, without removing any:
     node <pack>/archon-worktree-cleanup/scripts/prune.mjs run --dry-run=true
+  Count the safe.directory entries that would go, without removing any:
+    node <pack>/archon-worktree-cleanup/scripts/safedirs.mjs run --dry-run=true
 
 inputs:
   include_closed:
@@ -99,11 +109,32 @@ nodes:
         bytes: { type: integer }
       required: [dryRun, idleDays, removed, kept, unknown, failed, recent, bytes]
 
+  # Runs after cleanup, whatever its outcome, so the entries of worktrees that
+  # cleanup just removed go in the same run. Fails only when it cannot read
+  # or write the global git config, or when the list afterwards still holds
+  # an entry it set out to remove or has lost one it meant to keep. Counts,
+  # not entries, go in the report, since a backlog runs to thousands.
+  - id: safe-directories
+    depends_on: [cleanup]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-worktree-cleanup/scripts/safedirs.mjs" run --dir="$ARTIFACTS_DIR/worktree-cleanup"
+    output_format:
+      type: object
+      properties:
+        dryRun: { type: boolean }
+        removed: { type: integer }
+        kept: { type: integer }
+        other: { type: integer }
+        writes: { type: integer }
+        failed: { type: array }
+      required: [dryRun, removed, kept, other, writes, failed]
+
   # Reads the reports the other nodes saved, not their outputs: Archon
   # refuses a reference to a failed node's output. A node that stopped before
   # saving one is null here.
   - id: report
-    depends_on: [cleanup, prune]
+    depends_on: [cleanup, prune, safe-directories]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" report --dir="$ARTIFACTS_DIR/worktree-cleanup"
@@ -112,4 +143,5 @@ nodes:
       properties:
         worktrees: { type: [object, 'null'] }
         runs: { type: [object, 'null'] }
-      required: [worktrees, runs]
+        safeDirectories: { type: [object, 'null'] }
+      required: [worktrees, runs, safeDirectories]

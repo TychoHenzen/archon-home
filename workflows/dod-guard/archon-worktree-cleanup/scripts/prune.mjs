@@ -23,7 +23,7 @@ import { REPORTS, runArchon, samePath, saveReport } from "./cleanup.mjs";
 
 export const IDLE_DAYS = 3;
 const DAY_MS = 86_400_000;
-const WORKSPACES = join(homedir(), ".archon", "workspaces");
+export const WORKSPACES = join(homedir(), ".archon", "workspaces");
 // Archon names some runs by a UUID and some by 32 hex digits; folders of both
 // kinds are on disk.
 const RUN_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u;

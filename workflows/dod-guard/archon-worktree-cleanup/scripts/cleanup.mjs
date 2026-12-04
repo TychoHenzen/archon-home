@@ -389,7 +389,7 @@ function finish(first, last, { deinitialized, kept, failed }) {
 
 // The workflow's nodes each leave their report in one folder, which the last
 // node reads: Archon refuses a reference to a failed node's output.
-export const REPORTS = { worktrees: "cleanup.json", runs: "prune.json" };
+export const REPORTS = { worktrees: "cleanup.json", runs: "prune.json", safeDirectories: "safedirs.json" };
 
 export function saveReport(dir, name, report) {
   mkdirSync(dir, { recursive: true });
