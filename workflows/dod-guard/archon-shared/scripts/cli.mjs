@@ -4,10 +4,28 @@
 //
 // A command returns the text to print, or { out, code } when its exit code
 // carries the verdict (an empty out prints nothing).
+import { realpathSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 const OPTION = /^--([\w-]+)=(.*)$/s;
+
+// Whether the module at `url` (its import.meta.url) is the script node was
+// started with. Archon 0.18 starts a run's scripts through a link into its
+// workflow-source store, and Node's loader resolves that link for the module's
+// URL but leaves process.argv[1] as typed, so the script path is resolved the
+// same way before the two are compared.
+export function isEntry(url) {
+  const script = process.argv[1];
+  if (!script) {
+    return false;
+  }
+  try {
+    return pathToFileURL(realpathSync(script)).href === url;
+  } catch {
+    return false;
+  }
+}
 
 export function parseArgs(argv, required = []) {
   const [command, ...rest] = argv;
@@ -57,7 +75,7 @@ function invoke(commands, args) {
 // Runs the CLI when `url` (the caller's import.meta.url) is the entry script,
 // and does nothing when the module is only imported.
 export function runCli({ url, name, commands, required = [] }) {
-  if (!process.argv[1] || url !== pathToFileURL(process.argv[1]).href) {
+  if (!isEntry(url)) {
     return;
   }
   try {

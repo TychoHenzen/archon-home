@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { isEntry } from "../../archon-shared/scripts/cli.mjs";
 
 const MAX_BUFFER = 256 * 1024 * 1024;
 const OPTION = /^--(commit|target|dir)=(.+)$/;
@@ -62,7 +62,7 @@ export function materialize({ commit, target, dir, cwd = process.cwd() }) {
   return blobs.length;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntry(import.meta.url)) {
   try {
     const written = materialize(parseArgs(process.argv.slice(2)));
     process.stdout.write(`${written}\n`);
