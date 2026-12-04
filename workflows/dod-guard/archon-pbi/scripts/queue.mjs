@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { awaitedOf } from "./ask.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
@@ -143,9 +144,27 @@ function inFlightBranch({ rootIssueNumber, kind }, branches) {
   return own ? String(own.name) : "";
 }
 
+const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+
+// The issues of this repository that a root in flight waits for: its open
+// blockers, and the issue its newest park waits for (ask.mjs waitPark). The
+// build queue still starts these (route.mjs startable), because holding them
+// back as well would leave the root waiting on work that never starts.
+function awaitedBy(root, repository) {
+  const here = (name) => String(name ?? "").toLowerCase() === String(repository ?? "").toLowerCase();
+  const blockers = (root?.issue?.blockedBy ?? [])
+    .filter((blocker) => here(blocker?.repository) && String(blocker?.state).toLowerCase() !== "closed")
+    .map(({ number }) => number);
+  const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
+  const wait = WAITED.exec(awaitedOf(String(park?.blocked ?? ""))?.on ?? "");
+  const waited = wait && (wait[1] === undefined || here(wait[1])) ? [Number(wait[2])] : [];
+  return [...new Set([...blockers, ...waited])];
+}
+
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
-// marks a Todo root that nothing but its own unfinished branch holds, and
-// `inFlight` names the branch of a root in flight, or is "" (route.mjs).
+// marks a Todo root that nothing but its own unfinished branch holds,
+// `inFlight` names the branch of a root in flight, or is "", and `awaits`
+// lists the issues a root in flight waits for (route.mjs).
 // `repository` decides whether a spec is built test first or plain; a
 // caller that leaves it out reads every spec as plain.
 export function classify(input, { flow = "plan", repository = "" } = {}) {
@@ -157,10 +176,13 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
     groups: groups.map((found) => {
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
+      const inFlight = inFlightBranch(group, taken.branches);
+      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
       return {
         ...group,
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
-        inFlight: inFlightBranch(group, taken.branches),
+        inFlight,
+        awaits: inFlight ? awaitedBy(root, taken.repository) : [],
       };
     }),
     missingEvidence,

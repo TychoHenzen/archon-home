@@ -142,10 +142,16 @@ export const inFlightRoots = (groups) => groups.filter((group) => group.inFlight
 // While any root is in flight, the build queue starts no Todo root, so new
 // work never buries half-built work; In Progress roots still resume, and so
 // does a Todo root held only by its own branch, which has no status of its
-// own. The other queues start no delivery, so the hold does not apply to them.
+// own. A Todo root that a root in flight waits for, as its blocker or the
+// issue its park waits on, still starts: otherwise neither could ever move.
+// The other queues start no delivery, so the hold does not apply to them.
 export function startable(queue, groups) {
-  const withheld = queue === "build" && inFlightRoots(groups).length > 0;
-  return withheld ? (group) => group.status !== "Todo" : () => true;
+  const inFlight = inFlightRoots(groups);
+  if (queue !== "build" || inFlight.length === 0) {
+    return () => true;
+  }
+  const awaited = new Set(inFlight.flatMap(({ awaits }) => awaits ?? []));
+  return (group) => group.status !== "Todo" || awaited.has(group.rootIssueNumber);
 }
 
 // Why the build queue's Todo roots wait: the first root in flight, its

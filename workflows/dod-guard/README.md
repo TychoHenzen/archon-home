@@ -70,7 +70,9 @@ and it starts no Todo root while another root is in flight. A root is in
 flight when its own `codex/<n>-` branch is pushed with no pull request and
 the root itself waits: held, sent back to refinement, or parked on a
 question to the owner. Its pick reason names that root, its branch and why
-it waits. Before 2026-12-04 a parked root did not count, because dod-guard's
+it waits. The queue still starts a Todo root that a root in flight waits
+for, either as an open blocker or as the issue its park waits on, because
+holding that one back too would leave both roots waiting for good. Before 2026-12-04 a parked root did not count, because dod-guard's
 classifier reads the park before the branch, and write-off #64, #66, #67 and
 #68 were each left half built while the queue started the next Todo root.
 Of the Todo roots it can start, the build queue takes the owner's before the
