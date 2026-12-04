@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "./cli.mjs";
 import { scratch } from "./testing.mjs";
+
+// A script that prints `hi <dir>` through runCli, written into `folder`.
+function writeTool(folder) {
+  const script = join(folder, "tool.mjs");
+  const cli = pathToFileURL(join(import.meta.dirname, "cli.mjs")).href;
+  writeFileSync(
+    script,
+    `import { runCli } from ${JSON.stringify(cli)};\n` +
+      "runCli({ url: import.meta.url, name: 'tool', commands: { say: (args) => `hi ${args.dir}` } });\n",
+  );
+  return script;
+}
 
 test("options parse into one object and a missing required one is named", () => {
   assert.deepEqual(parseArgs(["check", "--dir=a", "--text=x=y\nz"], ["dir"]), {
@@ -38,4 +50,32 @@ test("the entry script prints its output, sets its exit code, and exits 2 on an 
   const unknown = run("toString", "--dir=x");
   assert.equal(unknown.status, 2);
   assert.match(unknown.stderr, /^tool: unknown command: toString/);
+});
+
+// Archon 0.18 starts a run's scripts through a link (a junction on Windows)
+// from the run's workflow-source folder into a shared store. Node resolves
+// that link for the module's own URL but leaves process.argv[1] as typed, so
+// a plain comparison of the two took every such script for an import and it
+// printed nothing.
+test("the entry script still runs when it is started through a linked folder", (t) => {
+  const dir = scratch(t);
+  const real = join(dir, "store");
+  mkdirSync(real);
+  writeTool(real);
+  const link = join(dir, "run");
+  symlinkSync(real, link, "junction");
+  const run = spawnSync(process.execPath, [join(link, "tool.mjs"), "say", "--dir=x"], { encoding: "utf8" });
+  assert.equal(run.stderr, "");
+  assert.equal(run.stdout, "hi x\n");
+  assert.equal(run.status, 0);
+});
+
+test("a module that only imports a runCli script prints nothing", (t) => {
+  const dir = scratch(t);
+  const tool = writeTool(dir);
+  const importer = join(dir, "importer.mjs");
+  writeFileSync(importer, `import ${JSON.stringify(pathToFileURL(tool).href)};\n`);
+  const run = spawnSync(process.execPath, [importer, "say", "--dir=x"], { encoding: "utf8" });
+  assert.equal(run.stdout, "");
+  assert.equal(run.status, 0);
 });

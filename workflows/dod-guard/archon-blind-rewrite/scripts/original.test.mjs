@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -68,6 +68,33 @@ test("an untracked target exits 2 from the command line", () => {
     });
     assert.equal(result.status, 2);
     assert.match(result.stderr, UNTRACKED);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Archon 0.18 starts a run's scripts through a link from the run's
+// workflow-source folder into a shared store, so the command line must work
+// when the script is reached that way. The pack's two files are copied into a
+// scratch store so the link never points at the real pack.
+test("the command line works when the script is reached through a linked folder", () => {
+  const dir = mkdtempSync(join(tmpdir(), "original-link-"));
+  try {
+    const store = join(dir, "store");
+    for (const file of ["archon-blind-rewrite/scripts/original.mjs", "archon-shared/scripts/cli.mjs"]) {
+      mkdirSync(join(store, file, ".."), { recursive: true });
+      copyFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), join(store, file));
+    }
+    symlinkSync(store, join(dir, "run"), "junction");
+    const out = join(dir, "out");
+    const script = join(dir, "run", "archon-blind-rewrite", "scripts", "original.mjs");
+    const result = spawnSync(process.execPath, [script, `--commit=${commit}`, "--target=component", `--dir=${out}`], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "2\n");
+    assert.equal(readFileSync(join(out, "component", "module.js"), "utf8"), "export const a = 1;\r\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
