@@ -32,6 +32,7 @@ import {
   linkedProject,
   pbiIssue,
   readIssueItem,
+  replyLine,
 } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
@@ -48,6 +49,33 @@ const appliedPath = (dir) => join(dir, "applied.json");
 const KEY = /^[a-z0-9][a-z0-9-]{2,80}$/u;
 const OUTCOMES = ["file", "track", "drop"];
 const TITLE_LIMIT = 200;
+// What a kept record is (policy.md): `player` when a player or user of the
+// repository's product would notice it, `housekeeping` when nobody would:
+// CI, docs, tests, smoke checks, tooling and consistency.
+const KINDS = ["player", "housekeeping"];
+// The label on a repository's combined housekeeping issue. On 2026-12-01 to
+// 2026-12-04 discovery filed every small finding on write-off as an issue of
+// its own, and more than 25 closed with no change a player would see. The
+// owner ruled that one run files at most one housekeeping issue, and that
+// while it is open later runs add their records to it.
+export const HOUSEKEEPING = "pbi-housekeeping";
+// Where a defect in the workflow itself is filed instead of the product's
+// board (owner, 2026-12-04): dod-guard's in its own repository, and the
+// Archon pack's in archon-home.
+export const TOOL_REPOSITORIES = Object.freeze(["TychoHenzen/dod-guard", "TychoHenzen/archon-home"]);
+
+// The repositories a decision may write to, spelled as given here: the
+// product's and the two tools'. GitHub reads a name in any case.
+const targetsOf = (queue) => [queue.repository, ...TOOL_REPOSITORIES];
+const targetOf = (queue, name) =>
+  targetsOf(queue).find((target) => target.toLowerCase() === String(name ?? "").trim().toLowerCase()) ?? "";
+
+// The open combined housekeeping issues in `repository`, oldest first.
+export function openHousekeeping(run, repository) {
+  const args = ["issue", "list", "--repo", repository, "--label", HOUSEKEEPING, "--state", "open", "--limit", "100"];
+  const listed = ghJson(run, [...args, "--json", "number"], `listing ${repository}'s open ${HOUSEKEEPING} issues`);
+  return listed.map(({ number }) => number).sort((a, b) => a - b);
+}
 
 // The repository, checked the way every pbi queue checks it, without push
 // access: this queue writes only issues and comments. The linked Project is
@@ -135,7 +163,8 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
     return { state: "preview", count: records.length, reason: `would decide ${taken}: ${records.map(({ ref }) => ref).join(", ")}${unread}` };
   }
   const base = detachAtBase(process.cwd());
-  writeJson(queuePath(dir), { repository, base, records });
+  const [housekeeping = null] = openHousekeeping(runProcess, repository);
+  writeJson(queuePath(dir), { repository, base, housekeeping, records });
   return { state: "ready", count: records.length, reason: `${taken}, read at ${base.branch} ${base.sha}${unread}` };
 }
 
@@ -171,8 +200,29 @@ function shapeProblems(decision, at) {
   return problems;
 }
 
-function outcomeProblems(decision, issueText) {
+// A kept record names what it is and where it goes. Whether a defect is the
+// workflow's own is the deciding session's call (policy.md), so the script
+// checks only that the repository is one of the three.
+function keptProblems(decision, queue) {
+  const { key } = decision;
+  const problems = [];
+  if (!KINDS.includes(decision.kind)) {
+    problems.push(`${key}: kind must be one of ${KINDS.join(", ")}`);
+  }
+  if (targetOf(queue, decision.repository) === "") {
+    problems.push(`${key}: repository must be one of ${targetsOf(queue).join(", ")}, not "${text(decision.repository)}"`);
+  }
+  return problems;
+}
+
+function outcomeProblems(decision, queue, issueText) {
   const { key, outcome } = decision;
+  if (outcome !== "drop") {
+    const kept = keptProblems(decision, queue);
+    if (kept.length > 0) {
+      return kept;
+    }
+  }
   if (outcome === "file") {
     const title = text(decision.title);
     if (title === "" || title.includes("\n") || title.length > TITLE_LIMIT) {
@@ -193,8 +243,26 @@ function outcomeProblems(decision, issueText) {
   return [];
 }
 
+// One run files at most one housekeeping issue in each repository, with every
+// housekeeping record it keeps there. ASSUMPTION: the owner's "one per run"
+// counts per repository, because an issue cannot span two, and a tool's
+// housekeeping never goes on the product's board.
+function housekeepingFilings(queue, decisions) {
+  const byTarget = new Map();
+  for (const decision of decisions) {
+    if (decision?.outcome === "file" && decision.kind === "housekeeping" && targetOf(queue, decision.repository)) {
+      const target = targetOf(queue, decision.repository);
+      byTarget.set(target, [...(byTarget.get(target) ?? []), decision.key]);
+    }
+  }
+  return [...byTarget]
+    .filter(([, keys]) => keys.length > 1)
+    .map(([target, keys]) => `${keys.join(", ")} each file a housekeeping issue in ${target}; file one there that names every item`);
+}
+
 // Every check that needs no GitHub read: each queued ref is decided exactly
-// once, keys are valid and unique, and each outcome has what it writes.
+// once, keys are valid and unique, each outcome has what it writes, and a run
+// files at most one housekeeping issue in a repository.
 export function checkDecisions(queue, decisions, issueText) {
   if (!Array.isArray(decisions)) {
     return ["decisions.json has no decisions list"];
@@ -219,24 +287,28 @@ export function checkDecisions(queue, decisions, issueText) {
       decided.set(ref, decision?.key);
     }
     if (shape.length === 0) {
-      problems.push(...outcomeProblems(decision, issueText));
+      problems.push(...outcomeProblems(decision, queue, issueText));
     }
   });
   const missing = [...queued].filter((ref) => !decided.has(ref));
   if (missing.length > 0) {
     problems.push(`no decision covers ${missing.join(", ")}`);
   }
+  problems.push(...housekeepingFilings(queue, decisions));
   return problems;
 }
 
-// Where the records came from: each root and the run that found it there.
-function sourcesOf(refs, queue) {
+// Where the records came from: each root and the run that found it there. In
+// an issue filed in another repository a bare #12 would name that
+// repository's issue, so the root is named with its own repository there.
+function sourcesOf(refs, queue, target) {
   const byRef = new Map(queue.records.map((record) => [record.ref, record]));
+  const home = target && target !== queue.repository ? queue.repository : "";
   const seen = new Set();
   const parts = [];
   for (const ref of refs) {
     const record = byRef.get(ref);
-    const label = `#${record.issue} (${record.queue ? `pbi-${record.queue}-queue ` : ""}run ${record.run})`;
+    const label = `${home}#${record.issue} (${record.queue ? `pbi-${record.queue}-queue ` : ""}run ${record.run})`;
     if (!seen.has(label)) {
       seen.add(label);
       parts.push(label);
@@ -247,11 +319,23 @@ function sourcesOf(refs, queue) {
 
 // A filed discovery's issue, in add-backlog-idea's layout so the refine queue
 // takes it from Backlog. The markers let a pass that stopped after the create
-// find the issue again instead of filing it twice.
+// find the issue again instead of filing it twice, and the build queue reads
+// them to take the issue after the owner's own (route.mjs). A combined
+// housekeeping issue says that later runs add to it.
 export function issueTextOf(queue) {
   return (decision) => {
+    const target = targetOf(queue, decision.repository) || queue.repository;
     const questions = (decision.questions ?? []).map((question) => `- ${text(question)}`);
-    const found = `Found by ${sourcesOf(decision.refs, queue)}, and checked against ${queue.base.branch} at ${queue.base.sha} by pbi-discovery-queue.`;
+    const at = target === queue.repository ? queue.base.branch : `${queue.repository}'s ${queue.base.branch}`;
+    const found = `Found by ${sourcesOf(decision.refs, queue, target)}, and checked against ${at} at ${queue.base.sha} by pbi-discovery-queue.`;
+    const combined =
+      decision.kind === "housekeeping"
+        ? [
+            "",
+            "This is the combined housekeeping issue: nothing in it changes what a player or user sees. " +
+              "While it is open, pbi-discovery-queue adds each new housekeeping record to it as a comment instead of filing another issue.",
+          ]
+        : [];
     const lines = [
       `# ${text(decision.title)}`,
       ...decision.refs.map(refMarker),
@@ -264,20 +348,45 @@ export function issueTextOf(queue) {
       text(decision.context),
       "",
       found,
+      ...combined,
       ...(questions.length > 0 ? ["", "## Open questions", "", ...questions] : []),
     ];
     return pbiIssue(lines.join("\n"));
   };
 }
 
-function trackedProblems(run, { repository, decisions }) {
+// An issue as the discoveries comment and the errors name it: bare in the
+// product's repository, with its repository anywhere else.
+const issueIn = (queue, target, issue) => (target === queue.repository ? `#${issue}` : `${target}#${issue}`);
+
+function trackedProblems(run, { queue, decisions }) {
   return decisions
     .filter(({ outcome }) => outcome === "track")
-    .flatMap(({ key, issue }) => {
+    .flatMap(({ key, issue, repository }) => {
+      const target = targetOf(queue, repository);
       try {
-        const args = ["issue", "view", String(issue), "--repo", repository, "--json", "state"];
-        const { state } = ghJson(run, args, `reading #${issue}`);
-        return state === "OPEN" ? [] : [`${key} is tracked by #${issue}, which is not open`];
+        const args = ["issue", "view", String(issue), "--repo", target, "--json", "state"];
+        const { state } = ghJson(run, args, `reading ${issueIn(queue, target, issue)}`);
+        return state === "OPEN" ? [] : [`${key} is tracked by ${issueIn(queue, target, issue)}, which is not open`];
+      } catch (error) {
+        return [`${key}: ${error.message}`];
+      }
+    });
+}
+
+// While a repository's combined housekeeping issue is open, a run adds its
+// housekeeping records there (trackOne), so a filing would be a second one.
+// checkDecisions has already allowed at most one such filing per repository.
+function housekeepingProblems(run, { queue, decisions }) {
+  return decisions
+    .filter(({ outcome, kind }) => outcome === "file" && kind === "housekeeping")
+    .flatMap(({ key, repository }) => {
+      const target = targetOf(queue, repository);
+      try {
+        const [open] = openHousekeeping(run, target);
+        return open === undefined
+          ? []
+          : [`${key} files a housekeeping issue while ${issueIn(queue, target, open)} is open as the combined one: track its records there with a comment that names each item`];
       } catch (error) {
         return [`${key}: ${error.message}`];
       }
@@ -289,7 +398,17 @@ function trackedProblems(run, { repository, decisions }) {
 // 200 newest issues, because it happened in the pass just before this one.
 function filedEarlier(run, repository) {
   const args = ["issue", "list", "--repo", repository, "--author", "@me", "--state", "all", "--limit", "200"];
-  return ghJson(run, [...args, "--json", "number,body"], "listing the issues this token filed");
+  return ghJson(run, [...args, "--json", "number,body"], `listing the issues this token filed in ${repository}`);
+}
+
+// `gh issue create --label` fails on a label the repository lacks.
+function housekeepingLabel(run, repository) {
+  const description = "The one issue pbi-discovery-queue adds housekeeping records to";
+  const args = ["label", "create", HOUSEKEEPING, "--repo", repository, "--force", "--color", "C5DEF5", "--description", description];
+  const reply = run("gh", args);
+  if (reply.status !== 0) {
+    throw new Error(`creating the ${HOUSEKEEPING} label in ${repository} failed: ${replyLine(reply)}`);
+  }
 }
 
 function fileOne(run, { repository, decision, issueText, earlier, project, scratch }) {
@@ -302,13 +421,21 @@ function fileOne(run, { repository, decision, issueText, earlier, project, scrat
     return found.number;
   }
   const { title, body } = issueText(decision);
-  const number = createIssue(run, { repository, title, body, scratch, what: `filing ${decision.key}` });
+  const labels = decision.kind === "housekeeping" ? [HOUSEKEEPING] : [];
+  if (labels.length > 0) {
+    housekeepingLabel(run, repository);
+  }
+  const number = createIssue(run, { repository, title, body, labels, scratch, what: `filing ${decision.key}` });
   inBacklog(run, { repository, issue: number, project });
   return number;
 }
 
 // New evidence goes to the open issue once: a comment that already carries
-// one of the markers is left as it is.
+// one of the markers is left as it is. This is also how a record joins an open
+// combined housekeeping issue, whatever its Status. ASSUMPTION: past Backlog
+// that issue's spec is settled and refinement does not read it again, so a
+// record added then reaches whoever builds or reviews it through the comment
+// alone. The owner chose adding to the open issue over filing a second one.
 function trackOne(run, { repository, decision, queue, runId, scratch }) {
   const comment = text(decision.comment);
   if (comment === "") {
@@ -321,7 +448,7 @@ function trackOne(run, { repository, decision, queue, runId, scratch }) {
   if (posted) {
     return;
   }
-  const from = `Found by ${sourcesOf(decision.refs, queue)}; added by pbi-discovery-queue run \`${runId}\`.`;
+  const from = `Found by ${sourcesOf(decision.refs, queue, repository)}; added by pbi-discovery-queue run \`${runId}\`.`;
   postComment(run, { repository, issue: decision.issue, body: [...markers, comment, "", from].join("\n"), scratch });
 }
 
@@ -355,34 +482,41 @@ function writeBack(run, { repository, verdicts, scratch }) {
 }
 
 // Every check runs before the first write, then the issue and comment writes,
-// then the decisions are written back.
+// then the decisions are written back. Each repository a filing goes to has
+// its Project and earlier filings read before the first write too, so one
+// with no linked Project stops the pass with nothing written. A decision
+// written to another repository names it in its verdict.
 export function applyDecisions(run, { repository, queue, decisions, runId, scratch }) {
   const issueText = issueTextOf(queue);
   const problems = checkDecisions(queue, decisions, issueText);
   if (problems.length === 0) {
-    problems.push(...trackedProblems(run, { repository, decisions }));
+    problems.push(...trackedProblems(run, { queue, decisions }), ...housekeepingProblems(run, { queue, decisions }));
   }
   if (problems.length > 0) {
     throw new Error(`nothing was written: ${problems.join("; ")}`);
   }
   const written = { filed: [], tracked: [], dropped: [] };
   const verdicts = new Map();
-  const needsProject = decisions.some(({ outcome }) => outcome === "file");
-  const project = needsProject ? linkedProject(run, repository) : null;
-  const earlier = needsProject ? filedEarlier(run, repository) : [];
+  const filedIn = [...new Set(decisions.filter(({ outcome }) => outcome === "file").map((decision) => targetOf(queue, decision.repository)))];
+  const projects = new Map(filedIn.map((target) => [target, linkedProject(run, target)]));
+  const earlier = new Map(filedIn.map((target) => [target, filedEarlier(run, target)]));
   for (const decision of decisions) {
+    const target = targetOf(queue, decision.repository);
     let issue = null;
     if (decision.outcome === "file") {
-      issue = fileOne(run, { repository, decision, issueText, earlier, project, scratch });
-      written.filed.push({ key: decision.key, issue });
+      issue = fileOne(run, { repository: target, decision, issueText, earlier: earlier.get(target), project: projects.get(target), scratch });
     } else if (decision.outcome === "track") {
-      trackOne(run, { repository, decision, queue, runId, scratch });
+      trackOne(run, { repository: target, decision, queue, runId, scratch });
       issue = decision.issue;
-      written.tracked.push({ key: decision.key, issue });
-    } else {
-      written.dropped.push({ key: decision.key, reason: text(decision.reason) });
     }
-    const verdict = { outcome: decision.outcome, issue, reason: text(decision.reason).replace(/\s+/gu, " "), run: runId, sha: queue.base.sha };
+    const elsewhere = issue !== null && target !== queue.repository ? { repository: target } : {};
+    if (decision.outcome === "drop") {
+      written.dropped.push({ key: decision.key, reason: text(decision.reason) });
+    } else {
+      written[decision.outcome === "file" ? "filed" : "tracked"].push({ key: decision.key, issue, ...elsewhere });
+    }
+    const reason = text(decision.reason).replace(/\s+/gu, " ");
+    const verdict = { outcome: decision.outcome, issue, ...elsewhere, reason, run: runId, sha: queue.base.sha };
     for (const ref of decision.refs) {
       verdicts.set(ref, verdict);
     }

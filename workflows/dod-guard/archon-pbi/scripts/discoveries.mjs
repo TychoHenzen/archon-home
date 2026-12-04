@@ -29,10 +29,11 @@ const KIND = Object.freeze({ heading: "## Discoveries", marker: "<!-- pbi-discov
 // stranger's comment never puts text in front of the deciding session.
 export const TRUSTED_AUTHORS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // ASSUMPTION: the comment states each record twice, as lines a person reads
-// and as JSON the queue reads. With its longest decision a record takes at most
-// about 3100 characters and a typical one about 1500, so 6000 holds one
-// worst-case record or three typical ones; the rest stay in the run's artifacts
-// and the comment counts them. GitHub's own limit is 65,536.
+// and as JSON the queue reads. With its longest decision, which may name
+// another repository, a record takes at most about 3250 characters and a
+// typical one about 1650, so 6000 holds one worst-case record or three
+// typical ones; the rest stay in the run's artifacts and the comment counts
+// them. GitHub's own limit is 65,536.
 const BODY_LIMIT = 6000;
 const LIMITS = { title: 120, places: 3, place: 150, evidence: 600, effect: 200, reason: 200 };
 // The JSON is written on one line, and a JSON string never holds a raw line
@@ -83,8 +84,11 @@ function decisionLine({ decision }) {
   if (decision === null) {
     return "waiting for pbi-discovery-queue";
   }
-  const { outcome, issue, reason } = decision;
-  return { file: `filed as #${issue}`, track: `tracked on #${issue}`, drop: `dropped: ${reason}` }[outcome];
+  // A decision pbi-discovery-queue wrote to another repository, such as a
+  // defect of dod-guard's own, names that repository.
+  const { outcome, issue, reason, repository = "" } = decision;
+  const where = `${repository}#${issue}`;
+  return { file: `filed as ${where}`, track: `tracked on ${where}`, drop: `dropped: ${reason}` }[outcome];
 }
 
 function itemLines(record, index) {
@@ -227,9 +231,12 @@ export function unmarkIssue(run, { repository, issue }) {
 // The fit is measured with every record at its longest decision, so the
 // decisions pbi-discovery-queue writes back later keep it under BODY_LIMIT.
 // ASSUMPTION: an Archon run id and a commit sha are each at most 64 characters.
+// A repository name is at most 140: GitHub allows 39 for the owner and 100
+// for the name.
 const WIDEST_DECISION = Object.freeze({
   outcome: "drop",
   issue: Number.MAX_SAFE_INTEGER,
+  repository: "x".repeat(140),
   reason: '"'.repeat(LIMITS.reason),
   run: "x".repeat(64),
   sha: "0".repeat(64),

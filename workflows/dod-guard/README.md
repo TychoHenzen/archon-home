@@ -468,6 +468,23 @@ cannot settle is filed with its open questions, and `pbi-refine-queue` asks
 the owner. A filed issue carries one marker per record, so a run that stops
 half way and runs again finds it instead of filing it twice.
 
+The session gives every record it keeps a kind and a repository. A defect a
+player or user would notice gets an issue of its own. Everything else, such
+as CI, docs, tests, smoke checks, tooling and consistency, is housekeeping
+and goes into one combined issue labelled `pbi-housekeeping`. The script
+refuses a second housekeeping filing in one repository in one run, and any
+housekeeping filing while that repository's combined issue is still open,
+because later runs add their records to the open one as comments. A comment
+on a combined issue that refinement has already moved past Backlog does not
+change its refined spec, so whoever builds or reviews that issue reads the
+addition in its comments. A defect in dod-guard is filed in
+`TychoHenzen/dod-guard` and one in this pack in `TychoHenzen/archon-home`,
+never on the product's board, and its decision names that repository. The
+owner set these rules on 2026-12-04. Before then the queue ran every four
+hours on the write-off game's repository and filed every small finding as its
+own issue, and more than 25 of those issues were closed within four days
+without any change a player could see.
+
 ### Upkeep
 
 `pbi-upkeep-queue` feeds the repository's open Dependabot alerts into the
@@ -542,8 +559,9 @@ the first fire after such a change with `archon trigger list` and
 `archon trigger inspect <receipt>`, since Archon keeps its own record of each
 binding. A new queue, such as refine, needs a binding file and a task of its
 own. `pbi-discovery-queue` takes the same shape with resource
-`pbi:github.com/<owner>/<repo>:discovery` and a longer interval, such as
-14400 seconds, since it only decides what the other three found.
+`pbi:github.com/<owner>/<repo>:discovery` and 86400 seconds, once a day,
+since it only decides what the other three found and its combined
+housekeeping issue collects a day's records at a time.
 `pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
 86400 seconds, once a day.
 
