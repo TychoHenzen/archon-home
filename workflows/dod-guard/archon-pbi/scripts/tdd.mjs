@@ -16,8 +16,8 @@
 // (tdd-checks.mjs).
 //
 // This module holds the turn state, a plain object the workflow keeps in its
-// artifacts folder. tdd-cli.mjs runs git, dotnet and Godot.
-import { examplesOf } from "./spec.mjs";
+// artifacts folder. tdd-cli.mjs runs git, dotnet and Godot. spec.mjs reads
+// the examples from the issue body.
 
 export const ROLE_NAMES = { test: "tester", implement: "implementer", refactor: "refactorer" };
 
@@ -66,24 +66,6 @@ export const PROFILES = {
     ],
   },
 };
-
-const EXAMPLE = /^### (E\d+):[ \t]*(.*?)[ \t]*$/gmu;
-
-// The spec's examples, each with the text under its `### E<n>: <name>` heading.
-export function examplesFrom(body) {
-  const section = examplesOf(body);
-  const heads = [...section.matchAll(EXAMPLE)];
-  const examples = heads.map((head, index) => ({
-    id: head[1],
-    name: head[2],
-    text: section.slice(head.index, heads[index + 1]?.index ?? section.length).trim(),
-  }));
-  const ids = new Set(examples.map(({ id }) => id));
-  if (ids.size !== examples.length) {
-    throw new Error("the spec names an example twice");
-  }
-  return examples;
-}
 
 const trailerIds = (trailers) =>
   String(trailers)

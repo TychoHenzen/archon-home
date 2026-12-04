@@ -15,6 +15,7 @@ import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
 import { postComment, runProcess } from "./discoveries.mjs";
 import { changedPaths } from "./pbi.mjs";
+import { examplesFrom } from "./spec.mjs";
 import {
   abandoned,
   begin,
@@ -22,7 +23,6 @@ import {
   closeCapped,
   cycleCounts,
   doneIds,
-  examplesFrom,
   newState,
   nextTurn,
   PROFILES,

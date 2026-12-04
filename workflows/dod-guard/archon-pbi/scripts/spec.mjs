@@ -9,11 +9,18 @@
 //
 // A feature, a design change or a bug waits for the owner's approval of its
 // examples. The approval is a record on the issue that names a hash of the
-// examples, so an edit to them after the approval voids it. Only pbi-ask's
-// decide node writes it, from the owner's choice. That is a rule, not a
-// lock: a session with the same GitHub token could post one, so refine-spec
-// is told never to. Such a root is built test first (tdd.mjs) where the
-// repository has a test-first profile, and by the plain build elsewhere.
+// examples section and a hash of each example in it. The approval holds while
+// every example the body has now is one the owner approved, word for word, so
+// a build that drops an example (moves it to a `Keeps:` line) keeps it, and
+// an added or changed example needs the owner again. A record written before
+// the per-example hashes (2026-12-04) names the section alone and holds only
+// while the section is unchanged. On 2026-12-01 to 2026-12-03 write-off #64,
+// #66 and #67 each waited about twelve hours for a second approval after the
+// build moved one example to `Keeps:`. Only pbi-ask's decide node writes the
+// record, from the owner's choice. That is a rule, not a lock: a session
+// with the same GitHub token could post one, so refine-spec is told never
+// to. Such a root is built test first (tdd.mjs) where the repository has a
+// test-first profile, and by the plain build elsewhere.
 //
 // A chore changes nothing a player or user observes, so it has no examples
 // and needs no approval, and it never takes the test-first build: the
@@ -41,6 +48,8 @@ export const KINDS = new Set(["feature", "design", "bug", "chore"]);
 const SPEC = /<!-- archon:spec kind=([a-z]+) -->/u;
 const APPROVAL = Object.freeze({ heading: "## Spec approved", marker: "<!-- pbi-spec-approved -->" });
 const HASH = /^Examples: ([0-9a-f]{64})$/mu;
+const PART = /^Example (intro|E\d+): ([0-9a-f]{64})$/gmu;
+const EXAMPLE = /^### (E\d+):[ \t]*(.*?)[ \t]*$/gmu;
 
 // The question pbi-ask turns into an approve-or-revise choice. reask.mjs
 // asks a lost question again from the park's own text, so the kind of
@@ -109,18 +118,58 @@ export function examplesOf(body) {
 // the draft pull request's body, so they are read with complete-pr's parser.
 export const criteriaOf = (body) => acceptanceCriteria(body).map(({ text }) => text);
 
-export function examplesHash(body) {
-  return createHash("sha256").update(examplesOf(body)).digest("hex");
+// The `## Examples` section cut at each `### E<n>: <name>` heading: the
+// text before the first example (the section's heading, and any intro under
+// it), then each example with its id, name and text.
+function examplesSplit(body) {
+  const section = examplesOf(body);
+  const heads = [...section.matchAll(EXAMPLE)];
+  return {
+    intro: section.slice(0, heads[0]?.index ?? section.length).trim(),
+    examples: heads.map((head, index) => ({
+      id: head[1],
+      name: head[2],
+      text: section.slice(head.index, heads[index + 1]?.index ?? section.length).trim(),
+    })),
+  };
 }
 
-// `hash` is that of the examples the owner was shown, so an edit made while
-// the question waited leaves the approval naming the old text, and the root
-// waits for approval again.
-export function approvalRecord(hash) {
+// The spec's examples, each with the text under its `### E<n>: <name>` heading.
+export function examplesFrom(body) {
+  const { examples } = examplesSplit(body);
+  const ids = new Set(examples.map(({ id }) => id));
+  if (ids.size !== examples.length) {
+    throw new Error("the spec names an example twice");
+  }
+  return examples;
+}
+
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+
+export const examplesHash = (body) => sha(examplesOf(body));
+
+// One `<label>:<hash>` entry per part of the section an approval covers:
+// "intro" for the text before the first example, then each example by id.
+function partsOf(body) {
+  const { intro, examples } = examplesSplit(body);
+  return [`intro:${sha(intro)}`, ...examples.map(({ id, text }) => `${id}:${sha(text)}`)];
+}
+
+// `hash` is that of the examples the owner was shown. `body` is the issue's
+// body as the decide node reads it. While its examples are still the ones
+// shown, the record names each part too, so approved() keeps the approval
+// when a later build drops an example. An edit made while the question
+// waited leaves the record naming the old section alone, which matches
+// nothing, so the root waits for approval again.
+export function approvalRecord(hash, body = null) {
   if (!/^[0-9a-f]{64}$/u.test(String(hash))) {
     throw new Error(`an approval names the hash of the examples shown, not ${hash}`);
   }
-  return [recordPrefix(APPROVAL), "", `Examples: ${hash}`].join("\n");
+  const lines = [recordPrefix(APPROVAL), "", `Examples: ${hash}`];
+  if (body !== null && examplesHash(body) === hash) {
+    lines.push(...partsOf(body).map((part) => `Example ${part.replace(":", ": ")}`));
+  }
+  return lines.join("\n");
 }
 
 export function approvalQuestion(number) {
@@ -129,10 +178,24 @@ export function approvalQuestion(number) {
 
 export const isApprovalQuestion = (text) => String(text ?? "").startsWith(APPROVAL_QUESTION);
 
-// Whether a trusted approval record names the examples the body holds now.
+// The parts a record approved, as partsOf writes them.
+const approvedParts = (record) =>
+  new Set([...String(record ?? "").replace(/\r\n/gu, "\n").matchAll(PART)].map(([, label, hash]) => `${label}:${hash}`));
+
+// Whether one trusted approval record covers the examples the body holds now:
+// it names the section as it is, or it names every part of it, the intro and
+// each example, word for word. A section with no example left is never
+// covered by parts, so an emptied section waits for the owner.
 export function approved(issue) {
   const hash = examplesHash(issue.body);
-  return trustedRecords(issue.comments, APPROVAL).some(({ body }) => recordField(body, HASH) === hash);
+  const parts = partsOf(issue.body);
+  return trustedRecords(issue.comments, APPROVAL).some(({ body }) => {
+    if (recordField(body, HASH) === hash) {
+      return true;
+    }
+    const named = approvedParts(body);
+    return parts.length > 1 && parts.every((part) => named.has(part));
+  });
 }
 
 // The errors dod-guard's record parser gives a body with no records at all:

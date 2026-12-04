@@ -281,14 +281,26 @@ not follow.
 
 ## On a body that is already a spec
 
-The owner approves the examples as they read, and any change to the
-`## Examples` section voids that approval. When the direction is empty and
-no refine request is open, change nothing in `## Examples` unless an
-example contradicts its source, or breaks the rule above because the
-default branch already passes it or only a measurement shows it. Fix only
-that example: correct it, or move it to a `Keeps:` or `Measured:` line.
-When the direction carries the owner's answer to a spec approval, change
-the examples exactly as it says and nothing else.
+The owner approves the examples as they read. The approval holds while
+every example in `## Examples` is one the owner approved, word for word, so
+removing an example keeps it, and adding or changing an example, or the text
+above the first example, needs the owner's approval again. When the
+direction is empty and no refine request is open, change nothing in
+`## Examples` unless an example contradicts its source, or breaks the rule
+above because the default branch already passes it or only a measurement
+shows it. Fix only that example: correct it, or move it to a `Keeps:` or
+`Measured:` line. When the direction carries the owner's answer to a spec
+approval, change the examples exactly as it says and nothing else.
+
+When you move an example to a `Keeps:` or `Measured:` line, delete its
+whole `### E<n>:` block and its `E<n>:` acceptance line, and leave every
+other example, its id and its acceptance line exactly as they are. Never
+renumber the examples that stay, because a renumbered example reads as a
+changed one and waits for the owner again. Then post one comment on the
+issue, whether or not the direction asked for one, that names the example,
+says why no test of it can fail first on the default branch, and quotes the
+`Keeps:` or `Measured:` line that now holds it, so the owner can see what
+moved without being asked.
 
 The owner's approval covers only `## Examples`, so nothing else catches a
 `Keeps:` or `Measured:` line that a later pass loosened. Change those lines

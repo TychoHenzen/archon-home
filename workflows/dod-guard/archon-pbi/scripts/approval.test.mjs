@@ -95,16 +95,49 @@ test("only approve chosen alone approves", () => {
   assert.equal(choiceOf("not json").approve, false);
 });
 
-test("an approval records the hash shown, moves to Todo, then unparks", () => {
+test("an approval records the hash shown and each example's, moves to Todo, then unparks", () => {
   const { calls, deps } = fake();
   const answer = JSON.stringify({ decisions: ["approve"], text: "" });
   const out = decideApproval({ ...at, question: "q", hash: HASH, answer }, deps);
   assert.deepEqual(out, { approved: true, answered: true, unparked: true, problem: "" });
   assert.deepEqual(calls, [
-    ["comment", 5, approvalRecord(HASH)],
+    ["comment", 5, approvalRecord(HASH, spec("feature"))],
     ["todo", 5],
     ["unpark", 5],
   ]);
+  assert.match(calls[0][2], /\nExamples: [0-9a-f]{64}\nExample intro: [0-9a-f]{64}\nExample E1: [0-9a-f]{64}$/u);
+});
+
+// The owner approved the examples shown. An edit while the question waited,
+// or a body that cannot be read, leaves a record naming the section alone.
+test("an approval of examples edited since they were shown, or of an unreadable issue, names the section alone", () => {
+  const answer = JSON.stringify({ decisions: ["approve"], text: "" });
+  const edited = fake({ body: spec("feature").replace("shows 12", "shows 13") });
+  decideApproval({ ...at, question: "q", hash: HASH, answer }, edited.deps);
+  assert.equal(edited.calls[0][2], approvalRecord(HASH));
+  assert.doesNotMatch(edited.calls[0][2], /^Example E1:/mu);
+
+  const unreadable = fake();
+  unreadable.deps.read = () => {
+    throw new Error("gh failed");
+  };
+  const out = decideApproval({ ...at, question: "q", hash: HASH, answer }, unreadable.deps);
+  assert.equal(unreadable.calls[0][2], approvalRecord(HASH));
+  assert.match(out.problem, /names the examples as a whole only, because #5 could not be read: gh failed/u);
+  assert.equal(out.unparked, true);
+});
+
+// Write-off #64, #66 and #67 each waited about twelve hours on 2026-12-01 to
+// 2026-12-03, parked for a second approval after their builds moved one
+// example to a Keeps: line.
+test("a spec whose build moved an approved example to Keeps goes back to Todo without asking", () => {
+  const two = spec("feature").replace(EXAMPLES, `${EXAMPLES}\n\n### E2: subtotal\n\n- Observe: the box shows 4`);
+  const record = { body: approvalRecord(examplesHash(two), two), author_association: "OWNER" };
+  const dropped = fake({ comments: [record] });
+  assert.equal(specApproval(at, dropped.deps).state, "ready");
+  assert.deepEqual(dropped.calls, [["todo", 5]]);
+  const changed = fake({ body: two.replace("shows 4", "shows 5"), comments: [record] });
+  assert.equal(specApproval(at, changed.deps).state, "asked", "a changed example needs the owner");
 });
 
 test("a revise posts the owner's words for refine-spec and unparks", () => {

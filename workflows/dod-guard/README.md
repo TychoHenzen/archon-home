@@ -305,8 +305,16 @@ left the frame time slower.
 A `feature`, `design` or `bug` waits for one owner answer: the approval step
 parks it and `pbi-ask` shows its examples with approve or revise. When the
 owner approves, `pbi-ask` posts a `## Spec approved` record naming a hash of
-the examples shown and moves the issue to Todo. If anyone edits the examples
-after that, the approval no longer holds. When the owner chooses revise,
+the examples shown and a hash of each example, and moves the issue to Todo.
+The approval holds while every example the body has is one the owner
+approved, word for word. A build that moves an example to a `Keeps:` or
+`Measured:` line therefore keeps it: refine-spec comments on the issue to
+say what moved, and the root goes back to Todo without a second question.
+An added or changed example, or new text above the first example, needs
+the owner again. A record written before 2026-12-04 names the whole section
+alone and holds only while the section is unchanged. Write-off #64, #66 and
+#67 each waited about twelve hours for a second approval after their builds
+moved one example to `Keeps:`, before this rule. When the owner chooses revise,
 `pbi-ask` posts the owner's words, and the next refine-spec run follows
 them. The classifier reads a spec body as unrefined, since it has no step
 plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only

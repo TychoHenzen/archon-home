@@ -125,17 +125,30 @@ export function choiceOf(answer) {
 const REVISE_UNSAID =
   "The owner chose revise without saying what to change. Check every example against its source and the issue's comments, and fix those that do not match.";
 
-// pbi-ask's decide node. An approval records the hash shown and moves the
-// issue to Todo; the owner's words, if any, go on as a pending answer the
-// build follows. A revise posts the owner's words as the pending answer
-// refine-spec follows. The park comes off only once the record is written,
-// so a failed write leaves the issue parked for reask to ask again.
+// The issue's body as the owner's choice lands, so the record can name each
+// example shown (spec.mjs approvalRecord). A failed read gives the record the
+// section's hash alone, which holds while the section is unchanged.
+function bodyNow(repository, issue, deps, problems) {
+  try {
+    return deps.read(repository, issue).body;
+  } catch (error) {
+    problems.push(`the approval names the examples as a whole only, because #${issue} could not be read: ${problemOf(error)}`);
+    return null;
+  }
+}
+
+// pbi-ask's decide node. An approval records the hash shown, and each
+// example's while the body still holds them, and moves the issue to Todo;
+// the owner's words, if any, go on as a pending answer the build follows. A
+// revise posts the owner's words as the pending answer refine-spec follows.
+// The park comes off only once the record is written, so a failed write
+// leaves the issue parked for reask to ask again.
 export function decideApproval({ repository, issue, question, hash, answer }, deps = DEPS) {
   const { approve, text } = choiceOf(answer);
   const out = { approved: approve, answered: true, unparked: false, problem: "" };
   const problems = [];
   if (approve) {
-    deps.comment(repository, issue, approvalRecord(hash));
+    deps.comment(repository, issue, approvalRecord(hash, bodyNow(repository, issue, deps, problems)));
     try {
       deps.todo(repository, issue);
     } catch (error) {

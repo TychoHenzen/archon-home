@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { branchName } from "./build-start.mjs";
+import { examplesFrom } from "./spec.mjs";
 import {
   abandoned,
   begin,
@@ -17,7 +18,6 @@ import {
   closeCapped,
   cycleCounts,
   doneIds,
-  examplesFrom,
   MAX_CYCLES,
   newState,
   nextTurn,
