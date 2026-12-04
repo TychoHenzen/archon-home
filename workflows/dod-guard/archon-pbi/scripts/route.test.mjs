@@ -102,12 +102,18 @@ test("the build queue resumes In Progress work first and leaves roots the merge 
   assert.equal(pickRoot("build", queue([group(1, "eligible", "Todo")]), verdicts()).issue, 1);
 });
 
-test("the build queue starts no Todo root while another root has an unfinished branch", () => {
-  const unfinished = group(9, "hold", null, { unfinishedBranch: true, reasons: ["codex/9-x has no pull request"] });
+test("the build queue starts no Todo root while another root is in flight, and names it and why it waits", () => {
+  const unfinished = group(9, "hold", null, { unfinishedBranch: true, inFlight: "codex/9-x", reasons: ["codex/9-x has no pull request"] });
   const held = queue([group(1, "eligible", "Todo"), unfinished]);
   assert.deepEqual(pickRoot("build", held, verdicts()), {
     issue: null,
-    reason: "Todo roots wait while #9 has an unfinished branch: codex/9-x has no pull request",
+    reason: "Todo roots wait while #9 is in flight on codex/9-x with no pull request. #9 waits because codex/9-x has no pull request",
+  });
+  const parked = group(4, "hold", null, { inFlight: "codex/4-y", reasons: ["issue #4 is parked: Spec approval for #4; unblocks when: the owner answers"] });
+  assert.deepEqual(pickRoot("build", queue([group(1, "eligible", "Todo"), unfinished, parked]), verdicts()), {
+    issue: null,
+    reason:
+      "Todo roots wait while #4 is in flight on codex/4-y with no pull request (#9 too). #4 waits because issue #4 is parked: Spec approval for #4; unblocks when: the owner answers",
   });
   const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
   assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);

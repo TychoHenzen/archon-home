@@ -15,7 +15,7 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { awaitedOf, holdOf } from "./ask.mjs";
 import { classify, readinessOf, snapshot, worktreeBranches } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
-import { holderOf, queueOf, startable } from "./route.mjs";
+import { holderOf, inFlightRoots, queueOf, startable } from "./route.mjs";
 import { flowOf } from "./spec.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
@@ -304,13 +304,13 @@ function openPullOf(pullRequests, issue) {
   return pullRequests.find((pull) => pull.state === "open" && pull.head?.ref?.startsWith(`codex/${issue}-`))?.number ?? null;
 }
 
-// Every root's row. Todo roots the build queue withholds behind an unfinished
-// branch (route.mjs startable) are queued while that branch's root moves, and
-// stuck while it does not.
+// Every root's row. Todo roots the build queue withholds behind a root in
+// flight (route.mjs startable) are queued while that root moves, and stuck
+// while it does not.
 export function issueStates(context) {
   const { groups, pullRequests } = context;
   const states = new Map(groups.map((group) => [group.rootIssueNumber, rootState(group, context)]));
-  const withholding = groups.find((group) => group.unfinishedBranch);
+  const [withholding] = inFlightRoots(groups);
   for (const group of groups) {
     const row = states.get(group.rootIssueNumber);
     if (row.state !== "queued" || row.queue !== "build" || startable("build", groups)(group)) {

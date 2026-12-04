@@ -87,7 +87,8 @@ function awaitingApproval(root) {
   });
 }
 
-// One classifier group cut to what route.mjs reads, all but `unfinishedTodo`.
+// One classifier group cut to what route.mjs reads, all but `unfinishedTodo`
+// and `inFlight`.
 // `status` is the decision's, which a held root has none of; `projectStatus`
 // is the root's Status field on the Project, which every root has. With
 // `flow` "spec", a spec body that lacks only the step-plan records is no
@@ -119,10 +120,30 @@ function summarizer({ flow, repository }) {
   };
 }
 
+// The root's own delivery branch when the root is work in flight: the branch
+// is pushed with no pull request, and the root waits, held or sent back to
+// refinement for any reason, a park on the owner's question included. The
+// classifier marks only a Todo or Backlog root held by its branch
+// (`unfinishedBranch`): its parked decision comes first and says nothing of
+// the branch, so a root parked in the middle of its build held no new work
+// back. On 2026-12-01 to 2026-12-03 that left write-off #64, #66, #67 and #68
+// half built on four branches, as the build queue started each next Todo root.
+// ASSUMPTION: the snapshot lists each branch's name and pull request, not its
+// commits, so a pushed branch counts as one with commits, as dod-guard's
+// branchReasons counts it.
+function inFlightBranch({ rootIssueNumber, kind }, branches) {
+  if (kind !== "hold" && kind !== "needs-refinement") {
+    return "";
+  }
+  const own = branches.find((branch) => ownBranch(rootIssueNumber)(branch) && branch.openPullRequest !== true);
+  return own ? String(own.name) : "";
+}
+
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
-// marks a Todo root that nothing but its own unfinished branch holds
-// (route.mjs). `repository` decides whether a spec is built test first or
-// plain; a caller that leaves it out reads every spec as plain.
+// marks a Todo root that nothing but its own unfinished branch holds, and
+// `inFlight` names the branch of a root in flight, or is "" (route.mjs).
+// `repository` decides whether a spec is built test first or plain; a
+// caller that leaves it out reads every spec as plain.
 export function classify(input, { flow = "plan", repository = "" } = {}) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
@@ -132,7 +153,11 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
     groups: groups.map((found) => {
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
-      return { ...group, unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize) };
+      return {
+        ...group,
+        unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
+        inFlight: inFlightBranch(group, taken.branches),
+      };
     }),
     missingEvidence,
     branches: taken.branches,

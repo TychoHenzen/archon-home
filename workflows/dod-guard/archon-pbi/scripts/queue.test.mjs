@@ -121,6 +121,41 @@ test("a Todo root with work on its branch stays held when anything else holds it
   }
 });
 
+// On 2026-12-01 to 2026-12-03 write-off #64, #66, #67 and #68 each stopped
+// part way through its build, parked or held with commits on its branch. The
+// classifier's park comes before its branch check, so none of them counted as
+// unfinished, and the build queue started the next Todo root every time.
+test("a parked root with its own branch is in flight, and the build queue starts no Todo root behind it", () => {
+  const park = { id: 70, body: renderParkedRecord({ blocked: "Spec approval for #5", unblocksWhen: "the owner answers" }), author_association: "OWNER" };
+  const branch = { name: "codex/5-boxes", openPullRequest: false };
+  const taken = (comments, branches) => ({
+    ...snapshot,
+    items: [item(5, "In Progress"), item(6, "Todo")],
+    issues: [
+      { ...issue(5), body: REFINED_BODY, comments },
+      { ...issue(6), body: REFINED_BODY },
+    ],
+    branches,
+  });
+  const parked = classify(taken([park], [branch]));
+  const [five, six] = parked.groups;
+  assert.deepEqual([five.kind, five.unfinishedBranch, five.inFlight, six.inFlight], ["hold", false, "codex/5-boxes", ""]);
+  const picked = pickRoot("build", parked, new Map());
+  assert.equal(picked.issue, null);
+  assert.equal(
+    picked.reason,
+    "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is parked: Spec approval for #5; unblocks when: the owner answers",
+  );
+
+  // With no branch, or with its pull request open, the parked root holds
+  // nothing back. An In Progress root the build resumes is under way, not
+  // in flight.
+  assert.equal(pickRoot("build", classify(taken([park], [])), new Map()).issue, 6);
+  assert.equal(classify(taken([park], [{ ...branch, openPullRequest: true }])).groups[0].inFlight, "");
+  const resumed = classify(taken([], [branch]));
+  assert.deepEqual([resumed.groups[0].kind, resumed.groups[0].inFlight, pickRoot("build", resumed, new Map()).issue], ["in-progress", "", 5]);
+});
+
 // The refine gate counts what the build queue can take, so it must read the
 // classifier's holds: a parked Todo root and a failing Todo body wait, but
 // not for build, while a Todo root with work on its branch does. A root

@@ -247,12 +247,12 @@ test("a branch checked out in a worktree is working with a live run there, and s
   assert.match(owned.detail, /^run ab12cd34 has its branch checked out, in step root__finish/u);
 });
 
-test("Todo roots behind an unfinished branch wait while its root moves, and are stuck when it cannot", () => {
+test("Todo roots behind a root in flight wait while that root moves, and are stuck when it cannot", () => {
   const behind = group(9, "eligible", "Todo");
-  const moved = read({ groups: [group(3, "in-progress", "In Progress", { unfinishedBranch: true }), behind] });
+  const moved = read({ groups: [group(3, "in-progress", "In Progress", { inFlight: "codex/3-x" }), behind] });
   assert.equal(rowOf(moved, 9).state, "queued");
   assert.equal(rowOf(moved, 9).detail, "waits for the build queue, after #3's unfinished branch");
-  const blocked = read({ groups: [group(3, "hold", "In Progress", { unfinishedBranch: true }), behind] });
+  const blocked = read({ groups: [group(3, "hold", "In Progress", { inFlight: "codex/3-x" }), behind] });
   assert.equal(rowOf(blocked, 9).state, "stuck");
   assert.equal(rowOf(blocked, 9).detail, "waits behind #3's unfinished branch, and #3 is stuck");
 });

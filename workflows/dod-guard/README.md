@@ -66,7 +66,13 @@ It takes none when another run of the same queue is live, when nothing is
 waiting, or, in the refine queue only, when enough refined work is already
 waiting (see "How much work waits" below). The build queue resumes In
 Progress work first, putting the root that is furthest along at the front,
-and it starts no Todo root while another root has an unfinished branch.
+and it starts no Todo root while another root is in flight. A root is in
+flight when its own `codex/<n>-` branch is pushed with no pull request and
+the root itself waits: held, sent back to refinement, or parked on a
+question to the owner. Its pick reason names that root, its branch and why
+it waits. Before 2026-12-04 a parked root did not count, because dod-guard's
+classifier reads the park before the branch, and write-off #64, #66, #67 and
+#68 were each left half built while the queue started the next Todo root.
 Refinement can leave a Todo root with work already on its own branch, when
 it corrects a plan or rewrites a spec whose build stopped. The build queue
 resumes that root like In Progress work, but only when the branch is the one

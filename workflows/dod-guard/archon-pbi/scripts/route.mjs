@@ -129,12 +129,27 @@ const RANK = {
 
 const readyOf = (readiness, group) => readiness.get(group.rootIssueNumber)?.ready === true;
 
-// While any root has an unfinished delivery branch, the build queue starts no
-// Todo root, so new work never buries it; In Progress roots still resume.
-// The other queues start no delivery, so the hold does not apply to them.
+// The roots in flight, in Project order: each waits with its own pushed
+// delivery branch and no pull request (queue.mjs classify `inFlight`).
+export const inFlightRoots = (groups) => groups.filter((group) => group.inFlight).sort((a, b) => a.order - b.order);
+
+// While any root is in flight, the build queue starts no Todo root, so new
+// work never buries half-built work; In Progress roots still resume, and so
+// does a Todo root held only by its own branch, which has no status of its
+// own. The other queues start no delivery, so the hold does not apply to them.
 export function startable(queue, groups) {
-  const withheld = queue === "build" ? groups.find((group) => group.unfinishedBranch) : undefined;
+  const withheld = queue === "build" && inFlightRoots(groups).length > 0;
   return withheld ? (group) => group.status !== "Todo" : () => true;
+}
+
+// Why the build queue's Todo roots wait: the first root in flight, its
+// branch, and why that root itself waits, with any other root in flight named.
+export function inFlightReason(groups) {
+  const [first, ...rest] = inFlightRoots(groups);
+  const root = `#${first.rootIssueNumber}`;
+  const others = rest.length > 0 ? ` (${rest.map(({ rootIssueNumber }) => `#${rootIssueNumber}`).join(", ")} too)` : "";
+  const why = first.reasons.join("; ") || `the classifier reads it as ${first.kind}`;
+  return `Todo roots wait while ${root} is in flight on ${first.inFlight} with no pull request${others}. ${root} waits because ${why}`;
 }
 
 function idleReason(queue, groups, missingEvidence, withheld) {
@@ -142,7 +157,7 @@ function idleReason(queue, groups, missingEvidence, withheld) {
     return `held: the queue cannot be classified: ${missingEvidence.join("; ")}`;
   }
   if (withheld) {
-    return `Todo roots wait while #${withheld.rootIssueNumber} has an unfinished branch: ${withheld.reasons.join("; ")}`;
+    return inFlightReason(groups);
   }
   return `no root waits for the ${queue} queue`;
 }
@@ -175,7 +190,7 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
       reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
     };
   }
-  const withheld = mine.length > 0 ? groups.find((group) => group.unfinishedBranch) : undefined;
+  const withheld = queue === "build" && mine.length > 0 && inFlightRoots(groups).length > 0;
   return { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
 }
 
