@@ -1,19 +1,23 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { branchName } from "./build-start.mjs";
+import { examplesFrom } from "./spec.mjs";
 import {
   abandoned,
   begin,
   briefFor,
+  cappedCommit,
+  cappedNote,
+  closeCapped,
   cycleCounts,
   doneIds,
-  examplesFrom,
   MAX_CYCLES,
   newState,
   nextTurn,
@@ -115,11 +119,110 @@ test("a session that says the example cannot be done blocks it at once", () => {
   assert.equal(stopped.blocked, "The tester for E1 (one box) of #5 stopped: blocked detail");
 });
 
-test("an example that takes more than MAX_CYCLES cases blocks after its last refactor", () => {
+// Write-off #68's build spent ten cycles and over seven hours on one example
+// on 2026-12-03, so an example now gets three passing cases at most.
+test("an example closes after the refactor of its third passing case, and the tester starts the next one", () => {
+  assert.equal(MAX_CYCLES, 3);
   const almost = state({ E1: MAX_CYCLES - 1 });
-  const blocked = nextTurn(cycle(almost));
-  assert.equal(blocked.state, "blocked");
-  assert.match(blocked.blocked, new RegExp(`took ${MAX_CYCLES} test cases without the tester declaring it covered`, "u"));
+  const closed = cycle(almost);
+  assert.deepEqual([closed.examples[0].done, closed.examples[0].blocked, closed.capped], [true, "", ["E1"]]);
+  assert.deepEqual(nextTurn(closed), { state: "run", role: "test", id: "E2", name: "two boxes" });
+  const green = turn(turn(almost, "red", "aaa"), "green", "bbb");
+  const skipped = turn(turn(green, "wrong"), "wrong");
+  assert.deepEqual([skipped.examples[0].done, skipped.capped], [true, ["E1"]], "a skipped last refactor closes it too");
+  const short = cycle(state({ E1: MAX_CYCLES - 2 }));
+  assert.deepEqual([short.examples[0].done, short.capped, nextTurn(short).id], [false, [], "E1"]);
+});
+
+test("a resumed build closes an example already at or over the limit, and leaves one its own commit closed", () => {
+  const examples = examplesFrom(body(TWO));
+  const start = (done, cycles) => newState({ issue: 68, repository: "o/r", branch: "b", base: "main", examples, done, cycles });
+  const resumed = start(new Set(), { E1: 10, E2: 1 });
+  assert.deepEqual(
+    [resumed.capped, resumed.examples.map(({ done }) => done), nextTurn(resumed).id],
+    [["E1"], [true, false], "E2"],
+  );
+  assert.deepEqual(start(new Set(["E1"]), { E1: 4 }).capped, [], "a covered example needs no second closing commit");
+  assert.deepEqual(start(new Set(), { E1: MAX_CYCLES, E2: MAX_CYCLES }).capped, ["E1", "E2"]);
+});
+
+test("the closing commit carries the Example trailer, and the note says why the build moved on", () => {
+  const capped = cycle(state({ E1: MAX_CYCLES - 1 }));
+  const [subject, message] = cappedCommit(capped, "E1");
+  assert.equal(subject, "Close E1 at the cycle limit: one box (#5)");
+  assert.match(message, /^E1 has 3 passing test cases, the most one example gets \(MAX_CYCLES 3\)\.\n\nExample: E1$/u);
+  const note = cappedNote(capped, "E1");
+  assert.match(note, /^## E1 closed at the cycle limit\n\nE1 \(one box\) reached the test-first build's limit of 3 passing test cases/u);
+  assert.match(note, /went on to the next example, so #5 can reach its pull request\./u);
+});
+
+// A writer that records what closeCapped asks of it, and fails where told.
+function writer(fail = {}) {
+  const writes = [];
+  return {
+    writes,
+    commit: ([subject]) => writes.push(`commit ${subject}`),
+    push: (branch) => {
+      if (fail.push) {
+        throw new Error("the remote rejected the push");
+      }
+      writes.push(`push ${branch}`);
+      return "abcdef1234";
+    },
+    reset: (branch) => writes.push(`reset ${branch}`),
+    note: ({ repository, issue, body: note }) => {
+      if (fail.note) {
+        throw new Error("gh is offline");
+      }
+      writes.push(`note ${repository}#${issue} ${note.split("\n")[0]}`);
+    },
+  };
+}
+
+test("closeCapped commits, pushes and notes every capped example once, and tells the next role", () => {
+  const unchanged = state();
+  const idle = writer();
+  assert.equal(closeCapped(unchanged, idle), unchanged, "a state with nothing capped is left as it is");
+  assert.deepEqual(idle.writes, []);
+
+  const both = newState({ issue: 5, repository: "o/r", branch: BRANCH, base: "main", examples: examplesFrom(body(TWO)), done: new Set(), cycles: { E1: 3, E2: 5 } });
+  const written = writer();
+  const closed = closeCapped(both, written);
+  assert.deepEqual(written.writes, [
+    "commit Close E1 at the cycle limit: one box (#5)",
+    "commit Close E2 at the cycle limit: two boxes (#5)",
+    `push ${BRANCH}`,
+    "note o/r#5 ## E1 closed at the cycle limit",
+    "note o/r#5 ## E2 closed at the cycle limit",
+  ]);
+  assert.deepEqual([closed.capped, nextTurn(closed)], [[], { state: "done" }]);
+  assert.deepEqual(
+    closed.log.map(({ role, id, outcome, sha }) => [role, id, outcome, sha]),
+    [
+      ["workflow", "E1", "capped", "abcdef1234"],
+      ["workflow", "E2", "capped", "abcdef1234"],
+    ],
+  );
+
+  const next = closeCapped(cycle(state({ E1: MAX_CYCLES - 1 }), "kept"), writer());
+  const brief = briefFor(next, { file: "E2.md", head: "abcdef1234" });
+  assert.match(brief, /- The workflow closed the example at the cycle limit on E1 in commit abcdef12: E1 has 3 or more passing cases/u);
+  assert.match(brief, /Add the one test case that starts E2/u);
+});
+
+test("a failed note stops nothing, and a failed push blocks the examples with the closing commits dropped", () => {
+  const capped = cycle(state({ E1: MAX_CYCLES - 1 }));
+  const unnoted = closeCapped(capped, writer({ note: true }));
+  assert.deepEqual([unnoted.examples[0].done, nextTurn(unnoted).id], [true, "E2"]);
+  assert.match(unnoted.log.at(-1).detail, /; the note on #5 failed: gh is offline$/u);
+
+  const failing = writer({ push: true });
+  const unpushed = closeCapped(capped, failing);
+  assert.deepEqual(failing.writes, ["commit Close E1 at the cycle limit: one box (#5)", `reset ${BRANCH}`]);
+  assert.deepEqual([unpushed.capped, unpushed.examples[0].done], [[], false]);
+  const stopped = nextTurn(unpushed);
+  assert.deepEqual([stopped.state, stopped.id], ["blocked", "E1"]);
+  assert.match(stopped.blocked, /could not push the commit that closes E1 of #5 at the cycle limit: the remote rejected the push$/u);
 });
 
 test("a turn cannot end in another role's outcome", () => {
@@ -141,13 +244,16 @@ test("the brief says what the other roles did since this role's last turn, and w
   assert.match(first, /^# Your turn as the tester\n/u);
   assert.match(first, /The example is E1 \(one box\); its text is in `E1\.md`\. 0 of its test cases pass so far\./u);
   assert.match(first, /Nothing yet: this is the build's first turn\./u);
-  assert.match(first, /Add the one test case that starts E1: its simplest case, failing\./u);
+  assert.match(first, /Add the one test case that starts E1: its simplest case, failing\. E1 gets at most 3 passing cases, and this is case 1 of 3\.\n/u);
   const afterCycle = cycle(state(), "kept");
   const tester = briefFor(afterCycle, { file: "E1.md", head: "ccc" });
   assert.match(tester, /- The implementer made the failing test pass on E1 in commit bbb: green detail/u);
   assert.match(tester, /- The refactorer refactored on E1 in commit ccc: kept detail/u);
   assert.doesNotMatch(tester, /added a failing test/u, "the tester's own turn is not news to it");
   assert.match(tester, /or declare E1 covered when its 1 passing case\(s\) already pin everything/u);
+  assert.match(tester, /this is case 2 of 3\.\n/u);
+  const last = briefFor(cycle(afterCycle), { file: "E1.md", head: "ccc" });
+  assert.match(last, /this is case 3 of 3\. It is the last: once it passes, the build closes E1 as done\./u);
   const implementer = briefFor(turn(afterCycle, "red", "f00ba12345"), { file: "E1.md", head: "f00ba12345" });
   assert.match(implementer, /The test is in commit f00ba123 \(`git show f00ba12345`\)\. The check saw: red detail/u);
   const refactorer = briefFor(turn(turn(afterCycle, "red", "f00"), "green", "b4r"), { file: "E1.md", head: "b4r" });
@@ -165,8 +271,17 @@ test("branchName follows next-ticket's codex/<n>-<slug> under 64 characters", ()
 });
 
 const CLI = fileURLToPath(new URL("./tdd-cli.mjs", import.meta.url));
+// The cycle limit's note goes through gh, so no command here may reach
+// GitHub: gh finds no login and an unreachable host, and the note fails.
+const GH_HOME = mkdtempSync(join(tmpdir(), "tdd-gh-"));
+after(() => rmSync(GH_HOME, { recursive: true, force: true }));
+const OFFLINE = Object.fromEntries(
+  Object.entries({ ...process.env, GH_CONFIG_DIR: GH_HOME, GH_HOST: "github.invalid" }).filter(
+    ([key]) => !["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"].includes(key.toUpperCase()),
+  ),
+);
 const cli = (args, cwd) => {
-  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: OFFLINE });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 };
@@ -281,4 +396,36 @@ test("a refactorer that changed nothing hands the next cycle to the tester, and 
   assert.equal(touched.outcome, "wrong");
   assert.match(touched.detail, /the refactorer changed the tests/u);
   assert.equal(existsSync(join(again.repo, "UnitTests", "BoxTests.cs")), false);
+});
+
+// The closing commit pushed for an example the limit closed, read back from origin.
+function closingCommit(repo) {
+  const [subject, trailer] = ["%s", "%(trailers:key=Example,valueonly)"].map((format) =>
+    git(repo, ["log", "-1", `--format=${format}`, `origin/${BRANCH}`]).trim(),
+  );
+  return [subject, trailer];
+}
+
+test("check closes an example after the refactor of its last case, pushes the closing commit and goes on", (t) => {
+  const run = build(t, turn(turn(state({ E1: MAX_CYCLES - 1 }), "red", "aaa"), "green", "bbb"));
+  cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo);
+  const verdict = check(run, said("unchanged", { smell: "", refactoring: "" }));
+  assert.equal(verdict.outcome, "unchanged");
+  assert.deepEqual(closingCommit(run.repo), ["Close E1 at the cycle limit: one box (#5)", "E1"]);
+  const after = saved(run.dir);
+  assert.deepEqual([after.examples[0].done, after.capped, nextTurn(after).id, roleOf(after)], [true, [], "E2", "test"]);
+  assert.match(after.log.at(-1).detail, /^E1 has 3 or more passing cases, the most one example gets; the note on #5 failed: /u);
+  assert.equal(git(run.repo, ["status", "--porcelain"]), "");
+});
+
+test("a last refactor that crashed twice is skipped, and the next turn closes the example first", (t) => {
+  const green = turn(turn(state({ E1: MAX_CYCLES - 1 }), "red", "aaa"), "green", "bbb");
+  const run = build(t, turn(green, "wrong"));
+  const head = git(run.repo, ["rev-parse", "HEAD"]);
+  writeFileSync(join(run.dir, "state.json"), JSON.stringify(begin(turn(green, "wrong"), { base: head })));
+  writeFileSync(join(run.repo, "README.md"), "a half-done refactor\n");
+  const next = cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo);
+  assert.deepEqual([next.state, next.role, next.id], ["run", "test", "E2"]);
+  assert.deepEqual(closingCommit(run.repo), ["Close E1 at the cycle limit: one box (#5)", "E1"]);
+  assert.equal(readFileSync(join(run.repo, "README.md"), "utf8"), "boxes\n", "the crashed turn's change is gone");
 });

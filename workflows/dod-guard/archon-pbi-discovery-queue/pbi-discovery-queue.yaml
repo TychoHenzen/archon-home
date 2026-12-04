@@ -10,6 +10,15 @@ description: |
   with a reason. Each decision is written back into the comment it came
   from, and an issue with no undecided record left loses the label.
 
+  A defect a player or user would notice gets an issue of its own. Every
+  other record (CI, docs, tests, smoke checks, tooling, consistency) is
+  housekeeping, and goes into one combined issue labelled pbi-housekeeping:
+  a run files at most one in each repository, and while one is open, later
+  runs add their records to it as comments. A defect in dod-guard or in
+  these workflows is filed in TychoHenzen/dod-guard or
+  TychoHenzen/archon-home, never on the product's board. The build queue
+  starts the issues this queue files after the owner's own.
+
   Nobody answers during the run. A record the session cannot settle is
   filed with its open questions, so pbi-refine-queue asks the owner. One
   fresh session decides; a script checks every decision before the first
@@ -23,8 +32,9 @@ description: |
   tracks included.
 
   Use when: a repository uses the pbi queues, usually from a timer binding
-  after them. NOT for: capturing a new idea by hand (/add-backlog-idea or
-  quick-pbi), or refining what it files (pbi-refine-queue does that).
+  after them that fires once a day. NOT for: capturing a new idea by hand
+  (/add-backlog-idea or quick-pbi), or refining what it files
+  (pbi-refine-queue does that).
 
   Run with: archon workflow run pbi-discovery-queue --branch pbi-discovery/run
   Add --input pick_only=true to see which records the run would decide,
@@ -56,7 +66,9 @@ model: small
 nodes:
   # A token that can read the repository, a worktree of the run's own and a
   # clean checkout, as every pbi queue checks, and the linked Project a
-  # filed discovery goes to. No push: this queue writes only issues.
+  # filed discovery goes to. No push: this queue writes only issues. A filing
+  # in dod-guard's or archon-home's repository reads that one's Project in
+  # apply, before the first write.
   - id: preflight
     bash: |
       node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" preflight --dir="$ARTIFACTS_DIR/discovery"
@@ -70,7 +82,8 @@ nodes:
   # this queue, waiting_limit roots or more already waiting for the refine
   # and build queues, or no record waiting. Ready detaches the worktree at
   # the default branch, so the session reads the code the records are
-  # checked against.
+  # checked against, and names the open combined housekeeping issue in
+  # queue.json.
   - id: collect
     depends_on: [preflight]
     bash: |

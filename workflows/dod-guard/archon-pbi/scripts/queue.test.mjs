@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { UNASKED, waitingPark } from "./ask.mjs";
+import { UNASKED, waitingPark, waitPark } from "./ask.mjs";
 import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot, waitingRoots } from "./route.mjs";
 import { approvalQuestion } from "./spec.mjs";
@@ -119,6 +119,93 @@ test("a Todo root with work on its branch stays held when anything else holds it
     assert.equal(classified.groups[0].unfinishedTodo, false, why);
     assert.equal(pickRoot("build", classified, new Map()).issue, null, why);
   }
+});
+
+// An issue pbi-discovery-queue filed keeps one marker line per record, and
+// refinement keeps them, whether as lines of the body or quoted under a
+// spec's `## Request`.
+test("the build queue reads a discovery's marker and takes the owner's Todo root first", () => {
+  const taken = {
+    ...snapshot,
+    items: [item(4, "Todo"), item(8, "Todo")],
+    issues: [
+      { ...issue(4), body: `${REFINED_BODY}\n\n> <!-- pbi-discovery 12/100/0 -->\n` },
+      { ...issue(8), body: REFINED_BODY },
+    ],
+    branches: [],
+  };
+  const classified = classify(taken);
+  assert.deepEqual(
+    classified.groups.map(({ rootIssueNumber, kind, discovered }) => [rootIssueNumber, kind, discovered]),
+    [
+      [4, "eligible", true],
+      [8, "eligible", false],
+    ],
+  );
+  assert.equal(pickRoot("build", classified, new Map()).issue, 8);
+});
+
+// On 2026-12-01 to 2026-12-03 write-off #64, #66, #67 and #68 each stopped
+// part way through its build, parked or held with commits on its branch. The
+// classifier's park comes before its branch check, so none of them counted as
+// unfinished, and the build queue started the next Todo root every time.
+test("a parked root with its own branch is in flight, and the build queue starts no Todo root behind it", () => {
+  const park = { id: 70, body: renderParkedRecord({ blocked: "Spec approval for #5", unblocksWhen: "the owner answers" }), author_association: "OWNER" };
+  const branch = { name: "codex/5-boxes", openPullRequest: false };
+  const taken = (comments, branches) => ({
+    ...snapshot,
+    items: [item(5, "In Progress"), item(6, "Todo")],
+    issues: [
+      { ...issue(5), body: REFINED_BODY, comments },
+      { ...issue(6), body: REFINED_BODY },
+    ],
+    branches,
+  });
+  const parked = classify(taken([park], [branch]));
+  const [five, six] = parked.groups;
+  assert.deepEqual([five.kind, five.unfinishedBranch, five.inFlight, six.inFlight], ["hold", false, "codex/5-boxes", ""]);
+  const picked = pickRoot("build", parked, new Map());
+  assert.equal(picked.issue, null);
+  assert.equal(
+    picked.reason,
+    "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is parked: Spec approval for #5; unblocks when: the owner answers",
+  );
+
+  // With no branch, or with its pull request open, the parked root holds
+  // nothing back. An In Progress root the build resumes is under way, not
+  // in flight.
+  assert.equal(pickRoot("build", classify(taken([park], [])), new Map()).issue, 6);
+  assert.equal(classify(taken([park], [{ ...branch, openPullRequest: true }])).groups[0].inFlight, "");
+  const resumed = classify(taken([], [branch]));
+  assert.deepEqual([resumed.groups[0].kind, resumed.groups[0].inFlight, pickRoot("build", resumed, new Map()).issue], ["in-progress", "", 5]);
+});
+
+// Holding back the Todo root that a root in flight waits for would leave
+// both waiting for good, so that one root still starts, and no other.
+test("the build queue still starts the Todo root that a root in flight waits for", () => {
+  const parkOn = (on) => {
+    const wait = waitPark(on, "it calls the helper that issue adds");
+    return { id: 71, body: renderParkedRecord({ blocked: wait.blocked, unblocksWhen: wait.unblocks_when }), author_association: "OWNER" };
+  };
+  const taken = (status, five) => ({
+    ...snapshot,
+    items: [item(5, status), item(7, "Todo"), item(6, "Todo")],
+    issues: [{ ...issue(5), body: REFINED_BODY, ...five }, { ...issue(6), body: REFINED_BODY }, { ...issue(7), body: REFINED_BODY }],
+    branches: [{ name: "codex/5-boxes", openPullRequest: false }],
+  });
+  const parked = classify(taken("In Progress", { comments: [parkOn("#6")] }));
+  assert.deepEqual([parked.groups[0].inFlight, parked.groups[0].awaits], ["codex/5-boxes", [6]]);
+  assert.equal(pickRoot("build", parked, new Map()).issue, 6);
+  const blockers = [
+    { repository: REPO, number: 6, state: "open" },
+    { repository: "o/other", number: 7, state: "open" },
+  ];
+  const blocked = classify(taken("Todo", { blockedBy: blockers }));
+  assert.deepEqual([blocked.groups[0].inFlight, blocked.groups[0].awaits], ["codex/5-boxes", [6]]);
+  assert.equal(pickRoot("build", blocked, new Map()).issue, 6);
+  const elsewhere = classify(taken("In Progress", { comments: [parkOn("o/other#6")] }));
+  assert.deepEqual(elsewhere.groups[0].awaits, [], "a wait on another repository's issue starts nothing here");
+  assert.equal(pickRoot("build", elsewhere, new Map()).issue, null);
 });
 
 // The refine gate counts what the build queue can take, so it must read the

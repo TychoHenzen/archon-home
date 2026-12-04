@@ -1,34 +1,77 @@
 # pbi discoveries policy
 
-The rules pbi-discovery-queue decides every record by. A record is a defect
-a pbi queue stage met outside the PBI it worked on. "Pre-existing",
-"unchanged at base" and "outside that PBI" are never reasons to drop one:
-they are why it is a discovery.
+These are the rules pbi-discovery-queue follows when it decides what to do
+with each record. A record is a defect that a pbi queue stage met outside
+the PBI it worked on. Never drop a record because the defect is
+pre-existing, unchanged at the base, or outside that PBI, because those are
+the reasons it counts as a discovery.
 
-- **File** a defect that is real at the base and covered by no open issue or
-  pull request. It becomes a Backlog issue that pbi-refine-queue refines, so
-  write it the way add-backlog-idea does: the outcome wanted under `idea`,
-  and under `context` the problem, the evidence at the base with paths and
-  lines, why it matters, what must keep working, and how to tell it is done.
-  Records one change would fix may share an issue. Small consistency
-  findings in one area, such as a stale comment, a small duplication or
-  naming drift, share one issue titled `Cleanup: <area>` that names every
-  item with its evidence. A defect a user or an operator would notice never
-  joins a batch: it gets its own issue.
-- **Track** a record an open issue already covers. Add the new evidence to
-  that issue only when the record shows something the issue does not
-  already say; otherwise add nothing.
-- **Drop**, with a one-line reason, a record that is:
+## What a record is and where it goes
+
+Every record you keep, whether you file it or track it, gets a `kind` and a
+`repository`.
+
+- Use kind `player` when a player or user of the product would notice the
+  defect, such as wrong behavior, a crash, lost data, or a broken screen or
+  command. A player record gets an issue of its own.
+- Use kind `housekeeping` when nobody using the product would notice it. CI,
+  docs, tests, smoke checks, tooling, comments, naming and consistency are
+  all housekeeping. Every housekeeping record goes into one combined issue,
+  and never into an issue of its own.
+- Set `repository` to the product's repository when the defect is in the
+  product. A defect in dod-guard, such as one of its skills, scripts, hooks
+  or scanners, goes to `TychoHenzen/dod-guard`. A defect in the Archon
+  workflows, such as this pack's scripts, commands or policies, goes to
+  `TychoHenzen/archon-home`. Never put a workflow's defect on the product's
+  board, even when it showed up in a run on the product.
+
+The owner set these rules on 2026-12-04. Before then this queue ran every
+four hours on the write-off game and filed every small finding as its own
+issue, and more than 25 of those issues closed with no change a player could
+see. The owner wants the queue to keep filing small corrections, "but
+combining all the corrections into 1 pbi, not by spamming every little
+finding as its own PBI that costs more time to resolve than it takes for the
+next discovery cycle to fire". The owner also ruled that "faffing about with
+smoke tests is never an acceptable scope for a PBI", so a record about a
+smoke check is always housekeeping.
+
+## The combined housekeeping issue
+
+- `queue.json` names the product repository's open combined housekeeping
+  issue under `housekeeping`, or holds `null` when there is none. To find
+  one in a tool's repository, run
+  `gh issue list --repo <tool repository> --label pbi-housekeeping --state open`.
+- While a repository has an open combined issue, track every new
+  housekeeping record for that repository on it, with a `comment` that names
+  each item: what is wrong, where it is, and how to tell it is done.
+- When a repository has no open combined issue, file one. Write one decision
+  that holds every housekeeping record for that repository in its `refs`,
+  title it `Housekeeping: <areas>`, and name every item with its evidence in
+  its `context`. A run files at most one housekeeping issue in each
+  repository, and the script refuses a second one.
+
+## What to do with each record
+
+- File a defect that is real at the base when no open issue or pull request
+  covers it. It becomes a Backlog issue that pbi-refine-queue refines, so
+  write it the way add-backlog-idea does. Put the outcome wanted under
+  `idea`. Under `context`, put the problem, the evidence at the base with
+  paths and lines, why it matters, what must keep working, and how to tell it
+  is done. Player records that one change would fix may share an issue.
+- If an open issue already covers a record, track the record on that issue.
+  Add the new evidence there only when the record shows something the issue
+  does not already say, and otherwise add nothing.
+- Drop a record, with a one-line reason, when it is:
   - already fixed at the base;
   - fixed by an open pull request;
   - a decision about one PBI's or one pull request's own scope;
   - speculative, with no failure or wrong line shown;
   - impossible to check by reading the code.
-- **A drop stays dropped.** A record an earlier pass decided keeps that
-  decision unless the new record shows evidence the earlier reason did not
+- If an earlier run of this queue already dropped the same defect, keep that
+  decision, unless the new record shows evidence the earlier reason did not
   have.
-- **Nobody answers during the run.** A record the code, the repository's
-  documents and its issues cannot settle is filed, with what is unclear as
-  its open questions, each labelled (Low), (Medium) or (High) by what a
-  wrong answer costs. pbi-refine-queue asks the owner. Never pick an answer
-  yourself.
+- No one can answer questions during the run. When the code, the
+  repository's documents and its issues cannot settle a record, file it with
+  the unclear points as its open questions, each labelled (Low), (Medium) or
+  (High) by what a wrong answer would cost. pbi-refine-queue asks the owner
+  later. Never pick an answer yourself.

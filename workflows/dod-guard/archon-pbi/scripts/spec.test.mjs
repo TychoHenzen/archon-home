@@ -197,6 +197,49 @@ test("an approval counts only for the examples it names, from a trusted author",
   assert.throws(() => approvalRecord("abc"), /hash of the examples shown/u);
 });
 
+const E2 = "### E2: subtotal\n\n- Observe: the box shows 4";
+const E3 = "### E3: tax\n\n- Observe: the box shows 1";
+const examples = (...parts) => ["## Examples", ...parts].join("\n\n");
+const E1 = EXAMPLES.replace("## Examples\n\n", "");
+// An approval as pbi-ask writes it since 2026-12-04: the section's hash and each part's.
+const perExample = (body, association = "OWNER") => ({ id: 10, body: approvalRecord(examplesHash(body), body), author_association: association });
+
+// Write-off #64, #66 and #67 waited about twelve hours each for a second
+// approval after their builds moved one example to a Keeps: line.
+test("an approval holds while every example is one the owner approved, so dropping one keeps it", () => {
+  const shown = spec("feature", examples(E1, E2, E3));
+  const record = perExample(shown);
+  const holds = (current) => approved({ body: spec("feature", current), comments: [record] });
+  assert.equal(holds(examples(E1, E2, E3)), true);
+  assert.equal(holds(examples(E1, E3)), true, "the build moved E2 to Keeps");
+  assert.equal(holds(examples(E2)), true);
+  assert.equal(holds(examples(E1, E3.replace("shows 1", "shows 2"))), false, "a changed example needs the owner");
+  assert.equal(holds(examples(E1, E2, E3, "### E4: more\n\n- Observe: x")), false, "an added example needs the owner");
+  assert.equal(holds(examples(E1, E3.replace("E3", "E2"))), false, "a renumbered example reads as changed");
+  assert.equal(holds(examples("Each example starts in an empty bay.", E1)), false, "a new intro needs the owner");
+  assert.equal(holds("## Examples"), false, "a section with no example left waits for the owner");
+  assert.equal(approved({ body: spec("feature", examples(E1)), comments: [perExample(shown, "NONE")] }), false);
+});
+
+test("a record names the section and each part, and a body edited since it was shown gets the section alone", () => {
+  const shown = spec("feature", examples(E1, E2));
+  const record = approvalRecord(examplesHash(shown), shown);
+  assert.match(record, /^## Spec approved\n\n<!-- pbi-spec-approved -->\n\nExamples: [0-9a-f]{64}\nExample intro: [0-9a-f]{64}\nExample E1: [0-9a-f]{64}\nExample E2: [0-9a-f]{64}$/u);
+  const since = spec("feature", examples(E1));
+  assert.equal(approvalRecord(examplesHash(shown), since), approvalRecord(examplesHash(shown)));
+  assert.equal(approved({ body: since, comments: [{ id: 3, body: approvalRecord(examplesHash(shown)), author_association: "OWNER" }] }), false);
+});
+
+// Records written before 2026-12-04 name the whole section alone, and hold
+// as they always did: while the section is unchanged.
+test("an old record that names the section alone holds only while the section is unchanged", () => {
+  const shown = spec("feature", examples(E1, E2));
+  const old = approval(shown);
+  assert.doesNotMatch(old.body, /^Example E1:/mu);
+  assert.equal(approved({ body: shown, comments: [old] }), true);
+  assert.equal(approved({ body: spec("feature", examples(E1)), comments: [old] }), false);
+});
+
 test("the approval question is known by its text alone", () => {
   assert.equal(isApprovalQuestion(approvalQuestion(5)), true);
   assert.equal(isApprovalQuestion("Should the rename keep the old name?"), false);

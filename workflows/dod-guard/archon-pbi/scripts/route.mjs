@@ -114,27 +114,54 @@ export function queueOf(group, ready = false) {
 // queue resumes In Progress work first, the furthest along ahead of the rest,
 // as dod-guard's classifier ranks them (selectGroup in queue-classifier.mjs),
 // and a Todo root with an unfinished branch beside In Progress work with no
-// pull request. The refine queue mends a Todo root's body before it refines
-// new Backlog.
+// pull request. Of the Todo roots it starts the owner's before the ones
+// pbi-discovery-queue filed (queue.mjs `discovered`), whatever their Project
+// order (owner, 2026-12-04): discovery filed issues faster than the build
+// delivered them, and they went ahead of the owner's own work. The refine
+// queue mends a Todo root's body before it refines new Backlog.
 const RANK = {
   refine: ({ kind }) => (kind === "needs-refinement" ? 0 : 1),
   build: (group) => {
     if (group.status === "In Progress") {
       return group.openPullRequest ? 0 : 1;
     }
-    return unfinishedTodo(group) ? 1 : 2;
+    if (unfinishedTodo(group)) {
+      return 1;
+    }
+    return group.discovered ? 3 : 2;
   },
   merge: () => 0,
 };
 
 const readyOf = (readiness, group) => readiness.get(group.rootIssueNumber)?.ready === true;
 
-// While any root has an unfinished delivery branch, the build queue starts no
-// Todo root, so new work never buries it; In Progress roots still resume.
+// The roots in flight, in Project order: each waits with its own pushed
+// delivery branch and no pull request (queue.mjs classify `inFlight`).
+export const inFlightRoots = (groups) => groups.filter((group) => group.inFlight).sort((a, b) => a.order - b.order);
+
+// While any root is in flight, the build queue starts no Todo root, so new
+// work never buries half-built work; In Progress roots still resume, and so
+// does a Todo root held only by its own branch, which has no status of its
+// own. A Todo root that a root in flight waits for, as its blocker or the
+// issue its park waits on, still starts: otherwise neither could ever move.
 // The other queues start no delivery, so the hold does not apply to them.
 export function startable(queue, groups) {
-  const withheld = queue === "build" ? groups.find((group) => group.unfinishedBranch) : undefined;
-  return withheld ? (group) => group.status !== "Todo" : () => true;
+  const inFlight = inFlightRoots(groups);
+  if (queue !== "build" || inFlight.length === 0) {
+    return () => true;
+  }
+  const awaited = new Set(inFlight.flatMap(({ awaits }) => awaits ?? []));
+  return (group) => group.status !== "Todo" || awaited.has(group.rootIssueNumber);
+}
+
+// Why the build queue's Todo roots wait: the first root in flight, its
+// branch, and why that root itself waits, with any other root in flight named.
+export function inFlightReason(groups) {
+  const [first, ...rest] = inFlightRoots(groups);
+  const root = `#${first.rootIssueNumber}`;
+  const others = rest.length > 0 ? ` (${rest.map(({ rootIssueNumber }) => `#${rootIssueNumber}`).join(", ")} too)` : "";
+  const why = first.reasons.join("; ") || `the classifier reads it as ${first.kind}`;
+  return `Todo roots wait while ${root} is in flight on ${first.inFlight} with no pull request${others}. ${root} waits because ${why}`;
 }
 
 function idleReason(queue, groups, missingEvidence, withheld) {
@@ -142,7 +169,7 @@ function idleReason(queue, groups, missingEvidence, withheld) {
     return `held: the queue cannot be classified: ${missingEvidence.join("; ")}`;
   }
   if (withheld) {
-    return `Todo roots wait while #${withheld.rootIssueNumber} has an unfinished branch: ${withheld.reasons.join("; ")}`;
+    return inFlightReason(groups);
   }
   return `no root waits for the ${queue} queue`;
 }
@@ -175,7 +202,7 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
       reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
     };
   }
-  const withheld = mine.length > 0 ? groups.find((group) => group.unfinishedBranch) : undefined;
+  const withheld = queue === "build" && mine.length > 0 && inFlightRoots(groups).length > 0;
   return { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
 }
 

@@ -38,6 +38,10 @@ test("the comment round-trips through its records block", () => {
   assert.deepEqual(found.data, { version: 1, ...DATA });
   const decided = { ...DATA, records: [{ ...DATA.records[0], decision: { outcome: "file", issue: 30, reason: "r", run: "d", sha: "s" } }] };
   assert.match(renderComment(decided), /Decision: filed as #30/u);
+  const moved = { outcome: "track", issue: 7, repository: "TychoHenzen/archon-home", reason: "r", run: "d", sha: "s" };
+  const elsewhere = { ...DATA, records: [{ ...DATA.records[0], decision: moved }] };
+  assert.match(renderComment(elsewhere), /Decision: tracked on TychoHenzen\/archon-home#7/u);
+  assert.deepEqual(discoveriesOf(comment(renderComment(elsewhere))).data.records[0].decision, moved);
 });
 
 // A run with many long records once posted a comment near GitHub's 65,536
@@ -66,7 +70,7 @@ test("a long record is clipped, a long reason keeps one line, and a full comment
 // The queue writes a decision into every record later; the posted comment
 // leaves room for the longest one, so it stays under 6000 after that too.
 const writtenBack = (data) => {
-  const verdict = { outcome: "drop", issue: null, reason: '"\\'.repeat(900), run: "r".repeat(40), sha: "0".repeat(40) };
+  const verdict = { outcome: "drop", issue: null, repository: "o".repeat(39) + "/" + "n".repeat(100), reason: '"\\'.repeat(900), run: "r".repeat(40), sha: "0".repeat(40) };
   return renderComment({ ...data, records: data.records.map((given) => ({ ...given, decision: verdict })) });
 };
 

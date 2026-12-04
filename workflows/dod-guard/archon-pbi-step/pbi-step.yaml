@@ -412,8 +412,8 @@ nodes:
       required: [outcome, branch, blocked, unblocks_when, summary]
 
   # One round is one turn. A cycle is three turns (red, green, refactor),
-  # plus the tries a check throws away, and an example can take up to
-  # MAX_CYCLES cycles, so the cap only stops a build that never converges.
+  # plus the tries a check throws away, and tdd.mjs closes an example after
+  # MAX_CYCLES (3) cycles, so the cap only stops a build that never converges.
   - id: examples
     depends_on: [tdd-start]
     when: "$tdd-start.output.outcome == 'ready'"

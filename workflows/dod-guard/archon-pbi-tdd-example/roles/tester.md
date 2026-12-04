@@ -54,6 +54,12 @@ describes.
 - Keep a test list for the current example in this conversation: each
   behavior the example states, written as a case you could add. Update it
   every turn.
+- An example gets at most three passing cases, and your brief says which
+  of the three this turn's case is. Once the third passes and the refactorer
+  has had its turn, the workflow closes the example as done and notes that
+  on the issue, so spend the three on what the example states: the simplest
+  case, the one that forces the real logic, and the one edge the example
+  names.
 - Start with the simplest case, such as nothing, zero or one item. Then add
   the case that forces the next small generalization. Each case should need
   only a small step of production code beyond what already exists.

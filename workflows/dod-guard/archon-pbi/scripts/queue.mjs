@@ -6,6 +6,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { awaitedOf } from "./ask.mjs";
+import { discoveryFiled } from "./discoveries.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
 import { buildOf, flowOf, isApprovalQuestion, rootFlow, specGroup } from "./spec.mjs";
@@ -87,7 +89,8 @@ function awaitingApproval(root) {
   });
 }
 
-// One classifier group cut to what route.mjs reads, all but `unfinishedTodo`.
+// One classifier group cut to what route.mjs reads, all but `unfinishedTodo`
+// and `inFlight`.
 // `status` is the decision's, which a held root has none of; `projectStatus`
 // is the root's Status field on the Project, which every root has. With
 // `flow` "spec", a spec body that lacks only the step-plan records is no
@@ -114,15 +117,56 @@ function summarizer({ flow, repository }) {
       // The flow this root's refinement takes (spec.mjs rootFlow).
       flow: rootFlow(flow, structured),
       awaitingApproval: awaitingApproval(root),
+      // Whether pbi-discovery-queue filed the root, by the marker it leaves
+      // (discoveries.mjs discoveryFiled); the build queue takes it last.
+      discovered: discoveryFiled(root?.issue?.body),
     };
     return spec ? specGroup(group, root?.issue, structured) : group;
   };
 }
 
+// The root's own delivery branch when the root is work in flight: the branch
+// is pushed with no pull request, and the root waits, held or sent back to
+// refinement for any reason, a park on the owner's question included. The
+// classifier marks only a Todo or Backlog root held by its branch
+// (`unfinishedBranch`): its parked decision comes first and says nothing of
+// the branch, so a root parked in the middle of its build held no new work
+// back. On 2026-12-01 to 2026-12-03 that left write-off #64, #66, #67 and #68
+// half built on four branches, as the build queue started each next Todo root.
+// ASSUMPTION: the snapshot lists each branch's name and pull request, not its
+// commits, so a pushed branch counts as one with commits, as dod-guard's
+// branchReasons counts it.
+function inFlightBranch({ rootIssueNumber, kind }, branches) {
+  if (kind !== "hold" && kind !== "needs-refinement") {
+    return "";
+  }
+  const own = branches.find((branch) => ownBranch(rootIssueNumber)(branch) && branch.openPullRequest !== true);
+  return own ? String(own.name) : "";
+}
+
+const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+
+// The issues of this repository that a root in flight waits for: its open
+// blockers, and the issue its newest park waits for (ask.mjs waitPark). The
+// build queue still starts these (route.mjs startable), because holding them
+// back as well would leave the root waiting on work that never starts.
+function awaitedBy(root, repository) {
+  const here = (name) => String(name ?? "").toLowerCase() === String(repository ?? "").toLowerCase();
+  const blockers = (root?.issue?.blockedBy ?? [])
+    .filter((blocker) => here(blocker?.repository) && String(blocker?.state).toLowerCase() !== "closed")
+    .map(({ number }) => number);
+  const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
+  const wait = WAITED.exec(awaitedOf(String(park?.blocked ?? ""))?.on ?? "");
+  const waited = wait && (wait[1] === undefined || here(wait[1])) ? [Number(wait[2])] : [];
+  return [...new Set([...blockers, ...waited])];
+}
+
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
-// marks a Todo root that nothing but its own unfinished branch holds
-// (route.mjs). `repository` decides whether a spec is built test first or
-// plain; a caller that leaves it out reads every spec as plain.
+// marks a Todo root that nothing but its own unfinished branch holds,
+// `inFlight` names the branch of a root in flight, or is "", and `awaits`
+// lists the issues a root in flight waits for (route.mjs).
+// `repository` decides whether a spec is built test first or plain; a
+// caller that leaves it out reads every spec as plain.
 export function classify(input, { flow = "plan", repository = "" } = {}) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
@@ -132,7 +176,14 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
     groups: groups.map((found) => {
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
-      return { ...group, unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize) };
+      const inFlight = inFlightBranch(group, taken.branches);
+      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
+      return {
+        ...group,
+        unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
+        inFlight,
+        awaits: inFlight ? awaitedBy(root, taken.repository) : [],
+      };
     }),
     missingEvidence,
     branches: taken.branches,

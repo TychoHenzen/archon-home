@@ -16,8 +16,8 @@
 // (tdd-checks.mjs).
 //
 // This module holds the turn state, a plain object the workflow keeps in its
-// artifacts folder. tdd-cli.mjs runs git, dotnet and Godot.
-import { examplesOf } from "./spec.mjs";
+// artifacts folder. tdd-cli.mjs runs git, dotnet and Godot. spec.mjs reads
+// the examples from the issue body.
 
 export const ROLE_NAMES = { test: "tester", implement: "implementer", refactor: "refactorer" };
 
@@ -27,10 +27,16 @@ export const ROLE_NAMES = { test: "tester", implement: "implementer", refactor: 
 // green and pushed.
 export const TRIES = { test: 3, implement: 3, refactor: 2 };
 
-// ASSUMPTION: an example that needs more red-green cycles than this is too
-// big for one example, or its tests are too small to ever finish it. Either
-// way the owner should look, so it blocks.
-export const MAX_CYCLES = 12;
+// The most passing test cases one example gets. Once an example has this
+// many, the build closes it as done, notes that on the issue, and moves on to
+// the next example, so the root still reaches its pull request. On
+// 2026-12-03 write-off #68's build spent ten cycles on one example, adding
+// one edge case at a time for over seven hours, and no pull request came of
+// it.
+// ASSUMPTION: three cases (the simplest, a second value that forces the real
+// logic, and one edge the example names) pin what one example says; a fourth
+// tests something the example does not state.
+export const MAX_CYCLES = 3;
 
 // How many verdicts the state keeps for the briefs.
 const LOG_SIZE = 40;
@@ -61,24 +67,6 @@ export const PROFILES = {
   },
 };
 
-const EXAMPLE = /^### (E\d+):[ \t]*(.*?)[ \t]*$/gmu;
-
-// The spec's examples, each with the text under its `### E<n>: <name>` heading.
-export function examplesFrom(body) {
-  const section = examplesOf(body);
-  const heads = [...section.matchAll(EXAMPLE)];
-  const examples = heads.map((head, index) => ({
-    id: head[1],
-    name: head[2],
-    text: section.slice(head.index, heads[index + 1]?.index ?? section.length).trim(),
-  }));
-  const ids = new Set(examples.map(({ id }) => id));
-  if (ids.size !== examples.length) {
-    throw new Error("the spec names an example twice");
-  }
-  return examples;
-}
-
 const trailerIds = (trailers) =>
   String(trailers)
     .split(/\r?\n/u)
@@ -105,20 +93,27 @@ export function cycleCounts(trailers) {
 // the implementer's turn, so a test handed back counts against them.
 const turnOf = (role, tries = [], tester = []) => ({ role, tries, tester });
 
+// An example a stopped build left at MAX_CYCLES passing cases or more, with
+// no closing commit, is closed at once: write-off #68's branch already holds
+// ten `Cycle: E<n>` trailers for one example.
 export function newState({ issue, repository, branch, base, examples, done, cycles = {} }) {
   if (examples.length === 0) {
     throw new Error(`#${issue}'s spec has no "### E<n>: <name>" example under ## Examples`);
   }
+  const atCap = (id) => !done.has(id) && (cycles[id] ?? 0) >= MAX_CYCLES;
   return {
     issue,
     repository,
     branch,
     base,
-    examples: examples.map(({ id, name }) => ({ id, name, done: done.has(id), cycles: cycles[id] ?? 0, blocked: "" })),
+    examples: examples.map(({ id, name }) => ({ id, name, done: done.has(id) || atCap(id), cycles: cycles[id] ?? 0, blocked: "" })),
     turn: turnOf("test"),
     red: null,
     log: [],
     pending: null,
+    // The examples the cycle limit closed whose closing commit and issue note
+    // are still to be made (tdd-cli.mjs closeCapped).
+    capped: examples.map(({ id }) => id).filter(atCap),
   };
 }
 
@@ -145,17 +140,89 @@ function withExample(state, id, changes) {
   return { ...state, examples: state.examples.map((example) => (example.id === id ? { ...example, ...changes } : example)) };
 }
 
-// After the refactorer's turn, kept or not, the tester takes the next cycle,
-// unless the example has used up its cycles.
+// After the refactorer's turn, kept or not, the tester takes the next cycle.
+// An example that has used up its cycles is closed as done instead, and the
+// tester starts the next example.
 function nextCycle(state, example) {
   const { cycles } = state.examples.find(({ id }) => id === example.id);
+  const next = { ...state, turn: turnOf("test") };
   if (cycles >= MAX_CYCLES) {
-    const blocked =
-      `${example.id} (${example.name}) of #${state.issue} took ${cycles} test cases without the tester declaring it covered, ` +
-      "so it is probably too big for one example. The cases that pass are pushed.";
-    return withExample({ ...state, turn: turnOf("test") }, example.id, { blocked });
+    return withExample({ ...next, capped: [...(state.capped ?? []), example.id] }, example.id, { done: true });
   }
-  return { ...state, turn: turnOf("test") };
+  return next;
+}
+
+// The note on the issue for an example the cycle limit closed.
+export function cappedNote(state, id) {
+  const { name, cycles } = state.examples.find((example) => example.id === id);
+  return [
+    `## ${id} closed at the cycle limit`,
+    "",
+    `${id} (${name}) reached the test-first build's limit of ${MAX_CYCLES} passing test cases before the tester declared it covered. ` +
+      `The build marked ${id} done with its ${cycles} passing cases and went on to the next example, so #${state.issue} can reach its pull request.`,
+    "",
+    `If ${id} still needs a case its tests do not pin, name it in the pull request's review or in a new issue.`,
+  ].join("\n");
+}
+
+// The closing commit's message for an example the cycle limit closed. Its
+// `Example` trailer is how a later start, and submit, know the example is
+// done, as a covered example's commit is.
+export function cappedCommit(state, id) {
+  const { name, cycles } = state.examples.find((example) => example.id === id);
+  return [
+    `Close ${id} at the cycle limit: ${name} (#${state.issue})`,
+    `${id} has ${cycles} passing test cases, the most one example gets (MAX_CYCLES ${MAX_CYCLES}).\n\nExample: ${id}`,
+  ];
+}
+
+// What closeCapped leaves when the push of the closing commits failed: each
+// example open again and blocked, so the resolver reads why. The next start
+// finds the same passing cases and closes them again.
+function uncapped(state, problem) {
+  const reopened = (state.capped ?? []).reduce(
+    (current, id) =>
+      withExample(current, id, {
+        done: false,
+        blocked: clip(`the workflow could not push the commit that closes ${id} of #${state.issue} at the cycle limit: ${problem}`, 900),
+      }),
+    state,
+  );
+  return { ...reopened, capped: [] };
+}
+
+// Makes the closing commit and the note for every example the cycle limit
+// closed. `writer` makes the writes (tdd-cli.mjs capWriter): `commit` one
+// empty commit from [subject, body], `push` the branch and return its head,
+// `reset` the checkout to origin's branch, and `note` one issue comment.
+// A failed push drops the closing commits and blocks the examples. A failed
+// note stops nothing, because the closing commit says the same; the log, which
+// the briefs read, records the failure.
+export function closeCapped(state, writer) {
+  const ids = state.capped ?? [];
+  if (ids.length === 0) {
+    return state;
+  }
+  let sha = "";
+  try {
+    for (const id of ids) {
+      writer.commit(cappedCommit(state, id));
+    }
+    sha = writer.push(state.branch);
+  } catch (error) {
+    writer.reset(state.branch);
+    return uncapped(state, error.message);
+  }
+  const entries = ids.map((id) => {
+    let detail = `${id} has ${MAX_CYCLES} or more passing cases, the most one example gets`;
+    try {
+      writer.note({ repository: state.repository, issue: state.issue, body: cappedNote(state, id) });
+    } catch (error) {
+      detail += `; the note on #${state.issue} failed: ${clip(error.message, 300)}`;
+    }
+    return { role: "workflow", id, outcome: "capped", detail, sha };
+  });
+  return { ...state, capped: [], log: [...state.log, ...entries].slice(-LOG_SIZE) };
 }
 
 // `outcome` is the check's verdict on the turn. The tester's turn ends red,
@@ -233,11 +300,14 @@ const DID = {
   "refactor:kept": "refactored",
   "refactor:unchanged": "left the code as it was",
   "refactor:wrong": "had a refactor thrown away",
+  "workflow:capped": "closed the example at the cycle limit",
 };
 
+// The workflow's own entries (closeCapped) are news to every role.
 function newsLine({ role, id, outcome, detail, sha }) {
   const commit = sha ? ` in commit ${sha.slice(0, 8)}` : "";
-  return `- The ${ROLE_NAMES[role]} ${DID[`${role}:${outcome}`] ?? outcome} on ${id}${commit}: ${clip(detail, 400)}`;
+  const who = ROLE_NAMES[role] ?? role;
+  return `- The ${who} ${DID[`${role}:${outcome}`] ?? outcome} on ${id}${commit}: ${clip(detail, 400)}`;
 }
 
 // What the other two roles did since this role last acted, newest last.
@@ -250,11 +320,20 @@ function news(state, role) {
   return [mine === -1 ? "Nothing yet: this is the build's first turn." : "Nothing: the turn below is yours again."];
 }
 
+// The tester is told how many cases the example has left, so it spends them
+// on what the example says rather than on edge cases it does not.
+function limitLine(example) {
+  const number = example.cycles + 1;
+  const last = number >= MAX_CYCLES ? ` It is the last: once it passes, the build closes ${example.id} as done.` : "";
+  return ` ${example.id} gets at most ${MAX_CYCLES} passing cases, and this is case ${number} of ${MAX_CYCLES}.${last}`;
+}
+
 const TASK = {
   test: (state, example) =>
-    example.cycles === 0
+    (example.cycles === 0
       ? `Add the one test case that starts ${example.id}: its simplest case, failing.`
-      : `Add the one next failing test case for ${example.id}, or declare ${example.id} covered when its ${example.cycles} passing case(s) already pin everything the example says.`,
+      : `Add the one next failing test case for ${example.id}, or declare ${example.id} covered when its ${example.cycles} passing case(s) already pin everything the example says.`) +
+    limitLine(example),
   implement: (state) =>
     `Make the tester's failing test pass with the least code. The test is in commit ${state.red.sha.slice(0, 8)} (\`git show ${state.red.sha}\`). The check saw: ${state.red.detail}`,
   refactor: (state) =>

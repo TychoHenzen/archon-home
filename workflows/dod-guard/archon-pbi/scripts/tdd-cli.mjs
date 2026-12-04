@@ -13,14 +13,16 @@ import process from "node:process";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
+import { postComment, runProcess } from "./discoveries.mjs";
 import { changedPaths } from "./pbi.mjs";
+import { examplesFrom } from "./spec.mjs";
 import {
   abandoned,
   begin,
   briefFor,
+  closeCapped,
   cycleCounts,
   doneIds,
-  examplesFrom,
   newState,
   nextTurn,
   PROFILES,
@@ -70,6 +72,18 @@ function discard(repo, to) {
   discardSubmodules(repo);
 }
 
+// The writes closeCapped makes for an example the cycle limit closed: an
+// empty commit whose `Example` trailer marks it done, as coveredCheck's does,
+// the push, and the note on the issue.
+function capWriter(repo, dir) {
+  return {
+    commit: ([subject, body]) => git(repo, ["commit", "-q", "--allow-empty", "-m", subject, "-m", body]),
+    push: (branch) => pushed(repo, branch),
+    reset: (branch) => discard(repo, `origin/${branch}`),
+    note: ({ repository, issue, body }) => postComment(runProcess, { repository, issue, body, scratch: dir }),
+  };
+}
+
 const stopped = (blocked, unblocksWhen) =>
   JSON.stringify({ outcome: "blocked", branch: "", left: 0, blocked, unblocks_when: unblocksWhen, summary: blocked });
 
@@ -93,8 +107,8 @@ function startCommand({ repository, issue, dir, repo }) {
     const range = `origin/${base}..HEAD`;
     const done = doneIds(git(repo, ["log", "--format=%(trailers:key=Example,valueonly)", range]));
     const cycles = cycleCounts(git(repo, ["log", "--format=%(trailers:key=Cycle,valueonly)", range]));
-    const state = newState({ issue: number, repository, branch, base, examples, done, cycles });
     mkdirSync(join(dir, "turns"), { recursive: true });
+    const state = closeCapped(newState({ issue: number, repository, branch, base, examples, done, cycles }), capWriter(repo, dir));
     writeJson(statePath(dir), state);
     for (const { id, text } of examples) {
       writeFileSync(join(dir, `${id}.md`), `${text}\n`);
@@ -117,8 +131,9 @@ function settled(dir, repo) {
   if (!state.pending) {
     return state;
   }
-  const after = abandoned(state);
-  discard(repo, nextTurn(after).state === "blocked" ? `origin/${state.branch}` : state.pending.base);
+  const crashed = abandoned(state);
+  discard(repo, nextTurn(crashed).state === "blocked" ? `origin/${state.branch}` : state.pending.base);
+  const after = closeCapped(crashed, capWriter(repo, dir));
   writeJson(statePath(dir), after);
   return after;
 }
@@ -328,7 +343,9 @@ function checkCommand({ dir, repo, repository, result }) {
   if (["wrong", "blocked", "handback"].includes(verdict.outcome)) {
     discard(repo, state.pending.base);
   }
-  const recorded = recordTurn(state, verdict);
+  // A refactor turn that ends the example's last cycle closes it here, on
+  // the pushed head the turn left.
+  const recorded = closeCapped(recordTurn(state, verdict), capWriter(repo, dir));
   writeJson(statePath(dir), recorded);
   if (verdict.outcome === "handback" || nextTurn(recorded).state === "blocked") {
     discard(repo, `origin/${state.branch}`);

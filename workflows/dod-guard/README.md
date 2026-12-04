@@ -66,7 +66,19 @@ It takes none when another run of the same queue is live, when nothing is
 waiting, or, in the refine queue only, when enough refined work is already
 waiting (see "How much work waits" below). The build queue resumes In
 Progress work first, putting the root that is furthest along at the front,
-and it starts no Todo root while another root has an unfinished branch.
+and it starts no Todo root while another root is in flight. A root is in
+flight when its own `codex/<n>-` branch is pushed with no pull request and
+the root itself waits: held, sent back to refinement, or parked on a
+question to the owner. Its pick reason names that root, its branch and why
+it waits. The queue still starts a Todo root that a root in flight waits
+for, either as an open blocker or as the issue its park waits on, because
+holding that one back too would leave both roots waiting for good. Before 2026-12-04 a parked root did not count, because dod-guard's
+classifier reads the park before the branch, and write-off #64, #66, #67 and
+#68 were each left half built while the queue started the next Todo root.
+Of the Todo roots it can start, the build queue takes the owner's before the
+ones pbi-discovery-queue filed, whatever their Project order. It knows a
+filed discovery by the `<!-- pbi-discovery <ref> -->` lines in its body,
+which refine and refine-spec keep.
 Refinement can leave a Todo root with work already on its own branch, when
 it corrects a plan or rewrites a spec whose build stopped. The build queue
 resumes that root like In Progress work, but only when the branch is the one
@@ -305,8 +317,16 @@ left the frame time slower.
 A `feature`, `design` or `bug` waits for one owner answer: the approval step
 parks it and `pbi-ask` shows its examples with approve or revise. When the
 owner approves, `pbi-ask` posts a `## Spec approved` record naming a hash of
-the examples shown and moves the issue to Todo. If anyone edits the examples
-after that, the approval no longer holds. When the owner chooses revise,
+the examples shown and a hash of each example, and moves the issue to Todo.
+The approval holds while every example the body has is one the owner
+approved, word for word. A build that moves an example to a `Keeps:` or
+`Measured:` line therefore keeps it: refine-spec comments on the issue to
+say what moved, and the root goes back to Todo without a second question.
+An added or changed example, or new text above the first example, needs
+the owner again. A record written before 2026-12-04 names the whole section
+alone and holds only while the section is unchanged. Write-off #64, #66 and
+#67 each waited about twelve hours for a second approval after their builds
+moved one example to `Keeps:`, before this rule. When the owner chooses revise,
 `pbi-ask` posts the owner's words, and the next refine-spec run follows
 them. The classifier reads a spec body as unrefined, since it has no step
 plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only
@@ -390,8 +410,15 @@ request on the ordinary path. The test-first build runs these steps:
    test handed back counts as one of the tester's tries. A role that runs
    out of tries, or a session that says the example cannot be done as
    written, blocks the root. A refactorer that fails twice is skipped,
-   since the code it started from is green. An example that takes more
-   than 12 test cases blocks the root too.
+   since the code it started from is green. An example gets at most three
+   passing test cases (`MAX_CYCLES` in `archon-pbi/scripts/tdd.mjs`).
+   Once the third has passed and been refactored, the workflow closes the
+   example with an empty commit carrying its `Example: E<n>` trailer,
+   comments on the issue that it stopped there, and goes on to the next
+   example, so the root still reaches its pull request. A start that finds
+   an example at or over the limit on a stopped run's branch closes it at
+   once. Write-off #68 spent ten cycles and over seven hours on one example
+   before this limit existed.
 3. Finish checks that every example is closed, the checkout is clean and
    origin holds the head.
 4. Submit opens the draft pull request on the ordinary path: a spec issue
@@ -442,6 +469,23 @@ left loses the label. Nobody answers during the run, so a record the session
 cannot settle is filed with its open questions, and `pbi-refine-queue` asks
 the owner. A filed issue carries one marker per record, so a run that stops
 half way and runs again finds it instead of filing it twice.
+
+The session gives every record it keeps a kind and a repository. A defect a
+player or user would notice gets an issue of its own. Everything else, such
+as CI, docs, tests, smoke checks, tooling and consistency, is housekeeping
+and goes into one combined issue labelled `pbi-housekeeping`. The script
+refuses a second housekeeping filing in one repository in one run, and any
+housekeeping filing while that repository's combined issue is still open,
+because later runs add their records to the open one as comments. A comment
+on a combined issue that refinement has already moved past Backlog does not
+change its refined spec, so whoever builds or reviews that issue reads the
+addition in its comments. A defect in dod-guard is filed in
+`TychoHenzen/dod-guard` and one in this pack in `TychoHenzen/archon-home`,
+never on the product's board, and its decision names that repository. The
+owner set these rules on 2026-12-04. Before then the queue ran every four
+hours on the write-off game's repository and filed every small finding as its
+own issue, and more than 25 of those issues were closed within four days
+without any change a player could see.
 
 ### Upkeep
 
@@ -517,8 +561,9 @@ the first fire after such a change with `archon trigger list` and
 `archon trigger inspect <receipt>`, since Archon keeps its own record of each
 binding. A new queue, such as refine, needs a binding file and a task of its
 own. `pbi-discovery-queue` takes the same shape with resource
-`pbi:github.com/<owner>/<repo>:discovery` and a longer interval, such as
-14400 seconds, since it only decides what the other three found.
+`pbi:github.com/<owner>/<repo>:discovery` and 86400 seconds, once a day,
+since it only decides what the other three found and its combined
+housekeeping issue collects a day's records at a time.
 `pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
 86400 seconds, once a day.
 
