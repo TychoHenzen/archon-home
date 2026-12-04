@@ -416,7 +416,7 @@ test("with nothing to deinitialize, Archon runs once and its own failures stay f
 
 test("the run's result holds each node's saved report, and null for a node that saved none", (t) => {
   const dir = join(scratch(t, "wt-report-"), "worktree-cleanup");
-  assert.deepEqual(readReports(dir), { worktrees: null, runs: null });
+  assert.deepEqual(readReports(dir), { worktrees: null, runs: null, safeDirectories: null });
   saveReport(dir, REPORTS.runs, { removed: [], bytes: 0 });
-  assert.deepEqual(readReports(dir), { worktrees: null, runs: { removed: [], bytes: 0 } });
+  assert.deepEqual(readReports(dir), { worktrees: null, runs: { removed: [], bytes: 0 }, safeDirectories: null });
 });

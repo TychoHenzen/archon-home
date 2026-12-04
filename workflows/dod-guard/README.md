@@ -662,9 +662,45 @@ any:
 node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/prune.mjs run --dry-run=true
 ```
 
-The `report` node returns both reports as the run's result: `worktrees` from
-the cleanup and `runs` from the prune, or null for a node that stopped before
-it saved one.
+### Git safe.directory entries
+
+On Windows, Archon 0.16 adds every new run worktree to the global
+`safe.directory` list before `git worktree add`. Archon is meant to skip
+that write when the current user owns the folder, but it compares the owner
+with `process.geteuid()`, which Windows does not have, so it always writes
+the entry. Nothing removes the entry when the worktree goes away.
+`~/.gitconfig` therefore grows by one entry per worktree, and Archon rewrites
+the whole file every time it adds one. On 2026-12-04 the file held 1,640
+entries, all but 8 of them for folders that were gone, and a cleanup run
+failed with `unable to access '.../.gitconfig': Permission denied` because
+its git read the file while Archon was rewriting it.
+
+The `safe-directories` node runs after the worktree cleanup, whatever the
+cleanup's outcome. It removes every entry that names a folder under
+`~/.archon/workspaces/<owner>/<project>/worktrees/` that no longer exists. It
+removes them all with one `git config --global --unset-all safe.directory`
+call, whose pattern names each stale entry exactly, because every config
+write rewrites the whole file and so can collide with Archon's own writes.
+That one call is enough unless the stale entries are too many for a single
+Windows command line, and then the node splits them over a few calls. When
+git reports that the file is locked, the node waits a second and tries again,
+up to five times. An entry whose folder still exists stays, and so does every
+entry outside Archon's worktrees, such as a project's `source` junction. Git
+needs none of these entries, because it already trusts a folder that the
+current user owns. The run fails only when the node cannot read or write the
+file, or when the list afterwards still holds an entry the node should have
+removed or lacks one it should have kept.
+
+To count the entries that would go, without removing any:
+
+```bash
+node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/safedirs.mjs run --dry-run=true
+```
+
+The `report` node returns the three reports as the run's result: `worktrees`
+from the cleanup, `runs` from the prune, and `safeDirectories` from the
+safe.directory prune. A node that stopped before it saved its report is null
+there.
 
 ```bash
 archon workflow test worktree-cleanup
