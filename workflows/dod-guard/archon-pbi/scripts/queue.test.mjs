@@ -199,6 +199,14 @@ test("a split epic whose replacements have all closed goes to refinement", () =>
   const delivered = classify(taken("closed"));
   assert.equal(rootOf(delivered).kind, "needs-refinement");
   assert.equal(pickRoot("refine", delivered, new Map()).issue, 10);
+
+  // Once refine-spec has closed the epic, no queue takes it again.
+  const done = taken("closed");
+  done.items[0] = item(10, "Done");
+  done.issues[0] = { ...done.issues[0], state: "closed", state_reason: "completed" };
+  const closed = classify(done);
+  assert.notEqual(rootOf(closed)?.kind, "needs-refinement");
+  assert.equal(pickRoot("refine", closed, new Map()).issue, null);
 });
 
 // On 2026-12-01 to 2026-12-03 write-off #64, #66, #67 and #68 each stopped

@@ -29,7 +29,7 @@ const superseded = (...numbers) => group("hold", { reasons: numbers.map((number)
 const states = (entries) => new Map(entries);
 
 test("a split root whose replacements are all closed goes to refinement, which closes it", () => {
-  const split = { comments: [splitComment], states: states([[119, "closed"], [120, "closed"]]) };
+  const split = { comments: [splitComment], states: states([[60, "open"], [119, "closed"], [120, "closed"]]) };
 
   for (const epics of [[60], []]) {
     const sent = epicGroup(superseded(119, 120), epics, split);
@@ -39,18 +39,20 @@ test("a split root whose replacements are all closed goes to refinement, which c
   }
 });
 
-test("a split root stays held while a replacement is open, unknown or another reason holds it", () => {
+test("a split root stays held while it is closed, a replacement is open or unknown, or another reason holds it", () => {
   const comments = [splitComment];
   const held = [
-    [superseded(119, 120), { comments, states: states([[119, "closed"], [120, "open"]]) }],
-    [superseded(119, 120), { comments, states: states([[119, "closed"]]) }],
+    [superseded(119, 120), { comments, states: states([[60, "open"], [119, "closed"], [120, "open"]]) }],
+    [superseded(119, 120), { comments, states: states([[60, "open"], [119, "closed"]]) }],
     [
       group("hold", { reasons: ["issue #60 is superseded by #119", "issue #60 is blocked by TychoHenzen/write-off#59"] }),
-      { comments, states: states([[119, "closed"]]) },
+      { comments, states: states([[60, "open"], [119, "closed"]]) },
     ],
-    [superseded(119), { comments: [{ ...splitComment, author_association: "NONE" }], states: states([[119, "closed"]]) }],
-    [superseded(119), { comments: [], states: states([[119, "closed"]]) }],
-    [group("hold"), { comments, states: states([]) }],
+    [superseded(119), { comments: [{ ...splitComment, author_association: "NONE" }], states: states([[60, "open"], [119, "closed"]]) }],
+    [superseded(119), { comments: [], states: states([[60, "open"], [119, "closed"]]) }],
+    [group("hold"), { comments, states: states([[60, "open"]]) }],
+    [superseded(119), { comments, states: states([[60, "closed"], [119, "closed"]]) }],
+    [superseded(119), { comments, states: states([[119, "closed"]]) }],
   ];
 
   for (const [found, split] of held) {

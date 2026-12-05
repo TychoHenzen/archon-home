@@ -53,9 +53,13 @@ const SUPERSEDED = /^issue #(\d+) is superseded by #(\d+)$/u;
 // reached refine-spec. write-off #60 to #63 were each held that way, and every
 // issue blocked by one of them would have waited for good. `states` maps an
 // issue number to the snapshot's "open" or "closed"; a replacement the
-// snapshot lacks counts as open.
+// snapshot lacks counts as open. The root must be open too: the classifier
+// still holds a closed root (write-off #64 was held after it closed), and a
+// closed epic sent to refinement would take a refine-spec session on every
+// refine run.
 export function splitDelivered(group, { comments = [], states = new Map() } = {}) {
-  if (group.kind !== "hold" || group.reasons.length === 0 || !wasSplit(comments)) {
+  const open = states.get(group.rootIssueNumber) === "open";
+  if (!open || group.kind !== "hold" || group.reasons.length === 0 || !wasSplit(comments)) {
     return false;
   }
   return group.reasons.every((reason) => {
