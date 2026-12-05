@@ -16,12 +16,33 @@ import { CHORE, RENDER_HELD, RENDER_PASSED, specKind } from "./spec.mjs";
 // the problem and the one with a capture tool. `tool` is the repository's
 // own capture command (write-off's tools/godot-capture/capture.mjs), which
 // takes --godot, --project, --shots and --out and exits 0 only when it saved
-// every shot.
-const GODOT = "C:/Development/Godot_v4.7.1-stable_mono_win64/Godot_v4.7.1-stable_mono_win64_console.exe";
+// every shot. `project` is the file that pins the engine, and `godot` gives
+// the path of the console build of an engine version.
+// ASSUMPTION: the owner installs each Godot release side by side under
+// C:/Development in the folder Godot's own download unpacks to, as 4.7.1 and
+// 4.7.2 are on 2026-12-05.
+const godotConsole = (version) => `C:/Development/Godot_v${version}-stable_mono_win64/Godot_v${version}-stable_mono_win64_console.exe`;
 
 export const RENDER_PROFILES = {
-  "TychoHenzen/write-off": { tool: "tools/godot-capture/capture.mjs", godot: GODOT },
+  "TychoHenzen/write-off": { tool: "tools/godot-capture/capture.mjs", project: "WriteOff.csproj", godot: godotConsole },
 };
+
+// The engine that renders one side: the version the side's own project pins
+// with its Godot.NET.Sdk. The commit that upgrades Godot so renders its base
+// with the old engine and its branch with the new one, and a project built
+// for one engine is never run by another.
+export function engineOf(profile, projectDir) {
+  const file = join(projectDir, profile.project);
+  const pinned = existsSync(file) ? /Sdk="Godot\.NET\.Sdk\/([\w.-]+)"/u.exec(readFileSync(file, "utf8")) : null;
+  if (!pinned) {
+    throw new Error(`${file} pins no Godot.NET.Sdk version`);
+  }
+  const godot = profile.godot(pinned[1]);
+  if (!existsSync(godot)) {
+    throw new Error(`${profile.project} pins Godot ${pinned[1]}, which is not installed at ${godot}`);
+  }
+  return godot;
+}
 
 export const VERDICTS = new Set(["shown", "missing", "offscreen"]);
 const SHOT_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/u;
