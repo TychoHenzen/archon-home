@@ -1,0 +1,14 @@
+# A spec question: the owner taps the recommended option for the question
+# shown, every answer goes on the issue in one comment for refine-spec, and
+# the park comes off. A dry run makes one pass of the loop, the one that asks.
+question: { kind: questions, text: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 1 }
+next:
+  state: ask
+  text: "r #5 \"Totals\", question 1 of 1:\n\nShould the box show the total or the count?"
+  options:
+    - { id: total, label: The total, does: "the box shows 12, the sum of the prices" }
+    - { id: count, label: The count, does: "the box shows 3, the number of items" }
+  recommendation: { option: total, why: "Because the request asks what the order costs.", confidence: high }
+pick: { decision: total, text: "" }
+record: { answered: true, unparked: true, problem: "" }
+result: { answered: true, unparked: true, problem: "" }

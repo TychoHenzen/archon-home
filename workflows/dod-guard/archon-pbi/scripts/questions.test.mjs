@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { answerBody, waitingPark } from "./ask.mjs";
+import { EPIC_LABEL, SPLIT } from "./epic.mjs";
+import { answeredRounds, answersText, nextQuestion, questionsShown, recordAnswers, specGate } from "./questions.mjs";
+import { planOfPark } from "./reask.mjs";
+import { isSpecQuestion, specQuestion } from "./spec.mjs";
+
+const { recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
+
+const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12";
+const CRITERIA = "## Acceptance criteria\n\n- [ ] E1: the box shows 12";
+const Q1 = [
+  "### Q1: Should the box show the total or the count?",
+  "",
+  "- `total` The total: the box shows 12, the sum of the prices.",
+  "- `count` The count: the box shows 3, the number of items.",
+  "",
+  "Recommended: `total`, because the request asks what the order costs.",
+].join("\n");
+const Q2 = [
+  "### Q2: Can a player switch ironman off partway through a run?",
+  "",
+  "- `locked` Locked for the run: it stays on until the run ends.",
+  "- `toggle` Can switch off: the pause menu turns it off for good.",
+  "",
+  "Recommended: `locked` (medium confidence), because a player would switch it off just to be rescued.",
+].join("\n");
+const QUESTIONS = `## Questions for the owner\n\n${Q1}\n\n${Q2}`;
+const spec = (questions = "") =>
+  `<!-- archon:spec kind=feature -->\n\n## Request\n\nx\n\n${EXAMPLES}\n\n${CRITERIA}\n\n${questions}\n\n## Out of scope\n\n- y\n`;
+const chore = "<!-- archon:spec kind=chore -->\n\n## Goal\n\nx\n\n## Acceptance criteria\n\n- [ ] `npm run lint` exits 0\n";
+
+// Records every write, and reads back the issue it is given.
+function fake({ body = spec(), comments = [], labels = [], todo = () => {}, asked = { asked: true, parked: true, problem: "" } } = {}) {
+  const calls = [];
+  const deps = {
+    read: () => ({ title: "Totals", body, comments, labels }),
+    todo: (repository, issue) => {
+      calls.push(["todo", issue]);
+      todo();
+    },
+    ask: (args) => {
+      calls.push(["ask", args.issue, args.question]);
+      return asked;
+    },
+    answer: (repository, issue, question, text) => calls.push(["answer", issue, question, text]),
+    park: ({ action, issue }) => {
+      calls.push([action, issue]);
+      return { ok: true };
+    },
+  };
+  return { calls, deps };
+}
+
+const at = { repository: "o/r", issue: 5, cwd: "." };
+const answeredRound = { body: answerBody(specQuestion(5, 2), "- Q1: **The total**") };
+
+test("a spec with no questions goes straight to Todo, and the owner is never asked", () => {
+  for (const body of [chore, spec()]) {
+    const { calls, deps } = fake({ body });
+    assert.deepEqual(specGate(at, deps), { state: "ready", blocked: "", problem: "" });
+    assert.deepEqual(calls, [["todo", 5]]);
+  }
+});
+
+test("a spec with questions parks the issue and asks them in one round", () => {
+  const { calls, deps } = fake({ body: spec(QUESTIONS) });
+  assert.deepEqual(specGate(at, deps), { state: "asked", blocked: "", problem: "" });
+  assert.deepEqual(calls, [["ask", 5, specQuestion(5, 2)]]);
+});
+
+// Write-off #60 reached Todo on 2026-12-04 as one spec labelled Effort 13,
+// because this step moved every finished spec, whatever its size.
+test("an epic refine-spec split stays where it is, and the owner is not asked about it", () => {
+  const split = { body: `${recordPrefix(SPLIT)}\n\n- o/r#7 slice`, author_association: "OWNER" };
+  const { calls, deps } = fake({ body: spec(QUESTIONS), labels: [EPIC_LABEL], comments: [split] });
+  assert.deepEqual(specGate(at, deps), { state: "split", blocked: "", problem: "" });
+  assert.deepEqual(calls, []);
+});
+
+test("an epic that was not split is blocked, and neither goes to Todo nor to the owner", () => {
+  for (const body of [spec(), spec(QUESTIONS)]) {
+    const { calls, deps } = fake({ body, labels: ["enhancement", EPIC_LABEL] });
+    assert.match(specGate(at, deps).blocked, /#5 is labelled Effort 13 - Epic, but refine-spec did not split it/u);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("a spec with no marker, no criteria, no examples, a failed Todo or a failed ask is blocked", () => {
+  assert.match(specGate(at, fake({ body: "## Outcome\n\nx" }).deps).blocked, /no archon:spec marker/u);
+  const bare = fake({ body: "<!-- archon:spec kind=chore -->\n\n## Goal\n\nx\n" });
+  assert.match(specGate(at, bare.deps).blocked, /no checkbox under ## Acceptance criteria/u);
+  assert.deepEqual(bare.calls, []);
+  const unexampled = fake({ body: `<!-- archon:spec kind=bug -->\n\n${CRITERIA}\n` });
+  assert.match(specGate(at, unexampled.deps).blocked, /no ## Examples/u);
+  const refused = () => {
+    throw new Error("no Project");
+  };
+  assert.match(specGate(at, fake({ todo: refused }).deps).blocked, /could not be set to Todo: no Project/u);
+  const unasked = { asked: false, parked: false, problem: "park failed" };
+  const failedAsk = fake({ body: spec(QUESTIONS), asked: unasked });
+  assert.match(specGate(at, failedAsk.deps).blocked, /could not be asked: park failed/u);
+});
+
+// refine-spec learns every fault from one stop, and the owner is never shown
+// a question that cannot be answered with one tap.
+test("questions that break the format are blocked with every fault, and nobody is asked", () => {
+  const broken = Q1.replace("`count` The count", "`Count Them` The count").replace("Recommended: `total`", "Recommended: `sum`");
+  const { calls, deps } = fake({ body: spec(`## Questions for the owner\n\n${broken}`) });
+  const { state, blocked } = specGate(at, deps);
+  assert.equal(state, "blocked");
+  assert.match(blocked, /questions for the owner cannot be asked as written/u);
+  assert.match(blocked, /`Count Them` must be lowercase words/u);
+  assert.match(blocked, /recommends `sum`, which is not one of its options/u);
+  assert.deepEqual(calls, []);
+});
+
+// The owner's answer comment was followed on the pass that left these
+// questions, so the direction sends refine-spec back to it rather than to
+// its own recommendations.
+test("questions left after the owner's one round are blocked with a direction to follow the answers", () => {
+  const { calls, deps } = fake({ body: spec(QUESTIONS), comments: [answeredRound] });
+  const { state, blocked } = specGate(at, deps);
+  assert.equal(state, "blocked");
+  assert.match(blocked, /refine-spec left Q1, Q2 for the owner on #5, but the owner already answered its one round/u);
+  assert.match(blocked, /follow the owner's answers in the answer comment on the issue/u);
+  assert.deepEqual(calls, []);
+});
+
+test("a second round is stopped on the round limit before any fault in its format", () => {
+  const broken = Q1.replace("Recommended: `total`", "Recommended: `sum`");
+  const { deps } = fake({ body: spec(`## Questions for the owner\n\n${broken}`), comments: [answeredRound] });
+  const { blocked } = specGate(at, deps);
+  assert.match(blocked, /already answered its one round/u);
+  assert.doesNotMatch(blocked, /cannot be asked as written/u);
+});
+
+test("only answers to spec questions count as a round", () => {
+  const other = { body: answerBody("Should the rename keep the old name?", "Yes") };
+  assert.equal(answeredRounds([other, { body: "a plain comment" }]), 0);
+  assert.equal(answeredRounds([other, answeredRound]), 1);
+});
+
+test("a lost spec question is asked again from its park, still a spec question", () => {
+  const plan = planOfPark({ ...waitingPark(specQuestion(5, 2)), unblocksWhen: "" });
+  assert.equal(plan.act, "ask");
+  assert.equal(isSpecQuestion(plan.question), true);
+});
+
+const dirOf = () => mkdtempSync(join(tmpdir(), "pbi-questions-"));
+const shown = (body = spec(QUESTIONS)) => {
+  const dir = dirOf();
+  const out = questionsShown({ ...at, question: specQuestion(5, 2), dir }, fake({ body }).deps);
+  return { dir, out };
+};
+const pick = (decision, text = "") => JSON.stringify({ decision, text });
+
+test("the question node saves the questions the body holds, or reports none left to ask", () => {
+  const { dir, out } = shown();
+  assert.deepEqual(out, { kind: "questions", text: specQuestion(5, 2), count: 2 });
+  const saved = JSON.parse(readFileSync(join(dir, "questions.json"), "utf8"));
+  assert.deepEqual(
+    saved.questions.map(({ id }) => id),
+    ["Q1", "Q2"],
+  );
+  assert.equal(shown(spec()).out.kind, "settled");
+  assert.equal(shown(spec(`## Questions for the owner\n\n${Q1.replace("?", ".")}`)).out.kind, "settled");
+});
+
+// A wait must end its loop pass, so each pass keeps the answer the pass
+// before it waited for.
+test("each pass keeps the previous answer and shows the next question, then ends the loop", () => {
+  const { dir } = shown();
+  const first = nextQuestion({ dir, answer: "" });
+  assert.equal(first.state, "ask");
+  assert.equal(first.text, 'r #5 "Totals", question 1 of 2:\n\nShould the box show the total or the count?');
+  assert.deepEqual(
+    first.options.map(({ id }) => id),
+    ["total", "count"],
+  );
+  assert.deepEqual(first.recommendation, { option: "total", why: "Because the request asks what the order costs." });
+  const second = nextQuestion({ dir, answer: pick("total") });
+  assert.match(second.text, /question 2 of 2:\n\nCan a player switch ironman off/u);
+  assert.equal(second.recommendation.confidence, "medium");
+  assert.equal(nextQuestion({ dir, answer: pick("other", " Ask me again later. ") }).state, "done");
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "answers.json"), "utf8")), [
+    { id: "Q1", decision: "total", text: "" },
+    { id: "Q2", decision: "other", text: "Ask me again later." },
+  ]);
+});
+
+test("an unreadable answer is kept as no choice, so refine-spec decides that question", () => {
+  const { dir } = shown();
+  nextQuestion({ dir, answer: "" });
+  nextQuestion({ dir, answer: "not json" });
+  const saved = JSON.parse(readFileSync(join(dir, "questions.json"), "utf8"));
+  const answers = JSON.parse(readFileSync(join(dir, "answers.json"), "utf8"));
+  assert.match(answersText(saved, answers), /^- Q1, "Should the box show the total or the count\?": not answered\.$/mu);
+});
+
+test("every answer goes on the issue in one comment, then the park comes off", () => {
+  const { dir } = shown();
+  nextQuestion({ dir, answer: "" });
+  nextQuestion({ dir, answer: pick("total", "and round it") });
+  nextQuestion({ dir, answer: pick("other", "Let them, but end ironman for good.") });
+  const { calls, deps } = fake();
+  assert.deepEqual(recordAnswers({ ...at, question: specQuestion(5, 2), dir }, deps), {
+    answered: true,
+    unparked: true,
+    problem: "",
+  });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], ["unpark", 5]);
+  const [kind, issue, question, text] = calls[0];
+  assert.deepEqual([kind, issue, question], ["answer", 5, specQuestion(5, 2)]);
+  assert.equal(
+    text,
+    [
+      '- Q1, "Should the box show the total or the count?": **The total**, meaning the box shows 12, the sum of the prices. The owner added: "and round it"',
+      '- Q2, "Can a player switch ironman off partway through a run?": **Other**, in the owner\'s words: "Let them, but end ironman for good."',
+    ].join("\n"),
+  );
+});
+
+test("with nothing to ask, only the park comes off, and a park that stays on is reported", () => {
+  const { dir } = shown(spec());
+  const { calls, deps } = fake();
+  deps.park = ({ action, issue }) => {
+    calls.push([action, issue]);
+    return { ok: false, problem: "gh failed" };
+  };
+  assert.deepEqual(recordAnswers({ ...at, question: "q", dir }, deps), {
+    answered: false,
+    unparked: false,
+    problem: "gh failed",
+  });
+  assert.deepEqual(calls, [["unpark", 5]]);
+});
+
+// reask.mjs asks a parked question again, so answers that never reached the
+// issue are asked again rather than lost behind a lifted park.
+test("answers that fail to post leave the park on", () => {
+  const { dir } = shown();
+  nextQuestion({ dir, answer: "" });
+  const { calls, deps } = fake();
+  deps.answer = () => {
+    throw new Error("gh failed");
+  };
+  assert.throws(() => recordAnswers({ ...at, question: "q", dir }, deps), /gh failed/u);
+  assert.deepEqual(calls, []);
+});

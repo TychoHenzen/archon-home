@@ -1,0 +1,13 @@
+# A spec question the owner answers with Other and their own words, which
+# go on the issue with the question for refine-spec to follow.
+question: { kind: questions, text: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 1 }
+next:
+  state: ask
+  text: "r #5 \"Totals\", question 1 of 1:\n\nShould the box show the total or the count?"
+  options:
+    - { id: total, label: The total, does: "the box shows 12, the sum of the prices" }
+    - { id: count, label: The count, does: "the box shows 3, the number of items" }
+  recommendation: { option: total, why: "the request asks what the order costs" }
+pick: { decision: other, text: "Show both, the total first." }
+record: { answered: true, unparked: true, problem: "" }
+result: { answered: true, unparked: true, problem: "" }

@@ -155,6 +155,12 @@ function between(body, start, end) {
   return from === -1 || to === -1 ? "" : body.slice(from + start.length, to);
 }
 
+// The question an answer comment quotes, or null for any other comment.
+export function askedIn(body) {
+  const text = String(body ?? "");
+  return text.includes(ASKED) && text.includes(ANSWERED) ? oneLine(between(text, ASKED, ANSWERED)) : null;
+}
+
 // The newest answer `login` posted that no step has followed yet, as the note
 // its stage reads. `comments` is the issue's comment list, oldest first.
 export function pendingAnswer(comments, login) {

@@ -15,8 +15,8 @@ export const EPIC_LABEL = "Effort 13 - Epic";
 
 // The comment refine-spec posts on an epic once it has split it (commands/
 // refine-spec.md, "An issue too big for one pull request"). The new issues
-// carry the epic's examples and each goes to the owner on its own, so the
-// approval step neither moves the epic nor asks the owner about it.
+// carry the epic's examples and each is refined on its own, so the gate
+// step neither moves the epic nor asks the owner about it.
 export const SPLIT = Object.freeze({ heading: "## Split into separate issues", marker: "<!-- pbi-split -->" });
 
 export const wasSplit = (comments) => trustedRecords(comments, SPLIT).length > 0;

@@ -11,7 +11,7 @@ import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup, readEpics } from "./epic.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
-import { buildOf, flowOf, isApprovalQuestion, rootFlow, specGroup } from "./spec.mjs";
+import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { PROFILES } from "./tdd.mjs";
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
@@ -85,12 +85,12 @@ function structuredRoot(root) {
   );
 }
 
-// Whether the root is parked on the owner's spec approval, asked through
+// Whether the root is parked on the owner's spec questions, asked through
 // Archon or on the issue itself (reask.mjs reads both parks the same way).
-function awaitingApproval(root) {
+function awaitingAnswers(root) {
   return parkedRecords(root?.issue?.comments ?? []).some((park) => {
     const plan = planOfPark(park);
-    return plan.act === "ask" && isApprovalQuestion(plan.question);
+    return plan.act === "ask" && isSpecQuestion(plan.question);
   });
 }
 
@@ -122,7 +122,7 @@ function summarizer({ flow, repository, epics }) {
       build: buildOf({ body: root?.issue?.body, structured, profiled, comments: root?.issue?.comments }),
       // The flow this root's refinement takes (spec.mjs rootFlow).
       flow: rootFlow(flow, structured),
-      awaitingApproval: awaitingApproval(root),
+      awaitingAnswers: awaitingAnswers(root),
       // Whether pbi-discovery-queue filed the root, by the marker it leaves
       // (discoveries.mjs discoveryFiled); the build queue takes it last.
       discovered: discoveryFiled(root?.issue?.body),

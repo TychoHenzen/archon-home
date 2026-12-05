@@ -124,7 +124,7 @@ export function waitingOn(taken, issue) {
 // classification. Every open root but `issue` itself, oldest first.
 // `supersededBy` reads the records themselves, because the classifier names
 // only its first reason to hold a root, and a park comes before them: an
-// issue waiting on the owner's approval would hide that a root replaces it.
+// issue waiting on the owner's answers would hide that a root replaces it.
 export function otherIssues(taken, classified, issue) {
   const { repository } = taken;
   const issues = new Map(taken.issues.map((found) => [found.number, found]));

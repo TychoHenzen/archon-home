@@ -1,12 +1,13 @@
-# The spec flow on a Backlog feature: refine-spec writes its examples, and
-# the approval step puts them to the owner through pbi-ask and parks the
-# root, so the run lets it go and could take another.
+# The spec flow on a Backlog feature: refine-spec writes its examples and
+# two questions for the owner, and the gate step puts the questions to the
+# owner through pbi-ask and parks the root, so the run lets it go and could
+# take another.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
 root__pick: { owner: refine, issue: 5, flow: spec, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
-root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "three examples, one design decision" }
-root__approval: { state: asked, blocked: "", problem: "" }
+root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "three examples, two questions for the owner" }
+root__gate: { state: asked, blocked: "", problem: "" }
 root__step: ok
 root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: the workflow is waiting for your answer", problem: "", again: true, steps: [] }

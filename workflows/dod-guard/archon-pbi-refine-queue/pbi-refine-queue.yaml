@@ -60,7 +60,8 @@ inputs:
     default: "plan"
     description: >-
       plan or spec. spec refines with refine-spec (examples and design
-      decisions only, one owner approval) and reads a spec body as refined
+      decisions only, at most one round of short questions for the owner) and
+      reads a spec body as refined
       (archon-pbi/scripts/spec.mjs). Every queue of one repository takes the
       same flow.
 

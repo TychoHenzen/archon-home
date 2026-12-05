@@ -307,33 +307,46 @@ refinement and is never built.
 
 A `chore` changes nothing a player or user observes, which includes
 performance work whose only result is a measurement. Its criteria are
-things a maintainer can check, it has no examples, and it needs no
-approval: the approval step moves it straight to Todo, and the plain build
-below delivers it. A chore never takes the test-first build, because that
-build needs examples that fail on today's code and a chore has none.
-Write-off #30 was a frame-time chore built test first. It took 37 turns and
-left the frame time slower.
+things a maintainer can check, it has no examples, and it rarely has a
+question for you: the gate step moves it straight to Todo, and the plain
+build described below delivers it. A chore never takes the test-first
+build, because that build needs examples that fail on today's code and a
+chore has none. Issue #30 in the write-off repository was a frame-time
+chore built test first, and that build took 37 turns and left the frame
+time slower.
 
-A `feature`, `design` or `bug` waits for one owner answer: the approval step
-parks it and `pbi-ask` shows its examples with approve or revise. When the
-owner approves, `pbi-ask` posts a `## Spec approved` record naming a hash of
-the examples shown and a hash of each example, and moves the issue to Todo.
-The approval holds while every example the body has is one the owner
-approved, word for word. A build that moves an example to a `Keeps:` or
-`Measured:` line therefore keeps it: refine-spec comments on the issue to
-say what moved, and the root goes back to Todo without a second question.
-An added or changed example, or new text above the first example, needs
-the owner again. A record written before 2026-12-04 names the whole section
-alone and holds only while the section is unchanged. Write-off #64, #66 and
-#67 each waited about twelve hours for a second approval after their builds
-moved one example to `Keeps:`, before this rule. When the owner chooses revise,
-`pbi-ask` posts the owner's words, and the next refine-spec run follows
-them. The classifier reads a spec body as unrefined, since it has no step
-plans, so `archon-pbi/scripts/spec.mjs` lets such a body through when only
-the step-plan records are missing, the body has criteria, and either the
-owner's approval holds or the spec is a chore. The refine queue counts the
-roots parked on approval as waiting work, so it stops refining once those
-and the roots ready for build reach `todo_limit`.
+You never approve a spec's text. Instead, refine-spec asks you the design
+choices that are yours to make: a choice that changes what a player or user
+sees, that no source settles, and that has two or three options which each
+fit the request. It writes at most four such questions under
+`## Questions for the owner`, each with its options and the one it
+recommends, and writes the rest of the body as if you took every
+recommendation. It decides every other choice itself, under
+`## Design decisions`, as before. A spec with no question goes straight to
+Todo, and nobody asks you anything, which is the usual case.
+
+A spec with questions waits for your answers. The gate step
+(`archon-pbi/scripts/questions.mjs`) checks the questions' shape, parks the
+issue, and starts `pbi-ask`, which shows you each question on its own as a
+one-tap choice with the recommended option marked and an Other choice for
+your own words. Once you answer the last one, `pbi-ask` posts all your
+answers in one comment and lifts the park. The next refine-spec run writes
+each answer under `## Design decisions`, changes whatever rests on an
+answer that differs from its recommendation, and removes the questions.
+You answer one round per issue: a spec that still has questions after
+that round stops at the gate, and refine-spec decides them itself.
+
+Before 2026-12-05 the gate asked you to approve each feature's whole
+`## Examples` section, often 5,000 characters, while the choices that
+shaped it sat under `## Design decisions`, where refine-spec had made them
+itself.
+
+The classifier treats a spec body as unrefined, because a spec has no step
+plans. `archon-pbi/scripts/spec.mjs` makes an exception, so the build
+queue can take the spec, when the only thing missing is the step-plan
+records, the body has criteria, and no question is open. The refine queue
+counts the roots parked on your questions as waiting work, so it stops
+refining once those and the roots ready for build reach `todo_limit`.
 
 refine-spec writes each example about behavior that today's code gets wrong
 or lacks, so that the test written for the example can fail on its first
@@ -938,7 +951,7 @@ plans, and an issue with step plans takes the plan build, which skips the
 spec flow's checks, including the render gate. So the run files the issue in
 Backlog, or leaves a given Backlog issue there, and succeeds (`queued`) when
 the refine queue holds it. The refine queue then writes the spec and asks you
-to approve its examples.
+any design questions it leaves open.
 
 To refine an issue that is already on the linked Project, name it. The run
 skips the interview and filing. An issue in Backlog, or with no Status, is

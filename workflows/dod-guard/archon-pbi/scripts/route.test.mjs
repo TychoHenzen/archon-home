@@ -119,11 +119,11 @@ test("the build queue starts no Todo root while another root is in flight, and n
     issue: null,
     reason: "Todo roots wait while #9 is in flight on codex/9-x with no pull request. #9 waits because codex/9-x has no pull request",
   });
-  const parked = group(4, "hold", null, { inFlight: "codex/4-y", reasons: ["issue #4 is parked: Spec approval for #4; unblocks when: the owner answers"] });
+  const parked = group(4, "hold", null, { inFlight: "codex/4-y", reasons: ["issue #4 is parked: Spec questions for #4; unblocks when: the owner answers"] });
   assert.deepEqual(pickRoot("build", queue([group(1, "eligible", "Todo"), unfinished, parked]), verdicts()), {
     issue: null,
     reason:
-      "Todo roots wait while #4 is in flight on codex/4-y with no pull request (#9 too). #4 waits because issue #4 is parked: Spec approval for #4; unblocks when: the owner answers",
+      "Todo roots wait while #4 is in flight on codex/4-y with no pull request (#9 too). #4 waits because issue #4 is parked: Spec questions for #4; unblocks when: the owner answers",
   });
   const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
   assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);
@@ -356,30 +356,30 @@ const waitingQueue = queue([
 ]);
 
 test("waitingRoots counts what each queue can take, and every open Todo and Backlog root apart", () => {
-  assert.deepEqual(waitingRoots(waitingQueue), { build: 3, refine: 2, todo: 5, backlog: 2, approving: 0 });
-  assert.deepEqual(waitingRoots(queue([])), { build: 0, refine: 0, todo: 0, backlog: 0, approving: 0 });
+  assert.deepEqual(waitingRoots(waitingQueue), { build: 3, refine: 2, todo: 5, backlog: 2, answering: 0 });
+  assert.deepEqual(waitingRoots(queue([])), { build: 0, refine: 0, todo: 0, backlog: 0, answering: 0 });
 });
 
 test("refineGate shuts at todo_limit ready Todo roots, naming both counts, and opens one below", () => {
   assert.equal(
     refineGate(waitingQueue, 3),
     "Todo roots ready for the build queue: 3 of 5 in Todo (2 held or failing refinement), " +
-      "and 0 waiting for the owner's spec approval, at or above todo_limit 3; refinement waits until fewer are ready",
+      "and 0 waiting for the owner's answers to their spec questions, at or above todo_limit 3; refinement waits until fewer are ready",
   );
   assert.equal(refineGate(waitingQueue, 4), "");
 });
 
 // Each refine run on the spec flow can park a new spec on the owner's
-// approval, and a parked root is no Todo root ready for build, so without
+// questions, and a parked root is no Todo root ready for build, so without
 // counting those the owner's questions would pile up however many wait.
-test("refineGate counts the specs waiting for the owner's approval with the ready Todo roots", () => {
-  const approval = (number) => group(number, "hold", null, { projectStatus: "Backlog", awaitingApproval: true, reasons: [`issue #${number} is parked`] });
-  const asking = queue([...waitingQueue.groups, approval(10)]);
-  assert.equal(waitingRoots(asking).approving, 1);
-  assert.match(refineGate(asking, 4), /: 3 of 5 in Todo .*and 1 waiting for the owner's spec approval, at or above todo_limit 4;/u);
+test("refineGate counts the specs waiting for the owner's answers with the ready Todo roots", () => {
+  const waiting = (number) => group(number, "hold", null, { projectStatus: "Backlog", awaitingAnswers: true, reasons: [`issue #${number} is parked`] });
+  const asking = queue([...waitingQueue.groups, waiting(10)]);
+  assert.equal(waitingRoots(asking).answering, 1);
+  assert.match(refineGate(asking, 4), /: 3 of 5 in Todo .*and 1 waiting for the owner's answers to their spec questions, at or above todo_limit 4;/u);
   assert.equal(refineGate(asking, 5), "");
-  const done = { ...approval(11), kind: "complete" };
-  assert.equal(waitingRoots(queue([done])).approving, 0, "a closed root waits for nothing");
+  const done = { ...waiting(11), kind: "complete" };
+  assert.equal(waitingRoots(queue([done])).answering, 0, "a closed root waits for nothing");
 });
 
 // A Todo row of parked roots and failing bodies must not shut the gate: the

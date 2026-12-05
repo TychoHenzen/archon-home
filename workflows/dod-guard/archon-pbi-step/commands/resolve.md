@@ -50,10 +50,16 @@ with its checks, its posted review and its open review threads.
   it refines a spec root instead, one whose body starts with
   `<!-- archon:spec kind=feature -->`, `kind=design`, `kind=bug` or
   `kind=chore`. There it rewrites only the examples, the design decisions and
-  the acceptance lines, never step plans, file names or tests. A changed or
-  added example voids the owner's approval, so the root then waits for the
-  owner to approve it again, but a removed one does not. A chore has no
-  examples and needs no approval.
+  the acceptance lines, never step plans, file names or tests. It may also
+  leave a few design choices for the owner under
+  `## Questions for the owner`, one round per issue, which the gate step
+  then asks. The gate step stops a root when those questions break their
+  format, or when the owner already answered a round. Then send the root
+  back to `refine` with the direction the gate step gave when it stopped.
+  That direction either names the format faults to fix, or tells `refine`
+  to follow the owner's answers in the answer comment on the issue, decide
+  only what the owner left unanswered, and remove the questions. Never
+  reword it into deciding the questions without the owner's answers.
 - Never direct `refine` to write step plans for a spec root, and that
   includes a chore. Once a `## Step plan:` comment is on a spec root, the
   queue treats the root as a plan-path issue for good. A plan-path issue
@@ -111,9 +117,9 @@ remove it with a direction you can write down. For example:
 - The test-first build stopped because no test can fail first on an
   example, since the branch already does what it says or only a measurement
   shows it: send it to `refine` with a direction to move that example to a
-  `Keeps:` or `Measured:` acceptance line. The owner's approval still holds
-  once an example is moved out, so the root goes back to Todo without a
-  question. When no example would be left,
+  `Keeps:` or `Measured:` acceptance line. Moving an example out asks the
+  owner nothing, so the root goes back to Todo after that refine pass. When
+  no example would be left,
   the direction says the issue is a chore, which the plain build delivers
   from its acceptance lines with no step plans. Never direct the build to
   test the code's internals in the example's place.
