@@ -85,7 +85,12 @@ with the higher number is the newer request, and it is the owner's later
 word.
 
 For each issue you read, take the first of these routes that fits. An issue
-that is only related takes none.
+that is only related takes none. When this issue and another one both name
+the same older issue in their supersedes records, the two are slices of one
+split, as "An issue too big for one pull request" describes. They quote the
+same request, but neither is a duplicate of the other, so routes 1 to 4
+never apply between them. Take route 5 when one needs the other's work
+first, and no route otherwise.
 
 1. It asks for the same change. Close this issue as a duplicate, as the
    "Close instead of refining" section of
@@ -191,9 +196,12 @@ close this issue as the "Close instead of refining" section says and declare
 this issue in its supersedes record, add the number to any record that lost
 it, and declare `advanced`.
 
-When the other-issues list shows a `started` entry for this issue, someone
-has already begun to build it as one piece. In that case, don't split the
-issue. Declare `blocked` and say which branch or pull request holds the work.
+Before you split, check whether someone has already begun to build this
+issue as one piece, by listing its build branches:
+`gh api "repos/$INPUTS.repository/git/matching-refs/heads/codex/$INPUTS.issue-" --jq '.[].ref'`.
+When that prints a branch, don't split the issue. Declare `blocked` and name
+the branch, so the owner can decide whether to finish that build or delete
+the branch.
 
 ## The body
 
