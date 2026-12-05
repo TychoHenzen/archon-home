@@ -5,7 +5,21 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BASE_PREFIX, commentOf, gateOf, judge, mountBase, mountTool, pairsOf, readShots, shotFile, sweepBases, unmountBase } from "./render.mjs";
+import {
+  BASE_PREFIX,
+  commentOf,
+  engineOf,
+  gateOf,
+  judge,
+  mountBase,
+  mountTool,
+  pairsOf,
+  readShots,
+  RENDER_PROFILES,
+  shotFile,
+  sweepBases,
+  unmountBase,
+} from "./render.mjs";
 
 const WRITE_OFF = "TychoHenzen/write-off";
 const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n## Examples\n\n### E1: crater\n\n- Observe: a crater\n`;
@@ -212,6 +226,26 @@ test("mountTool checks the default branch out for its capture tool and refuses o
     assert.throws(() => mountTool(repo, toolDir, old, "tools/capture.mjs"), /has no tools\/capture\.mjs/u);
     unmountBase(repo, toolDir);
     assert.equal(git(repo, ["worktree", "list"]).split("\n").length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The owner's editor moved write-off to Godot 4.7.2 on 2026-12-05 while the
+// gate still named 4.7.1, so each side now runs the engine its project pins.
+test("engineOf runs each side with the engine its own project pins, and refuses one that is not installed", () => {
+  const dir = scratch();
+  try {
+    const installed = join(dir, "godot-4.7.2.exe");
+    writeFileSync(installed, "");
+    const profile = { project: "Game.csproj", godot: (version) => join(dir, `godot-${version}.exe`) };
+    const pin = (version) => writeFileSync(join(dir, "Game.csproj"), `<Project Sdk="Godot.NET.Sdk/${version}">\n</Project>\n`);
+    assert.throws(() => engineOf(profile, dir), /pins no Godot\.NET\.Sdk version/u);
+    pin("4.7.2");
+    assert.equal(engineOf(profile, dir), installed);
+    pin("4.7.1");
+    assert.throws(() => engineOf(profile, dir), /pins Godot 4\.7\.1, which is not installed at /u);
+    assert.match(RENDER_PROFILES[WRITE_OFF].godot("4.7.2"), /Godot_v4\.7\.2-stable_mono_win64_console\.exe$/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

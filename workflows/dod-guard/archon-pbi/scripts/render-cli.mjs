@@ -22,6 +22,7 @@ import { changedPaths } from "./pbi.mjs";
 import {
   BASE_PREFIX,
   commentOf,
+  engineOf,
   gateOf,
   judge,
   mountBase,
@@ -60,9 +61,11 @@ function prepare({ repository, number, dir, repo, body, kind }) {
   const baseDir = join(tmpdir(), `${BASE_PREFIX}${number}-${base.slice(0, 8)}`);
   const toolDir = join(tmpdir(), `${BASE_PREFIX}${number}-tool`);
   sweepBases(repo);
+  let godot;
   try {
     mountTool(repo, toolDir, ref, profile.tool);
     mountBase(repo, baseDir, base);
+    godot = { before: engineOf(profile, baseDir), after: engineOf(profile, repo) };
   } catch (error) {
     unmountBase(repo, toolDir);
     unmountBase(repo, baseDir);
@@ -81,7 +84,7 @@ function prepare({ repository, number, dir, repo, body, kind }) {
     baseDir,
     toolDir,
     tool: join(toolDir, profile.tool),
-    godot: profile.godot,
+    godot,
     examples,
   };
   writeFileSync(statePath(dir), `${JSON.stringify(state, null, 2)}\n`);
@@ -115,7 +118,7 @@ function startCommand({ repository, issue, dir, repo }) {
 function renderSide(state, side, project, dir) {
   const args = [
     state.tool,
-    `--godot=${state.godot}`,
+    `--godot=${state.godot[side]}`,
     `--project=${project}`,
     `--shots=${shotsPath(dir)}`,
     `--out=${join(dir, side)}`,
