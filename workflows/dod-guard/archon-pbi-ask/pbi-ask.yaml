@@ -1,15 +1,18 @@
 name: pbi-ask
 description: |
-  Ask the repository owner one question for a pbi queue that could not move
-  an issue on its own, and wait for the answer in Archon's attention queue.
-  The queue parks the issue with the same question before it starts this run,
-  so no queue takes the issue while the question is open. The answer is
-  posted on the issue as a comment the next queue step follows, and the
-  issue is unparked.
+  Ask the repository owner for a pbi queue that could not move an issue on
+  its own, and wait for the answer in Archon's attention queue. The queue
+  parks the issue with the same question before it starts this run, so no
+  queue takes the issue while the question is open. The answer is posted on
+  the issue as a comment the next queue step follows, and the issue is
+  unparked.
 
-  A spec approval (archon-pbi/scripts/approval.mjs) shows the issue's
-  examples and offers approve or revise. Approve records the approval and
-  moves the issue to Todo; revise posts what the owner wrote for refine-spec.
+  A spec question (archon-pbi/scripts/questions.mjs) asks the design
+  questions refine-spec left under "Questions for the owner" in the issue
+  body, one at a time. Each is a single choice between two or three options,
+  with the option refine-spec recommends marked and an Other choice for the
+  owner's own words. Once the last one is answered, every answer goes on the
+  issue in one comment, and the next refine-spec pass writes them in.
 
   A queue run cannot wait itself: a paused run still holds its queue, so
   every other issue would wait behind the question. This run holds nothing.
@@ -39,34 +42,27 @@ worktree:
 # in, and every question waits in the repository's main checkout. Without
 # this, a second question started while one waited was cancelled seconds
 # after it started, and its issue stayed parked with nobody asked. This run
-# changes no file, so any number of questions can wait side by side.
+# changes no file in the checkout, so any number of questions can wait side
+# by side.
 mutates_checkout: false
 
 nodes:
-  # A top-level input reaches only the environment, and the wait node reads
-  # node outputs, so this node hands the question on.
-  # `kind` is approval for a spec approval: `text` then ends with the
-  # issue's examples as they read now, and `hash` is theirs.
+  # A top-level input reaches only the environment, and the wait nodes read
+  # node outputs, so this node hands the question on. `kind` is "questions"
+  # for a spec question: the issue's questions are saved under the run's
+  # artifacts as the body holds them now, and `count` says how many.
+  # "settled" means a spec question whose issue holds none to ask any more.
   - id: question
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" question --repository="${INPUTS_REPOSITORY:-}" \
-        --issue="${INPUTS_ISSUE:-}" --question="${INPUTS_QUESTION:-}"
+        --issue="${INPUTS_ISSUE:-}" --question="${INPUTS_QUESTION:-}" --dir="$ARTIFACTS_DIR/questions"
     output_format:
       type: object
       properties:
-        kind: { type: string, enum: [question, approval] }
+        kind: { type: string, enum: [question, questions, settled] }
         text: { type: string, pattern: '\S' }
-        hash: { type: string }
-        options:
-          type: array
-          items:
-            type: object
-            properties:
-              id: { type: string }
-              label: { type: string }
-              does: { type: string }
-            required: [id]
-      required: [kind, text, hash, options]
+        count: { type: integer }
+      required: [kind, text, count]
 
   - id: ask
     depends_on: [question]
@@ -97,58 +93,99 @@ nodes:
         problem: { type: string }
       required: [answered, unparked, problem]
 
-  # A spec approval: approve or revise, with words for either. Archon lets
-  # only one wait own the run at a time, so this one follows ask, which the
-  # same question skips; all_done runs it after that skip.
-  - id: approve
+  # A spec question: one select wait per question, in order. Archon lets only
+  # one wait own the run at a time, so this loop follows ask, which a spec
+  # question skips; all_done runs it after that skip.
+  # A wait must be the last node of a loop pass, so each pass first keeps the
+  # answer the previous pass waited for, then shows the next question. The
+  # pass after the last answer only keeps that answer and ends the loop, with
+  # no wait. An answered wait grants the loop one more pass on top of
+  # max_iterations, which counts the passes that run without a pause: up to
+  # spec.mjs LIMITS.questions questions and the pass that ends the loop.
+  - id: questions
     depends_on: [question, ask]
     trigger_rule: all_done
-    when: "$question.output.kind == 'approval'"
-    wait:
-      attention: "$question.output.text"
-      form: multi_select
-      options: "$question.output.options"
-      labels:
-        stage: pbi
-        kind: approval
+    when: "$question.output.kind == 'questions'"
+    loop_group:
+      max_iterations: 5
+      on_exhausted: complete
+      until_bash: 'state=$next.output.state; test "$state" = done'
+      nodes:
+        - id: next
+          bash: |
+            previous=$LOOP_PREV.pick.output
+            node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" ask-next --dir="$ARTIFACTS_DIR/questions" --answer="$previous"
+          output_format:
+            type: object
+            properties:
+              state: { type: string, enum: [ask, done] }
+              text: { type: string, pattern: '\S' }
+              options:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    label: { type: string }
+                    does: { type: string }
+                  required: [id, label, does]
+              recommendation:
+                type: object
+                properties:
+                  option: { type: string }
+                  why: { type: string }
+                required: [option, why]
+            required: [state, text, options, recommendation]
 
-  # Approve records the hash of the examples shown and moves the issue to
-  # Todo; revise posts the owner's words for refine-spec. The park comes off
-  # either way, once the record is written.
-  - id: decide
-    depends_on: [question, approve]
+        # Archon adds an Other choice with a box for the owner's own words.
+        - id: pick
+          depends_on: [next]
+          when: "$next.output.state == 'ask'"
+          wait:
+            attention: "$next.output.text"
+            form: select
+            options: "$next.output.options"
+            recommendation: "$next.output.recommendation"
+            other: true
+            labels:
+              stage: pbi
+              kind: question
+
+  # Every answer goes on the issue in one comment, which the next refine-spec
+  # pass follows, and the park comes off. A settled spec question only lifts
+  # the park. Reads the saved questions and answers, not the loop's output.
+  - id: record
+    depends_on: [question, questions]
+    trigger_rule: all_done
+    when: "$question.output.kind == 'questions' || $question.output.kind == 'settled'"
     bash: |
       asked_text=$question.output.text
-      shown=$question.output.hash
-      choice=$approve.output
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" decide --repository="${INPUTS_REPOSITORY:-}" \
-        --issue="${INPUTS_ISSUE:-}" --question="$asked_text" --hash="$shown" --answer="$choice"
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" ask-record --repository="${INPUTS_REPOSITORY:-}" \
+        --issue="${INPUTS_ISSUE:-}" --question="$asked_text" --dir="$ARTIFACTS_DIR/questions"
     output_format:
       type: object
       properties:
-        approved: { type: boolean }
         answered: { type: boolean }
         unparked: { type: boolean }
         problem: { type: string }
-      required: [approved, answered, unparked, problem]
+      required: [answered, unparked, problem]
 
   # The run's result, from whichever of the two answers ran.
   - id: result
-    depends_on: [answer, decide]
+    depends_on: [answer, record]
     trigger_rule: none_failed_min_one_success
     runtime: bun
     script: |
       const answered = JSON.parse(process.env.INPUTS_ANSWERED);
-      const decided = JSON.parse(process.env.INPUTS_DECIDED);
-      console.log(JSON.stringify(decided ?? { approved: false, ...answered }));
+      const recorded = JSON.parse(process.env.INPUTS_RECORDED);
+      console.log(JSON.stringify(recorded ?? answered));
     with:
       answered: { from: "$answer.output", if_skipped: null }
-      decided: { from: "$decide.output", if_skipped: null }
+      recorded: { from: "$record.output", if_skipped: null }
     output_format:
       type: object
       properties:
-        approved: { type: boolean }
         answered: { type: boolean }
         unparked: { type: boolean }
         problem: { type: string }
-      required: [approved, answered, unparked, problem]
+      required: [answered, unparked, problem]

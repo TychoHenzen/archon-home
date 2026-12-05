@@ -38,11 +38,11 @@ A chore changes nothing a player or user observes: tooling, docs,
 dependencies, internal structure, or performance work whose only result is
 a measurement such as a frame time. A chore has no examples, because the
 test-first build starts every example with a test that must fail on
-today's code, and no test of a chore can. In write-off #30, a frame-time
-chore was written as a spec, and the build spent 37 test-first turns on it
-and left the frame slower. So a chore is never built test first, and the
-owner has no examples to approve: one implementation session delivers its
-acceptance criteria.
+today's code, and no test of a chore can. In issue #30 of the write-off
+repository, refinement wrote a frame-time chore as a spec, and the build
+spent 37 test-first turns on it and left the frame slower. So a chore is
+never built test first, and it has no examples: one implementation session
+delivers its acceptance criteria.
 
 When the body is already a spec, leave its kind as it is, unless the
 direction says the issue is a chore, or none of its examples describes
@@ -135,14 +135,14 @@ Name every route you took under `## Design decisions`, one line each, with
 the issue's number and why, so the owner can overrule it by replying. When
 you close this issue, name the route in the close comment instead. When the
 body is already a spec, don't change `## Examples` for any route, because
-the owner has approved those examples.
+"On a body that is already a spec" says when an example may change.
 
 ## An issue too big for one pull request
 
 An issue labelled `Effort 13 - Epic` holds more work than one pull request
 can deliver, so no queue builds it as it stands. Until you split it, the
 build queue sends it back to this step with the reason that it is too big,
-and the approval step will not move it to Todo. This rule came from
+and the step after this one will not move it to Todo. This rule came from
 write-off #60, #61 and #63. Each was refined as one spec of six or seven
 examples, the owner approved them, and on 2026-12-05 the build queue started
 #60 as a single build.
@@ -156,9 +156,10 @@ the way #62 was split into #94 to #98 on 2026-12-04:
    Keep examples that depend on each other in the same slice.
 2. Open one issue per slice, with a body in the shape that "The body" below
    gives. Copy this issue's `## Request` section into it word for word. Copy
-   the slice's examples word for word too, with their ids, because the owner
-   has already read them. Carry over the acceptance lines, design decisions
-   and out-of-scope lines that belong to the slice. Under
+   the slice's examples word for word too, with their ids, so each slice
+   delivers what this issue's spec says. Carry over the acceptance lines,
+   design decisions, questions for the owner and out-of-scope lines that
+   belong to the slice. Under
    `## Implementation notes`, write a supersedes record that names this
    issue, in the shape "The body" gives. Choose the new issue's labels as
    "Refine requests, labels, closing" says, with an effort below 13. Then put
@@ -179,14 +180,15 @@ the way #62 was split into #94 to #98 on 2026-12-04:
 
    Below them, list each new issue with its number, its title, the ids of
    the examples it carries, and its effort. Then tell the owner that each new
-   issue waits for their approval of its examples before its build starts.
+   issue is refined on its own before its build starts, and that any
+   question it carries comes to them then.
 
 Leave this issue's body, labels and Project Status unchanged. Because the new
 issues name this issue in their supersedes records, the queues hold this
 issue instead of building it, as route 3 of "Other open issues" describes.
-The approval step reads your comment and leaves this issue alone. Each new
-issue comes back to this step later, like any other Backlog issue, and the
-owner then approves its examples. Read back each new issue's body, labels and
+The step after this one reads your comment and leaves this issue alone. Each
+new issue comes back to this step later, like any other Backlog issue, and
+goes on to Todo from there. Read back each new issue's body, labels and
 Status, and your comment, then declare `advanced`.
 
 When this issue already has that comment from an earlier pass, don't split it
@@ -245,6 +247,15 @@ Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
 
 1. <the open question in a few words>: <the choice>. <why>
 
+## Questions for the owner
+
+### Q1: <one question in plain words, ending with a question mark>
+
+- `<option-id>` <Label>: <what the player or user then sees, in one sentence>
+- `<option-id>` <Label>: <what the player or user then sees, in one sentence>
+
+Recommended: `<option-id>`, <why, in one sentence>
+
 ## Acceptance criteria
 
 - [ ] E1: <the observable result, one line>
@@ -276,9 +287,10 @@ Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
   ~~~
 - `kind`: `feature` adds behavior a player or user sees; `design` changes
   behavior they already see; `bug` fixes behavior that contradicts its
-  source. Each waits for the owner's approval of its examples before its
-  build starts. `chore` is the kind described above, and it waits for no
-  approval.
+  source. `chore` is the kind described above.
+- `## Questions for the owner` holds the design choices you leave to the
+  owner, as "Questions for the owner" below says. Leave the section out when
+  there are none, which is most of the time.
 - A chore's body has no `## Examples` section, and its `## Goal` is written
   in a maintainer's terms. Each of its acceptance lines states one thing
   that is true once the chore is done, and how a maintainer checks it: a
@@ -303,9 +315,10 @@ Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
   written, or should be looser, do not loosen it or leave it out: declare
   `blocked` and put the question for the owner in `question`.
 - Quote each source line exactly as it is written. Where no source settles
-  a question, decide it yourself as the stage rules' "No one is watching"
-  says, and list it under `## Design decisions`; the example then cites that
-  decision as its source.
+  a question, either ask the owner as "Questions for the owner" says, or
+  decide it yourself as the stage rules' "No one is watching" says and list
+  it under `## Design decisions`. An example that rests on such a choice
+  cites that decision, or the question's id, as its source.
 - One acceptance line per example, in the same order, then the `Keeps:` and
   `Measured:` lines.
 - Write the body to a UTF-8 file, check it with
@@ -313,11 +326,101 @@ Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
   apply it with `gh issue edit $INPUTS.issue --repo $INPUTS.repository --body-file <path>`,
   and read the body back.
 
+## Questions for the owner
+
+The owner wants to make the design choices that matter, and will not read a
+whole spec to approve it. Until 2026-12-05 the step after this one asked the
+owner to approve every feature's examples, often 5,000 characters, while the
+choices that shaped them sat under `## Design decisions`, made by this
+stage. The owner asked for real refinement questions instead. So you now
+ask the owner the few choices that are theirs to make, each as one short
+question with two or three options, and the step after this one shows each
+question on its own as a choice the owner answers with one tap. A spec with
+no question goes to Todo with nobody asked.
+
+Nobody answers during your run, as the stage rules say, so you never wait
+for an answer. You write the questions into the body and finish, and the
+owner answers after your run has ended.
+
+Ask a choice only when all of these hold:
+
+- It changes what a player or user sees, hears or can do. Naming, file
+  layout, internal structure and how the code is built are never questions.
+- No source settles it: not the issue, its comments, the owner's earlier
+  answers, the repository's instructions or the design documents.
+- Two or three options each fit the request, and you cannot tell from the
+  sources which one the owner wants.
+
+Ask at most four questions. When more choices are open, ask the four that
+change the most for a player or user, and decide the rest yourself under
+`## Design decisions`, as the stage rules' "No one is watching" says. Ask
+none when nothing is open, which is the usual case, and a chore rarely has
+one.
+
+Write the rest of the body as if the owner picked every recommended option:
+the examples, acceptance lines and design decisions all follow the
+recommended option. A spec the owner answers with every recommendation then
+needs no further change.
+
+Write each question in this shape, under `## Questions for the owner`, as
+"The body" shows:
+
+- The heading is `### Q<n>: <question>`, numbered from Q1. The question ends
+  with a question mark, runs to at most 200 characters, and makes sense on
+  its own, because the owner sees it alone on a phone with only the
+  repository, the issue number and the title above it. Explain any game or
+  product term the way "Write the examples for the owner" says.
+- Two or three option lines follow, each
+  `` - `<option-id>` <Label>: <what the player or user then sees> ``. The id
+  is lowercase words joined by hyphens, such as `locked-for-run`, and is
+  never `other`, because the owner always gets an Other choice with a box
+  for their own words. The label runs to at most 40 characters, and the text
+  after the colon to at most 200.
+- One line `` Recommended: `<option-id>`, <why> `` names the option you would
+  pick, with the reason in at most 200 characters.
+- Nothing else goes in the section.
+
+The step after this one checks that shape. A question with a fault is never
+put to the owner: the issue stops with every fault named, and this stage
+runs again to fix them. So read the section back before you declare
+`advanced`.
+
+Here is one question written this way:
+
+```markdown
+### Q1: Can a player switch ironman off partway through a run?
+
+- `locked` Locked for the run: the player picks ironman on the new-game screen, and it stays on until the run ends.
+- `toggle` Can switch off: the pause menu can turn ironman off, which ends ironman for that run for good.
+
+Recommended: `locked`, because a player who could switch it off would do so just to be rescued.
+```
+
+When the owner has answered, the next pass of this stage gets the answers as
+its direction, one line per question: the option the owner picked and what
+it means, the owner's own words when they picked Other, or "not answered".
+On that pass:
+
+1. Write each answer under `## Design decisions` as the owner's choice,
+   with the question's id, for example
+   `3. Ironman (Q1, the owner's choice): locked for the run.`
+2. Where the owner picked an option other than the one you recommended,
+   change the examples, acceptance lines and design decisions that rest on
+   that question to follow the owner's option, and nothing else. Follow the
+   owner's own words the same way, as the stage rules' "Direction" says.
+   Decide a question the owner left unanswered yourself, as the recommended
+   option.
+3. Replace each example's citation of a question id with the design decision
+   that now holds the answer.
+4. Remove the whole `## Questions for the owner` section, and ask nothing
+   more. The owner answers one round of questions per issue, and the step
+   after this one stops an issue that asks a second round.
+
 ## Write the examples for the owner
 
-The owner approves a spec by reading its examples, often on a phone and
-without the design documents open, so an example the owner cannot follow is
-an example the owner cannot approve. On 2026-12-03 the owner sent write-off
+The owner and the build both read a spec's examples, the owner often on a
+phone and without the design documents open, so an example the owner cannot
+follow tells them nothing. On 2026-12-03 the owner sent write-off
 #58 back with "grammar, half of these are illegible", because each example
 was written as three clipped fragments behind the labels `Observe:`,
 `Source:` and `Why:`.
@@ -359,30 +462,29 @@ not follow.
 
 ## On a body that is already a spec
 
-The owner approves the examples as they read. The approval holds while
-every example in `## Examples` is one the owner approved, word for word, so
-removing an example keeps it, and adding or changing an example, or the text
-above the first example, needs the owner's approval again. When the
-direction is empty and no refine request is open, change nothing in
-`## Examples` unless an example contradicts its source, or breaks the rule
-above because the default branch already passes it or only a measurement
-shows it. Fix only that example: correct it, or move it to a `Keeps:` or
-`Measured:` line. When the direction carries the owner's answer to a spec
-approval, change the examples exactly as it says and nothing else.
+A build may already have started on the examples, so keep them stable.
+When the direction is empty and no refine request is open, change nothing
+in `## Examples` unless an example contradicts its source, or breaks the
+rule above because the default branch already passes it or only a
+measurement shows it. Fix only that example: correct it, or move it to a
+`Keeps:` or `Measured:` line. When the direction carries the owner's answers
+to their questions, change the examples as "Questions for the owner" says
+and nothing else.
 
 When you move an example to a `Keeps:` or `Measured:` line, delete its
 whole `### E<n>:` block and its `E<n>:` acceptance line, and leave every
 other example, its id and its acceptance line exactly as they are. Never
-renumber the examples that stay, because a renumbered example reads as a
-changed one and waits for the owner again. Then post one comment on the
-issue, whether or not the direction asked for one, that names the example,
-says why no test of it can fail first on the default branch, and quotes the
-`Keeps:` or `Measured:` line that now holds it, so the owner can see what
-moved without being asked.
+renumber the examples that stay, because the test-first build marks each
+example it finished by its id in a commit trailer, and a resumed build skips
+the ids it finds there. Then post one comment on the issue, whether or not
+the direction asked for one, that names the example, says why no test of it
+can fail first on the default branch, and quotes the `Keeps:` or
+`Measured:` line that now holds it, so the owner can see what moved without
+being asked.
 
-The owner's approval covers only `## Examples`, so nothing else catches a
-`Keeps:` or `Measured:` line that a later pass loosened. Change those lines
-only as the owner's direction says.
+No later step checks a `Keeps:` or `Measured:` line, so nothing would catch
+one that a later pass loosened. Change those lines only as the owner's
+direction says.
 
 ## Refine requests, labels, closing
 
@@ -399,10 +501,9 @@ only as the owner's direction says.
   open issues" applies, follow that skill's "Close instead of refining"
   section and declare `closed`.
 
-Never change the issue's Project Status, and never post a `## Spec approved`
-comment: only the owner approves. The next step either asks the owner to
-approve the examples, or, for a chore or a spec the owner already approved,
-moves the issue to Todo.
+Never change the issue's Project Status. The step after this one either
+asks the owner the questions under `## Questions for the owner`, or, when
+there are none, moves the issue to Todo.
 
 Declare `advanced` once you have read the body and labels back and they
 match what you wrote, chore or not, or once you have split the issue and

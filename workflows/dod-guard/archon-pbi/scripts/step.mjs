@@ -119,9 +119,10 @@ function completePr(raw) {
 }
 
 // The plan path refines with refine-backlog-item. The spec path (spec.mjs)
-// runs refine-spec, then the approval node, and a spec that advanced counts
-// as advanced only once that node asked the owner, moved it to Todo (a chore
-// goes straight to Todo), or found that refine-spec split an epic.
+// runs refine-spec, then the gate node, and a spec that advanced counts as
+// advanced only once that node asked the owner its questions, moved it to
+// Todo (a spec with no open question goes straight to Todo), or found that
+// refine-spec split an epic.
 function refineStage(raw) {
   if (raw.refine) {
     return raw.refine;
@@ -130,15 +131,15 @@ function refineStage(raw) {
   if (spec?.outcome !== "advanced") {
     return spec;
   }
-  const approval = raw.approval ?? null;
-  if (approval === null) {
+  const gate = raw.gate ?? null;
+  if (gate === null) {
     return blocked(
-      `refine-spec wrote #${raw.pick.issue}'s spec, but the approval step ended without a result.`,
-      "Someone reads the run's log to see why the approval step failed, and fixes that.",
+      `refine-spec wrote #${raw.pick.issue}'s spec, but the step that asks the owner's questions ended without a result.`,
+      "Someone reads the run's log to see why the step that asks the owner's questions failed, and fixes that.",
     );
   }
-  if (approval.state === "blocked") {
-    return { ...blocked(approval.blocked, "Someone fixes what stopped the approval step."), summary: spec.summary };
+  if (gate.state === "blocked") {
+    return { ...blocked(gate.blocked, "Someone fixes what stopped the step that asks the owner's questions."), summary: spec.summary };
   }
   return spec;
 }

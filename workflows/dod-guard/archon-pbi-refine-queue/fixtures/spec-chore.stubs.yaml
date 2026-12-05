@@ -1,13 +1,13 @@
 # The spec flow on a Backlog chore: refine-spec writes its design and
-# acceptance criteria with no examples, and the approval step moves it
-# straight to Todo, since the owner has nothing to approve. The plan path's
-# refinement never runs.
+# acceptance criteria with no examples and no question for the owner, and
+# the gate step moves it straight to Todo. The plan path's refinement never
+# runs.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
 root__pick: { owner: refine, issue: 5, flow: spec, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "a chore: only the frame time changes" }
-root__approval: { state: ready, blocked: "", problem: "" }
+root__gate: { state: ready, blocked: "", problem: "" }
 root__step: ok
 root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", again: false, steps: [] }

@@ -19,10 +19,11 @@ description: |
   root that still cannot advance is held on its issue, and the run stops.
 
   With the flow input "spec", refine-spec writes design decisions and
-  acceptance criteria instead of a plan, and the approval node asks the owner
-  once to approve a feature's, a design change's or a bug's examples. A
-  chore changes nothing a player or user observes, so it has no examples and
-  goes straight to Todo. A spec root is built test first where the
+  acceptance criteria instead of a plan, and leaves the design choices no
+  source settles as short questions for the owner. The gate node puts them to
+  the owner through pbi-ask, each a one-tap choice, and the next refine-spec
+  pass writes the answers in. A spec with no open question goes straight to
+  Todo, and nobody is asked. A spec root is built test first where the
   repository has a test-first profile, and otherwise, and always for a chore,
   by the plain build: one implement session from the acceptance criteria
   (archon-pbi/scripts/spec.mjs).
@@ -40,8 +41,8 @@ inputs:
     default: "plan"
     description: >-
       plan or spec, the queue's own flow input. spec refines with refine-spec
-      (examples only, design decisions only) and one owner approval
-      (archon-pbi/scripts/spec.mjs).
+      (examples only, design decisions only) and at most one round of short
+      questions for the owner (archon-pbi/scripts/spec.mjs).
 
 # The queue's loop reads the route's action: "stop" ends it.
 returns: route
@@ -245,7 +246,7 @@ nodes:
       required: [outcome, blocked, unblocks_when, summary]
 
   # The spec path: design decisions and acceptance criteria only, no plan
-  # (commands/refine-spec.md). It never moves the Status; approval does.
+  # (commands/refine-spec.md). It never moves the Status; the gate does.
   # closed: refine-spec closed the root as done, a duplicate, obsolete, or
   # superseded by a newer open issue, and set it Done.
   - id: refine-spec
@@ -272,17 +273,18 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  # A chore, or a spec the owner approved, goes to Todo; any other spec puts
-  # its examples to the owner through pbi-ask and parks (approval.mjs). An
-  # epic refine-spec split stays where it is, and one it did not split is
-  # blocked (epic.mjs).
-  - id: approval
+  # A spec with no open question goes to Todo; a spec with questions under
+  # "Questions for the owner" puts them to the owner through pbi-ask and
+  # parks, once per issue (questions.mjs). An epic refine-spec split stays
+  # where it is, and one it did not split is blocked (epic.mjs).
+  - id: gate
     depends_on: [pick, refine-spec]
     when: "$refine-spec.output.outcome == 'advanced'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" approval --repository=$INPUTS.repository \
-        --issue=$pick.output.issue --repo="$(pwd)"
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" gate --repository=$INPUTS.repository \
+        --issue="$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -885,7 +887,7 @@ nodes:
 
   # Joins the stage that ran into the one step settle records.
   - id: step
-    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
+    depends_on: [pick, refine, refine-spec, gate, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: all_done
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -895,7 +897,7 @@ nodes:
         pick: read(process.env.INPUTS_PICK),
         refine: read(process.env.INPUTS_REFINE),
         spec: read(process.env.INPUTS_SPEC),
-        approval: read(process.env.INPUTS_APPROVAL),
+        gate: read(process.env.INPUTS_GATE),
         start: read(process.env.INPUTS_START),
         tasks: read(process.env.INPUTS_TASKS),
         finish: read(process.env.INPUTS_FINISH),
@@ -921,7 +923,7 @@ nodes:
       pick: "$pick.output"
       refine: { from: "$refine.output", if_skipped: null }
       spec: { from: "$refine-spec.output", if_skipped: null }
-      approval: { from: "$approval.output", if_skipped: null }
+      gate: { from: "$gate.output", if_skipped: null }
       start: { from: "$start.output", if_skipped: null }
       tasks: { from: "$task-state.output", if_skipped: null }
       finish: { from: "$finish.output", if_skipped: null }

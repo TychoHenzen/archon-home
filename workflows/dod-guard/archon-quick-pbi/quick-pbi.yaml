@@ -27,7 +27,7 @@ description: |
   give it a plan build, which skips the spec flow's checks, among them the
   render gate that looks at the rendered game. The run files the issue in
   Backlog and succeeds when the refine queue holds it. That queue writes
-  the spec and asks the owner to approve its examples.
+  the spec and asks the owner any design questions it leaves open.
 
   Each loop body is its own workflow: quick-pbi-interview and
   quick-pbi-refine are one pass each.

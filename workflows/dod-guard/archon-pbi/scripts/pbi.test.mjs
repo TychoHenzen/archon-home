@@ -59,18 +59,18 @@ test("stepOf takes a spec build's result from the step that ended it", () => {
   assert.match(spec({}).blocked, /ended without reporting a result/u, "a state step that failed");
 });
 
-test("stepOf records a spec as advanced only once its approval step ran", () => {
+test("stepOf records a spec as advanced only once the step that asks the owner's questions ran", () => {
   const refine = { pick: pick("refine"), refine: null };
-  assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "asked" } }).outcome, "advanced");
-  assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "ready" } }).outcome, "advanced");
-  assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "split" } }).outcome, "advanced");
-  const failed = stepOf({ ...refine, spec: advanced, approval: null });
-  assert.match(failed.blocked, /the approval step ended without a result/u);
-  const stopped = stepOf({ ...refine, spec: advanced, approval: { state: "blocked", blocked: "no marker" } });
+  assert.equal(stepOf({ ...refine, spec: advanced, gate: { state: "asked" } }).outcome, "advanced");
+  assert.equal(stepOf({ ...refine, spec: advanced, gate: { state: "ready" } }).outcome, "advanced");
+  assert.equal(stepOf({ ...refine, spec: advanced, gate: { state: "split" } }).outcome, "advanced");
+  const failed = stepOf({ ...refine, spec: advanced, gate: null });
+  assert.match(failed.blocked, /the step that asks the owner's questions ended without a result/u);
+  const stopped = stepOf({ ...refine, spec: advanced, gate: { state: "blocked", blocked: "no marker" } });
   assert.deepEqual([stopped.outcome, stopped.blocked, stopped.summary], ["blocked", "no marker", "done"]);
   const closed = { ...advanced, outcome: "closed" };
-  assert.equal(stepOf({ ...refine, spec: closed, approval: null }).outcome, "closed");
-  assert.equal(stepOf({ pick: pick("refine"), refine: advanced, spec: null, approval: null }).outcome, "advanced");
+  assert.equal(stepOf({ ...refine, spec: closed, gate: null }).outcome, "closed");
+  assert.equal(stepOf({ pick: pick("refine"), refine: advanced, spec: null, gate: null }).outcome, "advanced");
 });
 
 // The plain build (plain-cli.mjs) ends at whichever of its steps stopped it:

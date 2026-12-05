@@ -4,21 +4,19 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { classify } from "./queue.mjs";
 import { pickRoot, routeRoot } from "./route.mjs";
 import {
-  approvalQuestion,
-  approvalRecord,
-  approved,
   buildOf,
   criteriaOf,
-  examplesHash,
   examplesOf,
   flowOf,
-  isApprovalQuestion,
+  isSpecQuestion,
+  LIMITS,
+  questionsFrom,
   RENDER_HELD,
   RENDER_PASSED,
   renderHeld,
   rootFlow,
   specKind,
-  testFirst,
+  specQuestion,
 } from "./spec.mjs";
 
 const { renderRefineRequest } = await importDodGuard("lib", "refine-request-record.mjs");
@@ -27,7 +25,15 @@ const REPO = "o/r";
 const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12\n- Source: > the total is shown (`docs/design.md:4`)\n- Why: players count";
 const spec = (kind, examples = EXAMPLES) =>
   `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nShow the total.\n\n${examples}\n\n## Acceptance criteria\n\n- [ ] E1: 12 shows\n`;
-const approval = (body, association = "OWNER") => ({ id: 9, body: approvalRecord(examplesHash(body)), author_association: association });
+const QUESTION = [
+  "### Q1: Should the box show the total or the count?",
+  "",
+  "- `total` The total: the box shows 12, the sum of the prices.",
+  "- `count` The count: the box shows 3, the number of items.",
+  "",
+  "Recommended: `total`, because the request asks what the order costs.",
+].join("\n");
+const asking = (body) => body.replace("## Acceptance criteria", `## Questions for the owner\n\n${QUESTION}\n\n## Acceptance criteria`);
 
 const item = (number, status) => ({
   id: `I${number}`,
@@ -118,7 +124,7 @@ test("a root the render check held takes the plain build until a later check pas
 // together.
 test("a spec root with sub-issues keeps the plan build and flow", () => {
   const body = spec("feature");
-  const root = { ...issue(5, body, [approval(body)]), children: [{ repository: REPO, number: 9 }] };
+  const root = { ...issue(5, body), children: [{ repository: REPO, number: 9 }] };
   const child = { ...issue(9, "## Request\n\nShow the subtotal."), parent: { repository: REPO, number: 5 } };
   const snapshot = todo([root, child]);
   snapshot.items[1].fields[1].value = { repository: REPO, number: 5 };
@@ -148,16 +154,15 @@ test("a spec root held only by its own branch is build work, read by the spec ru
   const routed = routeRoot("build", chore, new Map(), [], 5);
   assert.deepEqual([routed.action, routed.reason], ["next-ticket", "Todo, with its branch already pushed, a spec built by the plain build"]);
 
-  // A feature still waits for the owner's approval of its examples first.
-  const body = spec("feature");
-  const feature = (comments) =>
-    classify({ ...todo([issue(5, body, comments)]), branches }, { flow: "spec", repository: "TychoHenzen/write-off" });
-  const unapproved = feature([]);
-  assert.equal(unapproved.groups[0].unfinishedTodo, false);
-  assert.equal(pickRoot("build", unapproved, new Map()).issue, null);
-  const approvedFeature = feature([approval(body)]);
-  assert.deepEqual([approvedFeature.groups[0].build, approvedFeature.groups[0].unfinishedTodo], ["tdd", true]);
-  assert.equal(pickRoot("build", approvedFeature, new Map()).issue, 5);
+  // A feature with questions open still waits for the owner's answers first.
+  const feature = (body) =>
+    classify({ ...todo([issue(5, body)]), branches }, { flow: "spec", repository: "TychoHenzen/write-off" });
+  const open = feature(asking(spec("feature")));
+  assert.equal(open.groups[0].unfinishedTodo, false);
+  assert.equal(pickRoot("build", open, new Map()).issue, null);
+  const answered = feature(spec("feature"));
+  assert.deepEqual([answered.groups[0].build, answered.groups[0].unfinishedTodo], ["tdd", true]);
+  assert.equal(pickRoot("build", answered, new Map()).issue, 5);
 });
 
 test("a root with step plans keeps the plan flow in a spec queue, and every other root takes the queue's", () => {
@@ -184,14 +189,6 @@ test("criteriaOf reads every checkbox under ## Acceptance criteria, as complete-
   assert.deepEqual(criteriaOf("## Goal\n\nx"), []);
 });
 
-test("testFirst takes every marked kind but a chore", () => {
-  assert.equal(testFirst(spec("feature")), true);
-  assert.equal(testFirst(spec("bug")), true);
-  assert.equal(testFirst(spec("featur")), true, "a misspelled kind still waits for approval");
-  assert.equal(testFirst(spec("chore")), false);
-  assert.equal(testFirst("## Request\n\nx"), false);
-});
-
 test("flowOf takes plan for an unset flow and refuses any other value", () => {
   assert.equal(flowOf(undefined), "plan");
   assert.equal(flowOf(""), "plan");
@@ -211,61 +208,49 @@ test("examplesOf ends at the next section and ignores line endings", () => {
   assert.equal(examplesOf("## Request\n\nx"), "");
 });
 
-test("an approval counts only for the examples it names, from a trusted author", () => {
-  const body = spec("feature");
-  assert.equal(approved({ body, comments: [approval(body)] }), true);
-  assert.equal(approved({ body, comments: [approval(body, "NONE")] }), false);
-  const edited = spec("feature", `${EXAMPLES}\n\n### E2: more`);
-  assert.equal(approved({ body: edited, comments: [approval(body)] }), false);
-  assert.throws(() => approvalRecord("abc"), /hash of the examples shown/u);
+test("questionsFrom reads each question, its options and its recommendation", () => {
+  const { questions, problems } = questionsFrom(asking(spec("feature")));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(questions, [
+    {
+      id: "Q1",
+      text: "Should the box show the total or the count?",
+      options: [
+        { id: "total", label: "The total", does: "the box shows 12, the sum of the prices." },
+        { id: "count", label: "The count", does: "the box shows 3, the number of items." },
+      ],
+      recommendation: { option: "total", why: "because the request asks what the order costs." },
+    },
+  ]);
+  assert.deepEqual(questionsFrom(spec("feature")), { questions: [], problems: [] });
+  assert.equal(questionsFrom(asking(spec("feature")).replace(/\n/gu, "\r\n")).questions.length, 1);
 });
 
-const E2 = "### E2: subtotal\n\n- Observe: the box shows 4";
-const E3 = "### E3: tax\n\n- Observe: the box shows 1";
-const examples = (...parts) => ["## Examples", ...parts].join("\n\n");
-const E1 = EXAMPLES.replace("## Examples\n\n", "");
-// An approval as pbi-ask writes it since 2026-12-04: the section's hash and each part's.
-const perExample = (body, association = "OWNER") => ({ id: 10, body: approvalRecord(examplesHash(body), body), author_association: association });
-
-// Write-off #64, #66 and #67 waited about twelve hours each for a second
-// approval after their builds moved one example to a Keeps: line.
-test("an approval holds while every example is one the owner approved, so dropping one keeps it", () => {
-  const shown = spec("feature", examples(E1, E2, E3));
-  const record = perExample(shown);
-  const holds = (current) => approved({ body: spec("feature", current), comments: [record] });
-  assert.equal(holds(examples(E1, E2, E3)), true);
-  assert.equal(holds(examples(E1, E3)), true, "the build moved E2 to Keeps");
-  assert.equal(holds(examples(E2)), true);
-  assert.equal(holds(examples(E1, E3.replace("shows 1", "shows 2"))), false, "a changed example needs the owner");
-  assert.equal(holds(examples(E1, E2, E3, "### E4: more\n\n- Observe: x")), false, "an added example needs the owner");
-  assert.equal(holds(examples(E1, E3.replace("E3", "E2"))), false, "a renumbered example reads as changed");
-  assert.equal(holds(examples("Each example starts in an empty bay.", E1)), false, "a new intro needs the owner");
-  assert.equal(holds("## Examples"), false, "a section with no example left waits for the owner");
-  assert.equal(approved({ body: spec("feature", examples(E1)), comments: [perExample(shown, "NONE")] }), false);
+// pbi-ask shows each question as one select on a phone, so refine-spec
+// hears of every fault before the owner is asked anything.
+test("questionsFrom names every way a question breaks the format", () => {
+  const faults = (question) => questionsFrom(asking(spec("feature")).replace(QUESTION, question)).problems;
+  assert.match(faults(QUESTION.replace("count?", "count.")).join(), /Q1 does not end with a question mark/u);
+  assert.match(faults(QUESTION.replace("count?", `${"x".repeat(LIMITS.question)}?`)).join(), /Q1's question runs to \d+ characters/u);
+  assert.match(faults(QUESTION.replace(/\n- `count`.*$/mu, "")).join(), /Q1 offers 1 options, and a question offers 2 or 3/u);
+  const four = QUESTION.replace("- `count`", "- `a` A: a.\n- `b` B: b.\n- `c` C: c.\n- `count`");
+  assert.match(faults(four).join(), /Q1 offers 5 options/u);
+  assert.match(faults(QUESTION.replace("`count` The count", "`Count` The count")).join(), /`Count` must be lowercase words joined by hyphens/u);
+  assert.match(faults(QUESTION.replace("`count` The count", "`other` Other")).join(), /never `other`/u);
+  assert.match(faults(QUESTION.replace("`count` The count", "`total` The count")).join(), /Q1 offers `total` twice/u);
+  assert.match(faults(QUESTION.replace(/\nRecommended:.*$/mu, "")).join(), /Q1 has no "Recommended:/u);
+  assert.match(faults(QUESTION.replace("Recommended: `total`", "Recommended: `sum`")).join(), /recommends `sum`, which is not one of its options/u);
+  assert.match(faults(`${QUESTION}\n\nThe total reads better.`).join(), /neither an option nor its recommendation/u);
+  assert.match(faults(`${QUESTION}\n\n${QUESTION}`).join(), /names a question twice/u);
+  const five = [1, 2, 3, 4, 5].map((n) => QUESTION.replace("Q1", `Q${n}`)).join("\n\n");
+  assert.match(faults(five).join(), /holds 5 questions, and one round asks at most 4/u);
+  assert.match(faults("Nothing is open.").join(), /holds no `### Q1: <question>` heading/u);
 });
 
-test("a record names the section and each part, and a body edited since it was shown gets the section alone", () => {
-  const shown = spec("feature", examples(E1, E2));
-  const record = approvalRecord(examplesHash(shown), shown);
-  assert.match(record, /^## Spec approved\n\n<!-- pbi-spec-approved -->\n\nExamples: [0-9a-f]{64}\nExample intro: [0-9a-f]{64}\nExample E1: [0-9a-f]{64}\nExample E2: [0-9a-f]{64}$/u);
-  const since = spec("feature", examples(E1));
-  assert.equal(approvalRecord(examplesHash(shown), since), approvalRecord(examplesHash(shown)));
-  assert.equal(approved({ body: since, comments: [{ id: 3, body: approvalRecord(examplesHash(shown)), author_association: "OWNER" }] }), false);
-});
-
-// Records written before 2026-12-04 name the whole section alone, and hold
-// as they always did: while the section is unchanged.
-test("an old record that names the section alone holds only while the section is unchanged", () => {
-  const shown = spec("feature", examples(E1, E2));
-  const old = approval(shown);
-  assert.doesNotMatch(old.body, /^Example E1:/mu);
-  assert.equal(approved({ body: shown, comments: [old] }), true);
-  assert.equal(approved({ body: spec("feature", examples(E1)), comments: [old] }), false);
-});
-
-test("the approval question is known by its text alone", () => {
-  assert.equal(isApprovalQuestion(approvalQuestion(5)), true);
-  assert.equal(isApprovalQuestion("Should the rename keep the old name?"), false);
+test("a spec question is known by its text alone", () => {
+  assert.equal(specQuestion(5, 1), 'Spec questions for #5: 1 question under "Questions for the owner" in the issue body, each a choice between two or three options.');
+  assert.equal(isSpecQuestion(specQuestion(5, 3)), true);
+  assert.equal(isSpecQuestion("Should the rename keep the old name?"), false);
 });
 
 test("the plan flow reads a spec body as unrefined, as it always did", () => {
@@ -273,10 +258,10 @@ test("the plan flow reads a spec body as unrefined, as it always did", () => {
   assert.deepEqual(kinds(snapshot, "plan"), [[1, "needs-refinement", null]]);
 });
 
-test("the spec flow takes a chore and an approved spec for build, and holds a spec with no criteria", () => {
+test("the spec flow takes a chore and a spec with no open question for build, and holds a spec with no criteria", () => {
   const feature = spec("feature");
   const unchecked = feature.replace(/## Acceptance criteria[\s\S]*$/u, "");
-  const snapshot = todo([issue(1, spec("chore")), issue(2, feature, [approval(feature)]), issue(3, unchecked, [approval(unchecked)])]);
+  const snapshot = todo([issue(1, spec("chore")), issue(2, feature), issue(3, unchecked)]);
   assert.deepEqual(kinds(snapshot, "spec"), [
     [1, "eligible", "Todo"],
     [2, "eligible", "Todo"],
@@ -287,23 +272,24 @@ test("the spec flow takes a chore and an approved spec for build, and holds a sp
 });
 
 test("a quoted request's own headings never read as the spec's sections", () => {
-  const old = "## Outcome\n\nx\n\n## Examples\n\nold\n\n## Implementation notes\n\n- discovery-triage: none";
+  const old = "## Outcome\n\nx\n\n## Examples\n\nold\n\n## Questions for the owner\n\n### Q1: Old?\n\n## Implementation notes\n\n- discovery-triage: none";
   const quoted = old
     .split("\n")
     .map((line) => `> ${line}`.trimEnd())
     .join("\n");
   const body = `<!-- archon:spec kind=feature -->\n\n## Request\n\n${quoted}\n\n${EXAMPLES}\n\n## Acceptance criteria\n\n- [ ] E1: 12 shows\n`;
   assert.equal(examplesOf(body), EXAMPLES);
-  assert.deepEqual(kinds(todo([issue(1, body, [approval(body)])]), "spec"), [[1, "eligible", "Todo"]]);
+  assert.deepEqual(questionsFrom(body), { questions: [], problems: [] });
+  assert.deepEqual(kinds(todo([issue(1, body)]), "spec"), [[1, "eligible", "Todo"]]);
 });
 
-test("the spec flow holds an unapproved spec, and keeps every other refinement reason", () => {
+test("the spec flow holds a spec with open questions, and keeps every other refinement reason", () => {
   const request = { id: 8, body: renderRefineRequest({ reason: "E1 is wrong" }), author_association: "OWNER" };
-  const snapshot = todo([issue(1, spec("bug")), issue(2, spec("chore"), [request]), issue(3, "")]);
+  const snapshot = todo([issue(1, asking(spec("bug"))), issue(2, spec("chore"), [request]), issue(3, "")]);
   const groups = classify(snapshot, { flow: "spec" }).groups;
   const [bug, chore, plain] = groups;
   assert.equal(bug.kind, "needs-refinement");
-  assert.deepEqual(bug.reasons, ["issue #1 waits for the owner's approval of its examples"]);
+  assert.deepEqual(bug.reasons, ["issue #1 waits for the owner's answers to its questions under ## Questions for the owner"]);
   assert.equal(chore.kind, "needs-refinement");
   assert.equal(chore.reasons.some((reason) => reason.includes("E1 is wrong")), true);
   assert.equal(plain.kind, "needs-refinement");

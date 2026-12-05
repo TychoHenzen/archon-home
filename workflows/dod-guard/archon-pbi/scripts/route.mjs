@@ -217,8 +217,8 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
 export function waitingRoots({ groups }) {
   const takes = (queue) => groups.filter((group) => group.status !== "In Progress" && queueOf(group) === queue).length;
   const inStatus = (status) => groups.filter((group) => group.kind !== "complete" && group.projectStatus === status).length;
-  const approving = groups.filter((group) => group.kind !== "complete" && group.awaitingApproval === true).length;
-  return { build: takes("build"), refine: takes("refine"), todo: inStatus("Todo"), backlog: inStatus("Backlog"), approving };
+  const answering = groups.filter((group) => group.kind !== "complete" && group.awaitingAnswers === true).length;
+  return { build: takes("build"), refine: takes("refine"), todo: inStatus("Todo"), backlog: inStatus("Backlog"), answering };
 }
 
 // A refined body pays off only once the build queue reaches its root, and one
@@ -227,18 +227,18 @@ export function waitingRoots({ groups }) {
 // no root, a failing Todo body included, while `limit` Todo roots or more are
 // ready for the build queue. A held Todo root does not count: a gate on held
 // roots could stay shut for good, with the mending that frees them behind it.
-// A spec parked on the owner's approval is refined work waiting too, so it
-// counts: without it, each refine run could put up to three more approval
-// questions to the owner however many already wait.
+// A spec parked on the owner's questions is refined work waiting too, so it
+// counts: without it, each refine run could put another round of questions
+// to the owner however many already wait.
 // Returns why the queue waits, or "" when it may pick.
 export function refineGate(classified, limit) {
-  const { build, todo, approving } = waitingRoots(classified);
-  if (build + approving < limit) {
+  const { build, todo, answering } = waitingRoots(classified);
+  if (build + answering < limit) {
     return "";
   }
   return (
     `Todo roots ready for the build queue: ${build} of ${todo} in Todo (${todo - build} held or failing refinement), ` +
-    `and ${approving} waiting for the owner's spec approval, at or above todo_limit ${limit}; ` +
+    `and ${answering} waiting for the owner's answers to their spec questions, at or above todo_limit ${limit}; ` +
     `refinement waits until fewer are ready`
   );
 }

@@ -20,7 +20,6 @@ import {
   postAnswer,
   readAnswer,
 } from "./ask.mjs";
-import { approvalShown, decideApproval, specApproval } from "./approval.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
@@ -42,7 +41,8 @@ import {
   specBuild,
   stageName,
 } from "./route.mjs";
-import { flowOf, isApprovalQuestion } from "./spec.mjs";
+import { nextQuestion, questionsShown, recordAnswers, specGate } from "./questions.mjs";
+import { flowOf, isSpecQuestion } from "./spec.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -620,37 +620,39 @@ function followed(repository, id) {
   }
 }
 
-// pbi-ask's first node. The wait node reads node outputs, and a top-level
-// input reaches only the environment. A spec approval (approval.mjs) shows
-// the issue's examples as they read now, and offers approve or revise.
-function questionCommand({ repository, issue, question }) {
+// pbi-ask's first node. The wait nodes read node outputs, and a top-level
+// input reaches only the environment. A spec question (questions.mjs) saves
+// the issue's questions as they read now, for the loop that asks them one at
+// a time.
+function questionCommand({ repository, issue, question, dir }) {
   const text = String(question ?? "").trim();
   if (!text) {
     throw new Error(`pbi-ask for #${issue} was started without a question`);
   }
-  if (!isApprovalQuestion(text)) {
-    return JSON.stringify({ kind: "question", text, hash: "", options: [] });
+  if (!isSpecQuestion(text)) {
+    return JSON.stringify({ kind: "question", text, count: 0 });
   }
-  return JSON.stringify({ kind: "approval", ...approvalShown({ repository, issue: issueOf(issue), question: text }) });
+  return JSON.stringify(questionsShown({ repository, issue: issueOf(issue), question: text, dir }));
 }
 
-// pbi-ask's decide node: the owner's approve or revise, carried out.
-function decideCommand({ repository, issue, question, hash, answer }) {
-  const out = decideApproval({ repository, issue: issueOf(issue), question, hash, answer });
-  return { out: JSON.stringify(out), code: out.unparked ? 0 : 1 };
-}
-
-// pbi-step's approval node, after refine-spec advanced a root. It never
-// fails: Archon fails the step node that reads a failed node's output, and a
-// read that failed is a stop for the resolver like any other.
-function approvalCommand({ repository, issue, repo }) {
+// pbi-step's gate node, after refine-spec advanced a root. It never fails:
+// Archon fails the step node that reads a failed node's output, and a read
+// that failed is a stop for the resolver like any other.
+function gateCommand({ repository, issue, repo }) {
   const number = issueOf(issue);
   try {
-    return JSON.stringify(specApproval({ repository, issue: number, cwd: repo }));
+    return JSON.stringify(specGate({ repository, issue: number, cwd: repo }));
   } catch (error) {
-    const blocked = `the approval step for #${number} failed: ${oneLine(error.message)}`;
+    const blocked = `the step that asks the owner's questions on #${number} failed: ${oneLine(error.message)}`;
     return JSON.stringify({ state: "blocked", blocked, problem: "" });
   }
+}
+
+// pbi-ask's record node: every answer on the issue in one comment, and the
+// park comes off.
+function recordAnswersCommand({ repository, issue, question, dir }) {
+  const out = recordAnswers({ repository, issue: issueOf(issue), question, dir });
+  return { out: JSON.stringify(out), code: out.unparked ? 0 : 1 };
 }
 
 // pbi-ask's last node: the answer goes on the issue, and the park comes off.
@@ -778,8 +780,9 @@ runCli({
     act: actCommand,
     question: questionCommand,
     answer: answerCommand,
-    decide: decideCommand,
-    approval: approvalCommand,
+    gate: gateCommand,
+    "ask-next": (args) => JSON.stringify(nextQuestion(args)),
+    "ask-record": recordAnswersCommand,
     tasks: tasksCommand,
     next: nextCommand,
     record: recordCommand,

@@ -7,54 +7,46 @@
 // refinement. This module says when such a body is ready for build anyway,
 // and which build takes it.
 //
-// A feature, a design change or a bug waits for the owner's approval of its
-// examples. The approval is a record on the issue that names a hash of the
-// examples section and a hash of each example in it. The approval holds while
-// every example the body has now is one the owner approved, word for word, so
-// a build that drops an example (moves it to a `Keeps:` line) keeps it, and
-// an added or changed example needs the owner again. A record written before
-// the per-example hashes (2026-12-04) names the section alone and holds only
-// while the section is unchanged. On 2026-12-01 to 2026-12-03 write-off #64,
-// #66 and #67 each waited about twelve hours for a second approval after the
-// build moved one example to `Keeps:`. Only pbi-ask's decide node writes the
-// record, from the owner's choice. That is a rule, not a lock: a session
-// with the same GitHub token could post one, so refine-spec is told never
-// to. Such a root is built test first (tdd.mjs) where the repository has a
-// test-first profile, and by the plain build elsewhere.
+// The owner's part is answering questions, not approving text (owner,
+// 2026-12-05: "i will not read a wall of text"). Until then each feature
+// waited for the owner to approve its whole `## Examples` section, often
+// 5,000 characters, while the choices that shaped it sat under
+// `## Design decisions`, made by the session itself. Now refine-spec asks
+// the owner each design choice that changes what a player or user sees and
+// that no source settles, as a short question with two or three options,
+// under `## Questions for the owner`. pbi-ask puts each one to the owner as
+// a one-tap choice, and the next refine-spec pass writes the answers in. A
+// spec with no open question goes to Todo with nobody asked. A feature, a
+// design change or a bug is built test first (tdd.mjs) where the repository
+// has a test-first profile, and by the plain build elsewhere.
 //
 // A chore changes nothing a player or user observes, so it has no examples
-// and needs no approval, and it never takes the test-first build: the
+// and rarely a question for the owner, and it never takes the test-first build: the
 // test-first build finishes an example only once a new test has failed on it
 // and then passed, and no test of a chore can fail first. Write-off #30's
 // build spent 37 turns on a chore's frame-time example and left the frame
 // slower. A chore takes its own path (owner, 2026-12-03): refine-spec writes
-// its acceptance criteria, the approval step moves it straight to Todo, and
-// the plain build delivers it.
+// its acceptance criteria, and the plain build delivers it.
 //
 // A root that already carries dod-guard's structured records or comments
 // (step plans, a handoff) stays on the plan path to the end, whatever the
 // queue's flow: submit-draft-pr and complete-pr read those comments too and
 // treat the ticket as structured.
-import { createHash } from "node:crypto";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
 const { acceptanceCriteria } = await importDodGuard("lib", "acceptance-criteria.mjs");
 const { parseIssueBodyRecords } = await importDodGuard("lib", "issue-body-records.mjs");
-const { recordField, recordPrefix, trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
 
 export const FLOWS = new Set(["plan", "spec"]);
 export const BUILDS = new Set(["plan", "tdd", "plain"]);
 export const KINDS = new Set(["feature", "design", "bug", "chore"]);
 const SPEC = /<!-- archon:spec kind=([a-z]+) -->/u;
-const APPROVAL = Object.freeze({ heading: "## Spec approved", marker: "<!-- pbi-spec-approved -->" });
-const HASH = /^Examples: ([0-9a-f]{64})$/mu;
-const PART = /^Example (intro|E\d+): ([0-9a-f]{64})$/gmu;
 const EXAMPLE = /^### (E\d+):[ \t]*(.*?)[ \t]*$/gmu;
 
-// The question pbi-ask turns into an approve-or-revise choice. reask.mjs
-// asks a lost question again from the park's own text, so the kind of
-// question has to be readable from the text alone.
-export const APPROVAL_QUESTION = "Spec approval for #";
+// The question pbi-ask turns into one choice per question in the body.
+// reask.mjs asks a lost question again from the park's own text, so the kind
+// of question has to be readable from the text alone.
+export const SPEC_QUESTIONS = "Spec questions for #";
 
 // An empty value is an unset input, so it takes the input's default.
 export function flowOf(value) {
@@ -71,15 +63,6 @@ export function specKind(body) {
 }
 
 export const CHORE = "chore";
-
-// Whether the body is a spec whose examples wait for the owner's approval:
-// any marked kind but a chore. ASSUMPTION: a marker with a kind outside KINDS
-// counts as a spec and still waits for approval, so a misspelled kind costs
-// the owner one question, never an unchecked build.
-export function testFirst(body) {
-  const kind = specKind(body);
-  return kind !== null && kind !== CHORE;
-}
 
 // The build a root takes. `structured` is whether dod-guard's
 // structuredMarkers finds step-plan records or comments on the issue, and
@@ -101,10 +84,11 @@ export function rootFlow(flow, structured) {
   return structured ? "plan" : flowOf(flow);
 }
 
-// The `## Examples` section, from its heading to the next `## ` heading.
-export function examplesOf(body) {
+// The section under `heading`, from that heading to the next `## ` heading,
+// or "" when the body has none.
+function sectionOf(body, heading) {
   const text = String(body ?? "").replace(/\r\n/gu, "\n");
-  const start = text.search(/^## Examples[ \t]*$/mu);
+  const start = text.search(new RegExp(`^${heading}[ \\t]*$`, "mu"));
   if (start < 0) {
     return "";
   }
@@ -113,30 +97,23 @@ export function examplesOf(body) {
   return (next < 0 ? rest : rest.slice(0, next + 1)).trim();
 }
 
+export const examplesOf = (body) => sectionOf(body, "## Examples");
+
 // The text of every checkbox under `## Acceptance criteria`, checked or not.
 // A build delivers these, and dod-guard's ordinary path proves each one in
 // the draft pull request's body, so they are read with complete-pr's parser.
 export const criteriaOf = (body) => acceptanceCriteria(body).map(({ text }) => text);
 
-// The `## Examples` section cut at each `### E<n>: <name>` heading: the
-// text before the first example (the section's heading, and any intro under
-// it), then each example with its id, name and text.
-function examplesSplit(body) {
+// The spec's examples, each with its id, its name and the text under its
+// `### E<n>: <name>` heading.
+export function examplesFrom(body) {
   const section = examplesOf(body);
   const heads = [...section.matchAll(EXAMPLE)];
-  return {
-    intro: section.slice(0, heads[0]?.index ?? section.length).trim(),
-    examples: heads.map((head, index) => ({
-      id: head[1],
-      name: head[2],
-      text: section.slice(head.index, heads[index + 1]?.index ?? section.length).trim(),
-    })),
-  };
-}
-
-// The spec's examples, each with the text under its `### E<n>: <name>` heading.
-export function examplesFrom(body) {
-  const { examples } = examplesSplit(body);
+  const examples = heads.map((head, index) => ({
+    id: head[1],
+    name: head[2],
+    text: section.slice(head.index, heads[index + 1]?.index ?? section.length).trim(),
+  }));
   const ids = new Set(examples.map(({ id }) => id));
   if (ids.size !== examples.length) {
     throw new Error("the spec names an example twice");
@@ -144,33 +121,121 @@ export function examplesFrom(body) {
   return examples;
 }
 
-const sha = (text) => createHash("sha256").update(text).digest("hex");
+// The questions refine-spec leaves for the owner, one `### Q<n>: <question>`
+// heading each, with its options and its recommendation under it:
+//
+//   ### Q1: Can a player switch ironman off partway through a run?
+//
+//   - `locked` Locked for the run: the player picks ironman on the new-game screen, and it stays on until the run ends.
+//   - `toggle` Can switch off: the pause menu can turn ironman off, which ends ironman for that run for good.
+//
+//   Recommended: `locked`, because a player who could switch it off would do so just to be rescued.
+//
+// The owner sees each question alone, often on a phone, as the question and
+// one button per option, so the limits keep every part short: a question the
+// owner has to read twice is the wall of text again. ASSUMPTION: four
+// questions a round. Write-off #63, a whole milestone, had four choices that
+// changed what a player sees, and more taps than that make a form.
+export const QUESTIONS_HEADING = "## Questions for the owner";
+export const LIMITS = Object.freeze({ questions: 4, options: [2, 3], question: 200, label: 40, does: 200, why: 200 });
+const QUESTION = /^### (Q\d+):[ \t]*(.*?)[ \t]*$/gmu;
+const OPTION = /^- `([^`]*)` ([^:]+): (.+)$/u;
+const RECOMMENDED = /^Recommended: `([^`]*)`, (.+)$/u;
+// Archon's own rule for an option id.
+const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+// Archon adds an `other` option, with a box for the owner's own words, to
+// every question pbi-ask asks, so no question may declare one.
+const OTHER = "other";
 
-export const examplesHash = (body) => sha(examplesOf(body));
+export const questionsOf = (body) => sectionOf(body, QUESTIONS_HEADING);
 
-// One `<label>:<hash>` entry per part of the section an approval covers:
-// "intro" for the text before the first example, then each example by id.
-function partsOf(body) {
-  const { intro, examples } = examplesSplit(body);
-  return [`intro:${sha(intro)}`, ...examples.map(({ id, text }) => `${id}:${sha(text)}`)];
+const shortLine = (text) => (text.length > 80 ? `${text.slice(0, 80)}...` : text);
+
+function overLimit(problems, what, text, limit) {
+  if (text.length > limit) {
+    problems.push(`${what} runs to ${text.length} characters, over the ${limit} a phone shows at a glance`);
+  }
 }
 
-// `hash` is that of the examples the owner was shown. `body` is the issue's
-// body as the decide node reads it. While its examples are still the ones
-// shown, the record names each part too, so approved() keeps the approval
-// when a later build drops an example. An edit made while the question
-// waited leaves the record naming the old section alone, which matches
-// nothing, so the root waits for approval again.
-export function approvalRecord(hash, body = null) {
-  if (!/^[0-9a-f]{64}$/u.test(String(hash))) {
-    throw new Error(`an approval names the hash of the examples shown, not ${hash}`);
+// One question's block, read line by line. Every fault goes on `problems`,
+// so refine-spec learns all of them from one stop.
+function questionFrom(id, text, block, problems) {
+  const options = [];
+  let recommendation = null;
+  for (const line of block.split("\n").map((each) => each.trim()).filter(Boolean)) {
+    const option = OPTION.exec(line);
+    const recommended = RECOMMENDED.exec(line);
+    if (option) {
+      options.push({ id: option[1], label: option[2].trim(), does: option[3].trim() });
+    } else if (recommended) {
+      recommendation = { option: recommended[1], why: recommended[2].trim() };
+    } else {
+      problems.push(`${id} has a line that is neither an option nor its recommendation: "${shortLine(line)}"`);
+    }
   }
-  const lines = [recordPrefix(APPROVAL), "", `Examples: ${hash}`];
-  if (body !== null && examplesHash(body) === hash) {
-    lines.push(...partsOf(body).map((part) => `Example ${part.replace(":", ": ")}`));
+  if (!text.endsWith("?")) {
+    problems.push(`${id} does not end with a question mark: "${shortLine(text)}"`);
   }
-  return lines.join("\n");
+  overLimit(problems, `${id}'s question`, text, LIMITS.question);
+  const [fewest, most] = LIMITS.options;
+  if (options.length < fewest || options.length > most) {
+    problems.push(`${id} offers ${options.length} options, and a question offers ${fewest} or ${most}`);
+  }
+  const ids = new Set();
+  for (const option of options) {
+    if (!KEBAB.test(option.id) || option.id === OTHER) {
+      problems.push(`${id}'s option id \`${option.id}\` must be lowercase words joined by hyphens, and never \`${OTHER}\``);
+    }
+    if (ids.has(option.id)) {
+      problems.push(`${id} offers \`${option.id}\` twice`);
+    }
+    ids.add(option.id);
+    overLimit(problems, `${id}'s option label "${shortLine(option.label)}"`, option.label, LIMITS.label);
+    overLimit(problems, `${id}'s option \`${option.id}\``, option.does, LIMITS.does);
+  }
+  if (recommendation === null) {
+    problems.push(`${id} has no "Recommended: \`<option>\`, <why>" line`);
+  } else {
+    if (!ids.has(recommendation.option)) {
+      problems.push(`${id} recommends \`${recommendation.option}\`, which is not one of its options`);
+    }
+    overLimit(problems, `${id}'s recommendation`, recommendation.why, LIMITS.why);
+  }
+  return { id, text, options, recommendation };
 }
+
+// The open questions, and every way they break the shape above. A body with
+// no `## Questions for the owner` section has none.
+export function questionsFrom(body) {
+  const section = questionsOf(body);
+  if (section === "") {
+    return { questions: [], problems: [] };
+  }
+  const heads = [...section.matchAll(QUESTION)];
+  const problems = [];
+  if (heads.length === 0) {
+    problems.push(`${QUESTIONS_HEADING} holds no \`### Q1: <question>\` heading, and the section is left out when nothing is open`);
+  }
+  if (heads.length > LIMITS.questions) {
+    problems.push(`${QUESTIONS_HEADING} holds ${heads.length} questions, and one round asks at most ${LIMITS.questions}`);
+  }
+  const questions = heads.map((head, index) =>
+    questionFrom(head[1], head[2], section.slice(head.index + head[0].length, heads[index + 1]?.index ?? section.length), problems),
+  );
+  if (new Set(questions.map(({ id }) => id)).size !== questions.length) {
+    problems.push(`${QUESTIONS_HEADING} names a question twice`);
+  }
+  return { questions, problems };
+}
+
+// The question the park and pbi-ask carry. It reads the same in Archon and,
+// when Archon will not take it, on the issue itself.
+export function specQuestion(number, count) {
+  const many = count === 1 ? "1 question" : `${count} questions`;
+  return `${SPEC_QUESTIONS}${number}: ${many} under "Questions for the owner" in the issue body, each a choice between two or three options.`;
+}
+
+export const isSpecQuestion = (text) => String(text ?? "").startsWith(SPEC_QUESTIONS);
 
 // The render gate's verdict comment (render.mjs commentOf) starts with one of
 // these markers.
@@ -189,32 +254,6 @@ export function renderHeld(comments) {
   return verdicts.length > 0 && verdicts.at(-1).startsWith(RENDER_HELD);
 }
 
-export function approvalQuestion(number) {
-  return `${APPROVAL_QUESTION}${number}: do the examples below describe what you want built? Approve them, or choose revise and say what to change.`;
-}
-
-export const isApprovalQuestion = (text) => String(text ?? "").startsWith(APPROVAL_QUESTION);
-
-// The parts a record approved, as partsOf writes them.
-const approvedParts = (record) =>
-  new Set([...String(record ?? "").replace(/\r\n/gu, "\n").matchAll(PART)].map(([, label, hash]) => `${label}:${hash}`));
-
-// Whether one trusted approval record covers the examples the body holds now:
-// it names the section as it is, or it names every part of it, the intro and
-// each example, word for word. A section with no example left is never
-// covered by parts, so an emptied section waits for the owner.
-export function approved(issue) {
-  const hash = examplesHash(issue.body);
-  const parts = partsOf(issue.body);
-  return trustedRecords(issue.comments, APPROVAL).some(({ body }) => {
-    if (recordField(body, HASH) === hash) {
-      return true;
-    }
-    const named = approvedParts(body);
-    return parts.length > 1 && parts.every((part) => named.has(part));
-  });
-}
-
 // The errors dod-guard's record parser gives a body with no records at all:
 // exactly what a spec body lacks by design. Read from the parser itself, so
 // a reworded error in dod-guard cannot keep every spec root out of build.
@@ -224,10 +263,10 @@ function missingRecords(number) {
 
 // A classifier group for an unstructured spec root, read again: the missing
 // records are no fault, every other reason stands (a refine request, an
-// unreadable supersedes record). A feature, a design change or a bug waits
-// for the owner's approval; a chore does not. A root left with no reason is
-// ready for build, since the classifier decides refinement last, after the
-// branch and the blockers.
+// unreadable supersedes record). A spec with questions open waits for the
+// owner's answers and the refine-spec pass that writes them in. A root left
+// with no reason is ready for build, since the classifier decides refinement
+// last, after the branch and the blockers.
 export function specGroup(group, issue, structured = false) {
   if (group.kind !== "needs-refinement" || structured || specKind(issue?.body) === null) {
     return group;
@@ -237,8 +276,8 @@ export function specGroup(group, issue, structured = false) {
   if (criteriaOf(issue?.body).length === 0) {
     reasons.push(`issue #${group.rootIssueNumber} has no checkbox under ## Acceptance criteria for a build to deliver`);
   }
-  if (testFirst(issue?.body) && !approved(issue)) {
-    reasons.push(`issue #${group.rootIssueNumber} waits for the owner's approval of its examples`);
+  if (questionsOf(issue?.body) !== "") {
+    reasons.push(`issue #${group.rootIssueNumber} waits for the owner's answers to its questions under ${QUESTIONS_HEADING}`);
   }
   if (reasons.length > 0) {
     return { ...group, reasons };

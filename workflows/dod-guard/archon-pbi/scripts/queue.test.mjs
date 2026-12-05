@@ -7,7 +7,7 @@ import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/t
 import { UNASKED, waitingPark, waitPark } from "./ask.mjs";
 import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot, waitingRoots } from "./route.mjs";
-import { approvalQuestion } from "./spec.mjs";
+import { specQuestion } from "./spec.mjs";
 
 const { REFINED_BODY } = await importDodGuard("lib", "refined-body.test-support.mjs");
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
@@ -148,7 +148,7 @@ test("the build queue reads a discovery's marker and takes the owner's Todo root
 // On 2026-12-05 the build queue started write-off #60, a refined and approved
 // spec labelled Effort 13, as one build. The snapshot's `epics` now sends such
 // a root to refinement to be split, and the build queue takes the next root.
-test("an approved Todo epic goes to refinement, and the build queue takes the next root", () => {
+test("a refined Todo epic goes to refinement, and the build queue takes the next root", () => {
   const taken = {
     ...snapshot,
     items: [item(4, "Todo"), item(8, "Todo")],
@@ -177,7 +177,7 @@ test("an approved Todo epic goes to refinement, and the build queue takes the ne
 // classifier's park comes before its branch check, so none of them counted as
 // unfinished, and the build queue started the next Todo root every time.
 test("a parked root with its own branch is in flight, and the build queue starts no Todo root behind it", () => {
-  const park = { id: 70, body: renderParkedRecord({ blocked: "Spec approval for #5", unblocksWhen: "the owner answers" }), author_association: "OWNER" };
+  const park = { id: 70, body: renderParkedRecord({ blocked: "Spec questions for #5", unblocksWhen: "the owner answers" }), author_association: "OWNER" };
   const branch = { name: "codex/5-boxes", openPullRequest: false };
   const taken = (comments, branches) => ({
     ...snapshot,
@@ -195,7 +195,7 @@ test("a parked root with its own branch is in flight, and the build queue starts
   assert.equal(picked.issue, null);
   assert.equal(
     picked.reason,
-    "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is parked: Spec approval for #5; unblocks when: the owner answers",
+    "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is parked: Spec questions for #5; unblocks when: the owner answers",
   );
 
   // With no branch, or with its pull request open, the parked root holds
@@ -238,14 +238,14 @@ test("the build queue still starts the Todo root that a root in flight waits for
 // The refine gate counts what the build queue can take, so it must read the
 // classifier's holds: a parked Todo root and a failing Todo body wait, but
 // not for build, while a Todo root with work on its branch does. A root
-// parked on the owner's spec approval counts apart, whichever way it was
+// parked on the owner's spec questions counts apart, whichever way it was
 // asked, and a park on any other question does not.
 test("waitingRoots reads the classifier's holds and every root's Project status", () => {
   const parkOn = (id, blocked, unblocksWhen) => ({ id, body: renderParkedRecord({ blocked, unblocksWhen }), author_association: "OWNER" });
   const park = parkOn(70, "Waits on the owner", "the owner answers");
-  const asked = waitingPark(approvalQuestion(10));
-  const approving = parkOn(71, asked.blocked, asked.unblocks_when);
-  const unasked = parkOn(72, approvalQuestion(11), UNASKED);
+  const asked = waitingPark(specQuestion(10, 2));
+  const answering = parkOn(71, asked.blocked, asked.unblocks_when);
+  const unasked = parkOn(72, specQuestion(11, 1), UNASKED);
   const refined = (number, fields = {}) => ({ ...issue(number), body: REFINED_BODY, ...fields });
   const closed = { ...issue(9), state: "closed", state_reason: "completed" };
   const backlog = [8, 10, 11].map((number) => item(number, "Backlog"));
@@ -258,7 +258,7 @@ test("waitingRoots reads the classifier's holds and every root's Project status"
       refined(6),
       refined(7, { comments: [park] }),
       { ...issue(8), comments: [park] },
-      { ...issue(10), comments: [approving] },
+      { ...issue(10), comments: [answering] },
       { ...issue(11), comments: [unasked] },
       closed,
     ],
@@ -267,7 +267,7 @@ test("waitingRoots reads the classifier's holds and every root's Project status"
   const classified = classify(taken);
   const statusOf = (number) => classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number).projectStatus;
   assert.deepEqual([1, 2, 3, 7].map(statusOf), ["Backlog", "Todo", "In Progress", "Todo"]);
-  assert.deepEqual(waitingRoots(classified), { build: 2, refine: 2, todo: 4, backlog: 4, approving: 2 });
+  assert.deepEqual(waitingRoots(classified), { build: 2, refine: 2, todo: 4, backlog: 4, answering: 2 });
 });
 
 // refine-backlog-item closes a stale, duplicate or obsolete Backlog root as
