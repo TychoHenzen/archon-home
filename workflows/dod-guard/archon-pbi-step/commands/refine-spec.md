@@ -254,7 +254,7 @@ Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
 - `<option-id>` <Label>: <what the player or user then sees, in one sentence>
 - `<option-id>` <Label>: <what the player or user then sees, in one sentence>
 
-Recommended: `<option-id>`, <why, in one sentence>
+Recommended: `<option-id>` (<low, medium or high> confidence), <why, in one sentence>
 
 ## Acceptance criteria
 
@@ -376,8 +376,12 @@ Write each question in this shape, under `## Questions for the owner`, as
   never `other`, because the owner always gets an Other choice with a box
   for their own words. The label runs to at most 40 characters, and the text
   after the colon to at most 200.
-- One line `` Recommended: `<option-id>`, <why> `` names the option you would
-  pick, with the reason in at most 200 characters.
+- One line `` Recommended: `<option-id>` (<confidence> confidence), <why> ``
+  names the option you would pick, with the reason in at most 200
+  characters. The confidence is `low`, `medium` or `high`, and the owner
+  sees it beside the recommendation. Say `high` when the sources lean
+  clearly one way and only the final say is the owner's, and `low` when
+  every option fits about as well.
 - Nothing else goes in the section.
 
 The step after this one checks that shape. A question with a fault is never
@@ -393,7 +397,7 @@ Here is one question written this way:
 - `locked` Locked for the run: the player picks ironman on the new-game screen, and it stays on until the run ends.
 - `toggle` Can switch off: the pause menu can turn ironman off, which ends ironman for that run for good.
 
-Recommended: `locked`, because a player who could switch it off would do so just to be rescued.
+Recommended: `locked` (medium confidence), because a player who could switch it off would do so just to be rescued.
 ```
 
 When the owner has answered, the next pass of this stage gets the answers as

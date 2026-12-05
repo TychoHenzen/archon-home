@@ -176,11 +176,14 @@ export function nextQuestion({ dir, answer }) {
     return { state: "done", text, options: [], recommendation: { option: "", why: "" } };
   }
   const where = `${String(repository).split("/").at(-1)} #${issue} "${title}"`;
+  // Archon shows the recommendation as "<option> (<confidence>). <why>", so
+  // the reason starts a sentence of its own there.
+  const { why } = question.recommendation;
   return {
     state: "ask",
     text: `${where}, question ${answers.length + 1} of ${questions.length}:\n\n${question.text}`,
     options: question.options,
-    recommendation: question.recommendation,
+    recommendation: { ...question.recommendation, why: why.charAt(0).toUpperCase() + why.slice(1) },
   };
 }
 

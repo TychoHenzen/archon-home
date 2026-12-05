@@ -8,7 +8,7 @@ next:
   options:
     - { id: total, label: The total, does: "the box shows 12, the sum of the prices" }
     - { id: count, label: The count, does: "the box shows 3, the number of items" }
-  recommendation: { option: total, why: "the request asks what the order costs" }
+  recommendation: { option: total, why: "Because the request asks what the order costs.", confidence: high }
 pick: { decision: total, text: "" }
 record: { answered: true, unparked: true, problem: "" }
 result: { answered: true, unparked: true, problem: "" }

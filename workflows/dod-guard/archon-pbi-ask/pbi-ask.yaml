@@ -134,6 +134,7 @@ nodes:
                 properties:
                   option: { type: string }
                   why: { type: string }
+                  confidence: { type: string, enum: [low, medium, high] }
                 required: [option, why]
             required: [state, text, options, recommendation]
 

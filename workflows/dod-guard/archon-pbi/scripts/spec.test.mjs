@@ -226,6 +226,19 @@ test("questionsFrom reads each question, its options and its recommendation", ()
   assert.equal(questionsFrom(asking(spec("feature")).replace(/\n/gu, "\r\n")).questions.length, 1);
 });
 
+test("a recommendation may say how confident refine-spec is", () => {
+  const sure = asking(spec("feature")).replace("Recommended: `total`,", "Recommended: `total` (high confidence),");
+  const { questions, problems } = questionsFrom(sure);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(questions[0].recommendation, {
+    option: "total",
+    why: "because the request asks what the order costs.",
+    confidence: "high",
+  });
+  const unsure = sure.replace("(high confidence)", "(very high confidence)");
+  assert.match(questionsFrom(unsure).problems.join(), /Q1's confidence "very high" must be low, medium or high/u);
+});
+
 // pbi-ask shows each question as one select on a phone, so refine-spec
 // hears of every fault before the owner is asked anything.
 test("questionsFrom names every way a question breaks the format", () => {

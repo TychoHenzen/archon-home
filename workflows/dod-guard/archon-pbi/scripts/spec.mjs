@@ -129,18 +129,24 @@ export function examplesFrom(body) {
 //   - `locked` Locked for the run: the player picks ironman on the new-game screen, and it stays on until the run ends.
 //   - `toggle` Can switch off: the pause menu can turn ironman off, which ends ironman for that run for good.
 //
-//   Recommended: `locked`, because a player who could switch it off would do so just to be rescued.
+//   Recommended: `locked` (high confidence), because a player who could switch it off would do so just to be rescued.
 //
 // The owner sees each question alone, often on a phone, as the question and
 // one button per option, so the limits keep every part short: a question the
 // owner has to read twice is the wall of text again. ASSUMPTION: four
 // questions a round. Write-off #63, a whole milestone, had four choices that
 // changed what a player sees, and more taps than that make a form.
+//
+// The confidence is optional, because a question with a fault costs a whole
+// refine pass and a missing confidence only leaves the owner's screen without
+// one. Archon shows it beside the recommended option.
 export const QUESTIONS_HEADING = "## Questions for the owner";
 export const LIMITS = Object.freeze({ questions: 4, options: [2, 3], question: 200, label: 40, does: 200, why: 200 });
 const QUESTION = /^### (Q\d+):[ \t]*(.*?)[ \t]*$/gmu;
 const OPTION = /^- `([^`]*)` ([^:]+): (.+)$/u;
-const RECOMMENDED = /^Recommended: `([^`]*)`, (.+)$/u;
+const RECOMMENDED = /^Recommended: `([^`]*)`(?: \(([^)]*) confidence\))?, (.+)$/u;
+// Archon's confidence levels for a recommendation.
+const CONFIDENCE = new Set(["low", "medium", "high"]);
 // Archon's own rule for an option id.
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 // Archon adds an `other` option, with a box for the owner's own words, to
@@ -168,7 +174,8 @@ function questionFrom(id, text, block, problems) {
     if (option) {
       options.push({ id: option[1], label: option[2].trim(), does: option[3].trim() });
     } else if (recommended) {
-      recommendation = { option: recommended[1], why: recommended[2].trim() };
+      const [, option, confidence, why] = recommended;
+      recommendation = { option, why: why.trim(), ...(confidence === undefined ? {} : { confidence }) };
     } else {
       problems.push(`${id} has a line that is neither an option nor its recommendation: "${shortLine(line)}"`);
     }
@@ -198,6 +205,9 @@ function questionFrom(id, text, block, problems) {
   } else {
     if (!ids.has(recommendation.option)) {
       problems.push(`${id} recommends \`${recommendation.option}\`, which is not one of its options`);
+    }
+    if (recommendation.confidence !== undefined && !CONFIDENCE.has(recommendation.confidence)) {
+      problems.push(`${id}'s confidence "${recommendation.confidence}" must be low, medium or high`);
     }
     overLimit(problems, `${id}'s recommendation`, recommendation.why, LIMITS.why);
   }

@@ -28,7 +28,7 @@ const Q2 = [
   "- `locked` Locked for the run: it stays on until the run ends.",
   "- `toggle` Can switch off: the pause menu turns it off for good.",
   "",
-  "Recommended: `locked`, because a player would switch it off just to be rescued.",
+  "Recommended: `locked` (medium confidence), because a player would switch it off just to be rescued.",
 ].join("\n");
 const QUESTIONS = `## Questions for the owner\n\n${Q1}\n\n${Q2}`;
 const spec = (questions = "") =>
@@ -183,9 +183,10 @@ test("each pass keeps the previous answer and shows the next question, then ends
     first.options.map(({ id }) => id),
     ["total", "count"],
   );
-  assert.deepEqual(first.recommendation, { option: "total", why: "because the request asks what the order costs." });
+  assert.deepEqual(first.recommendation, { option: "total", why: "Because the request asks what the order costs." });
   const second = nextQuestion({ dir, answer: pick("total") });
   assert.match(second.text, /question 2 of 2:\n\nCan a player switch ironman off/u);
+  assert.equal(second.recommendation.confidence, "medium");
   assert.equal(nextQuestion({ dir, answer: pick("other", " Ask me again later. ") }).state, "done");
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "answers.json"), "utf8")), [
     { id: "Q1", decision: "total", text: "" },
