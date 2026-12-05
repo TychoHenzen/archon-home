@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { lineup } from "./ahead.mjs";
 import { classify } from "./queue.mjs";
 
 const { indexSnapshot } = await importDodGuard("lib", "closure-index.mjs");
@@ -130,6 +131,7 @@ export function otherIssues(taken, classified, issue) {
   const issues = new Map(taken.issues.map((found) => [found.number, found]));
   const items = new Map(taken.items.map((found) => [found.content?.number, found]));
   const { roots } = supersedesRecords(indexSnapshot(taken));
+  const line = lineup(taken);
   return classified.groups
     .filter((group) => group.rootIssueNumber !== issue && group.kind !== "complete")
     .filter((group) => isOpen(issues.get(group.rootIssueNumber)))
@@ -145,6 +147,10 @@ export function otherIssues(taken, classified, issue) {
         subIssues: (found.children ?? []).length,
         blockedBy: (found.blockedBy ?? []).map(reference(repository)),
         supersededBy: rootsNaming(roots, group.rootIssueNumber).sort((a, b) => a - b),
+        // Whether the build queue can take its work next (ahead.mjs). A
+        // spec linked behind a root where this is false waits, unasked,
+        // until it is true (questions.mjs specGate).
+        nextToBuild: line.nextToBuild(group.rootIssueNumber),
         held: group.kind === "hold" ? group.reasons.map((reason) => clip(reason, REASON)) : [],
       };
     });

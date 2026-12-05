@@ -276,7 +276,10 @@ nodes:
   # A spec with no open question goes to Todo; a spec with questions under
   # "Questions for the owner" puts them to the owner through pbi-ask and
   # parks, once per issue (questions.mjs). An epic refine-spec split stays
-  # where it is, and one it did not split is blocked (epic.mjs).
+  # where it is, and one it did not split is blocked (epic.mjs). A spec
+  # linked behind work the build queue cannot take next waits where it is,
+  # and nobody is asked (ahead.mjs); route's snapshot in $ARTIFACTS_DIR/pbi
+  # says what each blocker waits for.
   - id: gate
     depends_on: [pick, refine-spec]
     when: "$refine-spec.output.outcome == 'advanced'"
@@ -284,13 +287,14 @@ nodes:
       set -euo pipefail
       issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" gate --repository=$INPUTS.repository \
-        --issue="$issue" --repo="$(pwd)"
+        --issue="$issue" --repo="$(pwd)" --dir="$ARTIFACTS_DIR/pbi"
     output_format:
       type: object
       properties:
-        state: { type: string, enum: [ready, asked, split, blocked] }
+        state: { type: string, enum: [ready, asked, split, waits, blocked] }
         blocked: { type: string }
         problem: { type: string }
+        waits_for: { type: string }
       required: [state, blocked, problem]
 
   # next-ticket: start (branch, assignee, In Progress, readiness), one

@@ -63,13 +63,20 @@ Before you write the body, list the repository's other open issues:
 node "$PACK_DIR/archon-pbi/scripts/others.mjs" list --dir="$ARTIFACTS_DIR/pbi" --issue=$INPUTS.issue
 ```
 
-It reads the snapshot the queue took just before this step and prints one
-entry per open issue, oldest first: its number, its Project status, its
-title, the gist of its body, what has started on it (`started`, empty when
-nothing has), its number of sub-issues, its blockers (`blockedBy`), the
-issues whose supersedes record names it (`supersededBy`), and why the
-queues hold it (`held`). Above the entries, `waitingOnThis` lists every
-issue that already waits on this one, directly or through other issues.
+The command above reads the snapshot that the route step took just before
+this step, and prints one entry per open issue, oldest first. Each entry
+gives the issue's number, its Project status, its title, and the gist of its
+body. It says what delivery work has started on the issue, such as a
+branch or a pull request (`started`, empty when there is none), and how many
+sub-issues it has. It lists the issue's blockers (`blockedBy`) and the
+issues marked as replacing it (`supersededBy`). It says whether the build
+queue can pick the issue up next (`nextToBuild`), and why the queues hold it
+back, if they do (`held`). Above the entries, `waitingOnThis` lists every
+issue that already waits on the issue you are refining, directly or through
+other issues. An issue is next to build when it is refined and no blocker
+holds it up, other than its own sub-issues and the issues it was split
+into. The build queue could then start it now, or as soon as the issues
+ahead of it inside that group are merged.
 
 If the script exits non-zero, list the issues with
 `gh issue list --repo $INPUTS.repository --state open --limit 200 --json number,title`
@@ -130,6 +137,17 @@ and read the list back with
 `gh api repos/$INPUTS.repository/issues/$INPUTS.issue/dependencies/blocked_by --jq '.[].number'`.
 Never link an issue that `waitingOnThis` lists, because the two would then
 wait for each other for good.
+
+When you link this issue as blocked by an issue whose `nextToBuild` is
+false, stop refining it once the links are in place. Do not write or change
+the body, and do not write questions for the owner. Report the outcome
+`advanced`, and say in the summary which issue it now waits for. The step
+after this one sees that blocker and leaves this issue where it is without
+asking the owner anything, and the refine queue sends it back to you once
+that blocker is next to build. The owner asked for this on 2026-12-05,
+because a spec written while the work under it is still unrefined goes
+stale before it is built, and its questions to the owner take up places in
+the refine queue's limit that the work under it needs.
 
 Name every route you took under `## Design decisions`, one line each, with
 the issue's number and why, so the owner can overrule it by replying. When
@@ -512,10 +530,14 @@ direction says.
 
 Never change the issue's Project Status. The step after this one either
 asks the owner the questions under `## Questions for the owner`, or, when
-there are none, moves the issue to Todo.
+there are none, moves the issue to Todo. When the issue is linked behind an
+issue the build queue cannot pick up next, that step does neither, and the
+issue stays where it is.
 
 Declare `advanced` once you have read the body and labels back and they
 match what you wrote, chore or not, or once you have split the issue and
-read the new issues and your comment back. Declare `closed` if you closed the
+read the new issues and your comment back. Also declare `advanced` when you
+stopped after linking this issue behind an issue whose `nextToBuild` is
+false, once you have read the links back. Declare `closed` if you closed the
 issue. Declare `blocked` only in the cases the stage rules allow, or when
 the only way forward would be to loosen a result the issue states.

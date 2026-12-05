@@ -94,7 +94,9 @@ export function queueOf(group, ready = false) {
     return "build";
   }
   if (kind === "hold") {
-    return "held";
+    // A Backlog root held only by issues the build queue can take next is
+    // refined one step ahead of them (queue.mjs aheadOf).
+    return group.ahead ? "refine" : "held";
   }
   if (kind === "needs-refinement" || status === "Backlog") {
     return "refine";
@@ -118,9 +120,17 @@ export function queueOf(group, ready = false) {
 // pbi-discovery-queue filed (queue.mjs `discovered`), whatever their Project
 // order (owner, 2026-12-04): discovery filed issues faster than the build
 // delivered them, and they went ahead of the owner's own work. The refine
-// queue mends a Todo root's body before it refines new Backlog.
+// queue refines first what a root in flight waits for, since that root can
+// move no further until it is built, then mends a Todo root's body, then
+// refines new Backlog. `waited` says whether a root in flight waits for the
+// group (waitedFor).
 const RANK = {
-  refine: ({ kind }) => (kind === "needs-refinement" ? 0 : 1),
+  refine: (group, waited) => {
+    if (waited(group)) {
+      return 0;
+    }
+    return group.kind === "needs-refinement" ? 1 : 2;
+  },
   build: (group) => {
     if (group.status === "In Progress") {
       return group.openPullRequest ? 0 : 1;
@@ -139,23 +149,38 @@ const readyOf = (readiness, group) => readiness.get(group.rootIssueNumber)?.read
 // delivery branch and no pull request (queue.mjs classify `inFlight`).
 export const inFlightRoots = (groups) => groups.filter((group) => group.inFlight).sort((a, b) => a.order - b.order);
 
+// Whether a root in flight waits for any issue of the group, as a blocker,
+// the issue its park waits on, or what those wait for in turn (queue.mjs
+// awaitedBy). A group built by hand without `members` is its root alone.
+export function waitedFor(groups) {
+  const awaited = new Set(inFlightRoots(groups).flatMap(({ awaits }) => awaits ?? []));
+  return (group) => (group.members ?? [group.rootIssueNumber]).some((number) => awaited.has(number));
+}
+
 // While any root is in flight, the build queue starts no Todo root, so new
 // work never buries half-built work; In Progress roots still resume, and so
 // does a Todo root held only by its own branch, which has no status of its
-// own. A Todo root that a root in flight waits for, as its blocker or the
-// issue its park waits on, still starts: otherwise neither could ever move.
-// The other queues start no delivery, so the hold does not apply to them.
-// `gated` is true while mergeGate holds every Todo root back, the ones a root
-// in flight waits for included: the merge queue never waits on the build
-// queue, so the gate opens again once it merges.
+// own. A Todo root that a root in flight waits for still starts: otherwise
+// neither could ever move. `gated` is true while mergeGate holds every Todo
+// root back, the ones a root in flight waits for included: the merge queue
+// never waits on the build queue, so the gate opens again once it merges.
+// For the refine queue, `gated` is true while refineGate holds it back, and
+// it then still refines what a root in flight waits for. Write-off showed
+// why on 2026-12-05: eight refined Todo roots waited behind a root in flight,
+// so the build queue would start none of them, the refine gate counted all
+// eight and stayed shut, and the Backlog issue the root in flight waited for
+// could never be refined. The merge queue starts no delivery, so neither
+// hold applies to it.
 export function startable(queue, groups, gated = false) {
+  const waited = waitedFor(groups);
+  if (queue === "refine") {
+    return (group) => !gated || waited(group);
+  }
   if (queue !== "build") {
     return () => true;
   }
-  const inFlight = inFlightRoots(groups);
-  const awaited = new Set(inFlight.flatMap(({ awaits }) => awaits ?? []));
-  const free = (group) => inFlight.length === 0 || awaited.has(group.rootIssueNumber);
-  return (group) => group.status !== "Todo" || (!gated && free(group));
+  const inFlight = inFlightRoots(groups).length > 0;
+  return (group) => group.status !== "Todo" || (!gated && (!inFlight || waited(group)));
 }
 
 // Why the build queue's Todo roots wait: the first root in flight, its
@@ -192,19 +217,27 @@ function withheldReason(mine, groups, mergeWait) {
 export const holderOf = (held, group) =>
   [...held].find(([branch]) => branch.startsWith(`codex/${group.rootIssueNumber}-`));
 
+// Why a queue was sent the root: the refine queue's reason to refine a held
+// root one step ahead (queue.mjs aheadOf), or what holds or ranks it.
+export const whyOf = (group) => group.ahead || group.reasons.join("; ") || group.status;
+
 // The root this queue takes next, or why it takes none. `queue` is the
 // summarized classification (queue.mjs), `readiness` a Map from issue number
 // to ready.mjs's verdict, and `held` a Map from each branch another worktree
-// has checked out to that worktree's path. `mergeWait` is mergeGate's reason
-// when it holds the build queue's Todo roots back, and "" otherwise.
-export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), mergeWait = "") {
+// has checked out to that worktree's path. `wait` is the queue's gate reason
+// when its gate is shut, and "" otherwise: mergeGate's for the build queue,
+// which then holds its Todo roots back, and refineGate's for the refine
+// queue, which then refines only what a root in flight waits for.
+export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), wait = "") {
   ownersOf(queue);
   const mine = groups.filter((group) => queueOf(group, readyOf(readiness, group)) === queue);
-  const allowed = mine.filter(startable(queue, groups, mergeWait !== ""));
+  const allowed = mine.filter(startable(queue, groups, wait !== ""));
   const free = allowed.filter((group) => !holderOf(held, group));
-  const [first] = [...free].sort((a, b) => RANK[queue](a) - RANK[queue](b) || a.order - b.order);
+  const waited = waitedFor(groups);
+  const rank = (group) => RANK[queue](group, waited);
+  const [first] = [...free].sort((a, b) => rank(a) - rank(b) || a.order - b.order);
   if (first) {
-    const why = readiness.get(first.rootIssueNumber)?.reason ?? (first.reasons.join("; ") || first.status);
+    const why = readiness.get(first.rootIssueNumber)?.reason ?? whyOf(first);
     return { issue: first.rootIssueNumber, reason: why };
   }
   const taken = allowed.find((group) => holderOf(held, group));
@@ -215,7 +248,7 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
       reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
     };
   }
-  const withheld = queue === "build" ? withheldReason(mine, groups, mergeWait) : "";
+  const withheld = queue === "build" ? withheldReason(mine, groups, wait) : wait;
   return { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
 }
 
@@ -242,7 +275,9 @@ export function waitingRoots({ groups }) {
 // roots could stay shut for good, with the mending that frees them behind it.
 // A spec parked on the owner's questions is refined work waiting too, so it
 // counts: without it, each refine run could put another round of questions
-// to the owner however many already wait.
+// to the owner however many already wait. While the gate is shut the queue
+// still refines what a root in flight waits for (startable), since the
+// Todo roots it counts may all be waiting behind that root.
 // Returns why the queue waits, or "" when it may pick.
 export function refineGate(classified, limit) {
   const { build, todo, answering } = waitingRoots(classified);
@@ -314,7 +349,7 @@ function stop(issue, reason, at) {
 // refinement after a pass in this run would be refined forever.
 function refineRoot(group, history) {
   const issue = group.rootIssueNumber;
-  const why = group.reasons.join("; ") || group.status;
+  const why = whyOf(group);
   const refined = stepsOn(history, issue).some((entry) => entry.owner === "refine" && entry.outcome === "advanced");
   if (!refined) {
     return { action: "refine", issue, reason: why };
