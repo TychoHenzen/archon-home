@@ -397,9 +397,11 @@ Recommended: `locked`, because a player who could switch it off would do so just
 ```
 
 When the owner has answered, the next pass of this stage gets the answers as
-its direction, one line per question: the option the owner picked and what
-it means, the owner's own words when they picked Other, or "not answered".
-On that pass:
+its direction, run together in one paragraph where each answer starts with
+`- Q<n>,` and its question. Each answer gives the option the owner picked
+and what it means, the owner's own words when they picked Other, or "not
+answered". The same answers stay on the issue in the comment that quotes
+them. On that pass:
 
 1. Write each answer under `## Design decisions` as the owner's choice,
    with the question's id, for example

@@ -120,12 +120,24 @@ test("questions that break the format are blocked with every fault, and nobody i
   assert.deepEqual(calls, []);
 });
 
-test("questions left after the owner's one round are blocked with a direction to decide them", () => {
+// The owner's answer comment was followed on the pass that left these
+// questions, so the direction sends refine-spec back to it rather than to
+// its own recommendations.
+test("questions left after the owner's one round are blocked with a direction to follow the answers", () => {
   const { calls, deps } = fake({ body: spec(QUESTIONS), comments: [answeredRound] });
   const { state, blocked } = specGate(at, deps);
   assert.equal(state, "blocked");
-  assert.match(blocked, /already answered its one round of questions: decide Q1, Q2 without the owner/u);
+  assert.match(blocked, /refine-spec left Q1, Q2 for the owner on #5, but the owner already answered its one round/u);
+  assert.match(blocked, /follow the owner's answers in the answer comment on the issue/u);
   assert.deepEqual(calls, []);
+});
+
+test("a second round is stopped on the round limit before any fault in its format", () => {
+  const broken = Q1.replace("Recommended: `total`", "Recommended: `sum`");
+  const { deps } = fake({ body: spec(`## Questions for the owner\n\n${broken}`), comments: [answeredRound] });
+  const { blocked } = specGate(at, deps);
+  assert.match(blocked, /already answered its one round/u);
+  assert.doesNotMatch(blocked, /cannot be asked as written/u);
 });
 
 test("only answers to spec questions count as a round", () => {

@@ -26,6 +26,7 @@ import {
   isSpecQuestion,
   QUESTIONS_HEADING,
   questionsFrom,
+  questionsOf,
   specKind,
   specQuestion,
 } from "./spec.mjs";
@@ -92,6 +93,18 @@ export function specGate({ repository, issue, cwd }, deps = DEPS) {
     return blocked(`refine-spec reported #${issue} refined, but its body has no ## Examples section`);
   }
   const { questions, problems } = questionsFrom(read.body);
+  // The round limit comes before the format check, so a second round is
+  // stopped once, and refine-spec is never sent to repair questions nobody
+  // will ask. The owner's answers were followed on the pass that wrote this
+  // body, so the direction points refine-spec back at them on the issue.
+  if (questionsOf(read.body) !== "" && answeredRounds(read.comments) >= ROUNDS) {
+    const ids = questions.map(({ id }) => id).join(", ") || "its questions";
+    return blocked(
+      `refine-spec left ${ids} for the owner on #${issue}, but the owner already answered its one round of questions: ` +
+        `follow the owner's answers in the answer comment on the issue, decide yourself whatever they left unanswered, ` +
+        `write each choice under ## Design decisions, and remove ${QUESTIONS_HEADING}`,
+    );
+  }
   if (problems.length > 0) {
     return blocked(`#${issue}'s questions for the owner cannot be asked as written: ${problems.join("; ")}`);
   }
@@ -102,13 +115,6 @@ export function specGate({ repository, issue, cwd }, deps = DEPS) {
     } catch (error) {
       return blocked(`#${issue}'s spec is ready, but its Status could not be set to Todo: ${problemOf(error)}`);
     }
-  }
-  if (answeredRounds(read.comments) >= ROUNDS) {
-    const ids = questions.map(({ id }) => id).join(", ");
-    return blocked(
-      `refine-spec left ${ids} for the owner on #${issue}, but the owner already answered its one round of questions: ` +
-        `decide ${ids} without the owner, write each choice under ## Design decisions, and remove ${QUESTIONS_HEADING}`,
-    );
   }
   const asked = deps.ask({ repository, issue, question: specQuestion(issue, questions.length), cwd });
   if (!asked.parked) {
