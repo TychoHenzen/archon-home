@@ -41,11 +41,45 @@ export function readEpics(repository, run = gh) {
   return listed.map(({ number }) => number);
 }
 
-// One classifier group, sent to refinement when its root is an open epic.
+const SUPERSEDED = /^issue #(\d+) is superseded by #(\d+)$/u;
+
+// Whether a split root is ready to close: it carries refine-spec's split
+// comment, and the classifier holds it only because the issues that replaced
+// it name it in their supersedes records, every one of them now closed.
+// dod-guard reads those records from closed issues too, so it holds a split
+// root for good, and its closure plan closes no issue that several
+// replacements name (TychoHenzen/dod-guard#1368). refine-spec closes a split
+// root once every issue its comment lists is closed, but a held root never
+// reached refine-spec. write-off #60 to #63 were each held that way, and every
+// issue blocked by one of them would have waited for good. `states` maps an
+// issue number to the snapshot's "open" or "closed"; a replacement the
+// snapshot lacks counts as open. The root must be open too: the classifier
+// still holds a closed root (write-off #64 was held after it closed), and a
+// closed epic sent to refinement would take a refine-spec session on every
+// refine run.
+export function splitDelivered(group, { comments = [], states = new Map() } = {}) {
+  const open = states.get(group.rootIssueNumber) === "open";
+  if (!open || group.kind !== "hold" || group.reasons.length === 0 || !wasSplit(comments)) {
+    return false;
+  }
+  return group.reasons.every((reason) => {
+    const match = SUPERSEDED.exec(reason);
+    return match !== null && Number(match[1]) === group.rootIssueNumber && states.get(Number(match[2])) === "closed";
+  });
+}
+
+// One classifier group, sent to refinement when its root is an open epic, or
+// a split root whose replacements are all closed, which refine-spec closes.
+// `split` holds the root's comments and the snapshot's issue states.
 // ASSUMPTION: an epic that already has an open pull request was built whole
 // before this check existed; the merge queue finishes it rather than refinement
 // splitting a delivery that is already under review.
-export function epicGroup(group, epics = []) {
+export function epicGroup(group, epics = [], split = {}) {
+  if (splitDelivered(group, split)) {
+    const number = group.rootIssueNumber;
+    const reason = `issue #${number} was split, and every issue that replaced it is closed, so refinement closes it`;
+    return { ...group, kind: "needs-refinement", reasons: [reason] };
+  }
   const epic = epics.includes(group.rootIssueNumber);
   if (!epic || SETTLED.has(group.kind) || group.openPullRequest) {
     return group;

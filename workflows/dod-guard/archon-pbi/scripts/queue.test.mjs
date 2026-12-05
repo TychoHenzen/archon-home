@@ -172,6 +172,43 @@ test("a refined Todo epic goes to refinement, and the build queue takes the next
   assert.equal(pickRoot("refine", classified, new Map()).issue, 4);
 });
 
+// write-off #60 to #63 were split by refine-spec, and dod-guard holds a root
+// that replacements supersede even after they close, so nothing closed them.
+// Once every replacement is closed the root goes to refinement, which closes it.
+test("a split epic whose replacements have all closed goes to refinement", () => {
+  const split = { id: 90, body: "## Split into separate issues\n\n<!-- pbi-split -->\n\n- #11\n- #12\n", author_association: "OWNER" };
+  const slice = (number, state) => ({
+    ...issue(number),
+    state,
+    state_reason: state === "closed" ? "completed" : null,
+    body: "## Implementation notes\n\n### supersedes\n\n```json\n[10]\n```\n",
+  });
+  const taken = (second) => ({
+    ...snapshot,
+    items: [item(10, "Backlog"), item(11, "Done"), item(12, second === "closed" ? "Done" : "Todo")],
+    issues: [{ ...issue(10), comments: [split] }, slice(11, "closed"), slice(12, second)],
+    branches: [],
+    epics: [10],
+  });
+  const rootOf = (classified) => classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === 10);
+
+  const waiting = rootOf(classify(taken("open")));
+  assert.equal(waiting.kind, "hold");
+  assert.deepEqual(waiting.reasons, ["issue #10 is superseded by #11", "issue #10 is superseded by #12"]);
+
+  const delivered = classify(taken("closed"));
+  assert.equal(rootOf(delivered).kind, "needs-refinement");
+  assert.equal(pickRoot("refine", delivered, new Map()).issue, 10);
+
+  // Once refine-spec has closed the epic, no queue takes it again.
+  const done = taken("closed");
+  done.items[0] = item(10, "Done");
+  done.issues[0] = { ...done.issues[0], state: "closed", state_reason: "completed" };
+  const closed = classify(done);
+  assert.notEqual(rootOf(closed)?.kind, "needs-refinement");
+  assert.equal(pickRoot("refine", closed, new Map()).issue, null);
+});
+
 // On 2026-12-01 to 2026-12-03 write-off #64, #66, #67 and #68 each stopped
 // part way through its build, parked or held with commits on its branch. The
 // classifier's park comes before its branch check, so none of them counted as

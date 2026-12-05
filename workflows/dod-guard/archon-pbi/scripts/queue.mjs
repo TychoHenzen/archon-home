@@ -100,7 +100,7 @@ function awaitingAnswers(root) {
 // is the root's Status field on the Project, which every root has. With
 // `flow` "spec", a spec body that lacks only the step-plan records is no
 // refinement fault (spec.mjs specGroup).
-function summarizer({ flow, repository, epics }) {
+function summarizer({ flow, repository, epics, states }) {
   const spec = flowOf(flow) === "spec";
   const profiled = Object.hasOwn(PROFILES, repository);
   return ({ rootIssueNumber, order, decision, records }) => {
@@ -127,7 +127,8 @@ function summarizer({ flow, repository, epics }) {
       // (discoveries.mjs discoveryFiled); the build queue takes it last.
       discovered: discoveryFiled(root?.issue?.body),
     };
-    return epicGroup(spec ? specGroup(group, root?.issue, structured) : group, epics);
+    const split = { comments: root?.issue?.comments ?? [], states };
+    return epicGroup(spec ? specGroup(group, root?.issue, structured) : group, epics, split);
   };
 }
 
@@ -179,7 +180,8 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
   const { groups, missingEvidence } = classifyQueue(taken, { today });
-  const summarize = summarizer({ flow, repository, epics: taken.epics ?? [] });
+  const states = new Map(taken.issues.map(({ number, state }) => [number, String(state ?? "").toLowerCase()]));
+  const summarize = summarizer({ flow, repository, epics: taken.epics ?? [], states });
   return {
     groups: groups.map((found) => {
       const group = summarize(found);

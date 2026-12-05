@@ -8,8 +8,9 @@ description: |
 
   pick takes the In Progress root furthest along, then a Todo root, in
   Project order; no Todo root starts while another root has an unfinished
-  branch, and a Todo root with work already on its own branch is resumed
-  like an In Progress one. Each step runs one owner as a fresh session on its model-routing
+  branch, or while merge_limit roots or more wait for pbi-merge-queue, and a
+  Todo root with work already on its own branch is resumed like an In
+  Progress one. Each step runs one owner as a fresh session on its model-routing
   tier: next-ticket (one session per step plan, climbing tiers on repeated
   failure), submit-draft-pr, and refine-backlog-item once when a step plan
   is missing. The run stops once the root has its draft pull request, which
@@ -41,6 +42,17 @@ inputs:
       true reports which root the run would take and stops: no step runs and
       nothing is written on GitHub.
 
+  # ASSUMPTION: 3 open pull requests keep the merge queue busy for about half
+  # a day at its pace on CardCleaner (one to six hours a root), so it never
+  # runs dry, while a draft waits at most that long before its review and
+  # goes little stale against main.
+  merge_limit:
+    default: "3"
+    description: >-
+      The build queue starts no Todo root while this many roots or more have
+      an open pull request waiting for pbi-merge-queue. It still resumes In
+      Progress work. Held roots do not count.
+
   flow:
     default: "plan"
     description: >-
@@ -67,14 +79,16 @@ nodes:
       required: [repository]
 
   # The one root this run holds, or why it holds none: another live run of
-  # this queue, or no root waiting for it. A run's own inputs reach bash only
-  # as INPUTS_* variables.
+  # this queue, no root waiting for it, or merge_limit roots or more waiting
+  # for the merge queue while only Todo roots are left. A run's own inputs
+  # reach bash only as INPUTS_* variables.
   - id: pick
     depends_on: [preflight]
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=build --workflow=pbi-build-queue \
         --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
-        --pick-only="${INPUTS_PICK_ONLY:-false}" --flow="${INPUTS_FLOW:-plan}"
+        --pick-only="${INPUTS_PICK_ONLY:-false}" --merge-limit="${INPUTS_MERGE_LIMIT:-3}" \
+        --flow="${INPUTS_FLOW:-plan}"
     output_format:
       type: object
       properties:

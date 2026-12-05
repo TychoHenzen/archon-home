@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { capped, discoveryGate, misfit, ownersOf, pickRoot, queueOf, refineGate, routeRoot, settle, waitingRoots } from "./route.mjs";
+import { capped, discoveryGate, mergeGate, misfit, ownersOf, pickRoot, queueOf, refineGate, routeRoot, settle, waitingRoots } from "./route.mjs";
 
 const group = (rootIssueNumber, kind, status = null, extra = {}) => ({
   rootIssueNumber,
@@ -128,6 +128,39 @@ test("the build queue starts no Todo root while another root is in flight, and n
   const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
   assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);
   assert.equal(pickRoot("refine", queue([group(3, "eligible", "Backlog"), unfinished]), verdicts()).issue, 3);
+});
+
+// CardCleaner on 2026-12-05: 18 draft pull requests waited for the merge
+// queue while the build queue went on starting Todo roots.
+test("mergeGate shuts at merge_limit roots waiting for the merge queue, counting no held or unready root", () => {
+  const merging = (issue) => group(issue, "in-progress", "In Progress", { openPullRequest: true });
+  const roots = queue([merging(2), merging(3), group(4, "in-progress", "In Progress"), group(5, "hold", null, { openPullRequest: true })]);
+  const readiness = verdicts([ready(2), ready(3), notReady(4)]);
+  assert.equal(
+    mergeGate(roots, readiness, 2),
+    "Todo roots wait while 2 roots with an open pull request wait for the merge queue, at or above merge_limit 2; " +
+      "the build queue starts new work once fewer do",
+  );
+  assert.equal(mergeGate(roots, readiness, 3), "");
+});
+
+test("a shut merge gate holds back every Todo root, an awaited one too, and still resumes the rest of the build queue's work", () => {
+  const wait = mergeGate(queue([group(2, "in-progress", "In Progress")]), verdicts([ready(2)]), 1);
+  const todo = queue([group(1, "eligible", "Todo"), group(2, "in-progress", "In Progress")]);
+  assert.deepEqual(pickRoot("build", todo, verdicts([ready(2)]), new Map(), wait), { issue: null, reason: wait });
+  assert.equal(pickRoot("build", todo, verdicts([ready(2)]), new Map(), "").issue, 1);
+
+  const resumed = queue([...todo.groups, group(3, "in-progress", "In Progress", { order: 9 })]);
+  assert.equal(pickRoot("build", resumed, verdicts([ready(2), notReady(3)]), new Map(), wait).issue, 3);
+  const branchOnly = group(4, "hold", null, { unfinishedBranch: true, unfinishedTodo: true });
+  assert.equal(pickRoot("build", queue([...todo.groups, branchOnly]), verdicts([ready(2)]), new Map(), wait).issue, 4);
+
+  const blocker = group(6, "eligible", "Todo");
+  const inFlight = group(9, "hold", null, { inFlight: "codex/9-x", awaits: [6], reasons: ["issue #9 is blocked by #6"] });
+  const both = pickRoot("build", queue([blocker, inFlight]), verdicts(), new Map(), wait);
+  assert.equal(both.issue, null);
+  assert.match(both.reason, /^Todo roots wait while #9 is in flight on codex\/9-x .* Todo roots wait while 1 roots with an open pull request/u);
+  assert.equal(pickRoot("build", queue([blocker, inFlight]), verdicts(), new Map(), "").issue, 6);
 });
 
 test("a Todo root held only by its own unfinished branch is build work, ranked with In Progress work that has no pull request", () => {

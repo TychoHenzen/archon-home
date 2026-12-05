@@ -56,39 +56,46 @@ branch) gets fresh checks, never a second review.
 
 An ordinary ticket merges with no session: `complete.mjs` runs complete-pr's
 ordinary proof and its guarded merge helper directly, and syncs a branch that
-fell behind its base once. A ticket the proof sorts as structured, or
-refuses, goes to the complete-pr session as before.
+fell behind its base once. When the proof classifies a ticket as structured,
+or refuses it, the ticket still goes to a complete-pr session.
 
 A run has four parts. `preflight` checks the repository, the run's own
 worktree and a clean checkout; the build and merge queues also check push
 access and quality-guard. `pick` takes one root, or says why it takes none.
 It takes none when another run of the same queue is live, when nothing is
-waiting, or, in the refine queue only, when enough refined work is already
-waiting (see "How much work waits" below). The build queue resumes In
+waiting, or when enough work already waits for the next queue. The refine
+queue takes no root while enough refined roots wait for the build queue, and
+the build queue starts no Todo root while enough pull requests wait for the
+merge queue (see "How much work waits" below). The build queue resumes In
 Progress work first, putting the root that is furthest along at the front,
 and it starts no Todo root while another root is in flight. A root is in
 flight when its own `codex/<n>-` branch is pushed with no pull request and
-the root itself waits: held, sent back to refinement, or parked on a
-question to the owner. Its pick reason names that root, its branch and why
-it waits. The queue still starts a Todo root that a root in flight waits
-for, either as an open blocker or as the issue its park waits on, because
-holding that one back too would leave both roots waiting for good. Before 2026-12-04 a parked root did not count, because dod-guard's
-classifier reads the park before the branch, and write-off #64, #66, #67 and
-#68 were each left half built while the queue started the next Todo root.
+the root is waiting, because it is held, was sent back to refinement, or is
+parked on a question to the owner. When the build queue holds its Todo roots
+back for that reason, the pick reason names the root in flight, its branch
+and why that root waits. The queue still starts a Todo root that the root in
+flight waits on, either as an open blocker or as the issue its parked
+question waits for, because holding that Todo root back too would leave both
+roots waiting forever. Before 2026-12-04 a parked root did not count as in
+flight, because dod-guard's classifier reads the park before it reads the
+branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
+were each left half built while the queue started the next Todo root.
+
 Of the Todo roots it can start, the build queue takes the owner's before the
 ones pbi-discovery-queue filed, whatever their Project order. It knows a
 filed discovery by the `<!-- pbi-discovery <ref> -->` lines in its body,
-which refine and refine-spec keep.
-Refinement can leave a Todo root with work already on its own branch, when
-it corrects a plan or rewrites a spec whose build stopped. The build queue
-resumes that root like In Progress work, but only when the branch is the one
-thing that keeps it from starting. To check this, the queue classifies the
-root again as if the branch did not exist, with the same spec rules it
-applies to every other root. The refine queue mends a
-Todo body before it refines new Backlog. Each iteration of `steps` is one
-`pbi-step`: it routes the root again and runs one owner, and the loop stops
-once the root has moved to another queue, is held, or is complete. `close`
-reports the root and posts the discoveries its stages recorded.
+which refine and refine-spec keep. Refinement can leave a Todo root with work
+already on its own branch, when it corrects a plan or rewrites a spec whose
+build stopped. The build queue resumes that root like In Progress work, but
+only when the branch is the sole reason the root cannot start as an ordinary
+Todo root. To check this, the queue classifies the root again as if the
+branch did not exist, with the same spec rules it applies to every other
+root. The refine queue first fixes any Todo root whose body fails refinement,
+and only then refines new Backlog roots. Each pass of the `steps` loop runs
+one `pbi-step`, which routes the root again and runs the stage that owns it
+next. The loop stops once the root has moved to another queue, is held, or
+is complete. `close` reports the root and posts the discoveries its stages
+recorded.
 
 The refine queue repeats pick, steps and close up to three times. A root its
 refinement leaves held, waiting on the owner's answer, lets the run take the
@@ -252,14 +259,25 @@ drops from the root's scope any part that another open issue already asks
 for, and leaves that part to that issue. A root that needs another issue's
 behavior first is linked as blocked by that issue.
 
+An issue labelled `Effort 13 - Epic` is more than one pull request can
+deliver, so every queue sends it to refinement (`archon-pbi/scripts/epic.mjs`),
+and refine-spec splits it into new issues that each fit one. Each new issue
+names the epic in its supersedes record, so the classifier holds the epic
+while they are built. dod-guard's closure plan closes no issue that several
+new issues name (TychoHenzen/dod-guard#1368), so once every new issue is
+closed, the queues send the epic back to refine-spec, which sees its own
+split comment and closes the epic. Before 2026-12-05 nothing closed it, so
+write-off's epics #60 to #63 would have stayed open and held for good, and so
+would every issue blocked by one of them.
+
 Left out of the skill on purpose: peer-session checks, agent retirement,
 plugin reload between stages, and the friction log. Archon's run log and fresh
 sessions cover the first three, and close's step list replaces the fourth.
 
 ### How much work waits
 
-The refine and discovery queues stop early when the queues after them already
-have enough work. Refinement pays off only once the build queue reaches the
+The refine, build and discovery queues stop early when the queues after them
+already have enough work. Refinement pays off only once the build queue reaches the
 root, and a body refined long before then goes stale and is refined again.
 From 23 to 26 November 2026 the CardCleaner refine queue ran 48 times while
 build merged about 2 roots a day. Todo grew to 29 roots, #491 was refined four
@@ -274,20 +292,32 @@ times, and discovery filed about 85 new issues.
   and failing Todo bodies refinement can take, plus Todo roots build can take.
   The records stay undecided in their comments, and a later run decides them.
   That includes drops and tracks, which add no issue.
+- `pbi-build-queue` starts no Todo root while `merge_limit` (3 by default)
+  roots or more have an open pull request waiting for `pbi-merge-queue`. It
+  still resumes In Progress work and a Todo root whose own branch already has
+  work on it, so every root it started reaches its pull request. The merge
+  queue takes one root at a time, and on CardCleaner each took one to six
+  hours to review, fix and merge, while the build queue opened a draft about
+  every hour. By 5 December 2026 CardCleaner had 18 drafts waiting, the
+  oldest two days old, each going stale as main moved under it.
 
-Neither count includes a held root: parked on the owner's question, blocked by
-another issue, or held by the classifier for any other reason. In Progress
-roots are not counted either. A raw count of every Todo item would let held
-roots keep the refine gate shut for good. Build could take none of them, and
-the mending that would free a failing body would wait behind the gate. So
-the reason a gated run gives names both counts, for example "Todo roots ready
-for the build queue: 22 of 29 in Todo (7 held or failing refinement), at or
-above todo_limit 8". The queues take roots, so a sub-issue counts only as part
-of its root. The pick runs no model session. A gated run reads the Project
-snapshot, says idle with that reason, and stops. `pick_only=true` reports the
-same idle rather than a preview. The defaults sit in each workflow's
+No count includes a held root, whether it is parked on the owner's question,
+blocked by another issue, or held by the classifier for any other reason. The
+refine and discovery counts leave In Progress roots out too, while the merge
+count is made of In Progress roots, because a root with an open pull request
+belongs to the merge queue. A raw count of every Todo item would let held
+roots keep the refine gate shut for good, because build could take none of
+them, and the mending that would free a failing body would wait behind the
+gate. So the reason a gated run gives names both counts, for example "Todo
+roots ready for the build queue: 22 of 29 in Todo (7 held or failing
+refinement), at or above todo_limit 8". The queues take roots, so a
+sub-issue counts only as part of its root. The pick runs no model session. A
+gated refine or discovery run reads the Project snapshot, says idle with
+that reason, and stops, and so does a gated build run that has no other work
+to resume. `pick_only=true` reports the same idle rather than a preview. The defaults sit in each workflow's
 `inputs`, so a timer binding with `"inputs": {}` gets them. Set
-`--input todo_limit=<n>` or `--input waiting_limit=<n>` to change them.
+`--input todo_limit=<n>`, `--input merge_limit=<n>` or
+`--input waiting_limit=<n>` to change them.
 
 ### The spec flow
 

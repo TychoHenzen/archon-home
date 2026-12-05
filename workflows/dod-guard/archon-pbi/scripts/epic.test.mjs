@@ -24,6 +24,42 @@ test("an epic the classifier would build goes to refinement with a reason that s
   }
 });
 
+const splitComment = { id: 1, author_association: "OWNER", body: "## Split into separate issues\n\n<!-- pbi-split -->\n\n- #119\n- #120\n" };
+const superseded = (...numbers) => group("hold", { reasons: numbers.map((number) => `issue #60 is superseded by #${number}`) });
+const states = (entries) => new Map(entries);
+
+test("a split root whose replacements are all closed goes to refinement, which closes it", () => {
+  const split = { comments: [splitComment], states: states([[60, "open"], [119, "closed"], [120, "closed"]]) };
+
+  for (const epics of [[60], []]) {
+    const sent = epicGroup(superseded(119, 120), epics, split);
+
+    assert.equal(sent.kind, "needs-refinement");
+    assert.deepEqual(sent.reasons, ["issue #60 was split, and every issue that replaced it is closed, so refinement closes it"]);
+  }
+});
+
+test("a split root stays held while it is closed, a replacement is open or unknown, or another reason holds it", () => {
+  const comments = [splitComment];
+  const held = [
+    [superseded(119, 120), { comments, states: states([[60, "open"], [119, "closed"], [120, "open"]]) }],
+    [superseded(119, 120), { comments, states: states([[60, "open"], [119, "closed"]]) }],
+    [
+      group("hold", { reasons: ["issue #60 is superseded by #119", "issue #60 is blocked by TychoHenzen/write-off#59"] }),
+      { comments, states: states([[60, "open"], [119, "closed"]]) },
+    ],
+    [superseded(119), { comments: [{ ...splitComment, author_association: "NONE" }], states: states([[60, "open"], [119, "closed"]]) }],
+    [superseded(119), { comments: [], states: states([[60, "open"], [119, "closed"]]) }],
+    [group("hold"), { comments, states: states([[60, "open"]]) }],
+    [superseded(119), { comments, states: states([[60, "closed"], [119, "closed"]]) }],
+    [superseded(119), { comments, states: states([[119, "closed"]]) }],
+  ];
+
+  for (const [found, split] of held) {
+    assert.equal(epicGroup(found, [60], split), found);
+  }
+});
+
 test("a done or held epic, an epic under review and every other root keep their group", () => {
   const kept = [
     [group("complete"), [60]],

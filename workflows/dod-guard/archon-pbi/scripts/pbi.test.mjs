@@ -652,7 +652,7 @@ test("pick clears the last root's pick and route, and refuses to run outside an 
   writeFileSync(join(cwd, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is held", at: "held" }));
   const env = { ...process.env };
   delete env.WORKFLOW_ID;
-  const args = [PBI, "pick", "--queue=build", "--workflow=pbi-build-queue", "--repository=o/r", `--dir=${cwd}`];
+  const args = [PBI, "pick", "--queue=build", "--workflow=pbi-build-queue", "--repository=o/r", "--merge-limit=3", `--dir=${cwd}`];
   const outside = spawnSync(process.execPath, args, { cwd, encoding: "utf8", env });
   assert.equal(outside.status, 2);
   assert.match(outside.stderr, /WORKFLOW_ID is not set/u);
@@ -677,7 +677,7 @@ const gateQueue = {
   groups: [gateGroup(1, "eligible", "Todo"), gateGroup(2, "eligible", "Todo"), gateGroup(3, "eligible", "Backlog"), gateGroup(4, "in-progress", "In Progress")],
   missingEvidence: [],
 };
-const gateRead = (preview, todoLimit) => ({ classified: gateQueue, verdicts: new Map(), held: new Map(), preview, todoLimit });
+const gateRead = (preview, todoLimit, mergeLimit = null) => ({ classified: gateQueue, verdicts: new Map(), held: new Map(), preview, todoLimit, mergeLimit });
 
 test("pickFrom keeps the refine queue idle at todo_limit ready Todo roots, a pick-only run too", () => {
   for (const preview of [false, true]) {
@@ -689,17 +689,33 @@ test("pickFrom keeps the refine queue idle at todo_limit ready Todo roots, a pic
   assert.deepEqual(pickFrom("refine", gateRead(true, 3)), { state: "preview", issue: 3, reason: "Backlog" });
 });
 
-test("pickFrom never gates the build or merge queue", () => {
-  const build = pickFrom("build", gateRead(false, null));
+test("pickFrom never gates the merge queue, and resumes the build queue's In Progress root at merge_limit", () => {
+  const build = pickFrom("build", gateRead(false, null, 1));
   assert.deepEqual([build.state, build.issue], ["picked", 4]);
   assert.deepEqual(pickFrom("merge", gateRead(false, null)), { state: "idle", issue: null, reason: "no root waits for the merge queue" });
 });
 
-test("pick wants --todo-limit from the refine queue alone, as a whole number above 0", (t) => {
+// #4 has its open pull request, so it waits for the merge queue, and only the
+// two Todo roots are left for the build queue.
+test("pickFrom starts no Todo root while merge_limit roots wait for the merge queue, a pick-only run too", () => {
+  const merging = { ...gateRead(false, null), verdicts: new Map([[4, { ready: true, reason: "#40 is open" }]]) };
+  for (const preview of [false, true]) {
+    const gated = pickFrom("build", { ...merging, preview, mergeLimit: 1 });
+    assert.deepEqual([gated.state, gated.issue], ["idle", null]);
+    assert.match(gated.reason, /^Todo roots wait while 1 roots with an open pull request wait for the merge queue, at or above merge_limit 1;/u);
+  }
+  assert.deepEqual(pickFrom("build", { ...merging, mergeLimit: 2 }), { state: "picked", issue: 1, reason: "Todo" });
+});
+
+test("pick wants --todo-limit from the refine queue alone and --merge-limit from the build queue alone", (t) => {
   const cwd = scratch(t, "pbi-pick-limit-");
   const pickWith = (...args) => spawnSync(process.execPath, [PBI, "pick", ...args, `--dir=${cwd}`], { cwd, encoding: "utf8" });
   assert.match(pickWith("--queue=refine").stderr, /--todo-limit must be a whole number above 0, not undefined/u);
   assert.match(pickWith("--queue=refine", "--todo-limit=0").stderr, /--todo-limit must be a whole number above 0, not 0/u);
   assert.match(pickWith("--queue=refine", "--todo-limit=eight").stderr, /--todo-limit must be a whole number above 0, not eight/u);
-  assert.match(pickWith("--queue=build", "--todo-limit=8").stderr, /--todo-limit is the refine queue's alone, not the build queue's/u);
+  assert.match(pickWith("--queue=build", "--merge-limit=3", "--todo-limit=8").stderr, /--todo-limit is the refine queue's alone, not the build queue's/u);
+  assert.match(pickWith("--queue=build").stderr, /--merge-limit must be a whole number above 0, not undefined/u);
+  assert.match(pickWith("--queue=build", "--merge-limit=0").stderr, /--merge-limit must be a whole number above 0, not 0/u);
+  assert.match(pickWith("--queue=merge", "--merge-limit=3").stderr, /--merge-limit is the build queue's alone, not the merge queue's/u);
+  assert.match(pickWith("--queue=refine", "--todo-limit=8", "--merge-limit=3").stderr, /--merge-limit is the build queue's alone, not the refine queue's/u);
 });

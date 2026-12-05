@@ -178,18 +178,21 @@ the way #62 was split into #94 to #98 on 2026-12-04:
    <!-- pbi-split -->
    ```
 
-   Below them, list each new issue with its number, its title, the ids of
-   the examples it carries, and its effort. Then tell the owner that each new
-   issue is refined on its own before its build starts, and that any
-   question it carries comes to them then.
+   Below the heading and the marker, list each new issue with its number,
+   its title, the ids of the examples it carries, and its effort. Then tell
+   the owner that each new issue is refined on its own before its build
+   starts, and that any question it carries comes to them then.
 
-Leave this issue's body, labels and Project Status unchanged. Because the new
-issues name this issue in their supersedes records, the queues hold this
-issue instead of building it, as route 3 of "Other open issues" describes.
-The step after this one reads your comment and leaves this issue alone. Each
-new issue comes back to this step later, like any other Backlog issue, and
-goes on to Todo from there. Read back each new issue's body, labels and
-Status, and your comment, then declare `advanced`.
+Leave this issue's body, labels and Project Status unchanged. The new issues
+name this issue in their supersedes records, so the build and refine queues
+skip this issue rather than build it, as route 3 of "Other open issues"
+describes. The gate step that runs after you only reads your comment and does
+not change this issue. The refine queue brings each new issue to this step
+later, like any other Backlog issue, and you move it to Todo then. Once all
+the new issues are closed, the refine queue sends this issue back to this step
+one last time, and you close it as the next paragraph describes. Read back
+each new issue's body, labels and Status, and your comment, then declare
+`advanced`.
 
 When this issue already has that comment from an earlier pass, don't split it
 again. If every issue the comment lists is closed, the work is delivered, so
