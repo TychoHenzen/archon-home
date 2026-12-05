@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { BASE_PREFIX, commentOf, gateOf, judge, mountBase, pairsOf, readShots, shotFile, sweepBases, unmountBase } from "./render.mjs";
+import { fileURLToPath } from "node:url";
+import { BASE_PREFIX, commentOf, gateOf, judge, mountBase, mountTool, pairsOf, readShots, shotFile, sweepBases, unmountBase } from "./render.mjs";
 
 const WRITE_OFF = "TychoHenzen/write-off";
 const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n## Examples\n\n### E1: crater\n\n- Observe: a crater\n`;
@@ -180,6 +181,55 @@ test("mountBase checks the base out with each submodule at the commit the base r
     assert.equal(existsSync(left), false);
     assert.equal(git(repo, ["worktree", "list"]).split("\n").length, 1);
     assert.equal(git(join(repo, "Assets"), ["worktree", "list"]).split("\n").length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Write-off's in-flight branches were cut before its capture tool landed, and
+// a build may change any file on its branch, so the tool comes from the
+// default branch.
+test("mountTool checks the default branch out for its capture tool and refuses one without it", () => {
+  const dir = scratch();
+  const repo = join(dir, "repo");
+  const toolDir = join(dir, `${BASE_PREFIX}5-tool`);
+  try {
+    mkdirSync(repo);
+    git(repo, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(repo, "game.txt"), "game\n");
+    const old = commitAll(repo, "before the tool");
+    mkdirSync(join(repo, "tools"));
+    writeFileSync(join(repo, "tools", "capture.mjs"), "// main's tool\n");
+    commitAll(repo, "the tool");
+    git(repo, ["switch", "-q", "-c", "codex/5-old", old]);
+
+    mountTool(repo, toolDir, "main", "tools/capture.mjs");
+    assert.equal(read(join(toolDir, "tools", "capture.mjs")), "// main's tool");
+    assert.equal(existsSync(join(repo, "tools")), false, "the issue's branch keeps its own files");
+    assert.equal(sweepBases(repo).length, 1, "a sweep removes a tool a crashed run left behind");
+    assert.equal(existsSync(toolDir), false);
+
+    assert.throws(() => mountTool(repo, toolDir, old, "tools/capture.mjs"), /has no tools\/capture\.mjs/u);
+    unmountBase(repo, toolDir);
+    assert.equal(git(repo, ["worktree", "list"]).split("\n").length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A repository with no render profile skips the gate before any read from
+// GitHub, so a failing read can never block a build the gate does not cover.
+test("render-cli start skips a repository with no render profile without reading the issue", () => {
+  const dir = scratch();
+  try {
+    const cli = join(dirname(fileURLToPath(import.meta.url)), "render-cli.mjs");
+    const args = [cli, "start", "--repository=o/r", "--issue=5", `--dir=${join(dir, "render")}`, `--repo=${dir}`];
+    const env = { ...process.env, GH_TOKEN: "invalid", GH_HOST: "invalid.invalid" };
+    const result = spawnSync(process.execPath, args, { encoding: "utf8", windowsHide: true, env });
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.outcome, "skip");
+    assert.match(output.summary, /o\/r has no render profile/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

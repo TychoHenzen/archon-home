@@ -16,12 +16,13 @@ example, so that a separate reviewer can judge the frames afterwards.
 
 1. Read the examples in `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/examples.md`.
    Each example, under a heading `### E<n>`, describes what a player sees.
-2. Read the repository's instructions (`CLAUDE.md`), the capture tool's
-   shot format at the top of `tools/godot-capture/capture.gd`, and the
-   input actions in `project.godot` and `Data/controls.json`. Read the
-   branch's own changes with `git diff` against the `base` commit that
-   `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/state.json` records, so you know
-   where in the game the change shows.
+2. Read `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/state.json`. Its `tool` is
+   the capture tool, which the workflow checked out from the default branch,
+   and the tool's shot format is at the top of `capture.gd` in the same
+   folder. Read that format, the repository's instructions (`CLAUDE.md`),
+   and the input actions in `project.godot` and `Data/controls.json`. Read
+   the branch's own changes with `git diff` against the `base` commit that
+   `state.json` records, so you know where in the game the change shows.
 3. Write a shots file at `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/request.json`.
    It holds a JSON list of 1 to 12 shots. Each shot has a unique `name` made
    of lowercase letters, digits and dashes, and an `examples` list with the

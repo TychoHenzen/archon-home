@@ -454,9 +454,14 @@ every root in a repository with no profile.
 
 1. `render-cli.mjs start` checks the branch's merge base with the default
    branch out in a worktree of its own under the system's temporary folder,
-   with each submodule at the commit that the base records. It first removes
-   any base that a crashed run left behind. It writes the issue's examples
-   to `pbi/render/<n>/examples.md`.
+   with each submodule at the commit that the base records. It checks the
+   default branch out in a second worktree, without submodules, and runs the
+   capture tool from there for both sides. A branch cut before the tool
+   landed has no tool, and a build that may change any file must not change
+   the tool that judges it. Start first removes any worktree that a crashed
+   run left behind, and it writes the issue's examples to
+   `pbi/render/<n>/examples.md`. In a repository with no render profile it
+   skips before reading anything from GitHub.
 2. The show session (`archon-pbi-step/commands/show.md`, medium tier) reads
    the examples and the branch's diff and writes up to 12 camera shots. It
    then runs `render-cli.mjs capture`, which renders every shot from the base

@@ -65,7 +65,19 @@ export function mountBase(repo, baseDir, commit) {
   }
 }
 
-// Removes what mountBase made. It never fails, because it runs in cleanup.
+// Checks the default branch `ref` out, without its submodules, for the
+// capture tool, which renders both sides from there and never from the
+// issue's branch. A branch cut before the tool landed has no tool, and a
+// build that may change any file must not change the tool that judges it.
+export function mountTool(repo, toolDir, ref, tool) {
+  git(repo, ["worktree", "add", "--detach", "-f", toolDir, ref]);
+  if (!existsSync(join(toolDir, tool))) {
+    throw new Error(`${ref} has no ${tool}, the capture tool the render check runs`);
+  }
+}
+
+// Removes what mountBase or mountTool made. It never fails, because it runs
+// in cleanup.
 export function unmountBase(repo, baseDir) {
   const quiet = (cwd, args) => spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true });
   for (const path of submodulePaths(repo)) {
@@ -79,8 +91,9 @@ export function unmountBase(repo, baseDir) {
 
 export const BASE_PREFIX = "pbi-base-";
 
-// Removes every base worktree of the repository that a gate mounted, such as
-// one a run left when its show or look session crashed before render-finish.
+// Removes every base or tool worktree of the repository that a gate mounted,
+// such as one a run left when its show or look session crashed before
+// render-finish.
 // ASSUMPTION: the build queue runs one root of a repository at a time (its
 // busy check), so no other run's gate is using a base of this repository.
 export function sweepBases(repo) {

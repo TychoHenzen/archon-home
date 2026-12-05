@@ -3,8 +3,9 @@
 // reads:
 //
 //   - start decides whether the gate applies to the root. When it does, it
-//     mounts the branch's base in a worktree of its own and writes the
-//     examples for the two sessions to read.
+//     mounts the branch's base and the default branch's capture tool in
+//     worktrees of their own and writes the examples for the two sessions to
+//     read.
 //   - capture renders the show session's shots from the base and from the
 //     branch, and says which frames changed.
 //   - finish checks the frames and the look session's verdict, comments the
@@ -24,6 +25,7 @@ import {
   gateOf,
   judge,
   mountBase,
+  mountTool,
   pairsOf,
   pngCount,
   problemsOf,
@@ -44,21 +46,28 @@ function defaultBranch(repository) {
   return ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], `${repository}'s default branch`).defaultBranchRef.name;
 }
 
-// The base, the branch and the examples the two sessions work from.
+// The base, the branch, the capture tool and the examples the two sessions
+// work from. The base and the tool are worktrees of their own, which finish
+// removes, or this does when it cannot finish.
 function prepare({ repository, number, dir, repo, body, kind }) {
   const profile = RENDER_PROFILES[repository];
-  if (!existsSync(join(repo, profile.tool))) {
-    throw new Error(`the branch has no ${profile.tool}, the capture tool the render check runs`);
-  }
   const examples = examplesFrom(body).map(({ id, name }) => ({ id, name }));
   if (examples.length === 0) {
     throw new Error(`#${number} is a ${kind} with no example under ## Examples, so there is nothing to look for`);
   }
-  const base = git(repo, ["merge-base", "HEAD", `origin/${defaultBranch(repository)}`]);
+  const ref = `origin/${defaultBranch(repository)}`;
+  const base = git(repo, ["merge-base", "HEAD", ref]);
   const baseDir = join(tmpdir(), `${BASE_PREFIX}${number}-${base.slice(0, 8)}`);
+  const toolDir = join(tmpdir(), `${BASE_PREFIX}${number}-tool`);
   sweepBases(repo);
-  unmountBase(repo, baseDir);
-  mountBase(repo, baseDir, base);
+  try {
+    mountTool(repo, toolDir, ref, profile.tool);
+    mountBase(repo, baseDir, base);
+  } catch (error) {
+    unmountBase(repo, toolDir);
+    unmountBase(repo, baseDir);
+    throw error;
+  }
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const state = {
@@ -70,7 +79,8 @@ function prepare({ repository, number, dir, repo, body, kind }) {
     base,
     head: git(repo, ["rev-parse", "HEAD"]),
     baseDir,
-    tool: profile.tool,
+    toolDir,
+    tool: join(toolDir, profile.tool),
     godot: profile.godot,
     examples,
   };
@@ -81,6 +91,9 @@ function prepare({ repository, number, dir, repo, body, kind }) {
 
 function startCommand({ repository, issue, dir, repo }) {
   const number = issueNumber(issue);
+  if (!RENDER_PROFILES[repository]) {
+    return print("skip", "", "", `The render check does not apply to #${number}, because ${repository} has no render profile.`);
+  }
   try {
     const { body } = ghJson(runProcess, ["issue", "view", String(number), "--repo", repository, "--json", "body"], `#${number}`);
     const gate = gateOf(repository, body);
@@ -101,13 +114,13 @@ function startCommand({ repository, issue, dir, repo }) {
 
 function renderSide(state, side, project, dir) {
   const args = [
-    join(state.repo, state.tool),
+    state.tool,
     `--godot=${state.godot}`,
     `--project=${project}`,
     `--shots=${shotsPath(dir)}`,
     `--out=${join(dir, side)}`,
   ];
-  const result = spawnSync(process.execPath, args, { cwd: state.repo, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
+  const result = spawnSync(process.execPath, args, { cwd: state.toolDir, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
   if (result.status !== 0) {
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().slice(-1500);
     throw new Error(`rendering the ${side} frames failed (exit ${result.status}):\n${output}`);
@@ -197,6 +210,7 @@ function finishCommand({ dir, sessions }) {
     return print("blocked", `#${state.issue}'s render check failed: ${error.message}`, again);
   } finally {
     unmountBase(state.repo, state.baseDir);
+    unmountBase(state.repo, state.toolDir);
   }
 }
 
