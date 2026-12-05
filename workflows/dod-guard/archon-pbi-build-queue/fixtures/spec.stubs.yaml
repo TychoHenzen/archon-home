@@ -12,6 +12,8 @@ example__attempt: { outcome: done, summary: wrote the test }
 example__check: { id: E1, role: test, outcome: red, detail: the test fails }
 root__tdd-state: { state: done, blocked: "" }
 root__tdd-finish: { outcome: ready, blocked: "", unblocks_when: "", summary: pushed }
+root__render-start: { outcome: skip, blocked: "", unblocks_when: "", summary: "The render check does not apply to #5, because o/r has no render profile." }
+root__look-result: { gate: off, show: null, look: null }
 root__build-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
 root__step: ok
 root__settle: { decision: none, parked: false }

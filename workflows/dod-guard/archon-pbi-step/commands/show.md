@@ -1,0 +1,58 @@
+# Render the examples of one spec issue
+
+Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
+discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`.
+
+Issue: #$INPUTS.issue in $INPUTS.repository. The build of its branch is
+finished and pushed, and the workflow has checked the branch out. The render
+check is there so that a reviewer can confirm a player would see the change
+in the game before the branch gets its pull request. On 2026-12-05 the
+repository's owner found that more than 30 finished PBIs had left the game
+looking the same as its first prototype, because no step had ever looked at
+the rendered game. Your job is to set up and render the shots that show each
+example, so that a separate reviewer can judge the frames afterwards.
+
+## What you do
+
+1. Read the examples in `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/examples.md`.
+   Each example, under a heading `### E<n>`, describes what a player sees.
+2. Read `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/state.json`. Its `tool` is
+   the capture tool, which the workflow checked out from the default branch,
+   and the tool's shot format is at the top of `capture.gd` in the same
+   folder. Read that format, the repository's instructions (`CLAUDE.md`),
+   and the input actions in `project.godot` and `Data/controls.json`. Read
+   the branch's own changes with `git diff` against the `base` commit that
+   `state.json` records, so you know where in the game the change shows.
+3. Write a shots file at `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/request.json`.
+   It holds a JSON list of 1 to 12 shots. Each shot has a unique `name` made
+   of lowercase letters, digits and dashes, and an `examples` list with the
+   ids of the examples it means to show, besides the capture fields that
+   `capture.gd` describes. Place the camera close enough that the change
+   fills a good part of the frame, and press the actions that put the game
+   in the state the example describes, such as picking a tool.
+4. Render the shots with
+   `node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" capture --dir="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue" --shots="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/request.json"`.
+   The command renders every shot from the base and from the branch. This
+   takes about a minute and opens a game window. When it finishes, it lists
+   each shot's two frames and whether they changed.
+5. Open the after frames with the Read tool and check that each one shows
+   what you meant it to show. When a shot misses, move the camera or change
+   the actions, and render again. Stop after four renders.
+
+Every example needs at least one shot that lists it. When no shot that the
+capture format allows can show an example, for example because the example
+is about an error in the log, still give it the shot that comes closest, and
+say so in your summary.
+
+You only render. Do not change, commit or push anything in the repository,
+and write files only in `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/`. The
+workflow checks that the checkout is unchanged after you finish.
+
+## Your result
+
+Your final output has an `outcome` field, which is `advanced` or `blocked`,
+and also `summary`, `blocked`, `unblocks_when` and `question` fields. Report
+`advanced` once the last render has saved every shot. Do this even if the
+frames do not show the change, since a separate reviewer will judge them. In
+`summary`, say which shot you meant for which example. Report `blocked` only
+when the capture itself keeps failing, and put its error in `blocked`.

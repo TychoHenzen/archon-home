@@ -1,0 +1,19 @@
+# The render gate holds a feature back: the build pushed its branch, but no
+# rendered frame shows its example, so no draft pull request is opened and
+# the resolver reads the stop.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "Todo" }
+reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
+root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built by the plain build", build: plain }
+root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "", note: "", answer: 0, build: plain }
+root__plain-start: { outcome: ready, branch: codex/5-crater, blocked: "", unblocks_when: "", summary: "codex/5-crater: 1 acceptance criterion to deliver, 0 commits on the branch already" }
+root__implement: { outcome: advanced, blocked: "", unblocks_when: "", summary: "added a crater config" }
+root__plain-finish: { outcome: ready, branch: codex/5-crater, blocked: "", unblocks_when: "", summary: pushed }
+root__render-start: { outcome: ready, blocked: "", unblocks_when: "", summary: "#5 is a feature: the show session renders E1 from aaaaaaaa and bbbbbbbb." }
+root__show: { outcome: advanced, blocked: "", unblocks_when: "", question: "", summary: "crater-wide is meant for E1" }
+root__look: { examples: [{ id: E1, verdict: missing, shots: [], reason: "Both frames show the bay on flat rock." }], summary: "E1 is missing." }
+root__look-result: { gate: ready, show: null, look: null }
+root__render-finish: { outcome: blocked, blocked: "#5's render check found what a player cannot see: E1: Both frames show the bay on flat rock.", unblocks_when: "The build changes the game so that the rendered frames show each example, or the owner changes the examples on the issue.", summary: "E1 is missing." }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 5, reason: "#5 is held: its render check found what a player cannot see", problem: "", steps: [] }

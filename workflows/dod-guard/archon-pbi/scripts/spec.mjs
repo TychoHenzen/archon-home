@@ -86,12 +86,12 @@ export function testFirst(body) {
 // `profiled` whether the repository has a test-first profile (tdd.mjs). A
 // body with no spec marker and no records has not been refined yet; it is
 // given "plan", which no build stage reaches before refinement.
-export function buildOf({ body, structured, profiled }) {
+export function buildOf({ body, structured, profiled, comments = [] }) {
   const kind = specKind(body);
   if (structured || kind === null) {
     return "plan";
   }
-  return kind !== CHORE && profiled ? "tdd" : "plain";
+  return kind !== CHORE && profiled && !renderHeld(comments) ? "tdd" : "plain";
 }
 
 // The flow one root's refinement takes in a queue whose own flow is `flow`.
@@ -170,6 +170,23 @@ export function approvalRecord(hash, body = null) {
     lines.push(...partsOf(body).map((part) => `Example ${part.replace(":", ": ")}`));
   }
   return lines.join("\n");
+}
+
+// The render gate's verdict comment (render.mjs commentOf) starts with one of
+// these markers.
+export const RENDER_PASSED = "<!-- pbi-render passed -->";
+export const RENDER_HELD = "<!-- pbi-render held -->";
+
+// Whether the newest render verdict on the issue held its build back. Such a
+// root's next build is the plain build (buildOf): every example of its
+// test-first build is already closed, so a test-first build would do nothing,
+// while the plain build's one session follows the direction it is given and
+// may change any file.
+export function renderHeld(comments) {
+  const verdicts = (comments ?? [])
+    .map(({ body }) => String(body ?? "").trimStart())
+    .filter((body) => body.startsWith(RENDER_PASSED) || body.startsWith(RENDER_HELD));
+  return verdicts.length > 0 && verdicts.at(-1).startsWith(RENDER_HELD);
 }
 
 export function approvalQuestion(number) {

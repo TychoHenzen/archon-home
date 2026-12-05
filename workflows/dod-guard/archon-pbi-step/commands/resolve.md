@@ -117,6 +117,20 @@ remove it with a direction you can write down. For example:
   the direction says the issue is a chore, which the plain build delivers
   from its acceptance lines with no step plans. Never direct the build to
   test the code's internals in the example's place.
+- The render check held the build back, because the rendered frames of the
+  game do not show an example (its comment on the issue starts with
+  `<!-- pbi-render held -->` and names the folder with the frames). The
+  build passed its tests but did not change what a player sees, which is how
+  more than 30 write-off PBIs merged while the game stayed the same. Read the
+  comment and the after frames, then send the root to `next-ticket` with the
+  missing examples and what the frames show instead, so the build makes the
+  change visible in the game. After that comment, the root's next build is
+  the plain build, whose one session follows your direction on the same
+  branch. Never send it to `refine` to move, drop or
+  reword an example, or to make the issue a chore, so that the check passes:
+  that loosens a result the issue's request states, which only the owner
+  may do, so it gets an `ask`. When the render check stopped because the
+  capture failed rather than on a verdict, treat it like any failed check.
 - Work the workflow kept as a commit after a stage stopped: read the commit.
   Send it to the stage that continues from it. When some of its changes do
   not belong to the issue's plan, the direction says to revert those in a new

@@ -16,9 +16,34 @@ function blocked(blocked, unblocksWhen) {
   return { outcome: "blocked", blocked, unblocks_when: unblocksWhen };
 }
 
+// The render gate (render.mjs) after a spec build pushed its branch: start,
+// which skips a root the gate does not apply to, the show session, and the
+// finish that judges the frames, then the draft pull request. A build that
+// pushed but whose gate left no result counts as ended without one, so a
+// failed gate never lets the build through.
+function rendered(raw) {
+  const { renderStart: start, show, renderFinish: finish } = raw;
+  if (!start) {
+    return null;
+  }
+  if (start.outcome === "skip") {
+    return raw.buildSubmit ?? null;
+  }
+  if (start.outcome !== "ready") {
+    return start;
+  }
+  if (show?.outcome !== "advanced") {
+    return show ?? null;
+  }
+  if (finish?.outcome !== "ready") {
+    return finish ?? null;
+  }
+  return raw.buildSubmit ?? null;
+}
+
 // A spec root's build (tdd.mjs): start, the example loop of tester,
-// implementer and refactorer turns, the final push check, then the draft
-// pull request on the ordinary path.
+// implementer and refactorer turns, the final push check, the render gate,
+// then the draft pull request on the ordinary path.
 function testFirst(raw) {
   const { tddStart: start, tddState: state, tddFinish: finish } = raw;
   if (start.outcome !== "ready") {
@@ -39,11 +64,12 @@ function testFirst(raw) {
   if (finish?.outcome !== "ready") {
     return finish ?? null;
   }
-  return raw.buildSubmit ?? null;
+  return rendered(raw);
 }
 
 // A spec root's plain build (plain-cli.mjs): start, the one implement
-// session, the push check, then the draft pull request on the ordinary path.
+// session, the push check, the render gate, then the draft pull request on
+// the ordinary path.
 function plain(raw) {
   const { plainStart: start, implement, plainFinish: finish } = raw;
   if (start.outcome !== "ready") {
@@ -55,7 +81,7 @@ function plain(raw) {
   if (finish?.outcome !== "ready") {
     return finish ?? null;
   }
-  return raw.buildSubmit ?? null;
+  return rendered(raw);
 }
 
 function nextTicket(raw) {

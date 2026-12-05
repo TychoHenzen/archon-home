@@ -9,6 +9,8 @@ root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding
 root__plain-start: { outcome: ready, branch: codex/5-lint, blocked: "", unblocks_when: "", summary: "codex/5-lint: 2 acceptance criteria to deliver, 0 commits on the branch already" }
 root__implement: { outcome: advanced, blocked: "", unblocks_when: "", summary: "both criteria hold: npm run lint exits 0" }
 root__plain-finish: { outcome: ready, branch: codex/5-lint, blocked: "", unblocks_when: "", summary: pushed }
+root__render-start: { outcome: skip, blocked: "", unblocks_when: "", summary: "The render check does not apply to #5, because o/r has no render profile." }
+root__look-result: { gate: off, show: null, look: null }
 root__build-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
 root__step: ok
 root__settle: { decision: none, parked: false }

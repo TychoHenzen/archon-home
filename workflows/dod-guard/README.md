@@ -135,8 +135,8 @@ to Sonnet, large to Opus), by the kind of work it does:
 | Tier | Sessions |
 | --- | --- |
 | small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr, review investigators (first rung) |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, verifier, lens judges and merge pass, discovery decisions |
-| large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the last rung of every ladder |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, verifier, lens judges and merge pass, discovery decisions |
+| large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the render gate's judge, the last rung of every ladder |
 
 Refinement plans from reading the code and never tries a plan out: the work
 is done once, by implementation, and a plan it cannot carry out comes back
@@ -369,8 +369,9 @@ two builds in its next-ticket step:
   with a test-first profile (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`).
   Only `TychoHenzen/write-off` has a profile.
 
-Both builds end at the same submit session, which opens the draft pull
-request on the ordinary path. The test-first build runs these steps:
+Both builds then pass the render gate (see "The render gate" below) and end
+at the same submit session, which opens the draft pull request on the
+ordinary path. The test-first build runs these steps:
 
 1. Start checks out or creates the issue's `codex/<n>-<slug>` branch. It
    marks every example whose closing commit (trailer `Example: E<n>`) is
@@ -438,6 +439,59 @@ resolver. The role sessions start fresh in the next build of the same root,
 which picks up from the branch's trailers.
 From the draft pull request on, the merge queue treats the root like any
 other: one review, one fix pass, then the merge.
+
+### The render gate
+
+On 2026-12-05 the owner of write-off found that more than 30 PBIs had been
+merged while the game still looked like its first prototype. Every build had
+passed its tests, and no step had ever looked at the rendered game. So in a
+repository with a render profile (`RENDER_PROFILES` in
+`archon-pbi/scripts/render.mjs`), a feature, design or bug reaches its draft
+pull request only once frames of the real game show what its examples say a
+player sees. Only `TychoHenzen/write-off` has a profile, and its capture tool
+is `tools/godot-capture/capture.mjs`. A chore skips the gate, and so does
+every root in a repository with no profile.
+
+1. `render-cli.mjs start` checks the branch's merge base with the default
+   branch out in a worktree of its own under the system's temporary folder,
+   with each submodule at the commit that the base records. It checks the
+   default branch out in a second worktree, without submodules, and runs the
+   capture tool from there for both sides. A branch cut before the tool
+   landed has no tool, and a build that may change any file must not change
+   the tool that judges it. Start first removes any worktree that a crashed
+   run left behind, and it writes the issue's examples to
+   `pbi/render/<n>/examples.md`. In a repository with no render profile it
+   skips before reading anything from GitHub.
+2. The show session (`archon-pbi-step/commands/show.md`, medium tier) reads
+   the examples and the branch's diff and writes up to 12 camera shots. It
+   then runs `render-cli.mjs capture`, which renders every shot from the base
+   and from the branch with the capture tool. The capture runs at a fixed
+   frame rate, so the same commit and shots give byte-identical frames. The
+   session may move the camera and render again, four times at most. It may
+   not change the checkout, which the finish step checks.
+3. The look session (`archon-pbi-step/commands/look.md`, large tier) sees
+   only the examples and the frames, never the code or what the show session
+   said. It judges each example as `shown`, `missing`, or `offscreen` when no
+   still frame could show it, such as an error line in the log.
+4. `render-cli.mjs finish` checks the verdict against the frames. An example
+   counts as shown only when the frames it cites differ between the base and
+   the branch, and `offscreen` needs a reason. A feature or design needs at
+   least one example shown, while a bug may be fixed with nothing on screen.
+   Finish comments the verdict on the issue, starting with
+   `<!-- pbi-render passed -->` or `<!-- pbi-render held -->`, and names the
+   folder that holds the frames. It removes the base's worktree whatever
+   happened. A verdict that fails blocks the root, so no draft pull request
+   opens, and the resolver reads the stop. The resolver sends a held root
+   back to `next-ticket` with the examples the frames lack, and never to
+   `refine` to weaken an example. While the newest verdict on the issue is
+   held, the root takes the plain build (`buildOf` in `spec.mjs`), because a
+   test-first build whose examples are all closed would do nothing. The
+   plain build's one session reads the held comment and the frames, makes the
+   change reach the screen, and the gate renders the branch again.
+
+The capture opens a game window for about a minute per render, on the desktop
+of whoever runs the queue. A visual change that a later stage makes, such as
+the merge queue's fix pass, is not rendered again.
 
 ### Discoveries
 
@@ -619,7 +673,8 @@ node archon-pbi/scripts/ledger.mjs read --repository=TychoHenzen/CardCleaner
 Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its
 own steps: a refinement, a refinement that closed its root, and one that left
 its root held so the run goes on to the next; next-ticket and an owner the
-build queue never runs; review-pr, and complete-pr by script and by session;
+build queue never runs; a render gate that passes a build, one that holds a
+build back, and one whose capture failed; review-pr, and complete-pr by script and by session;
 for the
 discovery queue, a pass that files, tracks and drops, and one whose session
 stopped; and for the upkeep queue, a pass that files one package and comments
