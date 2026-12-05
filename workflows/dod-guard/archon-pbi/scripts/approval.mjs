@@ -11,6 +11,7 @@ import { ghJson, inStatus, linkedProject } from "../../archon-shared/scripts/bac
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { askOwner, postAnswer, postComment } from "./ask.mjs";
 import { listComments, runProcess } from "./discoveries.mjs";
+import { EPIC_LABEL, wasSplit } from "./epic.mjs";
 import { oneLine } from "./route.mjs";
 import {
   approvalQuestion,
@@ -26,8 +27,12 @@ import {
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 
 function readIssue(repository, issue) {
-  const { body } = ghJson(runProcess, ["api", `repos/${repository}/issues/${issue}`], `reading #${issue}`);
-  return { body: String(body ?? ""), comments: listComments(runProcess, repository, issue) };
+  const { body, labels } = ghJson(runProcess, ["api", `repos/${repository}/issues/${issue}`], `reading #${issue}`);
+  return {
+    body: String(body ?? ""),
+    labels: (labels ?? []).map((label) => String(label?.name ?? label)),
+    comments: listComments(runProcess, repository, issue),
+  };
 }
 
 function toTodo(repository, issue) {
@@ -46,11 +51,20 @@ const DEPS = {
 const problemOf = (error) => oneLine(error?.message ?? error);
 
 // `state` says what the step node records: "ready" (in Todo), "asked" (the
-// issue is parked on the question) or "blocked" (with why). A blocked
-// approval goes to the resolver like any other stop.
+// issue is parked on the question), "split" (an epic refine-spec split, left
+// where it is for its new issues to hold) or "blocked" (with why). A blocked
+// approval goes to the resolver like any other stop. An epic that was not
+// split is blocked here, because this step is the only one that moves a spec
+// to Todo.
 export function specApproval({ repository, issue, cwd }, deps = DEPS) {
   const blocked = (why) => ({ state: "blocked", blocked: why, problem: "" });
   const read = deps.read(repository, issue);
+  if (wasSplit(read.comments)) {
+    return { state: "split", blocked: "", problem: "" };
+  }
+  if ((read.labels ?? []).includes(EPIC_LABEL)) {
+    return blocked(`#${issue} is labelled ${EPIC_LABEL}, but refine-spec did not split it, so it cannot go to Todo`);
+  }
   const kind = specKind(read.body);
   if (kind === null) {
     return blocked(`refine-spec reported #${issue} refined, but its body has no archon:spec marker`);
