@@ -240,6 +240,127 @@ function askingRun(live, issue) {
   return live.find((run) => run.workflow_name === "pbi-ask" && String(run.inputs?.issue) === String(issue));
 }
 
+const stateOf = (issue) => String(issue?.state ?? "").toLowerCase();
+
+const BLOCKED = /^issue #\d+ is blocked by ([\w.-]+\/[\w.-]+)#(\d+)$/u;
+const SUPERSEDED = /^issue #\d+ is superseded by #(\d+)$/u;
+
+// What a held root with no park waits for, read from the classifier's
+// reasons: each issue that blocks it, and each open issue that replaces it,
+// with its number when it belongs to this repository. `closed` counts the
+// replacements already closed. Returns null when any reason is a hold that
+// no other issue's close lifts. Until 2026-12-05 the ledger called every such
+// root stuck, so a chain of blocked issues behind one running root read as
+// 32 stuck issues on write-off.
+// ASSUMPTION: the classifier names only open blockers, as awaitedBy in
+// queue.mjs reads them.
+export function waitsOf(reasons, { repository, issues }) {
+  if (reasons.length === 0) {
+    return null;
+  }
+  const on = [];
+  let closed = 0;
+  for (const reason of reasons) {
+    const blocked = BLOCKED.exec(reason);
+    const superseded = SUPERSEDED.exec(reason);
+    if (blocked) {
+      const here = blocked[1].toLowerCase() === String(repository ?? "").toLowerCase();
+      on.push({ ref: here ? `#${blocked[2]}` : `${blocked[1]}#${blocked[2]}`, number: here ? Number(blocked[2]) : null });
+    } else if (superseded && stateOf(issues.get(Number(superseded[1]))) === "closed") {
+      closed += 1;
+    } else if (superseded) {
+      on.push({ ref: `#${superseded[1]}`, number: Number(superseded[1]) });
+    } else {
+      return null;
+    }
+  }
+  return { on, closed };
+}
+
+// A held root that carries no park. One that only waits for other issues to
+// close is queued; settleWaits then marks it stuck when those cannot close.
+// A root whose single replacement is closed is closed by the merge queue's
+// next closure plan, as CardCleaner #508 was six minutes after #550 merged.
+// dod-guard's closure plan closes no root that several replacements name
+// (TychoHenzen/dod-guard#1368); the queues send a root refine-spec split back
+// to it (epic.mjs), so one held here was split some other way.
+function heldWithoutPark(group, context) {
+  const waits = waitsOf(group.reasons, context);
+  if (waits === null) {
+    return { state: "stuck", queue: null, detail: `held, and no queue will take it: ${group.reasons.join("; ")}` };
+  }
+  if (waits.on.length > 0) {
+    const awaits = waits.on.map(({ number }) => number).filter(Number.isInteger);
+    return { state: "queued", queue: null, detail: `waits for ${waits.on.map(({ ref }) => ref).join(", ")} to close`, awaits };
+  }
+  if (waits.closed === 1) {
+    return { state: "queued", queue: null, detail: "the issue that replaced it is closed, so the merge queue's next closure plan closes it" };
+  }
+  return {
+    state: "stuck",
+    queue: null,
+    detail:
+      `the ${waits.closed} issues that replaced it are all closed, and dod-guard's closure plan closes no issue that ` +
+      "several replacements name, so close it by hand",
+  };
+}
+
+// A root that waits for other issues moves only once every one of them can
+// close. It is stuck when one of them is stuck, or when the waits go round in
+// a circle, since then none of them ever closes. Waits are settled from the
+// roots that move upward, until no more roots are found to move.
+// ASSUMPTION: an awaited issue that is no root here (a sub-issue, or an issue
+// of another repository) moves on its own; the ledger has no row to judge it.
+function settleWaits(states) {
+  const waiting = [...states].filter(([, row]) => row.awaits?.length > 0);
+  const moving = new Set();
+  const moves = (number) => {
+    const row = states.get(number);
+    if (row === undefined) {
+      return true;
+    }
+    return row.awaits?.length > 0 ? moving.has(number) : row.state !== "stuck";
+  };
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [issue, row] of waiting) {
+      if (!moving.has(issue) && row.awaits.every(moves)) {
+        moving.add(issue);
+        grew = true;
+      }
+    }
+  }
+  for (const [issue, row] of waiting) {
+    if (!moving.has(issue)) {
+      const stalled = row.awaits.filter((number) => !moves(number)).map((number) => `#${number}`);
+      states.set(issue, { ...row, state: "stuck", detail: `${row.detail}, and ${stalled.join(", ")} cannot close: stuck, or waiting in a circle` });
+    }
+  }
+}
+
+// Open issues of the repository that are not on its Project. The queues read
+// only the Project, so no queue ever sees one of these: on 2026-12-05
+// CardCleaner #585 and its 17 sub-issues, and 15 dod-guard issues, sat there.
+export function offProject(openIssues, items, repository) {
+  const here = (name) => String(name ?? "").toLowerCase() === String(repository ?? "").toLowerCase();
+  const onBoard = new Set(
+    (items ?? []).filter((item) => item.contentType === "Issue" && here(item.content?.repository)).map((item) => item.content.number),
+  );
+  return (openIssues ?? [])
+    .filter(({ number }) => !onBoard.has(number))
+    .map(({ number, title }) => ({
+      issue: number,
+      title: title ?? "",
+      status: null,
+      pull: null,
+      run: null,
+      state: "stuck",
+      queue: null,
+      detail: "open, but not on the repository's GitHub Project, so no queue sees it",
+    }));
+}
+
 // What happens to one root, before the build queue's rule that Todo roots wait
 // behind an unfinished branch, which needs the other roots' answers first.
 function rootState(group, context) {
@@ -251,13 +372,16 @@ function rootState(group, context) {
     return { state: stalled ? "stuck" : "working", queue: run.workflow_name, run: run.id, detail };
   }
   const at = queueOf(group, readiness.get(issue)?.ready === true);
-  if (at === "done") {
+  // A closed root needs nothing from any queue, even while the classifier
+  // still holds it for missing delivery evidence (write-off #64 and dod-guard
+  // #1270, both closed as completed, read as stuck before 2026-12-05).
+  if (at === "done" || stateOf(issues.get(issue)) === "closed") {
     return { state: "done" };
   }
   if (at === "held") {
     const parks = parkedRecords(issues.get(issue)?.comments ?? []);
     if (parks.length === 0) {
-      return { state: "stuck", queue: null, detail: `held, and no queue will take it: ${group.reasons.join("; ")}` };
+      return heldWithoutPark(group, context);
     }
     const asked = askingRun(live, issue);
     if (asked) {
@@ -310,6 +434,7 @@ function openPullOf(pullRequests, issue) {
 export function issueStates(context) {
   const { groups, pullRequests } = context;
   const states = new Map(groups.map((group) => [group.rootIssueNumber, rootState(group, context)]));
+  settleWaits(states);
   const [withholding] = inFlightRoots(groups);
   for (const group of groups) {
     const row = states.get(group.rootIssueNumber);
@@ -327,14 +452,17 @@ export function issueStates(context) {
     });
   }
   return groups
-    .map((group) => ({
-      issue: group.rootIssueNumber,
-      title: context.issues.get(group.rootIssueNumber)?.title ?? "",
-      status: group.status,
-      pull: openPullOf(pullRequests, group.rootIssueNumber),
-      run: null,
-      ...states.get(group.rootIssueNumber),
-    }))
+    .map((group) => {
+      const { awaits, ...state } = states.get(group.rootIssueNumber);
+      return {
+        issue: group.rootIssueNumber,
+        title: context.issues.get(group.rootIssueNumber)?.title ?? "",
+        status: group.status,
+        pull: openPullOf(pullRequests, group.rootIssueNumber),
+        run: null,
+        ...state,
+      };
+    })
     .filter((row) => row.state !== "done");
 }
 
@@ -352,7 +480,7 @@ export function ledger(inputs) {
   const live = inputs.live.map((run) => ({ ...run, stall: run.progress ? stallOf(run.progress, run.tree ?? null, now, run.started_at) : null }));
   const queues = queueInputs.map((input) => queueState(input, live, now));
   const issues = new Map((annotated.issues ?? []).map((issue) => [issue.number, issue]));
-  const rows = issueStates({
+  const roots = issueStates({
     groups: classified.groups,
     pullRequests: annotated.pullRequests ?? [],
     readiness,
@@ -361,8 +489,12 @@ export function ledger(inputs) {
     issues,
     queues,
     now,
-  }).sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.issue - b.issue);
-  const done = classified.groups.length - rows.length;
+    repository,
+  });
+  const done = classified.groups.length - roots.length;
+  const rows = [...roots, ...offProject(inputs.openIssues, annotated.items, repository)].sort(
+    (a, b) => ORDER[a.state] - ORDER[b.state] || a.issue - b.issue,
+  );
   const counts = { stuck: 0, asking: 0, working: 0, queued: 0, done };
   for (const row of rows) {
     counts[row.state] += 1;
@@ -523,7 +655,10 @@ export function readLedger({ repository, home = HOME, now = new Date().toISOStri
     const classified = classify(annotated, { flow, repository });
     const readiness = readinessOf(classified, ghPulls(repository));
     const live = liveOf(cwd);
-    const receipts = archonJson(["trigger", "list", "--limit", "300"], cwd);
+    // 1000 is the most Archon lists. The three repositories' half-hourly
+    // queues fill 300 receipts in about 33 hours, so on 2026-12-05 a daily
+    // binding whose last fire was a day and a half old read as silent.
+    const receipts = archonJson(["trigger", "list", "--limit", "1000"], cwd);
     const queues = QUEUES.map((queue) => {
       const binding = bindings.find((candidate) => candidate.queue === queue) ?? null;
       const receipt = binding ? receiptOf(binding, receipts, cwd) : null;
@@ -535,7 +670,9 @@ export function readLedger({ repository, home = HOME, now = new Date().toISOStri
     // From the main checkout every worktree counts, its own included, so no
     // path is left out.
     const held = worktreeBranches(porcelain, join(dir, "none"));
-    return ledger({ repository, now, live, queues, annotated, classified, readiness, held });
+    const listed = ["issue", "list", "--repo", repository, "--state", "open", "--limit", "1000", "--json", "number,title"];
+    const openIssues = JSON.parse(execFileSync("gh", listed, { encoding: "utf8", maxBuffer: 1 << 26 }));
+    return ledger({ repository, now, live, queues, annotated, classified, readiness, held, openIssues });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

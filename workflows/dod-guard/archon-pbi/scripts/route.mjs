@@ -145,13 +145,17 @@ export const inFlightRoots = (groups) => groups.filter((group) => group.inFlight
 // own. A Todo root that a root in flight waits for, as its blocker or the
 // issue its park waits on, still starts: otherwise neither could ever move.
 // The other queues start no delivery, so the hold does not apply to them.
-export function startable(queue, groups) {
-  const inFlight = inFlightRoots(groups);
-  if (queue !== "build" || inFlight.length === 0) {
+// `gated` is true while mergeGate holds every Todo root back, the ones a root
+// in flight waits for included: the merge queue never waits on the build
+// queue, so the gate opens again once it merges.
+export function startable(queue, groups, gated = false) {
+  if (queue !== "build") {
     return () => true;
   }
+  const inFlight = inFlightRoots(groups);
   const awaited = new Set(inFlight.flatMap(({ awaits }) => awaits ?? []));
-  return (group) => group.status !== "Todo" || awaited.has(group.rootIssueNumber);
+  const free = (group) => inFlight.length === 0 || awaited.has(group.rootIssueNumber);
+  return (group) => group.status !== "Todo" || (!gated && free(group));
 }
 
 // Why the build queue's Todo roots wait: the first root in flight, its
@@ -164,14 +168,22 @@ export function inFlightReason(groups) {
   return `Todo roots wait while ${root} is in flight on ${first.inFlight} with no pull request${others}. ${root} waits because ${why}`;
 }
 
+// `withheld` says why the build queue held its Todo roots back, or is "".
 function idleReason(queue, groups, missingEvidence, withheld) {
   if (groups.length === 0 && missingEvidence.length > 0) {
     return `held: the queue cannot be classified: ${missingEvidence.join("; ")}`;
   }
-  if (withheld) {
-    return inFlightReason(groups);
+  return withheld || `no root waits for the ${queue} queue`;
+}
+
+// Why the build queue held back the Todo roots in `mine`: a root in flight,
+// the merge gate (`mergeWait`), or both, in that order. "" when neither did.
+function withheldReason(mine, groups, mergeWait) {
+  if (!mine.some((group) => group.status === "Todo")) {
+    return "";
   }
-  return `no root waits for the ${queue} queue`;
+  const inFlight = inFlightRoots(groups).length > 0 ? inFlightReason(groups) : "";
+  return [inFlight, mergeWait].filter(Boolean).join(" ");
 }
 
 // Git checks a branch out in one worktree at a time, and a step switches to
@@ -183,11 +195,12 @@ export const holderOf = (held, group) =>
 // The root this queue takes next, or why it takes none. `queue` is the
 // summarized classification (queue.mjs), `readiness` a Map from issue number
 // to ready.mjs's verdict, and `held` a Map from each branch another worktree
-// has checked out to that worktree's path.
-export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map()) {
+// has checked out to that worktree's path. `mergeWait` is mergeGate's reason
+// when it holds the build queue's Todo roots back, and "" otherwise.
+export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), mergeWait = "") {
   ownersOf(queue);
   const mine = groups.filter((group) => queueOf(group, readyOf(readiness, group)) === queue);
-  const allowed = mine.filter(startable(queue, groups));
+  const allowed = mine.filter(startable(queue, groups, mergeWait !== ""));
   const free = allowed.filter((group) => !holderOf(held, group));
   const [first] = [...free].sort((a, b) => RANK[queue](a) - RANK[queue](b) || a.order - b.order);
   if (first) {
@@ -202,7 +215,7 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
       reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
     };
   }
-  const withheld = queue === "build" && mine.length > 0 && inFlightRoots(groups).length > 0;
+  const withheld = queue === "build" ? withheldReason(mine, groups, mergeWait) : "";
   return { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
 }
 
@@ -240,6 +253,27 @@ export function refineGate(classified, limit) {
     `Todo roots ready for the build queue: ${build} of ${todo} in Todo (${todo - build} held or failing refinement), ` +
     `and ${answering} waiting for the owner's answers to their spec questions, at or above todo_limit ${limit}; ` +
     `refinement waits until fewer are ready`
+  );
+}
+
+// The merge queue takes one root at a time, and on CardCleaner it took one to
+// six hours to review, fix and merge each, while the build queue opened a
+// draft pull request about every hour. By 2026-12-05 18 drafts waited for the
+// merge queue, the oldest two days old, each going stale as main moved under
+// it. So the build queue starts no Todo root while `limit` roots or more wait
+// for the merge queue. It still resumes In Progress work and a Todo root held
+// only by its own branch, so a root it started always reaches its pull
+// request. A held root waits for the owner or another issue rather than for
+// the merge queue, so it does not count. `readiness` is pickRoot's.
+// Returns why the build queue's Todo roots wait, or "" when they may start.
+export function mergeGate(classified, readiness, limit) {
+  const merging = classified.groups.filter((group) => queueOf(group, readyOf(readiness, group)) === "merge").length;
+  if (merging < limit) {
+    return "";
+  }
+  return (
+    `Todo roots wait while ${merging} roots with an open pull request wait for the merge queue, ` +
+    `at or above merge_limit ${limit}; the build queue starts new work once fewer do`
   );
 }
 

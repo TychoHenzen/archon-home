@@ -36,16 +36,17 @@ const queueRun = (id, queue, pick, extra = {}) => ({
   ...extra,
 });
 
-function read({ groups, live = [], queues = healthy(), issues = [], pulls = [], unlinked = [], readiness = new Map(), held = new Map() }) {
+function read({ groups, live = [], queues = healthy(), issues = [], pulls = [], unlinked = [], readiness = new Map(), held = new Map(), items = [], openIssues = [] }) {
   return ledger({
     repository: "owner/repo",
     now: NOW,
     live,
     queues,
-    annotated: { issues, pullRequests: pulls, unlinkedPullRequests: unlinked },
+    annotated: { issues, pullRequests: pulls, unlinkedPullRequests: unlinked, items },
     classified: { groups },
     readiness,
     held,
+    openIssues,
   });
 }
 const rowOf = (result, issue) => result.issues.find((row) => row.issue === issue);
@@ -233,6 +234,70 @@ test("an issue no queue will take is stuck, with the reason", () => {
   assert.equal(rowOf(result, 2).detail, "its Project status is Ready, which no queue takes");
   assert.match(rowOf(result, 3).detail, /^the refine queue cannot run: every fire is skipped: run 0b03b065/u);
   assert.deepEqual(result.issues.map((row) => row.state), ["stuck", "stuck", "stuck"]);
+});
+
+// write-off on 2026-12-05: closed issues the classifier still held, and a
+// chain of blocked issues behind one running root, read as 32 stuck issues.
+test("a closed root is done, even while the classifier holds it", () => {
+  const groups = [group(64, "hold", null, { reasons: ["trusted pull request head evidence is missing or stale"] })];
+  const result = read({ groups, issues: [{ number: 64, state: "CLOSED", title: "Art pass", comments: [] }] });
+  assert.deepEqual([result.issues, result.counts.done], [[], 1]);
+});
+
+const blockedBy = (issue, ...refs) => refs.map((ref) => `issue #${issue} is blocked by ${ref.includes("/") ? ref : `owner/repo${ref}`}`);
+
+test("a root held only by open blockers or replacements waits for them, and is stuck behind a stuck one", () => {
+  const groups = [
+    group(88, "in-progress", "In Progress"),
+    group(89, "hold", null, { reasons: blockedBy(89, "#88") }),
+    group(91, "hold", null, { reasons: [...blockedBy(91, "#89", "other/lib#1303")] }),
+    group(60, "hold", null, { reasons: ["issue #60 is superseded by #119"] }),
+    group(119, "eligible", "Todo"),
+    group(7, "hold", null, { reasons: ["active checkpoint for issue #7 is not explicitly false"] }),
+    group(8, "hold", null, { reasons: blockedBy(8, "#7") }),
+    group(9, "hold", null, { reasons: blockedBy(9, "#8") }),
+  ];
+  const issues = [{ number: 119, state: "OPEN", comments: [] }];
+  const result = read({ groups, issues, readiness: new Map([[88, { ready: false }]]) });
+  assert.deepEqual([rowOf(result, 89).state, rowOf(result, 89).detail], ["queued", "waits for #88 to close"]);
+  assert.deepEqual([rowOf(result, 91).state, rowOf(result, 91).detail], ["queued", "waits for #89, other/lib#1303 to close"]);
+  assert.deepEqual([rowOf(result, 60).state, rowOf(result, 60).detail], ["queued", "waits for #119 to close"]);
+  assert.equal(rowOf(result, 7).state, "stuck");
+  assert.deepEqual([rowOf(result, 8).state, rowOf(result, 8).detail], ["stuck", "waits for #7 to close, and #7 cannot close: stuck, or waiting in a circle"]);
+  assert.deepEqual([rowOf(result, 9).state, rowOf(result, 9).detail], ["stuck", "waits for #8 to close, and #8 cannot close: stuck, or waiting in a circle"]);
+  assert.equal(Object.hasOwn(rowOf(result, 89), "awaits"), false, "the row keeps the shape the Pipeline page reads");
+});
+
+test("roots that wait for each other in a circle are stuck", () => {
+  const groups = [group(1, "hold", null, { reasons: blockedBy(1, "#2") }), group(2, "hold", null, { reasons: blockedBy(2, "#1") })];
+  assert.deepEqual(read({ groups }).issues.map((row) => row.state), ["stuck", "stuck"]);
+});
+
+test("a root whose replacements are closed waits for the closure plan when there is one, and is stuck when there are several", () => {
+  const closed = (number) => ({ number, state: "CLOSED", comments: [] });
+  const one = read({ groups: [group(508, "hold", null, { reasons: ["issue #508 is superseded by #550"] })], issues: [closed(550)] });
+  assert.deepEqual(
+    [rowOf(one, 508).state, rowOf(one, 508).detail],
+    ["queued", "the issue that replaced it is closed, so the merge queue's next closure plan closes it"],
+  );
+  const reasons = ["issue #60 is superseded by #119", "issue #60 is superseded by #120"];
+  const several = read({ groups: [group(60, "hold", null, { reasons })], issues: [closed(119), closed(120)] });
+  assert.equal(rowOf(several, 60).state, "stuck");
+  assert.match(rowOf(several, 60).detail, /^the 2 issues that replaced it are all closed/u);
+});
+
+test("an open issue that is not on the Project is stuck, since no queue sees it", () => {
+  const item = (number, repository = "Owner/Repo") => ({ contentType: "Issue", content: { number, repository } });
+  const openIssues = [{ number: 1, title: "On the board" }, { number: 585, title: "Off the board" }, { number: 586, title: "Same number elsewhere" }];
+  const result = read({ groups: [group(1, "eligible", "Todo")], items: [item(1), item(586, "owner/other")], openIssues });
+  assert.deepEqual(
+    result.issues.filter((row) => row.state === "stuck").map((row) => [row.issue, row.title, row.detail]),
+    [
+      [585, "Off the board", "open, but not on the repository's GitHub Project, so no queue sees it"],
+      [586, "Same number elsewhere", "open, but not on the repository's GitHub Project, so no queue sees it"],
+    ],
+  );
+  assert.deepEqual(result.counts, { stuck: 2, asking: 0, working: 0, queued: 1, done: 0 });
 });
 
 test("a branch checked out in a worktree is working with a live run there, and stuck without one", () => {
