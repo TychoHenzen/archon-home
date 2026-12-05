@@ -197,11 +197,14 @@ this issue in its supersedes record, add the number to any record that lost
 it, and declare `advanced`.
 
 Before you split, check whether someone has already begun to build this
-issue as one piece, by listing its build branches:
-`gh api "repos/$INPUTS.repository/git/matching-refs/heads/codex/$INPUTS.issue-" --jq '.[].ref'`.
-When that prints a branch, don't split the issue. Declare `blocked` and name
-the branch, so the owner can decide whether to finish that build or delete
-the branch.
+issue as one piece, by listing the branches whose names start with
+`codex/` and this issue's number:
+`gh api "repos/$INPUTS.repository/git/matching-refs/heads/codex/$INPUTS.issue" --jq '.[].ref'`.
+That list can also hold branches of a longer number, such as `codex/600-`
+for issue 60, so only a branch named `codex/`, this issue's number and then
+a hyphen is a build of this issue. When there is one, don't split the issue.
+Declare `blocked` and name the branch, so the owner can decide whether to
+finish that build or delete the branch.
 
 ## The body
 
