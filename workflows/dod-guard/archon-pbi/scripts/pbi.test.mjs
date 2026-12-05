@@ -23,6 +23,7 @@ test("guardProblem accepts only an enabled quality-guard plugin", () => {
 
 const pick = (owner) => ({ owner, issue: 3, blocked: "", unblocks_when: "" });
 const advanced = { outcome: "advanced", blocked: "", unblocks_when: "", summary: "done" };
+const skipped = { outcome: "skip", blocked: "", unblocks_when: "", summary: "a chore" };
 
 test("stepOf takes next-ticket's result from the stage that ended it", () => {
   const ready = { outcome: "ready" };
@@ -52,7 +53,8 @@ test("stepOf takes a spec build's result from the step that ended it", () => {
   assert.deepEqual([stuck.outcome, stuck.blocked, stuck.summary], ["blocked", "Both tries failed for E1", start.summary]);
   const unpushed = { ...pushed, outcome: "blocked", refactor: "none", blocked: "not on origin" };
   assert.equal(spec({ tddState: done, tddFinish: unpushed }).blocked, "not on origin");
-  assert.equal(spec({ tddState: done, tddFinish: pushed, buildSubmit: advanced }).outcome, "advanced");
+  assert.equal(spec({ tddState: done, tddFinish: pushed, renderStart: skipped, buildSubmit: advanced }).outcome, "advanced");
+  assert.match(spec({ tddState: done, tddFinish: pushed, buildSubmit: advanced }).blocked, /ended without reporting a result/u, "a render gate that never reported");
   assert.match(spec({ tddState: done, tddFinish: pushed }).blocked, /ended without reporting a result/u);
   assert.match(spec({}).blocked, /ended without reporting a result/u, "a state step that failed");
 });
@@ -82,9 +84,31 @@ test("stepOf takes a plain build's result from the step that ended it", () => {
   assert.deepEqual([plain({ implement: unmet }).blocked, plain({ implement: unmet }).question], ["E2 cannot be met", "Drop E2?"]);
   const dirty = { outcome: "blocked", blocked: "left uncommitted paths: a.js", unblocks_when: "", summary: "dirty" };
   assert.equal(plain({ implement: advanced, plainFinish: dirty }).blocked, "left uncommitted paths: a.js");
-  assert.equal(plain({ implement: advanced, plainFinish: pushed, buildSubmit: advanced }).outcome, "advanced");
+  assert.equal(plain({ implement: advanced, plainFinish: pushed, renderStart: skipped, buildSubmit: advanced }).outcome, "advanced");
   assert.match(plain({ implement: advanced, plainFinish: pushed }).blocked, /ended without reporting a result/u);
   assert.match(plain({}).blocked, /ended without reporting a result/u, "an implement session that failed");
+});
+
+// The render gate (render.mjs) stands between a pushed build and its draft
+// pull request. A root it skips goes straight on; any other needs the show
+// session's frames and a finish that passed them.
+test("stepOf passes a build to its pull request only through the render gate", () => {
+  const start = { outcome: "ready", branch: "codex/3-x", blocked: "", unblocks_when: "", summary: "codex/3-x" };
+  const pushed = { outcome: "ready", blocked: "", unblocks_when: "", summary: "pushed" };
+  const gate = (extra) =>
+    stepOf({ pick: pick("next-ticket"), plainStart: start, implement: advanced, plainFinish: pushed, buildSubmit: null, ...extra });
+  const ready = { outcome: "ready", blocked: "", unblocks_when: "", summary: "#3 is a feature" };
+  const unseen = { outcome: "blocked", blocked: "#3's render check found what a player cannot see: E1", unblocks_when: "The build changes the game.", summary: "x" };
+  const noFrames = { outcome: "blocked", blocked: "the capture failed twice", unblocks_when: "", question: "", summary: "no frames" };
+  const cannot = { outcome: "blocked", blocked: "the branch has no capture tool", unblocks_when: "Someone adds it.", summary: "x" };
+  assert.equal(gate({ renderStart: skipped, buildSubmit: advanced }).outcome, "advanced");
+  assert.equal(gate({ renderStart: cannot }).blocked, "the branch has no capture tool");
+  assert.equal(gate({ renderStart: ready, show: noFrames, renderFinish: unseen }).blocked, "the capture failed twice");
+  assert.match(gate({ renderStart: ready, show: null }).blocked, /ended without reporting a result/u);
+  const held = gate({ renderStart: ready, show: advanced, renderFinish: unseen, buildSubmit: advanced });
+  assert.deepEqual([held.outcome, held.blocked], ["blocked", unseen.blocked], "a build the frames do not show never reaches its pull request");
+  assert.match(gate({ renderStart: ready, show: advanced, renderFinish: null }).blocked, /ended without reporting a result/u);
+  assert.equal(gate({ renderStart: ready, show: advanced, renderFinish: { ...ready, summary: "E1 shown" }, buildSubmit: advanced }).outcome, "advanced");
 });
 
 test("stepOf blocks a stage that ended without a result", () => {

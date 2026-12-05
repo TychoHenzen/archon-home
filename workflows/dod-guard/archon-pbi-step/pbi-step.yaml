@@ -530,21 +530,46 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
 
-  # submit-draft-pr's ordinary path, for either spec build: neither has a
-  # handoff by design. Archon refuses to read a skipped node's output, so
-  # each side of the condition first checks which build ran.
-  - id: build-submit
+  # The render gate (archon-pbi/scripts/render.mjs). On 2026-12-05 the owner
+  # of write-off found that more than 30 merged PBIs had left the game looking
+  # like its first prototype, because no step had looked at the rendered game.
+  # So in a repository with a render profile, a feature, design or bug branch
+  # gets its draft pull request only once frames of the real game, rendered
+  # from the base and from the branch, show its examples. render-start skips
+  # a chore or a repository with no profile, and otherwise mounts the base.
+  # Archon refuses to read a skipped node's output, so each side of the
+  # condition first checks which build ran.
+  - id: render-start
     depends_on: [tdd-finish, plain-finish]
     trigger_rule: none_failed_min_one_success
     when: "$pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready'"
-    command: submit
-    model: small
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" start --repository=$INPUTS.repository \
+        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/render/$pick.output.issue" --repo="$(pwd)"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready, skip, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
+
+  # Sets up the shots and renders them. Each render builds and runs the game
+  # twice, which takes about a minute, and the session may render four times.
+  - id: show
+    depends_on: [render-start]
+    when: "$render-start.output.outcome == 'ready'"
+    command: show
+    # Judgement: where in the game each example shows, and how to get there.
+    model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
       issue: "$pick.output.issue"
-      note: "$pick.output.note"
+      repository: "$INPUTS.repository"
     output_format: &stage
       type: object
       properties:
@@ -554,6 +579,107 @@ nodes:
         question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
+
+  # A separate session judges the frames. It sees only the examples and the
+  # frames, never the code or the show session's account of its shots.
+  - id: look
+    depends_on: [show]
+    when: "$show.output.outcome == 'advanced'"
+    command: look
+    # Judgement: whether a player would see what each example describes.
+    model: large
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Glob]
+    with:
+      issue: "$pick.output.issue"
+    output_format:
+      type: object
+      properties:
+        examples:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              verdict: { type: string, enum: [shown, missing, offscreen] }
+              shots: { type: array, items: { type: string } }
+              reason: { type: string }
+            required: [id, verdict, shots, reason]
+        summary: { type: string, pattern: '\S' }
+      required: [examples, summary]
+
+  # Joins the gate's start and its two sessions, null for one that did not
+  # run, and says whether the gate started. Its condition reads only pick,
+  # because a node that runs after skipped ones may not read their output,
+  # so render-finish runs whenever the gate started, whatever show and look
+  # did.
+  - id: look-result
+    depends_on: [render-start, show, look]
+    trigger_rule: all_done
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd' || $pick.output.owner == 'next-ticket' && $pick.output.build == 'plain'"
+    runtime: bun
+    script: |
+      const read = (value) => {
+        try {
+          return JSON.parse(value ?? "null");
+        } catch {
+          return null;
+        }
+      };
+      const start = read(process.env.INPUTS_START);
+      console.log(JSON.stringify({
+        gate: start?.outcome === "ready" ? "ready" : "off",
+        show: read(process.env.INPUTS_SHOW),
+        look: read(process.env.INPUTS_LOOK),
+      }));
+    with:
+      start: { from: "$render-start.output", if_skipped: null }
+      show: { from: "$show.output", if_skipped: null }
+      look: { from: "$look.output", if_skipped: null }
+    output_format:
+      type: object
+      properties:
+        gate: { type: string, enum: [ready, off] }
+      required: [gate]
+
+  # Checks the frames and the verdict, comments the verdict on the issue,
+  # and removes the base's worktree whatever happened.
+  - id: render-finish
+    depends_on: [look-result]
+    when: "$look-result.output.gate == 'ready'"
+    bash: |
+      set -euo pipefail
+      sessions=$look-result.output
+      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/render/$pick.output.issue" \
+        --sessions="$sessions"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [ready, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, summary]
+
+  # submit-draft-pr's ordinary path, for either spec build: neither has a
+  # handoff by design. It runs once the render gate passed or skipped the
+  # root. Each part of the condition first checks which build ran, and reads
+  # render-finish only when render-start was ready, so no part reads a
+  # skipped node.
+  - id: build-submit
+    depends_on: [tdd-finish, plain-finish, render-start, render-finish]
+    trigger_rule: none_failed_min_one_success
+    when: "$pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' && $render-start.output.outcome == 'skip' || $pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' && $render-start.output.outcome == 'ready' && $render-finish.output.outcome == 'ready' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready' && $render-start.output.outcome == 'skip' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready' && $render-start.output.outcome == 'ready' && $render-finish.output.outcome == 'ready'"
+    command: submit
+    model: small
+    context: fresh
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      issue: "$pick.output.issue"
+      note: "$pick.output.note"
+    output_format: *stage
 
   - id: submit
     depends_on: [checkout]
@@ -757,7 +883,7 @@ nodes:
 
   # Joins the stage that ran into the one step settle records.
   - id: step
-    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
+    depends_on: [pick, refine, refine-spec, approval, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: all_done
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -777,6 +903,9 @@ nodes:
         plainStart: read(process.env.INPUTS_PLAIN_START),
         implement: read(process.env.INPUTS_IMPLEMENT),
         plainFinish: read(process.env.INPUTS_PLAIN_FINISH),
+        renderStart: read(process.env.INPUTS_RENDER_START),
+        show: read(process.env.INPUTS_SHOW),
+        renderFinish: read(process.env.INPUTS_RENDER_FINISH),
         buildSubmit: read(process.env.INPUTS_BUILD_SUBMIT),
         submit: read(process.env.INPUTS_SUBMIT),
         review: read(process.env.INPUTS_REVIEW),
@@ -800,6 +929,9 @@ nodes:
       plain_start: { from: "$plain-start.output", if_skipped: null }
       implement: { from: "$implement.output", if_skipped: null }
       plain_finish: { from: "$plain-finish.output", if_skipped: null }
+      render_start: { from: "$render-start.output", if_skipped: null }
+      show: { from: "$show.output", if_skipped: null }
+      render_finish: { from: "$render-finish.output", if_skipped: null }
       build_submit: { from: "$build-submit.output", if_skipped: null }
       submit: { from: "$submit.output", if_skipped: null }
       review: { from: "$review.output", if_skipped: null }

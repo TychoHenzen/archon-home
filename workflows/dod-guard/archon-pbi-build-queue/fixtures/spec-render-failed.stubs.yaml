@@ -1,0 +1,22 @@
+# The show session could not render: the look session never runs, and
+# render-finish still runs to remove the base's worktree and report the stop.
+# No draft pull request is opened.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "Todo" }
+reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
+root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built test first", build: tdd }
+root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "", note: "", answer: 0, build: tdd }
+root__tdd-start: { outcome: ready, branch: codex/5-crater, left: 1, blocked: "", unblocks_when: "", summary: started }
+example__next: { state: run, role: test, id: E1, name: crater, brief: turns/001-tester.md, blocked: "" }
+example__tester: { outcome: done, summary: wrote the test }
+example__attempt: { outcome: done, summary: wrote the test }
+example__check: { id: E1, role: test, outcome: red, detail: the test fails }
+root__tdd-state: { state: done, blocked: "" }
+root__tdd-finish: { outcome: ready, blocked: "", unblocks_when: "", summary: pushed }
+root__render-start: { outcome: ready, blocked: "", unblocks_when: "", summary: "#5 is a feature: the show session renders E1 from aaaaaaaa and bbbbbbbb." }
+root__show: { outcome: blocked, blocked: "the capture saved 0 of 2 shots: Godot could not open a window", unblocks_when: "Someone runs the capture by hand and fixes what stops it.", question: "", summary: "no frames" }
+root__look-result: { gate: ready, show: null, look: null }
+root__render-finish: { outcome: blocked, blocked: "the capture saved 0 of 2 shots: Godot could not open a window", unblocks_when: "Someone runs the capture by hand and fixes what stops it.", summary: "no frames" }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 5, reason: "#5 is held: the capture saved 0 of 2 shots", problem: "", steps: [] }

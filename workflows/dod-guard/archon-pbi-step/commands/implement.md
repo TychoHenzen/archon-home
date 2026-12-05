@@ -37,6 +37,16 @@ issue, and you do not write one either.
 Change only what the criteria need. Leave alone what `## Out of scope`
 names and code the issue does not touch.
 
+When the issue's newest render check comment starts with
+`<!-- pbi-render held -->`, the branch passed its tests, but frames of the
+rendered game did not show the examples that the comment names as missing.
+The comment says what the frames showed instead and names the folder that
+holds them, and you can open the frames with the Read tool. Those examples
+are what this build must deliver now. Find why the change does not reach
+the screen, for example a node the scene never adds or a value that is
+never read, and fix that. Passing tests alone do not deliver an example.
+After you finish, the render check runs again on the branch.
+
 ## Finish
 
 Run the repository's pre-pull-request gates as its instructions name them

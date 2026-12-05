@@ -1,0 +1,211 @@
+// The script nodes of the render gate (render.mjs). Each prints JSON for its
+// node's output_format, except capture, which the show session runs and
+// reads:
+//
+//   - start decides whether the gate applies to the root. When it does, it
+//     mounts the branch's base in a worktree of its own and writes the
+//     examples for the two sessions to read.
+//   - capture renders the show session's shots from the base and from the
+//     branch, and says which frames changed.
+//   - finish checks the frames and the look session's verdict, comments the
+//     result on the issue, and always removes the base's worktree.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
+import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { git, issueNumber, someOf } from "./build-start.mjs";
+import { runProcess } from "./discoveries.mjs";
+import { changedPaths } from "./pbi.mjs";
+import {
+  BASE_PREFIX,
+  commentOf,
+  gateOf,
+  judge,
+  mountBase,
+  pairsOf,
+  pngCount,
+  problemsOf,
+  readShots,
+  RENDER_PROFILES,
+  sweepBases,
+  unmountBase,
+} from "./render.mjs";
+import { examplesFrom, examplesOf } from "./spec.mjs";
+
+const statePath = (dir) => join(dir, "state.json");
+const shotsPath = (dir) => join(dir, "shots.json");
+const readState = (dir) => JSON.parse(readFileSync(statePath(dir), "utf8"));
+const print = (outcome, blocked, unblocksWhen, summary = blocked) =>
+  JSON.stringify({ outcome, blocked, unblocks_when: unblocksWhen, summary });
+
+function defaultBranch(repository) {
+  return ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], `${repository}'s default branch`).defaultBranchRef.name;
+}
+
+// The base, the branch and the examples the two sessions work from.
+function prepare({ repository, number, dir, repo, body, kind }) {
+  const profile = RENDER_PROFILES[repository];
+  if (!existsSync(join(repo, profile.tool))) {
+    throw new Error(`the branch has no ${profile.tool}, the capture tool the render check runs`);
+  }
+  const examples = examplesFrom(body).map(({ id, name }) => ({ id, name }));
+  if (examples.length === 0) {
+    throw new Error(`#${number} is a ${kind} with no example under ## Examples, so there is nothing to look for`);
+  }
+  const base = git(repo, ["merge-base", "HEAD", `origin/${defaultBranch(repository)}`]);
+  const baseDir = join(tmpdir(), `${BASE_PREFIX}${number}-${base.slice(0, 8)}`);
+  sweepBases(repo);
+  unmountBase(repo, baseDir);
+  mountBase(repo, baseDir, base);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const state = {
+    issue: number,
+    repository,
+    kind,
+    repo: resolve(repo),
+    branch: git(repo, ["branch", "--show-current"]),
+    base,
+    head: git(repo, ["rev-parse", "HEAD"]),
+    baseDir,
+    tool: profile.tool,
+    godot: profile.godot,
+    examples,
+  };
+  writeFileSync(statePath(dir), `${JSON.stringify(state, null, 2)}\n`);
+  writeFileSync(join(dir, "examples.md"), `${examplesOf(body)}\n`);
+  return state;
+}
+
+function startCommand({ repository, issue, dir, repo }) {
+  const number = issueNumber(issue);
+  try {
+    const { body } = ghJson(runProcess, ["issue", "view", String(number), "--repo", repository, "--json", "body"], `#${number}`);
+    const gate = gateOf(repository, body);
+    if (!gate.apply) {
+      return print("skip", "", "", `The render check does not apply to #${number}, because ${gate.reason}.`);
+    }
+    const state = prepare({ repository, number, dir, repo, body, kind: gate.kind });
+    const ids = state.examples.map(({ id }) => id).join(", ");
+    return print("ready", "", "", `#${number} is a ${gate.kind}: the show session renders ${ids} from ${state.base.slice(0, 8)} and ${state.head.slice(0, 8)}.`);
+  } catch (error) {
+    return print(
+      "blocked",
+      `The render check could not start on #${number}: ${error.message}`,
+      "Someone fixes what the message names, then the queue runs the build again.",
+    );
+  }
+}
+
+function renderSide(state, side, project, dir) {
+  const args = [
+    join(state.repo, state.tool),
+    `--godot=${state.godot}`,
+    `--project=${project}`,
+    `--shots=${shotsPath(dir)}`,
+    `--out=${join(dir, side)}`,
+  ];
+  const result = spawnSync(process.execPath, args, { cwd: state.repo, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
+  if (result.status !== 0) {
+    const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().slice(-1500);
+    throw new Error(`rendering the ${side} frames failed (exit ${result.status}):\n${output}`);
+  }
+}
+
+// Run by the show session. It prints plain text for the session to read and
+// exits non-zero on a shots file it cannot use or a capture that failed.
+function captureCommand({ dir, shots }) {
+  const state = readState(dir);
+  const head = git(state.repo, ["rev-parse", "HEAD"]);
+  if (head !== state.head) {
+    throw new Error(`the checkout moved from ${state.head.slice(0, 8)} to ${head.slice(0, 8)}; the show session must not commit`);
+  }
+  const list = readShots(resolve(shots), state.examples.map(({ id }) => id));
+  writeFileSync(shotsPath(dir), `${JSON.stringify(list, null, 2)}\n`);
+  renderSide(state, "before", state.baseDir, dir);
+  renderSide(state, "after", state.repo, dir);
+  const pairs = pairsOf(dir, list);
+  const lines = pairs.map(
+    (pair, index) =>
+      `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ${pair.changed ? "changed" : "unchanged"}`,
+  );
+  writeFileSync(join(dir, "frames.md"), `${lines.map((line) => `- ${line}`).join("\n")}\n`);
+  return lines.join("\n");
+}
+
+function comment(state, text, dir) {
+  const file = join(dir, "comment.md");
+  writeFileSync(file, `${text}\n`);
+  const args = ["issue", "comment", String(state.issue), "--repo", state.repository, "--body-file", file];
+  const result = runProcess("gh", args);
+  if (result.status === 0) {
+    return ` The verdict is on #${state.issue}.`;
+  }
+  return ` The verdict could not be posted on #${state.issue} (${(result.stderr || result.stdout || "").trim().split("\n")[0]}); it is in ${file}.`;
+}
+
+function verdictFor(state, dir, look) {
+  const dirty = changedPaths(state.repo);
+  const head = git(state.repo, ["rev-parse", "HEAD"]);
+  if (head !== state.head || dirty.length > 0) {
+    const what = dirty.length > 0 ? `left ${someOf(dirty)} in the checkout` : `moved the checkout to ${head.slice(0, 8)}`;
+    return { stop: `The show session ${what}, but it may only render.` };
+  }
+  if (!existsSync(shotsPath(dir))) {
+    return { stop: "The show session never rendered any frames." };
+  }
+  const shots = JSON.parse(readFileSync(shotsPath(dir), "utf8"));
+  const pairs = pairsOf(dir, shots);
+  const absent = pairs.filter((pair) => !pair.present).map((pair) => pair.name);
+  if (absent.length > 0 || pngCount(join(dir, "after")) !== shots.length) {
+    return { stop: `The frames of ${absent.join(", ") || "some shots"} are missing.` };
+  }
+  if (!look || !Array.isArray(look.examples)) {
+    return { stop: "The look session ended without a verdict on the examples." };
+  }
+  return { verdict: judge({ kind: state.kind, examples: state.examples, verdicts: look.examples, pairs }) };
+}
+
+function finishCommand({ dir, sessions }) {
+  if (!existsSync(statePath(dir))) {
+    return print("blocked", "The render check never started.", "The start step's message says what to fix.");
+  }
+  const state = readState(dir);
+  const again = "Someone fixes what the message names, then the queue runs the build again.";
+  try {
+    const { show, look } = JSON.parse(sessions || "{}");
+    if (show?.outcome !== "advanced") {
+      return print("blocked", show?.blocked || "The show session did not render the examples.", show?.unblocks_when || again);
+    }
+    const { stop, verdict } = verdictFor(state, dir, look);
+    if (stop) {
+      return print("blocked", `#${state.issue}'s render check stopped: ${stop}`, again);
+    }
+    const posted = comment(state, commentOf({ verdict, dir, base: state.base, head: state.head, branch: state.branch }), dir);
+    if (!verdict.passed) {
+      return print(
+        "blocked",
+        `#${state.issue}'s render check found what a player cannot see: ${problemsOf(verdict)}.${posted}`,
+        "The build changes the game so that the rendered frames show each example, or the owner changes the examples on the issue.",
+      );
+    }
+    const shown = verdict.results.filter((result) => result.verdict === "shown").map((result) => result.id);
+    return print("ready", "", "", `The rendered frames show ${shown.join(", ") || "no example, which a bug may do"}.${posted}`);
+  } catch (error) {
+    return print("blocked", `#${state.issue}'s render check failed: ${error.message}`, again);
+  } finally {
+    unmountBase(state.repo, state.baseDir);
+  }
+}
+
+runCli({
+  url: import.meta.url,
+  name: "render-cli.mjs",
+  commands: {
+    start: startCommand,
+    capture: captureCommand,
+    finish: finishCommand,
+  },
+});

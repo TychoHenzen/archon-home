@@ -8,6 +8,7 @@ root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding
 root__tdd-start: { outcome: blocked, branch: "", left: 0, blocked: "#5 is assigned to someone else", unblocks_when: "The assignee hands it back.", summary: "#5 is assigned to someone else" }
 root__tdd-state: { state: blocked, blocked: "The spec build never started; the start step says why." }
 root__tdd-finish: { outcome: blocked, blocked: "The spec build never started.", unblocks_when: "The start step's message says what to fix.", summary: "The spec build never started." }
+root__look-result: { gate: off, show: null, look: null }
 root__step: ok
 root__settle: { decision: none, parked: true }
 close: { parked: true, issue: 5, reason: "#5 is assigned to someone else", problem: "", steps: [] }

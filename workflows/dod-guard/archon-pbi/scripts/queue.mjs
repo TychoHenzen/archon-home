@@ -112,8 +112,9 @@ function summarizer({ flow, repository }) {
       openPullRequest: decision.openPullRequest === true,
       // The issue decides the build, not the flow (spec.mjs buildOf): a
       // root refined on the plan path keeps its step plans after a binding
-      // moves to the spec flow.
-      build: buildOf({ body: root?.issue?.body, structured, profiled }),
+      // moves to the spec flow, and a root the render gate held takes the
+      // plain build.
+      build: buildOf({ body: root?.issue?.body, structured, profiled, comments: root?.issue?.comments }),
       // The flow this root's refinement takes (spec.mjs rootFlow).
       flow: rootFlow(flow, structured),
       awaitingApproval: awaitingApproval(root),

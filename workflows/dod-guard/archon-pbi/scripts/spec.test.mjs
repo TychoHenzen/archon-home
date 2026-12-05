@@ -7,11 +7,15 @@ import {
   approvalQuestion,
   approvalRecord,
   approved,
+  buildOf,
   criteriaOf,
   examplesHash,
   examplesOf,
   flowOf,
   isApprovalQuestion,
+  RENDER_HELD,
+  RENDER_PASSED,
+  renderHeld,
   rootFlow,
   specKind,
   testFirst,
@@ -88,6 +92,25 @@ test("classify builds a spec test first where the repository has a profile, and 
     [7, "plain"],
     [8, "plan"],
   ]);
+});
+
+// A test-first build rerun after every example is closed does nothing, so a
+// root whose newest render verdict held it back takes the plain build, and a
+// later passed verdict gives it back the test-first build.
+test("a root the render check held takes the plain build until a later check passes", () => {
+  const held = { id: 11, body: `${RENDER_HELD}\n## Render check\n`, author_association: "NONE" };
+  const passed = { id: 12, body: `${RENDER_PASSED}\n## Render check\n`, author_association: "NONE" };
+  const chat = { id: 13, body: "Looks good.", author_association: "OWNER" };
+  assert.equal(renderHeld([]), false);
+  assert.equal(renderHeld([held, chat]), true);
+  assert.equal(renderHeld([held, passed]), false);
+  assert.equal(renderHeld([passed, held]), true);
+  const body = spec("feature");
+  const build = (comments) => buildOf({ body, structured: false, profiled: true, comments });
+  assert.deepEqual([build([]), build([held]), build([held, passed])], ["tdd", "plain", "tdd"]);
+  assert.equal(buildOf({ body, structured: false, profiled: true }), "tdd");
+  const snapshot = todo([issue(5, body, [held])]);
+  assert.equal(classify(snapshot, { flow: "spec", repository: "TychoHenzen/write-off" }).groups[0].build, "plain");
 });
 
 // complete-pr's ordinary path delivers one issue with no sub-issues, so the
