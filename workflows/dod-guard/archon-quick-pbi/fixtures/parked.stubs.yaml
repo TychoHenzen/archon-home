@@ -1,6 +1,6 @@
 # The PBI is filed, then refinement stops on a material gap, so the issue is
 # parked with that reason and the run ends at refinement.
-preflight: { repository: o/r, issue: "" }
+preflight: { repository: o/r, issue: "", flow: plan }
 talk__round: { answers: 0, final: false, transcript: "" }
 talk__interview: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
 talk__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }

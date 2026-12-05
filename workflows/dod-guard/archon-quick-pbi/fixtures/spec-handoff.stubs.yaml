@@ -1,0 +1,6 @@
+# A spec repository (its refine binding sets flow=spec): the given Backlog
+# issue is not refined here, because step plans would skip the render gate.
+# The refine queue holds it, which counts as queued.
+preflight: { repository: o/r, issue: "12", flow: spec }
+file: { state: given, issue: 12, refine: false, url: u12, reason: "#12 is in Backlog, so the refine queue writes its spec and asks you to approve its examples" }
+report: { queued: true, ended: queued, reason: "#12 waits for the refine queue, which writes its spec and asks you to approve its examples: Backlog", issue: 12, url: u12 }

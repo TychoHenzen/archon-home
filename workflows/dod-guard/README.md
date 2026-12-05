@@ -912,20 +912,33 @@ issue into an implementation-ready PBI in Todo, without splitting it.
 Questions come in rounds. A stage that needs answers returns them, and the run
 pauses on one attention item. Reply in the format the questions end with, such
 as `1A, 2C`, and a fresh session picks up the answer. The interview gets at
-most two rounds and refinement one. A final pass asks nothing: it records what
-is still open as an assumption, or stops when the gap is material.
+most two rounds and refinement one. On the final pass the run asks no
+questions. It records anything still open as an assumption, or stops if the
+gap is material.
 
-The report reads where the queues put the issue, with the same classifier and
-merge-readiness check they use. The run succeeds (`queued`) when the build or
-merge queue holds the issue. It stops early, and the report says where, when
-the interview or refinement is blocked or the filing fails. Refinement also
-stops when the whole scope is more than one pull request can deliver. A
-blocked refinement is held quietly on its issue, like the queues' holds: it
-is tried once more, and nobody is asked. A refinement that later reaches Todo, in a rerun with
-`--input issue=<number>`, lifts that park again so the build queue can take
-the issue. When refinement finds the issue already done, a duplicate or
-obsolete, it asks you in its round, and on your yes closes the issue as not
-planned. The run then ends `closed`, with what refinement found.
+To write the report, the run works out where the queues would put the issue,
+using the same classifier and merge-readiness check the queues use. The run
+succeeds (`queued`) when the build or merge queue holds the issue. The run
+stops early if the interview or refinement is blocked or the filing fails,
+and the report says at which step. Refinement also stops when the whole scope
+is more than one pull request can deliver. When refinement is blocked, the
+run puts a hold on the issue, as the queues do, without asking anyone, and
+the queues try the refinement once more. If you rerun with
+`--input issue=<number>` and refinement then moves the issue to Todo, the run
+removes that hold so the build queue can take the issue. When refinement
+finds the issue already done, a duplicate or obsolete, it asks you in its
+round, and on your yes closes the issue as not planned. The run then ends
+`closed`, with what refinement found.
+
+In a repository whose refine queue runs the spec flow, this run does not
+refine the issue. Preflight reads the repository's Archon trigger binding for
+the refine queue, and a binding that sets the input `flow=spec` marks a spec
+repository. If the run refined such an issue here, the issue would get step
+plans, and an issue with step plans takes the plan build, which skips the
+spec flow's checks, including the render gate. So the run files the issue in
+Backlog, or leaves a given Backlog issue there, and succeeds (`queued`) when
+the refine queue holds it. The refine queue then writes the spec and asks you
+to approve its examples.
 
 To refine an issue that is already on the linked Project, name it. The run
 skips the interview and filing. An issue in Backlog, or with no Status, is
@@ -944,7 +957,8 @@ archon workflow run quick-pbi --branch quick-pbi/run --input issue=<number>
 
 The fixtures in `archon-quick-pbi/fixtures/` dry-run a settled cycle, a round
 of questions, a failed filing, a parked refinement, a given issue in Todo, a
-given issue in Backlog, and a refinement that closed its issue:
+given issue in Backlog, a refinement that closed its issue, and a given
+Backlog issue in a spec repository, which is left to the refine queue:
 
 ```bash
 archon workflow test quick-pbi

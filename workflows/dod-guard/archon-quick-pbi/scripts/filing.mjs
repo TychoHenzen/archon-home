@@ -3,8 +3,10 @@
 // read there to decide whether it still needs refinement. Every GitHub call
 // goes through `run(command, args)`, which returns { status, stdout, stderr },
 // so the tests drive the whole step offline.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { flowOf } from "../../archon-pbi/scripts/spec.mjs";
 import {
   createIssue,
   ghJson,
@@ -15,6 +17,36 @@ import {
 } from "../../archon-shared/scripts/backlog.mjs";
 
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+
+export const TRIGGERS = join(homedir(), ".archon", "triggers");
+
+// The flow the repository's refine queue runs: the `flow` input of its Archon
+// trigger binding, or "plan", that input's default, when the repository has no
+// refine binding. In a spec repository the refine queue writes the issue's
+// spec and asks the owner to approve its examples, and only a spec build
+// passes the render gate, so quick-pbi leaves the refinement to that queue.
+// A binding file that cannot be read stops the run instead of being skipped,
+// because skipping it would refine a spec repository's issue with step plans.
+export function refineFlowOf(repository, triggersDir = TRIGGERS) {
+  if (!existsSync(triggersDir)) {
+    return "plan";
+  }
+  const resource = `pbi:github.com/${repository}:refine`.toLowerCase();
+  for (const name of readdirSync(triggersDir).filter((file) => file.endsWith(".json")).sort()) {
+    let binding;
+    try {
+      binding = JSON.parse(readFileSync(join(triggersDir, name), "utf8")).binding ?? {};
+    } catch (error) {
+      throw new Error(`the trigger binding ${name} cannot be read: ${error.message}`);
+    }
+    if (String(binding.resource ?? "").toLowerCase() === resource) {
+      return flowOf(binding.launch?.inputs?.flow);
+    }
+  }
+  return "plan";
+}
+
+const SPEC_HANDOFF = "the refine queue writes its spec and asks you to approve its examples";
 
 export function pbiProblem(path) {
   if (!(existsSync(path) && readFileSync(path, "utf8").trim() !== "")) {
@@ -57,29 +89,37 @@ function fileOnce(run, { dir, repository, pbi }) {
   return issue;
 }
 
-// An issue the run was given must already be on the Project. Only its Status
-// decides whether a person refines it first.
-function readGiven(run, { repository, issue, project }) {
+// An issue the run was given must already be on the Project. Its Status
+// decides whether it is refined first, and the repository's refine flow
+// decides who refines it: the person on hand, or the spec refine queue.
+function readGiven(run, { repository, issue, project, flow }) {
   const { url, item } = readIssueItem(run, { repository, issue, project });
   if (item === null) {
     return { state: "failed", issue, refine: false, url, reason: `#${issue} is not on Project ${project.number}` };
   }
   // ASSUMPTION: an item with no Status is an unrefined idea, the same as Backlog.
-  const refine = item.status === null || item.status === "Backlog";
+  const unrefined = item.status === null || item.status === "Backlog";
   const status = item.status ?? "no Status";
-  const reason = refine ? `#${issue} is in ${status}, so it is refined first` : `#${issue} is in ${status}`;
-  return { state: "given", issue, refine, url, reason };
+  if (!unrefined) {
+    return { state: "given", issue, refine: false, url, reason: `#${issue} is in ${status}` };
+  }
+  if (flow === "spec") {
+    return { state: "given", issue, refine: false, url, reason: `#${issue} is in ${status}, so ${SPEC_HANDOFF}` };
+  }
+  return { state: "given", issue, refine: true, url, reason: `#${issue} is in ${status}, so it is refined first` };
 }
 
 // The run's issue: the given one, or the PBI filed in Backlog. `interview` is
-// the interview's settled record, or null when it left none.
-export function fileStep(run, { dir, repository, given, interview }) {
+// the interview's settled record, or null when it left none. `flow` is the
+// repository's refine flow (refineFlowOf): in a spec repository the run never
+// refines the issue itself.
+export function fileStep(run, { dir, repository, given, interview, flow = "plan" }) {
   if (given === "" && interview?.state !== "done") {
     return { state: "skipped", issue: null, refine: false, url: "", reason: "the interview did not settle" };
   }
   const project = linkedProject(run, repository);
   if (given !== "") {
-    return readGiven(run, { repository, issue: Number(given), project });
+    return readGiven(run, { repository, issue: Number(given), project, flow });
   }
   const pbi = pbiIssue(readFileSync(join(dir, "pbi.md"), "utf8"));
   if (pbi.problem !== "") {
@@ -87,5 +127,8 @@ export function fileStep(run, { dir, repository, given, interview }) {
   }
   const issue = fileOnce(run, { dir, repository, pbi });
   const url = inBacklog(run, { repository, issue, project });
+  if (flow === "spec") {
+    return { state: "filed", issue, refine: false, url, reason: `filed as #${issue} in Backlog, where ${SPEC_HANDOFF}` };
+  }
   return { state: "filed", issue, refine: true, url, reason: `filed as #${issue} in Backlog` };
 }
