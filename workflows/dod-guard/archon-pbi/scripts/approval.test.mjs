@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { approvalShown, choiceOf, decideApproval, specApproval } from "./approval.mjs";
 import { waitingPark } from "./ask.mjs";
+import { EPIC_LABEL, SPLIT } from "./epic.mjs";
 import { planOfPark } from "./reask.mjs";
 import { approvalQuestion, approvalRecord, examplesHash, isApprovalQuestion } from "./spec.mjs";
 
@@ -10,12 +12,19 @@ const CRITERIA = "## Acceptance criteria\n\n- [ ] E1: the box shows 12";
 const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n${EXAMPLES}\n\n${CRITERIA}\n\n## Out of scope\n\n- y\n`;
 const chore = "<!-- archon:spec kind=chore -->\n\n## Goal\n\nx\n\n## Acceptance criteria\n\n- [ ] `npm run lint` exits 0\n";
 const HASH = examplesHash(spec("feature"));
+const { recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
 
 // Records every write, and reads back the issue it is given.
-function fake({ body = spec("feature"), comments = [], todo = () => {}, asked = { asked: true, parked: true, problem: "" } } = {}) {
+function fake({
+  body = spec("feature"),
+  comments = [],
+  labels = [],
+  todo = () => {},
+  asked = { asked: true, parked: true, problem: "" },
+} = {}) {
   const calls = [];
   const deps = {
-    read: () => ({ body, comments }),
+    read: () => ({ body, comments, labels }),
     todo: (repository, issue) => {
       calls.push(["todo", issue]);
       todo();
@@ -52,6 +61,25 @@ test("a feature asks the owner once, and an approved one goes to Todo", () => {
   const ready = fake({ comments: [record] });
   assert.equal(specApproval(at, ready.deps).state, "ready");
   assert.deepEqual(ready.calls, [["todo", 5]]);
+});
+
+// Write-off #60 reached Todo on 2026-12-04 as one spec labelled Effort 13,
+// because this step moved every approved spec, whatever its size.
+test("an epic refine-spec split stays where it is, and the owner is not asked about it", () => {
+  const split = { body: `${recordPrefix(SPLIT)}\n\n- o/r#7 slice`, author_association: "OWNER" };
+  const approval = { body: approvalRecord(HASH), author_association: "OWNER" };
+  const { calls, deps } = fake({ labels: [EPIC_LABEL], comments: [approval, split] });
+
+  assert.deepEqual(specApproval(at, deps), { state: "split", blocked: "", problem: "" });
+  assert.deepEqual(calls, []);
+});
+
+test("an approved epic that was not split is blocked, and neither goes to Todo nor to the owner", () => {
+  const approval = { body: approvalRecord(HASH), author_association: "OWNER" };
+  const { calls, deps } = fake({ labels: ["enhancement", EPIC_LABEL], comments: [approval] });
+
+  assert.match(specApproval(at, deps).blocked, /#5 is labelled Effort 13 - Epic, but refine-spec did not split it/u);
+  assert.deepEqual(calls, []);
 });
 
 test("a spec with no marker, no criteria, no examples, a failed Todo or a failed ask is blocked", () => {

@@ -16,8 +16,9 @@ Refinement on this repository settles design only: what a player or user
 will observe once the issue is done, and why. Whoever implements the issue
 decides how to build it. So when you refine an issue, don't write a file
 list, class or function names, tasks, step plans, or
-`## Implementation notes` records. The one exception is the supersedes
-record that "Other open issues" describes. Don't edit the repository either, and read code only to
+`## Implementation notes` records. The only exception is a supersedes
+record, which "Other open issues" and "An issue too big for one pull
+request" describe. Don't edit the repository either, and read code only to
 learn what a player or user sees today.
 
 That holds even when the direction asks for step plans, a file list or
@@ -126,19 +127,82 @@ Never link an issue that `waitingOnThis` lists, because the two would then
 wait for each other for good.
 
 Name every route you took under `## Design decisions`, one line each, with
-the issue's number and why, so the owner can overrule it by replying. A
-close names its route in the close comment instead. On a body that is
-already a spec, a route never changes `## Examples`, because the owner's
-approval covers them.
+the issue's number and why, so the owner can overrule it by replying. When
+you close this issue, name the route in the close comment instead. When the
+body is already a spec, don't change `## Examples` for any route, because
+the owner has approved those examples.
+
+## An issue too big for one pull request
+
+An issue labelled `Effort 13 - Epic` holds more work than one pull request
+can deliver, so no queue builds it as it stands. Until you split it, the
+build queue sends it back to this step with the reason that it is too big,
+and the approval step will not move it to Todo. This rule came from
+write-off #60, #61 and #63. Each was refined as one spec of six or seven
+examples, the owner approved them, and on 2026-12-05 the build queue started
+#60 as a single build.
+
+So when this issue carries that label, or when its examples together hold
+more work than one pull request can deliver, split it into separate issues,
+the way #62 was split into #94 to #98 on 2026-12-04:
+
+1. Group the examples into at most five slices. Each slice is something a
+   player can see working on its own, and small enough for one pull request.
+   Keep examples that depend on each other in the same slice.
+2. Open one issue per slice, with a body in the shape that "The body" below
+   gives. Copy this issue's `## Request` section into it word for word. Copy
+   the slice's examples word for word too, with their ids, because the owner
+   has already read them. Carry over the acceptance lines, design decisions
+   and out-of-scope lines that belong to the slice. Under
+   `## Implementation notes`, write a supersedes record that names this
+   issue, in the shape "The body" gives. Choose the new issue's labels as
+   "Refine requests, labels, closing" says, with an effort below 13. Then put
+   the new issue on the Project in Backlog, as the "Created issues" paragraph
+   of
+   `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`
+   says.
+3. When a slice needs another slice's work first, link its issue as blocked
+   by that slice's issue, the way "Other open issues" links a blocker.
+4. Post one comment on this issue, and start it with these three lines,
+   exactly:
+
+   ```markdown
+   ## Split into separate issues
+
+   <!-- pbi-split -->
+   ```
+
+   Below them, list each new issue with its number, its title, the ids of
+   the examples it carries, and its effort. Then tell the owner that each new
+   issue waits for their approval of its examples before its build starts.
+
+Leave this issue's body, labels and Project Status unchanged. Because the new
+issues name this issue in their supersedes records, the queues hold this
+issue instead of building it, as route 3 of "Other open issues" describes.
+The approval step reads your comment and leaves this issue alone. Each new
+issue comes back to this step later, like any other Backlog issue, and the
+owner then approves its examples. Read back each new issue's body, labels and
+Status, and your comment, then declare `advanced`.
+
+When this issue already has that comment from an earlier pass, don't split it
+again. If every issue the comment lists is closed, the work is delivered, so
+close this issue as the "Close instead of refining" section says and declare
+`closed`. Otherwise, check that each open issue the comment lists still names
+this issue in its supersedes record, add the number to any record that lost
+it, and declare `advanced`.
+
+When the other-issues list shows a `started` entry for this issue, someone
+has already begun to build it as one piece. In that case, don't split the
+issue. Declare `blocked` and say which branch or pull request holds the work.
 
 ## The body
 
 Replace the issue body with this shape, keeping the issue's original text
 word for word under `## Request` as a quote, every line prefixed with `> `,
 so its own headings never read as this body's sections (on a body that is
-already a spec, keep its `## Request` as it is). Its
-`<!-- pbi-discovery <ref> -->` lines, when it has any, stay in that quote:
-the build queue reads them to start the owner's issues before the ones
+already a spec, keep its `## Request` as it is). If the original text has
+`<!-- pbi-discovery <ref> -->` lines, keep them in that quote, because the
+build queue reads them to start the owner's issues before the ones
 pbi-discovery-queue filed. A chore's body has the same shape without
 `## Examples`, as the list under it says:
 
@@ -330,6 +394,7 @@ approve the examples, or, for a chore or a spec the owner already approved,
 moves the issue to Todo.
 
 Declare `advanced` once you have read the body and labels back and they
-match what you wrote, chore or not. Declare `closed` if you closed the
+match what you wrote, chore or not, or once you have split the issue and
+read the new issues and your comment back. Declare `closed` if you closed the
 issue. Declare `blocked` only in the cases the stage rules allow, or when
 the only way forward would be to loosen a result the issue states.

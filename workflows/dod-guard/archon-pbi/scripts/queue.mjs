@@ -3,11 +3,12 @@
 // merge readiness, and whether another run of the same queue is working.
 // route.mjs decides from what this returns.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { awaitedOf } from "./ask.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
+import { epicGroup, readEpics } from "./epic.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
 import { buildOf, flowOf, isApprovalQuestion, rootFlow, specGroup } from "./spec.mjs";
@@ -46,7 +47,11 @@ export function snapshot({ queue, repository, dir, apply = true }) {
   }
   const annotated = join(dir, "annotated.json");
   logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`]);
-  return readJson(annotated);
+  // The open epics go into the saved snapshot, so every later reader of it
+  // (others.mjs, the ledger, the route step) classifies them the same way.
+  const read = { ...readJson(annotated), epics: readEpics(repository) };
+  writeFileSync(annotated, `${JSON.stringify(read, null, 2)}\n`);
+  return read;
 }
 
 const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${number}-`);
@@ -95,7 +100,7 @@ function awaitingApproval(root) {
 // is the root's Status field on the Project, which every root has. With
 // `flow` "spec", a spec body that lacks only the step-plan records is no
 // refinement fault (spec.mjs specGroup).
-function summarizer({ flow, repository }) {
+function summarizer({ flow, repository, epics }) {
   const spec = flowOf(flow) === "spec";
   const profiled = Object.hasOwn(PROFILES, repository);
   return ({ rootIssueNumber, order, decision, records }) => {
@@ -122,7 +127,7 @@ function summarizer({ flow, repository }) {
       // (discoveries.mjs discoveryFiled); the build queue takes it last.
       discovered: discoveryFiled(root?.issue?.body),
     };
-    return spec ? specGroup(group, root?.issue, structured) : group;
+    return epicGroup(spec ? specGroup(group, root?.issue, structured) : group, epics);
   };
 }
 
@@ -167,12 +172,14 @@ function awaitedBy(root, repository) {
 // `inFlight` names the branch of a root in flight, or is "", and `awaits`
 // lists the issues a root in flight waits for (route.mjs).
 // `repository` decides whether a spec is built test first or plain; a
-// caller that leaves it out reads every spec as plain.
+// caller that leaves it out reads every spec as plain. The input's `epics`
+// lists the open issues labelled Effort 13, which go to refinement
+// (epic.mjs epicGroup); a snapshot taken before that list existed has none.
 export function classify(input, { flow = "plan", repository = "" } = {}) {
   const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
   const today = taken.today ?? localDate(new Date());
   const { groups, missingEvidence } = classifyQueue(taken, { today });
-  const summarize = summarizer({ flow, repository });
+  const summarize = summarizer({ flow, repository, epics: taken.epics ?? [] });
   return {
     groups: groups.map((found) => {
       const group = summarize(found);

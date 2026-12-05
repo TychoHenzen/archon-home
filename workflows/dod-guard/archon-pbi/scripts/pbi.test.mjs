@@ -63,6 +63,7 @@ test("stepOf records a spec as advanced only once its approval step ran", () => 
   const refine = { pick: pick("refine"), refine: null };
   assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "asked" } }).outcome, "advanced");
   assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "ready" } }).outcome, "advanced");
+  assert.equal(stepOf({ ...refine, spec: advanced, approval: { state: "split" } }).outcome, "advanced");
   const failed = stepOf({ ...refine, spec: advanced, approval: null });
   assert.match(failed.blocked, /the approval step ended without a result/u);
   const stopped = stepOf({ ...refine, spec: advanced, approval: { state: "blocked", blocked: "no marker" } });

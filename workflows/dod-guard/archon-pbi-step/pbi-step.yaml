@@ -273,7 +273,9 @@ nodes:
       required: [outcome, blocked, unblocks_when, summary]
 
   # A chore, or a spec the owner approved, goes to Todo; any other spec puts
-  # its examples to the owner through pbi-ask and parks (approval.mjs).
+  # its examples to the owner through pbi-ask and parks (approval.mjs). An
+  # epic refine-spec split stays where it is, and one it did not split is
+  # blocked (epic.mjs).
   - id: approval
     depends_on: [pick, refine-spec]
     when: "$refine-spec.output.outcome == 'advanced'"
@@ -284,7 +286,7 @@ nodes:
     output_format:
       type: object
       properties:
-        state: { type: string, enum: [ready, asked, blocked] }
+        state: { type: string, enum: [ready, asked, split, blocked] }
         blocked: { type: string }
         problem: { type: string }
       required: [state, blocked, problem]

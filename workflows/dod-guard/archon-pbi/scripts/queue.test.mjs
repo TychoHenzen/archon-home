@@ -145,6 +145,33 @@ test("the build queue reads a discovery's marker and takes the owner's Todo root
   assert.equal(pickRoot("build", classified, new Map()).issue, 8);
 });
 
+// On 2026-12-05 the build queue started write-off #60, a refined and approved
+// spec labelled Effort 13, as one build. The snapshot's `epics` now sends such
+// a root to refinement to be split, and the build queue takes the next root.
+test("an approved Todo epic goes to refinement, and the build queue takes the next root", () => {
+  const taken = {
+    ...snapshot,
+    items: [item(4, "Todo"), item(8, "Todo")],
+    issues: [
+      { ...issue(4), body: REFINED_BODY },
+      { ...issue(8), body: REFINED_BODY },
+    ],
+    branches: [],
+    epics: [4],
+  };
+  const classified = classify(taken);
+
+  assert.deepEqual(
+    classified.groups.map(({ rootIssueNumber, kind }) => [rootIssueNumber, kind]),
+    [
+      [4, "needs-refinement"],
+      [8, "eligible"],
+    ],
+  );
+  assert.equal(pickRoot("build", classified, new Map()).issue, 8);
+  assert.equal(pickRoot("refine", classified, new Map()).issue, 4);
+});
+
 // On 2026-12-01 to 2026-12-03 write-off #64, #66, #67 and #68 each stopped
 // part way through its build, parked or held with commits on its branch. The
 // classifier's park comes before its branch check, so none of them counted as

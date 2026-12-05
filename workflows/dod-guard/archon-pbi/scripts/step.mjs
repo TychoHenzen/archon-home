@@ -120,8 +120,8 @@ function completePr(raw) {
 
 // The plan path refines with refine-backlog-item. The spec path (spec.mjs)
 // runs refine-spec, then the approval node, and a spec that advanced counts
-// as advanced only once that node asked the owner or moved it to Todo (a
-// chore goes straight to Todo).
+// as advanced only once that node asked the owner, moved it to Todo (a chore
+// goes straight to Todo), or found that refine-spec split an epic.
 function refineStage(raw) {
   if (raw.refine) {
     return raw.refine;
