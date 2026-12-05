@@ -1,6 +1,6 @@
 # --input issue=12, in Backlog: no interview or filing, but the issue is
 # refined with the person on hand, and the build queue then holds it.
-preflight: { repository: o/r, issue: "12" }
+preflight: { repository: o/r, issue: "12", flow: plan }
 file: { state: given, issue: 12, refine: true, url: u12, reason: "#12 is in Backlog, so it is refined first" }
 pass__round: { answers: 0, final: false, transcript: "" }
 pass__refine: { state: done, questions: "", blocked: "", unblocks_when: "", summary: moved to Todo }

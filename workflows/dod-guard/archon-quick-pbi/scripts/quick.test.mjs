@@ -149,3 +149,20 @@ test("a refinement that stopped after its answer round is held with its own word
   );
   assert.equal(refineHold(7, {}), "refining #7 stopped after its answer round: it gave no reason");
 });
+
+test("in a spec repository the run counts as queued once the refine queue holds its issue", () => {
+  const checked = { repository: "o/r", issue: "12", flow: "spec", problem: "" };
+  const handed = { ...backlog, refine: false };
+  const report = summary({ checked, stages: { filing: handed }, place: { at: "refine", why: "Backlog" } });
+  assert.deepEqual(report, {
+    queued: true,
+    ended: "queued",
+    reason: "#12 waits for the refine queue, which writes its spec and asks you to approve its examples: Backlog",
+    issue: 12,
+    url: "u12",
+  });
+  const held = summary({ checked, stages: { filing: handed }, place: { at: "held", why: "parked" } });
+  assert.deepEqual([held.queued, held.ended], [false, "handoff"]);
+  const plan = summary({ checked: { ...checked, flow: "plan" }, stages: { filing: todo }, place: { at: "refine", why: "Backlog" } });
+  assert.deepEqual([plan.queued, plan.ended], [false, "handoff"]);
+});

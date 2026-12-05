@@ -22,6 +22,13 @@ description: |
   the person, and on their yes closes the issue as not planned and ends the
   run.
 
+  A repository whose refine queue runs the spec flow (its Archon trigger
+  binding sets the input flow=spec) is not refined here. Step plans would
+  give it a plan build, which skips the spec flow's checks, among them the
+  render gate that looks at the rendered game. The run files the issue in
+  Backlog and succeeds when the refine queue holds it. That queue writes
+  the spec and asks the owner to approve its examples.
+
   Each loop body is its own workflow: quick-pbi-interview and
   quick-pbi-refine are one pass each.
 
@@ -38,15 +45,16 @@ description: |
   Run with: archon workflow run quick-pbi --branch quick-pbi/run "<request>"
   To refine an issue that is already on the Project, add --input
   issue=<number>: the run skips the interview and filing. An issue in Backlog
-  is refined with the person on hand; one in Todo or later only has its place
-  in the queues read back.
+  is refined with the person on hand, unless the repository runs the spec
+  flow; one in Todo or later only has its place in the queues read back.
 
 inputs:
   issue:
     default: ""
     description: >-
       An issue already on the linked Project, skipping the interview and
-      filing. In Backlog it is refined with the person on hand. Empty starts
+      filing. In Backlog it is refined with the person on hand, or left to
+      the refine queue when the repository runs the spec flow. Empty starts
       from the request in the run's message.
 
 returns: { node: report, outcome: queued }
@@ -67,7 +75,9 @@ nodes:
       properties:
         repository: { type: string }
         issue: { type: string }
-      required: [repository, issue]
+        # The refine queue's flow from the repository's trigger binding.
+        flow: { type: string, enum: [plan, spec] }
+      required: [repository, issue, flow]
 
   # One pass per round. An answered question grants the next pass, and
   # quick-pbi-interview ends the rounds after two answers. The loop's output
@@ -86,13 +96,14 @@ nodes:
 
   # The run's issue: the interview's PBI filed in Backlog, or the given issue
   # read on the Project. It decides from the stage files, so it runs on both
-  # paths, and a filing that fails is its verdict rather than a crash.
+  # paths, and a filing that fails is its verdict rather than a crash. In a
+  # spec repository it never sets refine, so the refine queue writes the spec.
   - id: file
     depends_on: [preflight, interview]
     trigger_rule: none_failed_min_one_success
     bash: |
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" file --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --repository=$preflight.output.repository --given=$preflight.output.issue
+        --repository=$preflight.output.repository --given=$preflight.output.issue --flow=$preflight.output.flow
     output_format:
       type: object
       properties:

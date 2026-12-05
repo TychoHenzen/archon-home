@@ -1,5 +1,5 @@
 # --input issue=12, in Todo: no interview, filing or refinement. The report
 # reads that the build queue already holds it.
-preflight: { repository: o/r, issue: "12" }
+preflight: { repository: o/r, issue: "12", flow: plan }
 file: { state: given, issue: 12, refine: false, url: u12, reason: "#12 is in Todo" }
 report: { queued: true, ended: queued, reason: "#12 waits for the build queue: Todo", issue: 12, url: u12 }

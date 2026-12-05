@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { createdOf, fileStep } from "./filing.mjs";
+import { createdOf, fileStep, refineFlowOf } from "./filing.mjs";
 
 const PBI = [
   "# Add a dark theme",
@@ -90,7 +90,13 @@ function pbiDir(t, text = PBI) {
 }
 
 const settledInterview = { state: "done" };
-const fileIn = (gh, dir, given = "") => fileStep(gh.run, { dir, repository: "o/r", given, interview: settledInterview });
+const fileIn = (gh, dir, given = "", flow = "plan") =>
+  fileStep(gh.run, { dir, repository: "o/r", given, interview: settledInterview, flow });
+
+function bindingIn(dir, name, resource, inputs) {
+  const launch = { workflowName: "pbi-refine-queue", inputs };
+  writeFileSync(join(dir, name), JSON.stringify({ version: 1, binding: { bindingId: name, resource, launch } }));
+}
 
 test("a settled PBI is filed once, added to the Project and set to Backlog", (t) => {
   const dir = pbiDir(t);
@@ -197,4 +203,31 @@ test("a given issue is read on the Project, and refined first only from Backlog 
   assert.equal(given({ itemId: "1", status: null }).refine, true);
   const missing = given(null);
   assert.deepEqual([missing.state, missing.reason], ["failed", "#12 is not on Project 2"]);
+});
+
+test("refineFlowOf reads the flow from the repository's refine binding, and plan without one", (t) => {
+  const triggers = scratch(t, "quick-pbi-triggers-");
+  assert.equal(refineFlowOf("O/R", join(triggers, "missing")), "plan");
+  bindingIn(triggers, "r-pbi-build-queue.json", "pbi:github.com/O/R:build", { flow: "spec" });
+  bindingIn(triggers, "other-pbi-refine-queue.json", "pbi:github.com/o/other:refine", { flow: "spec" });
+  assert.equal(refineFlowOf("O/R", triggers), "plan");
+  bindingIn(triggers, "r-pbi-refine-queue.json", "pbi:github.com/O/R:refine", { flow: "spec" });
+  assert.equal(refineFlowOf("o/r", triggers), "spec");
+  bindingIn(triggers, "r-pbi-refine-queue.json", "pbi:github.com/O/R:refine", {});
+  assert.equal(refineFlowOf("O/R", triggers), "plan");
+  writeFileSync(join(triggers, "broken.json"), "{");
+  assert.throws(() => refineFlowOf("O/R", triggers), /the trigger binding broken\.json cannot be read/u);
+});
+
+test("in a spec repository the run files or reads the issue but leaves its refinement to the refine queue", (t) => {
+  const dir = pbiDir(t);
+  const filed = fileIn(fakeGitHub(), dir, "", "spec");
+  assert.deepEqual([filed.state, filed.refine], ["filed", false]);
+  assert.equal(filed.reason, "filed as #7 in Backlog, where the refine queue writes its spec and asks you to approve its examples");
+  const given = (status) => fileIn(fakeGitHub({ items: [{ itemId: "1", status }] }), dir, "12", "spec");
+  const backlog = given("Backlog");
+  assert.deepEqual([backlog.state, backlog.refine], ["given", false]);
+  assert.equal(backlog.reason, "#12 is in Backlog, so the refine queue writes its spec and asks you to approve its examples");
+  assert.equal(given(null).refine, false);
+  assert.deepEqual([given("Todo").refine, given("Todo").reason], [false, "#12 is in Todo"]);
 });

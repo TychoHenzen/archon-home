@@ -1,6 +1,6 @@
 # The interview settles on its first pass, the PBI is filed in Backlog,
 # refinement reaches Todo without a question, and the build queue holds it.
-preflight: { repository: o/r, issue: "" }
+preflight: { repository: o/r, issue: "", flow: plan }
 talk__round: { answers: 0, final: false, transcript: "" }
 talk__interview: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }
 talk__settle: { state: done, questions: "", blocked: "", unblocks_when: "", summary: contract written }

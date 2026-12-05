@@ -11,10 +11,11 @@ import { holdIssue } from "../../archon-pbi/scripts/ask.mjs";
 import { preflight } from "../../archon-pbi/scripts/pbi.mjs";
 import { readQueue } from "../../archon-pbi/scripts/queue.mjs";
 import { oneLine, queueOf } from "../../archon-pbi/scripts/route.mjs";
+import { flowOf } from "../../archon-pbi/scripts/spec.mjs";
 import { firstLine, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { createdOf, fileStep, pbiProblem } from "./filing.mjs";
+import { createdOf, fileStep, pbiProblem, refineFlowOf } from "./filing.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 
@@ -32,7 +33,9 @@ const preflightOf = (dir) => join(dir, "preflight.json");
 // quick-pbi/preflight.json: the report reads that file, because a failed
 // node's output cannot be referenced. The run interviews, files and refines,
 // and pushes nothing, so it checks what the refine queue checks: a repository
-// the run's token can read, a worktree of its own and a clean checkout.
+// the run's token can read, a worktree of its own and a clean checkout. It
+// also records the repository's refine flow, which decides whether the run
+// refines the issue itself or leaves it to the spec refine queue.
 function preflightCommand({ dir, issue = "" }) {
   if (issue !== "" && !/^[1-9]\d*$/u.test(issue)) {
     throw new Error(`--input issue must be an issue number, not ${issue}`);
@@ -44,10 +47,11 @@ function preflightCommand({ dir, issue = "" }) {
     // Filing needs the Project, so nobody answers interview questions for a
     // run that could not file its issue.
     linkedProject(runProcess, repository);
-    writeJson(preflightOf(own), { repository, issue, problem: "" });
-    return JSON.stringify({ repository, issue });
+    const flow = refineFlowOf(repository);
+    writeJson(preflightOf(own), { repository, issue, flow, problem: "" });
+    return JSON.stringify({ repository, issue, flow });
   } catch (error) {
-    writeJson(preflightOf(own), { repository: "", issue, problem: error.message });
+    writeJson(preflightOf(own), { repository: "", issue, flow: "", problem: error.message });
     throw error;
   }
 }
@@ -118,11 +122,11 @@ function settleCommand({ stage, dir, final, result, pbi = "" }) {
 
 // The run's issue: the given one, or the interview's PBI filed in Backlog.
 // A failure is the stage's verdict, not a crash, so the report can say why.
-function fileCommand({ dir, repository, given = "" }) {
+function fileCommand({ dir, repository, given = "", flow = "" }) {
   let verdict;
   try {
     const interview = readIfAny(join(dir, "interview.json"));
-    verdict = fileStep(runProcess, { dir, repository, given, interview });
+    verdict = fileStep(runProcess, { dir, repository, given, interview, flow: flowOf(flow) });
   } catch (error) {
     const issue = readIfAny(createdOf(dir))?.issue ?? (given === "" ? null : Number(given));
     verdict = { state: "failed", issue, refine: false, url: "", reason: error.message };
@@ -191,10 +195,18 @@ function releaseCommand({ repository, issue }) {
 
 const DELIVERY = new Set(["build", "merge"]);
 
+// Whether the queues hold the issue where the run hands it over: the build or
+// merge queue, or in a spec repository the refine queue, which writes the
+// spec and asks the owner to approve its examples before any build.
+const handedOver = (flow, at) => DELIVERY.has(at) || (flow === "spec" && at === "refine");
+
 // What the queues would say about the issue now, in the report's words.
-function handoffReason(issue, { at, why }) {
+function handoffReason(issue, { at, why }, flow) {
   if (DELIVERY.has(at)) {
     return `#${issue} waits for the ${at} queue: ${why}`;
+  }
+  if (at === "refine" && flow === "spec") {
+    return `#${issue} waits for the refine queue, which writes its spec and asks you to approve its examples: ${why}`;
   }
   if (at === "refine") {
     return `#${issue} still waits for refinement, so the refine queue takes it: ${why}`;
@@ -209,8 +221,9 @@ function handoffReason(issue, { at, why }) {
 }
 
 // Where the run ended and why. The run hands its issue to the queues, so it
-// succeeded when the build or merge queue holds the issue as they read
-// GitHub. `checked` is preflight's record, absent when preflight stopped
+// succeeded when the queue it hands over to holds the issue as the queues
+// read GitHub: the build or merge queue, or the refine queue in a spec
+// repository. `checked` is preflight's record, absent when preflight stopped
 // before writing it; `place` is where the queues put the issue, read only
 // once every stage finished.
 export function summary({ checked, stages, place }) {
@@ -225,8 +238,8 @@ export function summary({ checked, stages, place }) {
   if (early) {
     return { queued: false, ended: early.ended, reason: early.reason, issue, url };
   }
-  const queued = DELIVERY.has(place.at);
-  return { queued, ended: queued ? "queued" : "handoff", reason: handoffReason(issue, place), issue, url };
+  const queued = handedOver(checked.flow, place.at);
+  return { queued, ended: queued ? "queued" : "handoff", reason: handoffReason(issue, place, checked.flow), issue, url };
 }
 
 // The issue's place as the queues decide it, from the same snapshot,
