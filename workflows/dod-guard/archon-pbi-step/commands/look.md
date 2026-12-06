@@ -45,15 +45,18 @@ they would not notice it at the ship. If you have to measure, compare
 against the before frame, or explain why the effect is hard to see, then a
 player does not see it.
 
-The before frame answers one question only, which is whether the branch is
-what made the after frame look that way. An after frame that is closer to
-the owner's words than its before frame, but does not yet match them on its
-own, is `missing`.
+The before frame is there only to show whether the branch caused the after
+frame to look the way it does, so compare the two frames to decide that and
+nothing else. If the after frame is closer than the before frame to what
+the owner described, but still does not match it when you look at it by
+itself, mark the example `missing`.
 
-Judge from the shots that show the game the way a player meets it in normal
-play. When only a close-up or an unusual angle shows the example, and the
-shots from a player's normal view do not, the example is `missing`, and
-`reason` says so.
+Judge from the shots taken from where a player sees the game in normal
+play. A shot whose name ends in `-close` is a closer second view, so do not
+pass an example on a `-close` shot alone. If the example is visible only in
+a close-up or from an unusual angle, and not in the shots from a player's
+normal view, mark it `missing` and write in `reason` that only the close-up
+or the unusual angle shows it.
 
 ## How you judge each example
 

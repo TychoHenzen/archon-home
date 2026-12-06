@@ -27,9 +27,14 @@ example, so that a separate reviewer can judge the frames afterwards.
    It holds a JSON list of 1 to 12 shots. Each shot has a unique `name` made
    of lowercase letters, digits and dashes, and an `examples` list with the
    ids of the examples it means to show, besides the capture fields that
-   `capture.gd` describes. Place the camera close enough that the change
-   fills a good part of the frame, and press the actions that put the game
-   in the state the example describes, such as picking a tool.
+   `capture.gd` describes. Give every example at least one shot taken from
+   where a player stands or moves in normal play, at the distance the
+   example describes. The reviewer passes an example only if a shot from
+   that position shows it. You may add a closer shot of the same thing as a
+   second view. Give it a name ending in `-close`, so the reviewer can tell
+   it apart from the normal-distance shot. In each shot, trigger the input
+   actions that put the game in the state the example describes, such as
+   selecting an in-game tool.
 4. Render the shots with
    `node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" capture --dir="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue" --shots="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/request.json"`.
    The command renders every shot from the base and from the branch. This
@@ -54,5 +59,10 @@ Your final output has an `outcome` field, which is `advanced` or `blocked`,
 and also `summary`, `blocked`, `unblocks_when` and `question` fields. Report
 `advanced` once the last render has saved every shot. Do this even if the
 frames do not show the change, since a separate reviewer will judge them. In
-`summary`, say which shot you meant for which example. Report `blocked` only
+`summary`, say which shot you meant for which example. Each example's
+`Source:` line quotes the owner's own words, and the reviewer holds the
+frames to those words, as "The owner's words are the standard" in the stage
+rules says. So also say in `summary`, for each example, whether its
+normal-play frame matches those words when you look at it on its own, and
+what it shows when it does not. Report `blocked` only
 when the capture itself keeps failing, and put its error in `blocked`.
