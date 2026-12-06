@@ -12,8 +12,10 @@
 // second review.
 import { spawnSync } from "node:child_process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
 
 const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
+const readGh = retryingReads(spawnSync);
 
 function notReady(reason, pullRequest = 0, reviewed = false) {
   return { ready: false, pullRequest, reason, reviewed };
@@ -71,7 +73,7 @@ export function ghPulls(repository) {
   return (branch) => {
     const args = ["api", "graphql", "-f", `query=${PULL_REQUEST_QUERY}`];
     args.push("-f", `owner=${owner}`, "-f", `name=${name}`, "-f", `branch=${branch}`);
-    const result = spawnSync("gh", args, { encoding: "utf8" });
+    const result = readGh("gh", args, { encoding: "utf8" });
     if (result.status !== 0) {
       throw new Error(`gh could not read the pull requests of ${branch}: ${result.stderr.trim()}`);
     }

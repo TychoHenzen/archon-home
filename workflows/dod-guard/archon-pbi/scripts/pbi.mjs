@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
   askedIssues,
@@ -87,7 +88,7 @@ export function repositoryProblem({ repo, remotes, said }) {
 
 function repositoryOf(repo) {
   const args = ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"];
-  const view = spawnSync("gh", args, { cwd: repo, encoding: "utf8" });
+  const view = retryingReads(spawnSync)("gh", args, { cwd: repo, encoding: "utf8" });
   if (view.status === 0) {
     return view.stdout.trim();
   }
