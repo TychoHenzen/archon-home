@@ -1,35 +1,26 @@
 // review-pr "Investigate" and "Verify" as pbi-step nodes: dispatch one
-// batch at a time up the model ladder, merge and check the answers, and send a
-// rejected batch back with the verifier's gap. A batch that used every rung
-// is given up with its questions unanswered, so the review still posts.
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+// batch at a time up the model ladder until its answers file is well formed,
+// merge and check the answers, and verify them once. A batch that used every
+// rung, or that the verifier rejects, is given up with its questions
+// unanswered, so the review still posts after one pass.
+import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { citeFlags } from "./review-facts.mjs";
-import {
-  at,
-  attemptsOf,
-  findings,
-  git,
-  headOf,
-  inputs,
-  readJson,
-  readStage,
-  stage,
-  stageFile,
-  step,
-  writeJson,
-} from "./review-io.mjs";
-import { nextBatch, oneLine, rejectBatches, STAGES, sendBatch, TRIES } from "./review-steps.mjs";
+import { at, attemptsOf, findings, git, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
+import { nextBatch, oneLine, STAGES, sendBatch, TRIES } from "./review-steps.mjs";
 
 // How much of a given-up batch's failures its unanswered entries quote. The
 // run's attempts.json keeps all of them.
 const WHY_LIMIT = 160;
 
-// The answers file of a batch that failed every try: each question
-// unanswered, saying why, so the judges see it was never investigated.
-function giveUp(dir, batch, failures) {
+// The verifier's gap names the files and lines it checked, so the judge who
+// settles a rejected question gets more of it than of a malformed file's
+// problems.
+const GAP_LIMIT = 600;
+
+// The answers file of a batch given up: each question unanswered, saying why,
+// so the judges settle it from the repository themselves.
+function giveUp(dir, batch, searched) {
   const doc = readJson(at(at(dir, "batches"), `${batch}.json`));
-  const why = oneLine(failures.join("; ")).slice(0, WHY_LIMIT);
-  const searched = `not investigated: this batch failed ${TRIES} times${why ? ` (${why})` : ""}`;
   const answers = doc.questions.map(({ slot, id }) => ({ slot, id, status: "unanswered", searched }));
   writeJson(at(at(dir, "answers"), `${batch}.json`), {
     planHash: doc.planHash,
@@ -60,7 +51,8 @@ function pendingBatches(dir) {
   }
   const next = { ...attempts };
   for (const { batch, problems } of spent) {
-    giveUp(dir, batch, [...(attempts[batch]?.gaps ?? []), ...problems]);
+    const why = oneLine(problems.join("; ")).slice(0, WHY_LIMIT);
+    giveUp(dir, batch, `not investigated: this batch failed ${TRIES} times${why ? ` (${why})` : ""}`);
     next[batch] = { ...next[batch], gaveUp: true };
   }
   writeJson(at(dir, "attempts.json"), next);
@@ -109,6 +101,18 @@ function batchNextPeek(dir) {
   }
 }
 
+// Merges the batch answers files into answers.json, the file the judges read.
+function mergeAnswers(dir) {
+  return findings([
+    "answers",
+    inputs(dir).plan,
+    `--head=${headOf(dir)}`,
+    `--answers-dir=${at(dir, "answers")}`,
+    ...citeFlags(dir),
+    `--out=${at(dir, "answers.json")}`,
+  ]);
+}
+
 // review-pr "Verify": merge the answers files, then require a clean checkout
 // and an answers directory holding only batch answers files.
 export function answers({ dir, repo }) {
@@ -118,14 +122,7 @@ export function answers({ dir, repo }) {
       throw new Error(`batch ${next.batch} was given up, and its unanswered answers still did not pass: ${oneLine(next.failures)}`);
     }
     const answersDir = at(dir, "answers");
-    const merged = findings([
-      "answers",
-      inputs(dir).plan,
-      `--head=${headOf(dir)}`,
-      `--answers-dir=${answersDir}`,
-      ...citeFlags(dir),
-      `--out=${at(dir, "answers.json")}`,
-    ]);
+    const merged = mergeAnswers(dir);
     const dirty = git(repo, ["status", "--porcelain"]);
     if (dirty !== "") {
       throw new Error(`an investigator wrote in the checkout: ${oneLine(dirty)}`);
@@ -139,47 +136,42 @@ export function answers({ dir, repo }) {
   });
 }
 
-// A rejected batch's answers file moves aside, so `pending` lists the batch
-// again and the next dispatch carries the verifier's gap. A given-up batch is
+// The review runs one pass, because the owner will not have one pull request
+// hold the merge queue for hours: a batch the verifier rejects is not sent
+// back. Its answers file moves aside, its questions become unanswered with the
+// verifier's gap, and the lens judges settle them from the repository, as
+// review-pr's Judge step does for any unanswered question. A given-up batch is
 // never rejected: its questions are unanswered on purpose.
 export function reject({ dir, failed }) {
   return step(dir, "verify", () => {
-    const given = attemptsOf(dir);
-    const list = JSON.parse(failed).filter(({ batch }) => given[batch]?.gaveUp !== true);
+    const attempts = attemptsOf(dir);
+    const list = JSON.parse(failed).filter(({ batch }) => attempts[batch]?.gaveUp !== true);
+    if (list.length === 0) {
+      return stage(dir, "verify", { state: "ready", rejected: [] });
+    }
     const rejectedDir = at(dir, "rejected");
     mkdirSync(rejectedDir, { recursive: true });
-    const attempts = rejectBatches(attemptsOf(dir), list);
-    for (const { batch } of list) {
+    const next = { ...attempts };
+    for (const { batch, gap } of list) {
       const file = at(at(dir, "answers"), `${batch}.json`);
       if (existsSync(file)) {
-        renameSync(file, at(rejectedDir, `${batch}-${attempts[batch].rejected}.json`));
+        renameSync(file, at(rejectedDir, `${batch}.json`));
       }
+      giveUp(dir, batch, `the verifier rejected this batch's answers: ${oneLine(gap).slice(0, GAP_LIMIT)}`);
+      const record = next[batch] ?? { sent: 0, gaps: [] };
+      next[batch] = { ...record, gaps: [...record.gaps, gap], gaveUp: true };
     }
-    writeJson(at(dir, "attempts.json"), attempts);
-    if (list.length > 0) {
-      rmSync(stageFile(dir, "investigate"), { force: true });
-      return stage(dir, "verify", { state: "redo", rejected: list.map(({ batch }) => batch) });
-    }
-    return stage(dir, "verify", { state: "ready" });
+    writeJson(at(dir, "attempts.json"), next);
+    mergeAnswers(dir);
+    return stage(dir, "verify", { state: "ready", rejected: list.map(({ batch }) => batch) });
   });
 }
 
-// The outer verify loop's until_bash: exit 0 once the answers are verified or
-// the review stopped.
+// The verify loop's until_bash: exit 0 once the answers are verified or the
+// review stopped.
 export function verified({ dir }) {
   const investigate = readStage(dir, "investigate")?.state;
   const verify = readStage(dir, "verify")?.state;
   const stopped = STAGES.slice(0, 2).some((name) => readStage(dir, name)?.state !== "ready");
   return { out: "", code: stopped || investigate === "blocked" || verify === "ready" ? 0 : 1 };
-}
-
-export function batchOfQuestions(dir) {
-  const map = new Map();
-  for (const name of readdirSync(at(dir, "batches"))) {
-    const doc = readJson(at(at(dir, "batches"), name));
-    for (const question of doc.questions) {
-      map.set(question.id, doc.batch);
-    }
-  }
-  return map;
 }

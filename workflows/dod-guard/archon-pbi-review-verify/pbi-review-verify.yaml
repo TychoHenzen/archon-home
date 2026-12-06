@@ -1,10 +1,11 @@
 name: pbi-review-verify
 description: |
-  One investigate-and-verify round of pbi-step's review-pr: one
+  The one investigate-and-verify pass of pbi-step's review-pr: one
   pbi-review-batch per open investigator batch, then review.mjs checks
   the answers, the verifier reads them against the head, and every batch it
-  rejects goes back up its ladder for the next round. A building block of
-  pbi-step, not a workflow to run on its own.
+  rejects goes to the lens judges with its questions unanswered. Nothing is
+  sent back for a second pass. A building block of pbi-step, not a workflow
+  to run on its own.
 
 inputs:
   dir:

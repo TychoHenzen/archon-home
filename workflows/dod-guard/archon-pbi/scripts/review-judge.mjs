@@ -2,8 +2,7 @@
 // lens on its own slots, give a refused judge or merge file its one correction
 // round, and build the review payload.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { batchOfQuestions } from "./review-investigate.mjs";
-import { at, attemptsOf, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
+import { at, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
 import { LENSES, lensBrief, oneLine, planStatuses, refusedLenses, reviewer, STAGES } from "./review-steps.mjs";
 
 // review-pr "Judge": the first round runs every lens on its own brief; the
@@ -17,12 +16,7 @@ export function judgePlan({ dir }) {
   if (judge?.state === "redo") {
     return JSON.stringify({ ...skip, ...Object.fromEntries(judge.redo.map((lens) => [lens, "run"])), state: "run" });
   }
-  const plan = planStatuses(
-    readJson(at(dir, "plan.json")),
-    readJson(at(dir, "answers.json")).answers,
-    batchOfQuestions(dir),
-    attemptsOf(dir),
-  );
+  const plan = planStatuses(readJson(at(dir, "plan.json")), readJson(at(dir, "answers.json")).answers);
   writeJson(at(dir, "plan.json"), plan);
   for (const lens of LENSES) {
     writeJson(at(dir, `brief-${lens}.json`), { answers: at(dir, "answers.json"), slots: lensBrief(plan, lens) });

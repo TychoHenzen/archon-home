@@ -678,9 +678,10 @@ housekeeping issue collects a day's records at a time.
 Every loop body is its own workflow, because the Archon editor shows a loop or
 include node only as read-only YAML. Each loop holds a single include, and the
 workflow it names opens in the editor as a full graph. The refine queue's loop
-of roots is the one exception: it holds pick, the steps loop and close
-itself, because a block of its own would put `pbi-review-batch` a fourth
-include deep:
+of roots is the one exception. It holds the pick, the steps loop and the close
+directly rather than in a workflow of their own, because that workflow would
+nest `pbi-review-batch` four includes deep. The table lists each workflow and
+what one run of it does:
 
 | Workflow | One run of it is |
 | --- | --- |
@@ -688,11 +689,11 @@ include deep:
 | `pbi-build-queue`, `pbi-merge-queue` | preflight, pick, the loop of steps on one root, close |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task on its ladder's tier |
-| `pbi-review-verify` | one investigate-and-verify round of review-pr |
+| `pbi-review-verify` | the one investigate-and-verify pass of a review-pr review, never repeated |
 | `pbi-review-batch` | one investigator batch |
 | `pbi-review-judge` | one round of the four lens judges |
 | `pbi-review-merge` | one merge-and-build round |
-| `pbi-ask` | one question to the owner for a held root, and the answer posted back on its issue |
+| `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |
 
 Only the three queues, `pbi-discovery-queue` and `pbi-upkeep-queue` are meant
 to be run. A queue starts `pbi-ask` itself, detached and without a worktree,

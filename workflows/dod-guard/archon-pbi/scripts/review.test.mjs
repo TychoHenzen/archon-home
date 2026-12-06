@@ -13,7 +13,6 @@ import {
   nextBatch,
   planStatuses,
   refusedLenses,
-  rejectBatches,
   sendBatch,
   stoppedAt,
 } from "./review-steps.mjs";
@@ -44,15 +43,6 @@ test("nextBatch sends a batch back once on the cheap tier, then once on stage-st
   assert.deepEqual(nextBatch([], attempts), { state: "done" });
 });
 
-test("a verifier rejection rides the same ladder and its gap reaches the next dispatch", () => {
-  const sent = sendBatch({}, "b1");
-  const rejected = rejectBatches(sent, [{ batch: "b1", gap: "F2 cites line 40, which is blank" }]);
-  const next = nextBatch([pending("b1")], rejected);
-  assert.equal(next.model, "small");
-  assert.match(next.failures, /F2 cites line 40/u);
-  assert.equal(rejected.b1.rejected, 1);
-});
-
 test("the first dispatch carries no failure record", () => {
   assert.equal(nextBatch([pending("b1")], {}).failures, "");
 });
@@ -68,27 +58,17 @@ const plan = [
   { slot: "criterion:1", excluded: { lens: "review-pr-design", reason: "no design surface" } },
 ];
 
-test("planStatuses marks rejected batches repaired and unanswered questions unanswered", () => {
+test("planStatuses marks answered questions verified and unanswered questions unanswered", () => {
   const answers = [
     { id: "F1", status: "answered" },
     { id: "H1", status: "unanswered" },
   ];
-  const statuses = planStatuses(
-    plan,
-    answers,
-    new Map([
-      ["F1", "b1"],
-      ["H1", "b2"],
-    ]),
-    { b1: { rejected: 1 } },
-  );
+  const statuses = planStatuses(plan, answers);
   assert.deepEqual(
     statuses[0].questions.map(({ status }) => status),
-    ["repaired", "unanswered"],
+    ["verified", "unanswered"],
   );
-  const clean = planStatuses(plan, [{ id: "F1", status: "answered" }], new Map([["F1", "b1"]]), {});
-  assert.equal(clean[0].questions[0].status, "verified");
-  assert.deepEqual(clean[1], plan[1]);
+  assert.deepEqual(statuses[1], plan[1]);
 });
 
 test("a lens brief holds only that lens's slots and no question's risk or files", () => {
@@ -224,7 +204,9 @@ function answerBatch(dir, batch) {
 
 const exitOf = (args) => spawnSync(process.execPath, [REVIEW, ...args], { encoding: "utf8" }).status;
 
-test("a rejected batch is dispatched again with the verifier's gap, then verification passes", (t) => {
+// The owner will not have one pull request hold the merge queue for hours of
+// verify rounds, so the review verifies once and sends nothing back.
+test("a rejected batch is never dispatched again: its questions go to the judges unanswered with the gap", (t) => {
   const repo = initRepo(t, "pbi-review-repo-");
   const dir = scratch(t, "pbi-review-");
   cpSync(join(FIXTURE, "plan.json"), join(dir, "plan.json"));
@@ -249,15 +231,22 @@ test("a rejected batch is dispatched again with the verifier's gap, then verific
   assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
   review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
   assert.equal(stageOf(dir, "investigate").state, "ready");
-  review(["reject", `--dir=${dir}`, `--failed=${JSON.stringify([{ batch: first.batch, gap: "F1 names no search" }])}`]);
-  assert.equal(exitOf(["verified", `--dir=${dir}`]), 1);
-  const again = review(["batch-next", `--dir=${dir}`]);
-  assert.equal(again.batch, first.batch);
-  assert.match(again.failures, /F1 names no search/u);
-  answerBatch(dir, again.batch);
-  review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
-  review(["reject", `--dir=${dir}`, "--failed=[]"]);
+  const gap = "F1 names no search; read lib/a.mjs:12";
+  const rejected = review(["reject", `--dir=${dir}`, `--failed=${JSON.stringify([{ batch: first.batch, gap }])}`]);
+  assert.deepEqual(rejected, { state: "ready", rejected: [first.batch] });
+  assert.equal(stageOf(dir, "investigate").state, "ready");
   assert.equal(exitOf(["verified", `--dir=${dir}`]), 0);
+  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
+  assert.equal(review(["batch-next", `--dir=${dir}`]).state, "done");
+  assert.ok(existsSync(join(dir, "rejected", `${first.batch}.json`)));
+  const ids = new Set(readJson(join(dir, "batches", `${first.batch}.json`)).questions.map(({ id }) => id));
+  const merged = readJson(join(dir, "answers.json")).answers.filter(({ id }) => ids.has(id));
+  assert.equal(merged.length, ids.size);
+  assert.ok(
+    merged.every(({ status, searched }) => status === "unanswered" && searched.includes(gap)),
+    JSON.stringify(merged),
+  );
+  assert.equal(readJson(join(dir, "attempts.json"))[first.batch].gaveUp, true);
   review(["judge-plan", `--dir=${dir}`]);
   const statuses = readJson(join(dir, "plan.json")).flatMap((entry) => entry.questions.map(({ status }) => status));
   assert.deepEqual([...new Set(statuses)], ["unanswered"]);
