@@ -159,33 +159,40 @@ attempt that touched any other path fails and climbs the ladder. review-pr runs
 its planner, investigators, verifier, four lens judges and merge pass as
 separate sessions, with the scan, batching and posting done by its script.
 
-A queue run never pauses for a person. When a step blocks, when the same owner
-advances a root twice in a row, or when it still waits for refinement after
-its pass, a resolver session (the strong model, reading only) works out why.
-It either sends the root back to one of the queue's stages with a written
-direction, which the next step follows, holds it until one other open issue
-or pull request closes, moves it to another of the owner's repositories, or
-writes the question for the owner. A wait asks no one: the hold comment names
-the issue, and the build queue's `reask` releases the root once that issue is
-closed. A move asks no one either: when every file the fix changes is in
-another repository under the same owner (a plugin or tool the repository
-uses), `move.mjs` files the issue there with a link back, notes the move on
-the root, and closes the root as not planned and Done. The owner ruled on
-2026-11-26 that such an issue is always moved, so the resolver never asks
-whether to move one.
-A stage that asked its own question goes to the resolver too, which answers
-it itself, taking the stage's recommended choice: whether to rerun a flaky
-check, which fix to make, how to correct a plan, where a file lives. The owner
-is asked only for a permission, an account, a secret, money, or an action the
-workflow may not take, and then the resolver writes the question in plain
-words, one paragraph per part. Everything else that stops a root is a quiet
-hold, never a question: a cause the resolver cannot find, a third reroute in
-one run (the limit is two), a resolver answer the code cannot use, a resolver
-session that failed, a run that ends still holding its root, and a quick-pbi
-refinement that stops after its answer round. A step that follows the
-resolver's direction or the owner's answer is a new attempt, so it never
-counts as the same owner advancing twice. A stage that stops with uncommitted
-work has it kept as a pushed commit on the issue's own branch first.
+A queue run never waits for a person. When a step blocks, when the same stage
+advances a root twice in a row, or when the root still waits for refinement
+after its refinement pass, a resolver session (the strong model, reading only)
+works out why. The resolver then does one of four things. It sends the root
+back to one of the queue's stages with a written direction, which the next
+step follows. It holds the root until one other open issue or pull request
+closes. It moves the root to another of the owner's repositories. Or it writes
+a question for the owner. When the resolver holds a root to wait for another
+issue, it asks no one: the hold comment names that issue, and the build
+queue's `reask` releases the root once the issue closes. Moving a root asks no
+one either. When every file the fix changes is in another repository under
+the same owner (a plugin or tool the repository uses), `move.mjs` files the
+issue there with a link back, notes the move on the root, and closes the root
+as not planned and Done. The owner ruled on 2026-11-26 that such an issue is
+always moved, so the resolver never asks whether to move one.
+A stage can also ask its own question, and that question goes to the resolver
+too. The resolver answers it by taking the stage's recommended choice:
+whether to rerun a flaky check, which fix to make, how to correct a plan,
+where a file lives. The owner is asked only for a permission, an account, a
+secret, money, or an action the workflow may not take, and then the resolver
+writes the question in plain words, one paragraph per part. Everything else
+that stops a root is a quiet hold, never a question: a cause the resolver
+cannot find, a third reroute in one run (the limit is two), a resolver answer
+the code cannot use, a resolver session that failed, a run that ends still
+holding its root, and a quick-pbi refinement that stops after its answer
+round. A stopped code review is held the same way, and the workflow never
+sends it back in the same run, because the owner ruled on 2026-12-06 that a
+pull request gets one review pass. Each time the resolver sent a review back,
+the workflow ran a second full review while the merge queue waited, and on
+write-off pull request #124 that held the queue for hours. A step that
+follows the resolver's direction or the owner's answer counts as a new
+attempt, so it never counts as the same stage advancing the root twice in a
+row. When a stage stops with uncommitted work, the workflow first commits that
+work and pushes it to the issue's own branch.
 
 A hold comment quotes why, cut to a few hundred characters, and says no
 question is asked. The build queue's next run releases it once, with a

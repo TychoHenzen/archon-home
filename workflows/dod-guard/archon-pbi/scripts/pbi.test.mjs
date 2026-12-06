@@ -628,6 +628,20 @@ test("settle hands a stop to the resolver with the reroutes this run has left fo
   assert.equal("ask" in settled, false);
 });
 
+test("settle tells the resolver a stopped review has no reroutes left, even on its first stop", (t) => {
+  const { repo } = taskRepo(t);
+  const dir = scratch(t, "pbi-settle-review-");
+  const history = join(dir, "history.json");
+  const review = { outcome: "blocked", blocked: "review-pr stopped at verify", unblocks_when: "u", summary: "s" };
+  const step = JSON.stringify({ pick: pick("review-pr"), review });
+  const args = ["settle", "--queue=merge", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
+  const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
+  const result = pbiIn(args, repo, env);
+  assert.equal(result.status, 0, result.stderr);
+  const settled = JSON.parse(result.stdout);
+  assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "0"]);
+});
+
 test("close leaves a root the usage limit stopped unparked and its discoveries to the resumed close, without reading GitHub", (t) => {
   const repo = initRepo(t, "pbi-close-limit-repo-");
   writeFileSync(join(repo, "a.txt"), "a\n");

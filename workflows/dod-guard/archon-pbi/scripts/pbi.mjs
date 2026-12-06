@@ -551,7 +551,7 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
   const stage = `${step.owner} (${stageName(step.owner)})`;
   // ASSUMPTION: a string, so the resolver's prompt shows "0" rather than
   // whatever Archon renders for an integer zero.
-  const left = String(reroutesLeft(reroutesOf(dirname(history)), step.issue));
+  const left = String(reroutesLeft(reroutesOf(dirname(history)), step.issue, step.owner));
   const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", "), reroutes_left: left };
   return print({
     decision: "resolve",

@@ -156,6 +156,20 @@ test("reroutesLeft counts down this root's tries and never goes below zero", () 
   assert.equal(reroutesLeft(tried, 9), REROUTES - 1);
 });
 
+// The owner ruled on 2026-12-06 that a pull request gets one review pass.
+// A stopped review sent back in the same run is a second whole review, and on
+// write-off #124 two of those held the merge queue for hours.
+test("a stopped review is never sent back in the same run: it is held so the run moves on", () => {
+  const stopped = { ...decision, step: { issue: 5, owner: "review-pr" }, blocked: "review-pr stopped at verify" };
+  assert.equal(reroutesLeft([], 5, "review-pr"), 0);
+  assert.equal(reroutesLeft([], 5, "fix-pr-review"), REROUTES);
+  const resolved = chosen({ owner: "review-pr", note: "Review it again." });
+  const out = resolution({ queue: "merge", issue: 5, decision: stopped, resolved, reroutes: [] });
+  assert.equal(out.reroute, undefined);
+  assert.match(out.problem, /the code review stage runs once per pull request/u);
+  assert.match(out.hold.reason, /^the code review stage stopped: review-pr stopped at verify/u);
+});
+
 test("a reroute past the limit holds the root for the next run, never with the tries' log reasons", () => {
   const tried = [reroute(5, "The plan missed a file."), reroute(9, "Other root."), reroute(5, "The plan missed a test.")];
   assert.equal(reroutesLeft(tried, 5), 0);
