@@ -105,6 +105,11 @@ test("the refine queue takes a held Backlog root only one step ahead of the buil
   // Milestone 2 delivered: milestone 3 is next to build, so milestone 4 is refined.
   const delivered = milestones({ status: { 59: "Todo", 58: "Done", 88: "Done", 89: "Done" }, closed: [58, 88, 89] });
   assert.deepEqual(ahead(delivered), [119]);
+  // Milestone 2's sub-issues merged while #58 itself still waits in Backlog
+  // for the closure walk: its work is done, so milestone 4 is refined already.
+  const merged = milestones({ status: { 59: "Todo", 88: "Done", 89: "Done" }, closed: [88, 89] });
+  assert.equal(lineup(merged).nextToBuild(58), true);
+  assert.deepEqual(ahead(merged), [119]);
 });
 
 // The gate after refine-spec and the refine queue read one rule, so a spec

@@ -52,13 +52,18 @@ export function lineup(taken) {
     return closedState(found ? found.state : ref?.state);
   };
   const open = (number) => issues.has(number) && !closed({ repository, number });
-  const openBlockers = (number) => (issues.get(number)?.blockedBy ?? []).filter((ref) => !closed(ref));
   // What carries an issue's work: its open sub-issues and the open issues
   // whose supersedes record names it (a split epic's new issues).
-  const parts = (number) => [
+  const allParts = (number) => [
     ...(issues.get(number)?.children ?? []).filter(here).map((child) => child.number),
     ...rootsNaming(roots, number),
-  ].filter(open);
+  ];
+  const parts = (number) => allParts(number).filter(open);
+  // Closed, or a parent or split epic whose parts are all closed, which has
+  // delivered its work and only waits for the closure walk to close it.
+  const delivered = (ref) =>
+    closed(ref) || (here(ref) && issues.has(ref.number) && allParts(ref.number).length > 0 && parts(ref.number).length === 0);
+  const openBlockers = (number) => (issues.get(number)?.blockedBy ?? []).filter((ref) => !delivered(ref));
 
   // The issue and every open issue that carries its work, through any depth.
   function family(number) {
@@ -85,14 +90,14 @@ export function lineup(taken) {
   // milestone 3 was, milestone 5 after it, and so on to the last.
   function nextToBuild(reference) {
     const ref = refOf(reference);
-    if (closed(ref)) {
+    if (delivered(ref)) {
       return true;
     }
     if (!here(ref) || !issues.has(ref.number)) {
       return false;
     }
     const members = family(ref.number);
-    const working = [...members].filter((member) => parts(member).length === 0);
+    const working = [...members].filter((member) => parts(member).length === 0 && !delivered(refOf(member)));
     const refined = working.every((member) => refinedStatus(status.get(member)));
     const inside = (blocker) => here(blocker) && members.has(blocker.number);
     return refined && [...members].every((member) => openBlockers(member).every(inside));
