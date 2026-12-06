@@ -46,6 +46,24 @@ export function nextBatch(pending, attempts) {
   return { state: "run", batch: first.batch, ...RUNGS[record.sent], failures, sent: record.sent + 1 };
 }
 
+// How many investigator batches run at once, each in its own session, the
+// way the four lens judges run side by side. One batch at a time made the
+// investigation most of a review: 14 batches took 75 minutes on write-off
+// #124. Three keeps the provider's limits in reach while three projects'
+// queues review at the same time.
+export const SLOTS = 3;
+
+// The batches the next wave runs: the first `slots` pending batches that
+// still have a rung left, each on the rung it has reached. No batch is in a
+// wave twice, and only batch-next writes attempts.json, between waves, so
+// batches running side by side never overwrite each other's counts.
+export function nextBatches(pending, attempts, slots = SLOTS) {
+  return pending
+    .map((entry) => nextBatch([entry], attempts))
+    .filter((next) => next.state === "run")
+    .slice(0, slots);
+}
+
 export function sendBatch(attempts, batch) {
   const record = attempts[batch] ?? { sent: 0, gaps: [] };
   return { ...attempts, [batch]: { ...record, sent: record.sent + 1 } };

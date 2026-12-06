@@ -697,7 +697,7 @@ what one run of it does:
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task on its ladder's tier |
 | `pbi-review-verify` | the one investigate-and-verify pass of a review-pr review, never repeated |
-| `pbi-review-batch` | one investigator batch |
+| `pbi-review-batch` | one wave of up to three investigator batches, side by side |
 | `pbi-review-judge` | one round of the four lens judges |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |

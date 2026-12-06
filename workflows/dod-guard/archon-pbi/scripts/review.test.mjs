@@ -11,8 +11,10 @@ import {
   LENSES,
   lensBrief,
   nextBatch,
+  nextBatches,
   planStatuses,
   refusedLenses,
+  SLOTS,
   sendBatch,
   stoppedAt,
 } from "./review-steps.mjs";
@@ -45,6 +47,24 @@ test("nextBatch sends a batch back once on the cheap tier, then once on stage-st
 
 test("the first dispatch carries no failure record", () => {
   assert.equal(nextBatch([pending("b1")], {}).failures, "");
+});
+
+// Batches run side by side so the investigation does not take most of the
+// review. A spent batch takes no slot, and each batch keeps its own rung.
+test("nextBatches fills at most SLOTS slots with distinct batches that still have a rung left", () => {
+  const spent = sendBatch(sendBatch(sendBatch({}, "b1"), "b1"), "b1");
+  const attempts = sendBatch(spent, "b2");
+  const runs = nextBatches(["b1", "b2", "b3", "b4", "b5"].map((batch) => pending(batch)), attempts);
+  assert.equal(runs.length, SLOTS);
+  assert.deepEqual(
+    runs.map(({ batch, model, failures }) => [batch, model, failures]),
+    [
+      ["b2", "small", "answers file is missing"],
+      ["b3", "small", ""],
+      ["b4", "small", ""],
+    ],
+  );
+  assert.deepEqual(nextBatches([pending("b1")], spent), []);
 });
 
 const plan = [
@@ -204,6 +224,111 @@ function answerBatch(dir, batch) {
 
 const exitOf = (args) => spawnSync(process.execPath, [REVIEW, ...args], { encoding: "utf8" }).status;
 
+// The batches one batch-next wave sends, in slot order. An unused slot's
+// fields are empty.
+function wave(next) {
+  return Array.from({ length: SLOTS }, (_, slot) => ({
+    batch: next[`s${slot}_batch`],
+    model: next[`s${slot}_model`],
+    failures: next[`s${slot}_failures`],
+  })).filter(({ batch }) => batch !== "");
+}
+
+// Runs batch-next wave after wave until no batch is left, the way the
+// pbi-review-verify loop does, and hands each sent batch to `answer`.
+function investigate(dir, answer) {
+  for (
+    let next = review(["batch-next", `--dir=${dir}`]);
+    next.state === "run";
+    next = review(["batch-next", `--dir=${dir}`])
+  ) {
+    wave(next).forEach(answer);
+  }
+}
+
+function planned(t, plan) {
+  const repo = initRepo(t, "pbi-review-repo-");
+  const dir = scratch(t, "pbi-review-");
+  writeFileSync(join(dir, "plan.json"), JSON.stringify(plan));
+  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
+  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
+  review(["plan-check", `--dir=${dir}`]);
+  return { repo, dir };
+}
+
+// Four slots of eight questions each, so plan-check cuts four batches.
+function fourBatchPlan() {
+  const [question] = readJson(join(FIXTURE, "plan.json"))[0].questions;
+  return [0, 1, 2, 3].map((slot) => ({
+    slot: `file:s${slot}.test.mjs`,
+    questions: Array.from({ length: 8 }, (_, index) => ({
+      ...question,
+      id: `F${slot * 8 + index + 1}`,
+      files: [`s${slot}.test.mjs`],
+    })),
+  }));
+}
+
+test("batch-next sends three batches in one wave, each recorded once, and the fourth in the next wave", (t) => {
+  const { repo, dir } = planned(t, fourBatchPlan());
+  assert.equal(stageOf(dir, "plan").batches, 4);
+  const first = review(["batch-next", `--dir=${dir}`]);
+  assert.equal(first.state, "run");
+  assert.deepEqual(
+    wave(first).map(({ batch, model }) => [batch, model]),
+    [
+      ["b01", "small"],
+      ["b02", "small"],
+      ["b03", "small"],
+    ],
+  );
+  assert.equal(first.s0_answers_file, join(dir, "answers", "b01.json"));
+  const sent = readJson(join(dir, "attempts.json"));
+  assert.deepEqual(
+    Object.entries(sent).map(([batch, { sent: count }]) => [batch, count]),
+    [
+      ["b01", 1],
+      ["b02", 1],
+      ["b03", 1],
+    ],
+  );
+  wave(first).forEach(({ batch }) => answerBatch(dir, batch));
+  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 1);
+  const second = review(["batch-next", `--dir=${dir}`]);
+  assert.deepEqual(
+    wave(second).map(({ batch }) => batch),
+    ["b04"],
+  );
+  assert.deepEqual([second.s1_batch, second.s1_model, second.s2_batch], ["", "", ""]);
+  answerBatch(dir, "b04");
+  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
+  assert.equal(review(["batch-next", `--dir=${dir}`]).state, "done");
+  review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
+  assert.equal(stageOf(dir, "investigate").state, "ready");
+});
+
+// A batch whose investigator keeps failing must not hold the others back:
+// they finish in the first wave, and it alone climbs the ladder.
+test("a failing batch climbs its own ladder while the others in its wave finish", (t) => {
+  const { dir } = planned(t, fourBatchPlan());
+  const rungs = [];
+  investigate(dir, ({ batch, model }) => {
+    if (batch === "b02") {
+      rungs.push(model);
+    } else {
+      answerBatch(dir, batch);
+    }
+  });
+  assert.deepEqual(rungs, ["small", "small", "medium"]);
+  const attempts = readJson(join(dir, "attempts.json"));
+  assert.deepEqual(
+    ["b01", "b02", "b03", "b04"].map((batch) => attempts[batch].sent),
+    [1, 3, 1, 1],
+  );
+  assert.equal(attempts.b02.gaveUp, true);
+  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
+});
+
 // The owner will not have one pull request hold the merge queue for hours of
 // verify rounds, so the review verifies once and sends nothing back.
 test("a rejected batch is never dispatched again: its questions go to the judges unanswered with the gap", (t) => {
@@ -218,16 +343,11 @@ test("a rejected batch is never dispatched again: its questions go to the judges
   // The largest body and inline comment the review can post are known before any investigator runs.
   assert.ok(planned.bodyBound > 0 && planned.bodyBound <= 8000, JSON.stringify(planned));
   assert.ok(planned.commentBound > 0 && planned.commentBound <= 2000, JSON.stringify(planned));
-  const first = review(["batch-next", `--dir=${dir}`]);
-  assert.deepEqual([first.state, first.model, first.failures], ["run", "small", ""]);
-  answerBatch(dir, first.batch);
-  for (
-    let next = review(["batch-next", `--dir=${dir}`]);
-    next.state === "run";
-    next = review(["batch-next", `--dir=${dir}`])
-  ) {
-    answerBatch(dir, next.batch);
-  }
+  const opened = review(["batch-next", `--dir=${dir}`]);
+  const [first] = wave(opened);
+  assert.deepEqual([opened.state, first.model, first.failures], ["run", "small", ""]);
+  wave(opened).forEach(({ batch }) => answerBatch(dir, batch));
+  investigate(dir, ({ batch }) => answerBatch(dir, batch));
   assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
   review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
   assert.equal(stageOf(dir, "investigate").state, "ready");
@@ -262,18 +382,14 @@ test("a batch that failed every try is given up unanswered, and the review goes 
   review(["plan-check", `--dir=${dir}`]);
   let given = "";
   let sent = 0;
-  for (
-    let next = review(["batch-next", `--dir=${dir}`]);
-    next.state === "run";
-    next = review(["batch-next", `--dir=${dir}`])
-  ) {
-    given ||= next.batch;
-    if (next.batch === given) {
+  investigate(dir, ({ batch }) => {
+    given ||= batch;
+    if (batch === given) {
       sent += 1;
     } else {
-      answerBatch(dir, next.batch);
+      answerBatch(dir, batch);
     }
-  }
+  });
   assert.equal(sent, 3);
   assert.equal(readJson(join(dir, "attempts.json"))[given].gaveUp, true);
   const left = readJson(join(dir, "answers", `${given}.json`)).answers;
@@ -294,13 +410,7 @@ test("answers refuses an investigator that wrote in the checkout", (t) => {
   writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
   writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
   review(["plan-check", `--dir=${dir}`]);
-  for (
-    let next = review(["batch-next", `--dir=${dir}`]);
-    next.state === "run";
-    next = review(["batch-next", `--dir=${dir}`])
-  ) {
-    answerBatch(dir, next.batch);
-  }
+  investigate(dir, ({ batch }) => answerBatch(dir, batch));
   review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
   assert.match(stageOf(dir, "investigate").blocked, /wrote in the checkout: \?\? stray\.txt/u);
 });
