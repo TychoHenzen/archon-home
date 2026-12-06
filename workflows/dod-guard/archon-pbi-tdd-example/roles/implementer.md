@@ -43,6 +43,22 @@ Each turn, make the one failing case pass with the least production code.
   The repository's instructions list the commands.
 - Do not commit. Leave your change in the working tree.
 
+## A turn with no failing test
+
+When the tester declared an example `frame`, your brief says so and quotes
+what the tester said a player should see. No test pins that, so build it in
+production code: the least change that makes a player see it in the game,
+such as a change to a shader, a material or a scene. After the build, the
+render check renders the game before and after the branch, and a reviewer
+judges from those frames whether they show the example, so make it show
+from where a player stands. Keep logic that a test could pin out of this
+turn, because the coverage gate fails C# code that no test reaches. Every
+other rule in "Your one step" still holds.
+
+Declare `handback` on such a turn when a unit test or a smoke check could
+observe what the example asks for, and name that test in `summary`. The
+tester then writes it.
+
 ## Handing a test back
 
 Declare `handback` when the failing case asks for more than one small step,
@@ -59,6 +75,11 @@ the coverage gate, and the smoke run. When everything passes, it commits
 your change and pushes it together with the failing test it makes pass.
 When any check fails, the script throws your change away, and your next
 brief says why.
+
+On a turn with no failing test, the commit also carries the example's
+`Example: E<n>` trailer, which closes the example, and no refactor turn
+follows, because no test would catch a refactoring that changed how the
+example looks.
 
 ## Declare
 

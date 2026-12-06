@@ -2,7 +2,11 @@
 // by three sessions that take turns, one small step per turn.
 //
 //   - The tester adds one failing test case (red), or declares the example
-//     covered once passing tests pin everything it says.
+//     covered once passing tests pin everything it says. When only a
+//     rendered frame of the game can show what is left of the example, such
+//     as a colour or a fade that a shader draws, the tester declares it
+//     `frame` instead, and the implementer builds it with no failing test.
+//     The render check after the build judges it from frames of the game.
 //   - The implementer writes the least code that makes that case pass
 //     (green), or hands a test that asks for too much back to the tester.
 //   - The refactorer then improves the design with every test still green,
@@ -226,9 +230,10 @@ export function closeCapped(state, writer) {
 }
 
 // `outcome` is the check's verdict on the turn. The tester's turn ends red,
-// covered, wrong or blocked; the implementer's green, handback, wrong or
-// blocked; the refactorer's kept, unchanged or wrong. `sha` is the commit a
-// red, green, covered or kept turn made.
+// covered, frame, wrong or blocked; the implementer's green, built (on a
+// frame turn), handback, wrong or blocked; the refactorer's kept, unchanged
+// or wrong. `sha` is the commit a red, green, built, covered or kept turn
+// made.
 export function recordTurn(state, { outcome, detail, sha = "" }) {
   const example = current(state);
   const { role, tries, tester } = state.turn;
@@ -242,10 +247,20 @@ export function recordTurn(state, { outcome, detail, sha = "" }) {
       return { ...next, turn: turnOf("implement", [], tries), red: { sha, detail } };
     case "test:covered":
       return withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true });
+    // No test can show the rest of the example, so the implementer builds it
+    // on a turn the tester's reason goes with. A wrong try keeps that reason,
+    // and a handback drops it with the rest of the turn.
+    case "test:frame":
+      return { ...next, turn: { ...turnOf("implement", [], tries), frame: detail }, red: null };
     case "implement:green":
       return withExample({ ...next, turn: turnOf("refactor"), red: null }, example.id, { cycles: example.cycles + 1 });
+    // The built commit closes the example. No refactor follows, because no
+    // test would catch a refactor that changed how the example looks.
+    case "implement:built":
+      return withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true });
     case "implement:handback": {
-      const again = [...tester, `the implementer handed your test back: ${detail}`];
+      const what = state.turn.frame ? "your frame declaration" : "your test";
+      const again = [...tester, `the implementer handed ${what} back: ${detail}`];
       return again.length >= TRIES.test ? block(spent(again, "tester")) : { ...next, turn: turnOf("test", again), red: null };
     }
     case "refactor:kept":
@@ -291,9 +306,11 @@ export function abandoned(state) {
 const DID = {
   "test:red": "added a failing test",
   "test:covered": "declared the example covered",
+  "test:frame": "found that only a rendered frame of the game can show the example",
   "test:wrong": "had a test thrown away",
   "test:blocked": "stopped the build",
   "implement:green": "made the failing test pass",
+  "implement:built": "built the example for the render check, with no test",
   "implement:wrong": "had a change thrown away",
   "implement:handback": "handed the test back to the tester",
   "implement:blocked": "stopped the build",
@@ -333,9 +350,13 @@ const TASK = {
     (example.cycles === 0
       ? `Add the one test case that starts ${example.id}: its simplest case, failing.`
       : `Add the one next failing test case for ${example.id}, or declare ${example.id} covered when its ${example.cycles} passing case(s) already pin everything the example says.`) +
+    ` When only a rendered frame of the game can show what is left of ${example.id}, declare \`frame\` instead.` +
     limitLine(example),
-  implement: (state) =>
-    `Make the tester's failing test pass with the least code. The test is in commit ${state.red.sha.slice(0, 8)} (\`git show ${state.red.sha}\`). The check saw: ${state.red.detail}`,
+  implement: (state, example) =>
+    state.turn.frame
+      ? `The tester found that only a rendered frame of the game can show what is left of ${example.id}, so no test pins it. The tester said: ${state.turn.frame} ` +
+        `Build that in production code, so a player in the game sees it. After the build, the render check renders the game before and after your change, and a reviewer judges from those frames whether they show ${example.id}.`
+      : `Make the tester's failing test pass with the least code. The test is in commit ${state.red.sha.slice(0, 8)} (\`git show ${state.red.sha}\`). The check saw: ${state.red.detail}`,
   refactor: (state) =>
     "The implementer just made a test pass. Read the production code this branch has changed so far " +
     `(\`git diff origin/${state.base}...HEAD -- . ":!UnitTests" ":!Game/Smoke"\`), find the worst smell in it, and remove that smell with one refactoring. When no smell is worth a change, change nothing.`,

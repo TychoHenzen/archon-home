@@ -50,7 +50,7 @@ nodes:
     output_format:
       type: object
       properties:
-        outcome: { type: string, enum: [done, covered, blocked] }
+        outcome: { type: string, enum: [done, covered, frame, blocked] }
         summary: { type: string, pattern: '\S' }
       required: [outcome, summary]
 
@@ -123,6 +123,6 @@ nodes:
       properties:
         id: { type: string }
         role: { type: string }
-        outcome: { type: string, enum: [red, covered, green, handback, kept, unchanged, wrong, blocked] }
+        outcome: { type: string, enum: [red, covered, frame, green, built, handback, kept, unchanged, wrong, blocked] }
         detail: { type: string }
       required: [id, role, outcome, detail]

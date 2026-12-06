@@ -119,13 +119,23 @@ remove it with a direction you can write down. For example:
   name, both runs and the error.
 - The test-first build stopped because no test can fail first on an
   example, since the branch already does what it says or only a measurement
-  shows it: send it to `refine` with a direction to move that example to a
-  `Keeps:` or `Measured:` acceptance line. Moving an example out asks the
-  owner nothing, so the root goes back to Todo after that refine pass. When
-  no example would be left,
-  the direction says the issue is a chore, which the plain build delivers
-  from its acceptance lines with no step plans. Never direct the build to
-  test the code's internals in the example's place.
+  such as a time or a frame rate shows it: send it to `refine` with a
+  direction to move that example to a `Keeps:` or `Measured:` acceptance
+  line. Moving an example out asks the owner nothing, so the root goes back
+  to Todo after that refine pass. When no example would be left, the
+  direction says the issue is a chore, which the plain build delivers from
+  its acceptance lines with no step plans. Never direct the build to test
+  the code's internals in the example's place.
+- An example about how the game looks, such as a colour, a glow or a fade
+  that only a rendered frame shows, is never moved to a `Keeps:` or
+  `Measured:` line and never dropped. The test-first build never builds
+  those lines, and the render check shows only examples, so a look moved
+  there silently goes missing. The test-first build makes such an example
+  without a failing test, and the render check judges it from frames of the
+  game. When the tester stopped on one anyway, send the root back to
+  `next-ticket`, never to `refine`. On 2026-12-06 write-off #126 lost the
+  fade its owner asked for this way: refinement moved the example to a
+  `Measured:` line, and the build opened its pull request without the fade.
 - The render check held the build back, because the rendered frames of the
   game do not show an example (its comment on the issue starts with
   `<!-- pbi-render held -->` and names the folder with the frames). The

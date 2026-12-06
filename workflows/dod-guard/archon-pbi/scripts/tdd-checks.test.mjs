@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { caseCount, caseVerdict, failingSmoke, failures, insideTests, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
+import { caseCount, caseVerdict, failingSmoke, failures, frameVerdict, insideTests, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
 
 const diff = (...lines) => ["diff --git a/UnitTests/BoxTests.cs b/UnitTests/BoxTests.cs", "--- a/UnitTests/BoxTests.cs", "+++ b/UnitTests/BoxTests.cs", "@@ -1,0 +2,3 @@", ...lines].join("\n");
 
@@ -74,6 +74,19 @@ test("the tester stays in the test folders and the other roles out of them, Godo
   const changed = ["UnitTests/BoxTests.cs", "Game/Smoke/Box.tscn", "Game/Smoke/Box.cs.uid", "Core/Box.cs"];
   assert.deepEqual(outsideTests(changed, ROOTS), ["Core/Box.cs"]);
   assert.deepEqual(insideTests(changed, ROOTS), ["UnitTests/BoxTests.cs", "Game/Smoke/Box.tscn"]);
+});
+
+test("frameVerdict keeps a frame declaration only with nothing changed and a render check to show the example", () => {
+  const frame = (changed, rendered = true, summary = "a shader draws the fade") =>
+    frameVerdict({ changed, rendered, id: "E2", repository: "o/r", summary });
+  assert.deepEqual(frame([]), { outcome: "frame", detail: "a shader draws the fade" });
+  assert.deepEqual(frame([], true, " "), { outcome: "frame", detail: "only a rendered frame of the game can show E2" });
+  assert.equal(frame(["UnitTests/BeamTests.cs"]).outcome, "wrong");
+  assert.match(frame(["UnitTests/BeamTests.cs"]).detail, /declared E2 frame-only but changed files: UnitTests\/BeamTests\.cs\. A frame turn changes nothing\./u);
+  assert.deepEqual(frame([], false), {
+    outcome: "blocked",
+    detail: "the tester found that only a rendered frame of the game can show E2, but o/r has no render check that would show it.",
+  });
 });
 
 test("oneLine flattens a session's words and clips them for a commit subject", () => {

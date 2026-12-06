@@ -21,7 +21,13 @@ trailer reads `Example: E<n>`
 made that commit only after the tester declared the example covered, or
 after the example reached the build's limit of three passing cases (its
 subject then starts `Close E<n> at the cycle limit`), and in both cases
-every test case for that example had passed and every CI gate was green. A
+every test case for that example had passed and every CI gate was green.
+When the commit's subject starts `Build E<n> for the render check`
+instead, the tester found that only a rendered frame of the game can show
+that example, so the implementer built it with no test and every CI gate
+green. Its evidence is that commit together with the render check's comment
+on the issue, which starts with `<!-- pbi-render passed -->`, and you name
+both. A
 spec issue built by the plain build has no such trailers. For each of its
 criteria, run at the head commit the test or the check that the criterion
 names or that exercises it, and name the test or give the output as its
