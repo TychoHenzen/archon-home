@@ -81,7 +81,10 @@ with its checks, its posted review and its open review threads.
   branch and resolves the conflicts.
 - `submit-draft-pr` (draft pull request): verifies the branch and opens or
   updates its draft pull request.
-- `review-pr` (code review): reviews the pull request and posts findings.
+- `review-pr` (code review): reviews the pull request once and posts
+  findings. The workflow never sends a stopped review back in the same run,
+  because a second review would hold the queue on one pull request for
+  another hour or more, so choose `hold` or `wait` for it.
 - `fix-pr-review` (review fix): fixes or declines named review findings.
 - `repair-check` (failed-check repair): fixes a required check that failed on
   the pull request's newest commit.

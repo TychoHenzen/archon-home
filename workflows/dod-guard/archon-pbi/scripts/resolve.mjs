@@ -20,10 +20,20 @@ import { oneLine, ownersOf, paragraphs, stageName } from "./route.mjs";
 // is wrong, so the root is held for the next run, which starts fresh.
 export const REROUTES = 2;
 
-// How many more times this run may send `issue` back. The resolver is told
-// this number, so with none left it holds or waits instead of choosing a
-// reroute the code would refuse.
-export function reroutesLeft(reroutes, issue) {
+// The stages a stop is never sent back from in the same run. A review-pr
+// review is one pass by the owner's rule: sending a stopped review back runs
+// a second whole review, over an hour, while the queue waits on one pull
+// request. The root is held instead, so the run moves on to its next root,
+// and reask releases the hold once for a later run.
+const ONE_PASS = Object.freeze(["review-pr"]);
+
+// How many more times this run may send `issue` back after `owner`, the
+// stage that stopped on it. The resolver is told this number, so with none
+// left it holds or waits instead of choosing a reroute the code would refuse.
+export function reroutesLeft(reroutes, issue, owner) {
+  if (ONE_PASS.includes(owner)) {
+    return 0;
+  }
   return Math.max(0, REROUTES - reroutes.filter((entry) => entry.issue === issue).length);
 }
 
@@ -98,9 +108,12 @@ function moveOf({ repository, resolved, takesIssues }) {
   }
 }
 
-function refusal({ queue, issue, resolved, tried }) {
+function refusal({ queue, issue, resolved, tried, stopped }) {
   if (resolved.act !== "reroute") {
     return `the resolver answered "${resolved.act}", which is not reroute, wait, move, hold or ask`;
+  }
+  if (ONE_PASS.includes(stopped)) {
+    return `${stageName(stopped)} runs once per pull request, so the workflow does not send #${issue} back after it stopped`;
   }
   if (!ownersOf(queue).includes(resolved.owner)) {
     return `the resolver chose ${stageName(resolved.owner)}, which the ${queue} queue does not run`;
@@ -159,7 +172,7 @@ export function resolution({ queue, repository, issue, decision, resolved, rerou
       ? { move: { to, reason: oneLine(resolved.reason, `its fix belongs in ${to}`) }, problem: "" }
       : hold(problem);
   }
-  const refused = refusal({ queue, issue, resolved, tried });
+  const refused = refusal({ queue, issue, resolved, tried, stopped: decision.step?.owner });
   if (refused) {
     return hold(refused);
   }
