@@ -15,6 +15,9 @@ export const RESERVE = 500;
 
 const NAMES = { core: "the REST budget", graphql: "the GraphQL budget" };
 
+// Every reason a short budget gives starts this way, so daily-review can count the ticks it cost.
+export const LOW_BUDGET = "GitHub's API budget is low";
+
 export class BudgetShort extends Error {
   constructor(message, options) {
     super(message, options);
@@ -48,7 +51,7 @@ export function shortfall(resources, reserve = RESERVE) {
     const { remaining, limit, reset } = resources[name];
     return `${NAMES[name]} has ${remaining} of ${limit} left until ${clock(reset)} UTC`;
   });
-  return `GitHub's API budget is low (${left.join(", and ")}), below the ${reserve} a queue keeps in reserve, so this tick waits for the next`;
+  return `${LOW_BUDGET} (${left.join(", and ")}), below the ${reserve} a queue keeps in reserve, so this tick waits for the next`;
 }
 
 // Runs `reads` when the budget allows them, and throws BudgetShort when it does not. A failure while
