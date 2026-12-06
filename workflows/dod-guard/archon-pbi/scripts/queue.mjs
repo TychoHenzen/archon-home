@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup, readEpics } from "./epic.mjs";
@@ -154,24 +155,64 @@ function inFlightBranch({ rootIssueNumber, kind }, branches) {
 const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 
 // The issues of this repository that a root in flight waits for: its open
-// blockers, and the issue its newest park waits for (ask.mjs waitPark). The
-// build queue still starts these (route.mjs startable), because holding them
-// back as well would leave the root waiting on work that never starts.
-function awaitedBy(root, repository) {
+// blockers, the issue its newest park waits for (ask.mjs waitPark), and in
+// turn everything those wait for (ahead.mjs waitsOn). The build and refine
+// queues still start these (route.mjs startable), because holding them back
+// as well would leave the root waiting on work that never starts, and that
+// holds for a blocker's own blocker as much as for the blocker.
+function awaitedBy(root, line, repository) {
   const here = (name) => String(name ?? "").toLowerCase() === String(repository ?? "").toLowerCase();
-  const blockers = (root?.issue?.blockedBy ?? [])
-    .filter((blocker) => here(blocker?.repository) && String(blocker?.state).toLowerCase() !== "closed")
+  const own = line.family(root.issueNumber);
+  const blockers = [...own]
+    .flatMap((member) => line.openBlockers(member))
+    .filter((blocker) => here(blocker?.repository) && !own.has(blocker.number))
     .map(({ number }) => number);
   const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
   const wait = WAITED.exec(awaitedOf(String(park?.blocked ?? ""))?.on ?? "");
   const waited = wait && (wait[1] === undefined || here(wait[1])) ? [Number(wait[2])] : [];
-  return [...new Set([...blockers, ...waited])];
+  return line.waitsOn([...blockers, ...waited]).filter((number) => !own.has(number));
+}
+
+// Why the refine queue may take a held Backlog root, or "" when it may not:
+// every blocker that holds it is next to build (ahead.mjs nextToBuild), and
+// once those blockers are set aside the root reads as one the refine queue
+// takes. `freed` is the classification with those blockers set aside, the
+// way onlyItsBranch sets a branch aside, so any other hold (a park, a
+// supersedes record, a branch) still holds the root. A Todo root never
+// reads `freed`: it is refined already, and its blockers decide its build.
+function aheadOf(group, members, line, freed, summarize) {
+  if (group.kind !== "hold" || group.projectStatus !== "Backlog") {
+    return "";
+  }
+  const unblocked = freed().get(group.rootIssueNumber);
+  const kind = unblocked === undefined ? null : summarize(unblocked).kind;
+  if (kind !== "eligible" && kind !== "needs-refinement") {
+    return "";
+  }
+  const own = new Set(members);
+  const waits = [
+    ...new Set(
+      members
+        .flatMap((member) => line.openBlockers(member))
+        .filter((blocker) => !own.has(blocker.number))
+        .map(({ number }) => `#${number}`),
+    ),
+  ];
+  if (waits.length === 0) {
+    return "";
+  }
+  return (
+    `#${group.rootIssueNumber} waits only for ${waits.join(", ")}, which the build queue can take next, ` +
+    "so it is refined now, one step ahead of the build"
+  );
 }
 
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
 // marks a Todo root that nothing but its own unfinished branch holds,
 // `inFlight` names the branch of a root in flight, or is "", and `awaits`
-// lists the issues a root in flight waits for (route.mjs).
+// lists the issues a root in flight waits for (route.mjs). `members` lists
+// the group's issues, its root first. `ahead` says why the refine queue may
+// take a held Backlog root (aheadOf), or is "".
 // `repository` decides whether a spec is built test first or plain; a
 // caller that leaves it out reads every spec as plain. The input's `epics`
 // lists the open issues labelled Effort 13, which go to refinement
@@ -182,17 +223,38 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
   const { groups, missingEvidence } = classifyQueue(taken, { today });
   const states = new Map(taken.issues.map(({ number, state }) => [number, String(state ?? "").toLowerCase()]));
   const summarize = summarizer({ flow, repository, epics: taken.epics ?? [], states });
+  const line = lineup(taken);
+  let unblocked = null;
+  const freed = () => {
+    if (unblocked === null) {
+      const issues = taken.issues.map((found) =>
+        Array.isArray(found.blockedBy)
+          ? { ...found, blockedBy: found.blockedBy.filter((blocker) => !line.nextToBuild(blocker)) }
+          : found,
+      );
+      unblocked = new Map(
+        classifyQueue({ ...taken, issues }, { today }).groups.map((found) => [found.rootIssueNumber, found]),
+      );
+    }
+    return unblocked;
+  };
   return {
     groups: groups.map((found) => {
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
       const inFlight = inFlightBranch(group, taken.branches);
       const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
+      const members = [
+        found.rootIssueNumber,
+        ...(found.records ?? []).map(({ issueNumber }) => issueNumber).filter((number) => number !== found.rootIssueNumber),
+      ];
       return {
         ...group,
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
         inFlight,
-        awaits: inFlight ? awaitedBy(root, taken.repository) : [],
+        awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
+        members,
+        ahead: aheadOf(group, members, line, freed, summarize),
       };
     }),
     missingEvidence,

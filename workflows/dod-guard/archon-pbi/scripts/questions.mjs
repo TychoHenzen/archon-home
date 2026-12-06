@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ghJson, inStatus, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { lineup } from "./ahead.mjs";
 import { askedIn, askOwner, postAnswer } from "./ask.mjs";
 import { listComments, runProcess } from "./discoveries.mjs";
 import { EPIC_LABEL, wasSplit } from "./epic.mjs";
@@ -47,8 +48,28 @@ function toTodo(repository, issue) {
   inStatus(runProcess, { repository, issue, project: linkedProject(runProcess, repository), name: "Todo" });
 }
 
+// The issue's open blockers that the build queue cannot take next
+// (ahead.mjs nextToBuild), as `#<number>` or `owner/name#<number>`. The
+// blockers are read from GitHub, since refine-spec may have linked one a
+// moment ago; what each one waits for is read from the snapshot pbi-step's
+// route took before refine-spec ran, in `dir`, the one the refine queue
+// classifies by. A blocker the snapshot does not hold counts as not next.
+function unreadyBlockers({ repository, issue, dir }) {
+  const path = `repos/${repository}/issues/${issue}/dependencies/blocked_by?per_page=100`;
+  const listed = ghJson(runProcess, ["api", path], `reading #${issue}'s blockers`);
+  const line = lineup(JSON.parse(readFileSync(join(dir, "annotated.json"), "utf8")));
+  return line.notNext(
+    (listed ?? []).map((found) => ({
+      repository: String(found?.repository_url ?? "").replace(/^.*\/repos\//u, ""),
+      number: found?.number,
+      state: found?.state,
+    })),
+  );
+}
+
 const DEPS = {
   read: readIssue,
+  waits: unreadyBlockers,
   todo: toTodo,
   ask: askOwner,
   answer: postAnswer,
@@ -69,15 +90,25 @@ const ROUNDS = 1;
 
 // `state` says what the step node records: "ready" (in Todo), "asked" (the
 // issue is parked on its questions), "split" (an epic refine-spec split,
-// left where it is for its new issues to hold) or "blocked" (with why). A
-// blocked gate goes to the resolver like any other stop. An epic that was
-// not split is blocked here, because this step is the only one that moves a
-// spec to Todo.
-export function specGate({ repository, issue, cwd }, deps = DEPS) {
+// left where it is for its new issues to hold), "waits" (an issue linked
+// behind work the build queue cannot take next, left where it is, with those
+// blockers in `waits_for`) or "blocked" (with why). A blocked gate goes to
+// the resolver like any other stop. An epic that was not split is blocked
+// here, because this step is the only one that moves a spec to Todo.
+// A spec that waits asks the owner nothing and stays out of Todo: its
+// blockers hold it, and the refine queue takes it again, with its questions,
+// once they are next to build (queue.mjs aheadOf). The check comes before
+// the body's, because refine-spec stops without writing the body once it
+// links such a blocker (refine-spec.md).
+export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   const blocked = (why) => ({ state: "blocked", blocked: why, problem: "" });
   const read = deps.read(repository, issue);
   if (wasSplit(read.comments)) {
     return { state: "split", blocked: "", problem: "" };
+  }
+  const waits = deps.waits({ repository, issue, dir });
+  if (waits.length > 0) {
+    return { state: "waits", blocked: "", problem: "", waits_for: waits.join(", ") };
   }
   if ((read.labels ?? []).includes(EPIC_LABEL)) {
     return blocked(`#${issue} is labelled ${EPIC_LABEL}, but refine-spec did not split it, so it cannot go to Todo`);

@@ -6,11 +6,20 @@ description: |
   step re-reads the Project, and the run keeps no record of its own beyond
   its step history.
 
-  pick takes a Todo root that fails refinement first, then Backlog, in
-  Project order. It takes none while todo_limit Todo roots or more are ready
-  for pbi-build-queue: a body refined long before build reaches it goes stale
-  and is refined again. Held Todo roots do not count, since they would keep
-  the gate shut while the mending that frees them waits behind it.
+  pick takes first a root that a half-built root (one in flight, with its
+  own branch pushed and no pull request) waits for, then a Todo root that
+  fails refinement, then Backlog, in Project order. While todo_limit Todo
+  roots or more are ready for pbi-build-queue it takes only the first kind:
+  a body refined long before build reaches it goes stale and is refined
+  again, but the half-built root can move only once what it waits for is
+  refined. Held Todo roots do not count, since they would keep the gate shut
+  while the mending that frees them waits behind it. A Backlog root that
+  other open issues block is taken only once each of them is next to build:
+  refined, with nothing outside its own sub-issues and split issues blocking
+  it (archon-pbi/scripts/ahead.mjs). So refinement stays one step ahead of
+  the build. On the spec flow, a root refine-spec links behind any other
+  kind of issue stays where it is, and the owner is asked nothing until it
+  is refined again.
   refine-backlog-item runs once as a fresh session. A root it
   moves to Todo goes to pbi-build-queue. A root its research shows is already
   done, a duplicate or obsolete is closed as not planned and set Done, which

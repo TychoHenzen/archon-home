@@ -190,19 +190,20 @@ function busyReason(workflow) {
   return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
 }
 
-// What pick reports from the queue it read. The refine queue goes idle while
-// `todoLimit` Todo roots or more are ready for the build queue (route.mjs
-// refineGate), and a pick-only run says so too rather than name a root. The
-// build queue starts no Todo root while `mergeLimit` roots or more wait for
-// the merge queue (route.mjs mergeGate), but still resumes its other work.
-// The merge queue has no gate. `held` is heldElsewhere's map.
+// What pick reports from the queue it read. While `todoLimit` Todo roots or
+// more are ready for the build queue (route.mjs refineGate), the refine queue
+// refines only what a root in flight waits for, and otherwise goes idle; a
+// pick-only run says so too rather than name a root. The build queue starts
+// no Todo root while `mergeLimit` roots or more wait for the merge queue
+// (route.mjs mergeGate), but still resumes its other work. The merge queue
+// has no gate. `held` is heldElsewhere's map.
 export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit = null, mergeLimit = null }) {
-  const gated = queue === "refine" ? refineGate(classified, todoLimit) : "";
-  if (gated) {
-    return { state: "idle", issue: null, reason: gated };
-  }
-  const mergeWait = queue === "build" ? mergeGate(classified, verdicts, mergeLimit) : "";
-  const picked = pickRoot(queue, classified, verdicts, held, mergeWait);
+  const gates = {
+    refine: () => refineGate(classified, todoLimit),
+    build: () => mergeGate(classified, verdicts, mergeLimit),
+  };
+  const wait = gates[queue]?.() ?? "";
+  const picked = pickRoot(queue, classified, verdicts, held, wait);
   const taken = preview ? "preview" : "picked";
   return { state: picked.issue === null ? "idle" : taken, ...picked };
 }
@@ -650,10 +651,10 @@ function questionCommand({ repository, issue, question, dir }) {
 // pbi-step's gate node, after refine-spec advanced a root. It never fails:
 // Archon fails the step node that reads a failed node's output, and a read
 // that failed is a stop for the resolver like any other.
-function gateCommand({ repository, issue, repo }) {
+function gateCommand({ repository, issue, repo, dir }) {
   const number = issueOf(issue);
   try {
-    return JSON.stringify(specGate({ repository, issue: number, cwd: repo }));
+    return JSON.stringify(specGate({ repository, issue: number, cwd: repo, dir }));
   } catch (error) {
     const blocked = `the step that asks the owner's questions on #${number} failed: ${oneLine(error.message)}`;
     return JSON.stringify({ state: "blocked", blocked, problem: "" });

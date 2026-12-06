@@ -121,8 +121,9 @@ function completePr(raw) {
 // The plan path refines with refine-backlog-item. The spec path (spec.mjs)
 // runs refine-spec, then the gate node, and a spec that advanced counts as
 // advanced only once that node asked the owner its questions, moved it to
-// Todo (a spec with no open question goes straight to Todo), or found that
-// refine-spec split an epic.
+// Todo (a spec with no open question goes straight to Todo), found that
+// refine-spec split an epic, or found it linked behind work the build queue
+// cannot take next, which then holds it (questions.mjs specGate "waits").
 function refineStage(raw) {
   if (raw.refine) {
     return raw.refine;

@@ -36,10 +36,11 @@ const spec = (questions = "") =>
 const chore = "<!-- archon:spec kind=chore -->\n\n## Goal\n\nx\n\n## Acceptance criteria\n\n- [ ] `npm run lint` exits 0\n";
 
 // Records every write, and reads back the issue it is given.
-function fake({ body = spec(), comments = [], labels = [], todo = () => {}, asked = { asked: true, parked: true, problem: "" } } = {}) {
+function fake({ body = spec(), comments = [], labels = [], waits = [], todo = () => {}, asked = { asked: true, parked: true, problem: "" } } = {}) {
   const calls = [];
   const deps = {
     read: () => ({ title: "Totals", body, comments, labels }),
+    waits: () => waits,
     todo: (repository, issue) => {
       calls.push(["todo", issue]);
       todo();
@@ -81,6 +82,17 @@ test("an epic refine-spec split stays where it is, and the owner is not asked ab
   const { calls, deps } = fake({ body: spec(QUESTIONS), labels: [EPIC_LABEL], comments: [split] });
   assert.deepEqual(specGate(at, deps), { state: "split", blocked: "", problem: "" });
   assert.deepEqual(calls, []);
+});
+
+// Write-off #94, #96 and #98 reached Todo on 2026-12-04 linked behind
+// milestones nobody had refined yet, and their questions went to the owner.
+// Whatever the body holds, a spec behind such work waits where it is.
+test("a spec linked behind work that is not next to build waits, and nobody is asked", () => {
+  for (const body of [spec(), spec(QUESTIONS), "## Outcome\n\nx"]) {
+    const { calls, deps } = fake({ body, waits: ["#58", "o/other#3"] });
+    assert.deepEqual(specGate(at, deps), { state: "waits", blocked: "", problem: "", waits_for: "#58, o/other#3" });
+    assert.deepEqual(calls, []);
+  }
 });
 
 test("an epic that was not split is blocked, and neither goes to Todo nor to the owner", () => {
