@@ -1,12 +1,12 @@
-// review-pr "Investigate" and "Verify" as pbi-step nodes: dispatch one
-// batch at a time up the model ladder until its answers file is well formed,
-// merge and check the answers, and verify them once. A batch that used every
-// rung, or that the verifier rejects, is given up with its questions
-// unanswered, so the review still posts after one pass.
+// review-pr "Investigate" and "Verify" as pbi-step nodes: dispatch up to
+// SLOTS batches at a time, each up the model ladder until its answers file is
+// well formed, merge and check the answers, and verify them once. A batch
+// that used every rung, or that the verifier rejects, is given up with its
+// questions unanswered, so the review still posts after one pass.
 import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { citeFlags } from "./review-facts.mjs";
 import { at, attemptsOf, findings, git, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
-import { nextBatch, oneLine, STAGES, sendBatch, TRIES } from "./review-steps.mjs";
+import { nextBatch, nextBatches, oneLine, SLOTS, STAGES, sendBatch, TRIES } from "./review-steps.mjs";
 
 // How much of a given-up batch's failures its unanswered entries quote. The
 // run's attempts.json keeps all of them.
@@ -59,45 +59,63 @@ function pendingBatches(dir) {
   return read();
 }
 
+const SLOT_FIELDS = Object.freeze(["batch", "batch_file", "answers_file", "model", "agent", "failures"]);
+
+// A wave's batches as the flat fields pbi-review-batch's slot nodes read:
+// s0_batch, s0_model and so on. An unused slot's fields are empty, so its
+// nodes skip.
+function slotFields(dir, runs) {
+  const fields = {};
+  for (let index = 0; index < SLOTS; index += 1) {
+    const run = runs[index];
+    const values = run
+      ? {
+          ...run,
+          batch_file: at(at(dir, "batches"), `${run.batch}.json`),
+          answers_file: at(at(dir, "answers"), `${run.batch}.json`),
+        }
+      : {};
+    for (const name of SLOT_FIELDS) {
+      fields[`s${index}_${name}`] = values[name] ?? "";
+    }
+  }
+  return fields;
+}
+
+// The inner loop's one wave: up to SLOTS batches, each recorded as sent once
+// before any of them runs.
 export function batchNext({ dir }) {
   return step(dir, "investigate", () => {
-    const next = nextBatch(pendingBatches(dir), attemptsOf(dir));
-    if (next.state !== "run") {
-      return JSON.stringify({
-        model: "",
-        agent: "",
-        failures: "",
-        batch: "",
-        batch_file: "",
-        answers_file: "",
-        facts_file: "",
-        ...next,
-      });
+    const pending = pendingBatches(dir);
+    const attempts = attemptsOf(dir);
+    const runs = nextBatches(pending, attempts);
+    if (runs.length === 0) {
+      return JSON.stringify({ state: nextBatch(pending, attempts).state, facts_file: "", ...slotFields(dir, []) });
     }
-    writeJson(at(dir, "attempts.json"), sendBatch(attemptsOf(dir), next.batch));
-    return JSON.stringify({
-      ...next,
-      batch_file: at(at(dir, "batches"), `${next.batch}.json`),
-      answers_file: at(at(dir, "answers"), `${next.batch}.json`),
-      facts_file: readJson(at(dir, "brief.json")).gitFacts?.path ?? "",
-    });
+    writeJson(
+      at(dir, "attempts.json"),
+      runs.reduce((sent, { batch }) => sendBatch(sent, batch), attempts),
+    );
+    const facts = readJson(at(dir, "brief.json")).gitFacts?.path ?? "";
+    return JSON.stringify({ state: "run", facts_file: facts, ...slotFields(dir, runs) });
   });
 }
 
-// The inner loop's until_bash: exit 0 once no batch is left to dispatch.
+// The inner loop's until_bash: exit 0 once no batch is left to dispatch. It
+// asks the same question batch-next does, so a spent batch at the head of the
+// list never ends the loop while a batch behind it still has a rung left.
 export function batchLeft({ dir }) {
-  const left = JSON.parse(batchNextPeek(dir));
-  return { out: "", code: left.state === "run" ? 1 : 0 };
+  return { out: "", code: batchesLeft(dir) ? 1 : 0 };
 }
 
-function batchNextPeek(dir) {
+function batchesLeft(dir) {
   if (STAGES.slice(0, 2).some((name) => readStage(dir, name)?.state !== "ready")) {
-    return JSON.stringify({ state: "halt" });
+    return false;
   }
   try {
-    return JSON.stringify(nextBatch(pendingBatches(dir), attemptsOf(dir)));
+    return nextBatches(pendingBatches(dir), attemptsOf(dir)).length > 0;
   } catch {
-    return JSON.stringify({ state: "halt" });
+    return false;
   }
 }
 

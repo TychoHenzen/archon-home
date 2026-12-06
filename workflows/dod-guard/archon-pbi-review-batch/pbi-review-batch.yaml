@@ -1,8 +1,9 @@
 name: pbi-review-batch
 description: |
-  One investigator batch of pbi-step's review-pr: review.mjs picks the next open
-  batch and the rung its ladder has reached, and one fresh read-only session on
-  that tier answers the batch's questions. A building block of
+  One wave of investigator batches for pbi-step's review-pr: review.mjs picks up
+  to three open batches and the rung each one's ladder has reached, and each
+  batch gets its own fresh read-only session on that tier, all three side by
+  side, the way the four lens judges run. A building block of
   pbi-review-verify, not a workflow to run on its own.
 
 inputs:
@@ -13,6 +14,10 @@ inputs:
 
 model: small
 
+# batch-next records every batch of the wave as sent before any of them runs,
+# and it alone writes attempts.json, so the slots never race on it. A slot
+# with no batch has empty fields, and its nodes skip. SLOTS in
+# review-steps.mjs is the number of slots here.
 nodes:
   - id: batch-next
     bash: |
@@ -20,31 +25,43 @@ nodes:
     output_format:
       type: object
       properties:
-        state: { type: string, enum: [run, done, blocked, halt] }
-        batch: { type: string }
-        batch_file: { type: string }
-        answers_file: { type: string }
+        state: { type: string, enum: [run, done, skip, blocked, halt] }
         facts_file: { type: string }
-        model: { type: string }
-        agent: { type: string }
-        failures: { type: string }
+        s0_batch: { type: string }
+        s0_batch_file: { type: string }
+        s0_answers_file: { type: string }
+        s0_model: { type: string }
+        s0_agent: { type: string }
+        s0_failures: { type: string }
+        s1_batch: { type: string }
+        s1_batch_file: { type: string }
+        s1_answers_file: { type: string }
+        s1_model: { type: string }
+        s1_agent: { type: string }
+        s1_failures: { type: string }
+        s2_batch: { type: string }
+        s2_batch_file: { type: string }
+        s2_answers_file: { type: string }
+        s2_model: { type: string }
+        s2_agent: { type: string }
+        s2_failures: { type: string }
       required: [state]
 
-  - id: batch-small
+  - id: slot0-small
     depends_on: [batch-next]
-    when: "$batch-next.output.state == 'run' && $batch-next.output.model == 'small'"
+    when: "$batch-next.output.state == 'run' && $batch-next.output.s0_model == 'small'"
     command: investigate
     model: small
     context: fresh
     mutates_checkout: false
     allowed_tools: &investigate-tools [Read, Grep, Glob, Write]
     settingSources: [project]
-    with: &investigate-with
-      agent: "$batch-next.output.agent"
-      batch_file: "$batch-next.output.batch_file"
-      answers_file: "$batch-next.output.answers_file"
+    with: &slot0
+      agent: "$batch-next.output.s0_agent"
+      batch_file: "$batch-next.output.s0_batch_file"
+      answers_file: "$batch-next.output.s0_answers_file"
       facts_file: "$batch-next.output.facts_file"
-      failures: "$batch-next.output.failures"
+      failures: "$batch-next.output.s0_failures"
       head: "$INPUTS.head"
     output_format: &investigated
       type: object
@@ -53,14 +70,74 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, summary]
 
-  - id: batch-medium
+  - id: slot0-medium
     depends_on: [batch-next]
-    when: "$batch-next.output.state == 'run' && $batch-next.output.model == 'medium'"
+    when: "$batch-next.output.state == 'run' && $batch-next.output.s0_model == 'medium'"
     command: investigate
     model: medium
     context: fresh
     mutates_checkout: false
     allowed_tools: *investigate-tools
     settingSources: [project]
-    with: *investigate-with
+    with: *slot0
+    output_format: *investigated
+
+  - id: slot1-small
+    depends_on: [batch-next]
+    when: "$batch-next.output.state == 'run' && $batch-next.output.s1_model == 'small'"
+    command: investigate
+    model: small
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: *investigate-tools
+    settingSources: [project]
+    with: &slot1
+      agent: "$batch-next.output.s1_agent"
+      batch_file: "$batch-next.output.s1_batch_file"
+      answers_file: "$batch-next.output.s1_answers_file"
+      facts_file: "$batch-next.output.facts_file"
+      failures: "$batch-next.output.s1_failures"
+      head: "$INPUTS.head"
+    output_format: *investigated
+
+  - id: slot1-medium
+    depends_on: [batch-next]
+    when: "$batch-next.output.state == 'run' && $batch-next.output.s1_model == 'medium'"
+    command: investigate
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: *investigate-tools
+    settingSources: [project]
+    with: *slot1
+    output_format: *investigated
+
+  - id: slot2-small
+    depends_on: [batch-next]
+    when: "$batch-next.output.state == 'run' && $batch-next.output.s2_model == 'small'"
+    command: investigate
+    model: small
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: *investigate-tools
+    settingSources: [project]
+    with: &slot2
+      agent: "$batch-next.output.s2_agent"
+      batch_file: "$batch-next.output.s2_batch_file"
+      answers_file: "$batch-next.output.s2_answers_file"
+      facts_file: "$batch-next.output.facts_file"
+      failures: "$batch-next.output.s2_failures"
+      head: "$INPUTS.head"
+    output_format: *investigated
+
+  - id: slot2-medium
+    depends_on: [batch-next]
+    when: "$batch-next.output.state == 'run' && $batch-next.output.s2_model == 'medium'"
+    command: investigate
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: *investigate-tools
+    settingSources: [project]
+    with: *slot2
     output_format: *investigated
