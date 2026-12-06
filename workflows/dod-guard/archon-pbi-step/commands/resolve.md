@@ -84,7 +84,7 @@ with its checks, its posted review and its open review threads.
 - `review-pr` (code review): reviews the pull request once and posts
   findings. The workflow never sends a stopped review back in the same run,
   because a second review would hold the queue on one pull request for
-  another hour or more, so choose `hold` or `wait` for it.
+  another hour or more, so never choose `reroute` after it stopped.
 - `fix-pr-review` (review fix): fixes or declines named review findings.
 - `repair-check` (failed-check repair): fixes a required check that failed on
   the pull request's newest commit.
