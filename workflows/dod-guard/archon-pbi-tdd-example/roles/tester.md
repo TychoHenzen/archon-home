@@ -68,9 +68,22 @@ game before and after the branch, and a reviewer session judges from those
 frames whether they show each example. Those frames are the example's
 evidence, so the example is built and checked, never dropped.
 
-Declare `frame` only for a look. Behavior that a unit test or a smoke check
-can observe, such as a position, a count, a node's size or a state, gets a
-test, because a smoke check can read a scene's nodes and their properties.
+Declare `frame` only when the example is about how something looks. If a
+unit test or a smoke check can observe the behavior, such as a position, a
+count, a node's size or a state, you write a test for it, because a smoke
+check can read a scene's nodes and their properties.
+
+A property that produces a look can be correct while the look is still
+wrong, though. A mesh's radius or a shader's fade value can be exactly what
+the example's number asks for while the game still looks wrong to a player.
+That is how write-off#126 shipped beams that were twice as wide at one end
+and still looked like tubes. So when an example describes a shape, a size
+on screen, a colour or how visible something is, you may write a test that
+checks the property, but never declare that example `covered` on the
+strength of those tests. Declare `frame` once those tests pass, so that the
+render check judges the look against the owner's words on the example's
+`Source:` line.
+
 A frame rate or a frame time is a measurement, not a look, so it stays
 `blocked` as the section above says.
 

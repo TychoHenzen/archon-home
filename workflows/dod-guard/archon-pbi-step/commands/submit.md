@@ -22,6 +22,17 @@ made that commit only after the tester declared the example covered, or
 after the example reached the build's limit of three passing cases (its
 subject then starts `Close E<n> at the cycle limit`), and in both cases
 every test case for that example had passed and every CI gate was green.
+A commit that closes an example at the cycle limit only tells you that
+three cases passed. The tester never said that those cases cover the
+example. For such an example, read the example and the tests tagged with
+the example's id, and check the criterion only when you can name a test for
+each statement the example makes. Otherwise leave the criterion unchecked
+and name it in `summary`. Before you check any `E<n>` criterion, read the
+owner's words on that example's `Source:` line. Check the criterion only
+when the evidence shows that the result matches the owner's words, as the
+stage rules say under "The owner's words are the standard". A test that
+only checks a value behind a look, such as a mesh's size, does not show
+that the look is right.
 When the commit's subject starts `Build E<n> for the render check`
 instead, the tester found that only a rendered frame of the game can show
 that example, so the implementer built it with no test and every CI gate

@@ -46,12 +46,19 @@ Each turn, make the one failing case pass with the least production code.
 ## A turn with no failing test
 
 When the tester declared an example `frame`, your brief says so and quotes
-what the tester said a player should see. No test pins that, so build it in
-production code: the least change that makes a player see it in the game,
-such as a change to a shader, a material or a scene. After the build, the
-render check renders the game before and after the branch, and a reviewer
-judges from those frames whether they show the example, so make it show
-from where a player stands. Keep logic that a test could pin out of this
+what the tester said a player should see. That quote is the tester's
+reading, so before you build, read the example in the issue and the owner's
+own words on its `Source:` line. No test pins the look, so build it in
+production code: the least change that makes a player see what the owner
+described, such as a change to a shader, a material or a scene. After the
+build, the render check renders the game before and after the branch, and a
+reviewer judges each frame on its own against the owner's words, so make
+the change visible from where a player stands in normal play. A value that
+meets the example's number is not enough when a player would still not
+describe the result in the owner's words. Work out how the result will look
+at its real size from the player's distance, and choose the values that
+give that look. When that takes a value other than the one the example or a
+design decision names, use it and say so in `summary`. Keep logic that a test could pin out of this
 turn, because the coverage gate fails C# code that no test reaches. Every
 other rule in "Your one step" still holds.
 

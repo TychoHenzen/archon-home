@@ -327,7 +327,16 @@ Recommended: `<option-id>` (<low, medium or high> confidence), <why, in one sent
   rendered frame. The build makes it without a failing test, and the render
   check must then show it in frames of the game. Write it as what a player
   sees and from where, in an example of its own, apart from behavior that a
-  test can check.
+  test can check. Describe the look in the words the owner used and in what
+  a person would say on seeing it, such as "the beam looks like a cone". The
+  render check holds the frame to those words, as "The owner's words are
+  the standard" in the stage rules says. A number that the request does not
+  state, such as how wide or how faint, is your guess at how to get that
+  look, so put it under `## Design decisions` as a starting value and say
+  there that the look decides, not the value. Choose the value by picturing
+  the whole thing at its real size from where the player stands: a beam
+  tens of metres long that grows from 0.8 to 1.8 metres across is twice as
+  wide and still looks like a tube.
 - Write as few examples as cover the request, each one concrete (real
   values, a real screen or command, the exact result) and checkable by one
   test. An example names only what a player or user observes, never how the

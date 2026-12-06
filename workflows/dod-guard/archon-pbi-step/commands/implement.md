@@ -19,7 +19,17 @@ repository's instructions (`AGENTS.md`, `CLAUDE.md`). The body's
 `## Acceptance criteria` checklist is what this build delivers: every
 checkbox in it, in full. The `## Examples`, `## Design decisions` and
 `## Out of scope` sections say what each criterion means, and you decide the
-files, the code and the tests. Refinement wrote no step-by-step plan for this
+files, the code and the tests.
+
+The quote under `## Request` and each example's `Source:` line are the
+owner's own words. A criterion counts as delivered only when the result
+matches the owner's words, as the stage rules say under "The owner's words
+are the standard". The refinement session chose some values that the owner
+did not state, such as a size or a share of brightness. Treat each of those
+values as a starting point. If the result meets the value, but a player
+still would not describe what they see in the owner's words, change the
+value until a player would, and say so in `summary`.
+ Refinement wrote no step-by-step plan for this
 issue, and you do not write one either.
 
 - A criterion labeled `E1`, `E2` and so on matches the example of the same
