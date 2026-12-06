@@ -35,6 +35,7 @@ import {
   replyLine,
 } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
+import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -143,7 +144,17 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
   if (busy.length > 0) {
     return { state: "busy", count: 0, reason: `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})` };
   }
-  const gated = discoveryGate(classify(snapshot({ queue: "discovery", repository, dir, apply: false })), waiting);
+  // A tick GitHub's API budget cannot pay for is busy too: the next one reads.
+  let project;
+  try {
+    project = snapshot({ queue: "discovery", repository, dir, apply: false });
+  } catch (error) {
+    if (isBudgetShort(error)) {
+      return { state: "busy", count: 0, reason: error.message };
+    }
+    throw error;
+  }
+  const gated = discoveryGate(classify(project), waiting);
   if (gated) {
     return { state: "idle", count: 0, reason: gated };
   }

@@ -51,6 +51,14 @@ nodes:
     depends_on: [batch-next]
     when: "$batch-next.output.state == 'run' && $batch-next.output.s0_model == 'small'"
     command: investigate
+    # Every AI node here waits out a provider outage of about seven minutes:
+    # Archon's own default retries twice, 3 and 6 seconds apart, and in
+    # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
+    # memory to start claude both outlasted that and failed whole runs. Four
+    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # node, a writer too, after a transient failure, so a longer wait
+    # changes only when the next attempt starts.
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     model: small
     context: fresh
     mutates_checkout: false
@@ -74,6 +82,7 @@ nodes:
     depends_on: [batch-next]
     when: "$batch-next.output.state == 'run' && $batch-next.output.s0_model == 'medium'"
     command: investigate
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false
@@ -86,6 +95,7 @@ nodes:
     depends_on: [batch-next]
     when: "$batch-next.output.state == 'run' && $batch-next.output.s1_model == 'small'"
     command: investigate
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     model: small
     context: fresh
     mutates_checkout: false
@@ -104,6 +114,7 @@ nodes:
     depends_on: [batch-next]
     when: "$batch-next.output.state == 'run' && $batch-next.output.s1_model == 'medium'"
     command: investigate
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false
@@ -116,6 +127,7 @@ nodes:
     depends_on: [batch-next]
     when: "$batch-next.output.state == 'run' && $batch-next.output.s2_model == 'small'"
     command: investigate
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     model: small
     context: fresh
     mutates_checkout: false
@@ -134,6 +146,7 @@ nodes:
     depends_on: [batch-next]
     when: "$batch-next.output.state == 'run' && $batch-next.output.s2_model == 'medium'"
     command: investigate
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false

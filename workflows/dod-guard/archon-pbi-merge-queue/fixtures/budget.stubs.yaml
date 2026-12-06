@@ -1,0 +1,8 @@
+# GitHub's API budget ran low after the pick, so the first step's route
+# stops with the root still in this queue: no stage runs, the run ends
+# cleanly, and close leaves the root unparked for the next run.
+preflight: { repository: o/r }
+pick: { state: picked, issue: 5, reason: "#7 is reviewed and has no unresolved review thread" }
+root__route: { action: stop, issue: 5, at: merge, reason: "GitHub's API budget is low (the REST budget has 120 of 5000 left until 15:00 UTC), below the 500 a queue keeps in reserve, so this tick waits for the next" }
+root__pick: { owner: stop, issue: 5, pull_request: 0, branch: "", finding_ids: "", note: "", answer: 0, reason: "GitHub's API budget is low" }
+close: { parked: false, issue: 5, reason: "GitHub's API budget is low (the REST budget has 120 of 5000 left until 15:00 UTC), below the 500 a queue keeps in reserve, so this tick waits for the next", problem: "", steps: [] }

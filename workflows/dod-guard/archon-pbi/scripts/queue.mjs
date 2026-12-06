@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
@@ -35,8 +36,13 @@ function logged(args) {
 // The merge queue alone applies the closure plan: it closes delivered issues
 // and sets them Done, even ones merged by hand, so only one queue ever writes
 // it. The other queues read the same snapshot and leave it alone, and so does
-// a run told not to write (`apply` false).
-export function snapshot({ queue, repository, dir, apply = true }) {
+// a run told not to write (`apply` false). It throws BudgetShort when GitHub's
+// API budget is too low to take it (gh-budget.mjs).
+export function snapshot(options) {
+  return withinBudget(() => takeSnapshot(options));
+}
+
+function takeSnapshot({ queue, repository, dir, apply = true }) {
   const taken = join(dir, "snapshot.json");
   logged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
   if (queue === "merge" && apply) {
@@ -276,8 +282,10 @@ export function readinessOf(classified, readPulls, only = null) {
 }
 
 export function readQueue({ queue, repository, dir, only = null, apply = true, flow = "plan" }) {
-  const classified = classify(snapshot({ queue, repository, dir, apply }), { flow, repository });
-  return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
+  return withinBudget(() => {
+    const classified = classify(takeSnapshot({ queue, repository, dir, apply }), { flow, repository });
+    return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
+  });
 }
 
 export const LIVE = new Set(["running", "pending", "paused"]);

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
@@ -220,8 +221,14 @@ function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLi
     return { state: "busy", issue: null, reason: busy };
   }
   const preview = pickOnly === "true";
-  const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview, flow });
-  return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit, mergeLimit });
+  // A tick GitHub's API budget cannot pay for is busy too: the next one picks.
+  return unlessShort(
+    () => {
+      const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview, flow });
+      return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit, mergeLimit });
+    },
+    (reason) => ({ state: "busy", issue: null, reason }),
+  );
 }
 
 // The choice is also written to pick.json for close, which runs even when
@@ -273,7 +280,11 @@ function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "fals
     const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
     return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
   } catch (error) {
-    report.problems.push(`the sweep stopped: ${error.message.trim()}`);
+    if (isBudgetShort(error)) {
+      report.skipped = error.message;
+    } else {
+      report.problems.push(`the sweep stopped: ${error.message.trim()}`);
+    }
     return JSON.stringify(report);
   }
 }
@@ -297,10 +308,19 @@ function handoffReader(repository, issue, { branches }) {
 
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
+// When GitHub's API budget is too low to read the Project, the route stops
+// with the root still in this queue, so close leaves it unparked and the
+// queue's next run carries on with it.
 function routeCommand({ queue, repository, dir, issue, history, flow = "plan" }) {
   const number = issueOf(issue);
   const read = flowOf(flow);
-  const { classified, verdicts } = readQueue({ queue, repository, dir, only: number, flow: read });
+  const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
+  const queued = unlessShort(() => readQueue({ queue, repository, dir, only: number, flow: read }), stopped);
+  if (queued.action === "stop") {
+    writeJson(join(dir, "route.json"), queued);
+    return JSON.stringify(queued);
+  }
+  const { classified, verdicts } = queued;
   const reroutes = reroutesOf(dir);
   const pending = pendingReroute(reroutes, number);
   const handoff = handoffReader(repository, number, classified);
@@ -382,7 +402,14 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
     const reason = `${waitReason(limit)}; the run's discoveries post when the resumed run closes`;
     return { fields: { parked: false, issue: number, reason }, code: 0 };
   }
-  const { classified, verdicts } = readQueue({ queue, repository, dir, only: number });
+  // A root this run could not read again for want of API budget is left
+  // unparked, as a provider limit leaves it, for the next run to take.
+  const unread = (reason) => ({ fields: { parked: false, issue: number, reason: `${reason}; the root stays unparked` }, code: 0 });
+  const queued = unlessShort(() => readQueue({ queue, repository, dir, only: number }), unread);
+  if (queued.fields) {
+    return queued;
+  }
+  const { classified, verdicts } = queued;
   const fresh = routeRoot(queue, classified, verdicts, past, number, null, handoffReader(repository, number, classified));
   const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max);
   if (!decision.park) {
