@@ -10,6 +10,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { dodGuardPath } from "./dod-guard.mjs";
+import { retryingReads } from "./gh-read.mjs";
 
 // GitHub refuses a longer issue title or body.
 const TITLE_LIMIT = 256;
@@ -92,9 +93,10 @@ export function createIssue(run, { repository, title, body, labels = [], scratch
 }
 
 // The repository's one linked Project, or a throw naming why there is none.
+// The script only reads, so a passing GitHub failure runs it again.
 export function linkedProject(run, repository) {
   const script = dodGuardPath("skills", "complete-pr", "scripts", "linked-project.mjs");
-  const reply = run(process.execPath, [script, `--repository=${repository}`]);
+  const reply = retryingReads(run)(process.execPath, [script, `--repository=${repository}`]);
   if (reply.status !== 0) {
     throw new Error(`${repository} has no single linked GitHub Project: ${replyLine(reply)}`);
   }
