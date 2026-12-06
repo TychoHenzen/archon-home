@@ -7,7 +7,8 @@ description: |
 
   The owners are refine-backlog-item, next-ticket (start, one pbi-task
   per step-plan task, finish), submit-draft-pr, review-pr (one
-  pbi-review-verify, -judge and -merge per round),
+  pbi-review-verify pass, then pbi-review-judge and pbi-review-merge with
+  one correction round each),
   fix-pr-review, complete-pr, conflict triage and a required-check repair.
   Each queue runs only its own owners (route.mjs). When a stage stops, a
   resolver session reads why, and answers the stage's own question if it
@@ -832,12 +833,14 @@ nodes:
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir=$review-prep.output.dir
 
-  # Investigate and Verify, one pbi-review-verify per round: a batch
-  # the verifier rejects goes back up the same ladder as a malformed answers file.
+  # Investigate and Verify, one pbi-review-verify pass and never a second:
+  # a batch the verifier rejects is not sent back, its questions go to the
+  # judges unanswered, so one pull request never holds the merge queue for
+  # hours of verify rounds.
   - id: review-verify
     depends_on: [review-batches]
     loop_group:
-      max_iterations: 4
+      max_iterations: 1
       on_exhausted: complete
       fresh_context: true
       until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" verified --dir=$review-prep.output.dir'

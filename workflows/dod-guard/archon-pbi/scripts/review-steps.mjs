@@ -15,11 +15,13 @@ export function lensOf(name) {
     .replace(/^review-pr-/u, "");
 }
 
-// review-pr "Verify": a failed batch goes back once to the same agent, then once
-// to stage-standard. review-pr stops the review at the third failure; here the
-// batch is given up instead (review-investigate.mjs giveUp), its questions
-// marked unanswered, and the review posts the rest. The owner wants one
-// review that finishes, not a question about why one batch would not.
+// The ladder a batch climbs while its answers file is malformed: once more to
+// the same agent, then once to stage-standard. A batch that fails all three is
+// given up (review-investigate.mjs giveUp), its questions marked unanswered,
+// and the review posts the rest. review-pr's Verify also sends a batch the
+// verifier rejects back up this ladder; here it does not, because the owner
+// wants one review in one pass, not a review that holds the merge queue for
+// hours.
 const RUNGS = Object.freeze([
   { model: "small", agent: "stage-cheap" },
   { model: "small", agent: "stage-cheap" },
@@ -29,7 +31,8 @@ const RUNGS = Object.freeze([
 export const TRIES = RUNGS.length;
 
 // `pending` is review-findings.mjs pending's list; `attempts` maps a batch to
-// { sent, gaps }, where gaps are the verifier's rejections of earlier answers.
+// { sent, gaps }, where gaps are the verifier's rejections, which only a given-up
+// batch has.
 export function nextBatch(pending, attempts) {
   if (pending.length === 0) {
     return { state: "done" };
@@ -48,26 +51,12 @@ export function sendBatch(attempts, batch) {
   return { ...attempts, [batch]: { ...record, sent: record.sent + 1 } };
 }
 
-export function rejectBatches(attempts, failed) {
-  const next = { ...attempts };
-  for (const { batch, gap } of failed) {
-    const record = next[batch] ?? { sent: 0, gaps: [] };
-    next[batch] = { ...record, gaps: [...record.gaps, gap], rejected: (record.rejected ?? 0) + 1 };
-  }
-  return next;
-}
-
-// review-pr "Verify": `verified`, `repaired` when the batch passed only after a
-// rejection, `unanswered` when the repository does not answer it. Statuses do
-// not change the plan hash.
-export function planStatuses(plan, answers, batchOf, attempts) {
+// review-pr "Verify": `verified`, or `unanswered` when the repository does not
+// answer it or its batch was given up. No batch is redone, so none is
+// `repaired`. Statuses do not change the plan hash.
+export function planStatuses(plan, answers) {
   const answerOf = new Map(answers.map((answer) => [answer.id, answer]));
-  const statusOf = (question) => {
-    if (answerOf.get(question.id)?.status === "unanswered") {
-      return "unanswered";
-    }
-    return (attempts[batchOf.get(question.id)]?.rejected ?? 0) > 0 ? "repaired" : "verified";
-  };
+  const statusOf = (question) => (answerOf.get(question.id)?.status === "unanswered" ? "unanswered" : "verified");
   return plan.map((entry) =>
     entry.questions
       ? { ...entry, questions: entry.questions.map((question) => ({ ...question, status: statusOf(question) })) }
