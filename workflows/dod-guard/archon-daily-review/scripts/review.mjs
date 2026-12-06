@@ -15,6 +15,7 @@ import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
@@ -38,6 +39,11 @@ const IDLE = /"state":"(?:idle|busy)"/u;
 // (parked or blocked) reports "#<n> is held" as its reason. Such a run did no
 // work on the root, so it supersedes no earlier run.
 const HELD = /"reason":"#\d+ is held/u;
+// A tick a queue skipped for a low GitHub API budget reads as idle, or, when
+// the budget ran low mid-run, as a run that stopped. A binding that skips
+// often is short of budget, not of work, so those ticks are counted apart.
+// close prints its output indented, so a space may follow the colon.
+const SHORT_BUDGET = new RegExp(`"reason":\\s*"${LOW_BUDGET}`, "u");
 // ASSUMPTION: every record a workflow leaves on an issue carries an HTML
 // comment marker, and a person's reply does not. Every comment on these
 // repositories is posted with the owner's token, so the author cannot tell
@@ -202,6 +208,7 @@ export function workflowStats(runs) {
         live: group.filter((run) => LIVE.has(run.status)).length,
         idle,
         worked: count("completed") - idle,
+        budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
         costUsd: dollars(costUsd),

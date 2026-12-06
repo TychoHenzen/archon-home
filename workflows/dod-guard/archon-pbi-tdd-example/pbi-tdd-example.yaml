@@ -39,6 +39,14 @@ nodes:
     depends_on: [next]
     when: "$next.output.state == 'run' && $next.output.role == 'test'"
     command: tdd-tester
+    # Every AI node here waits out a provider outage of about seven minutes:
+    # Archon's own default retries twice, 3 and 6 seconds apart, and in
+    # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
+    # memory to start claude both outlasted that and failed whole runs. Four
+    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # node, a writer too, after a transient failure, so a longer wait
+    # changes only when the next attempt starts.
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     # Judgement: which one small case the example needs next, and when the
     # example is fully pinned.
     model: large
@@ -58,6 +66,7 @@ nodes:
     depends_on: [next]
     when: "$next.output.state == 'run' && $next.output.role == 'implement'"
     command: tdd-implementer
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     # Execution: the least code for one failing case.
     model: medium
     context: same
@@ -75,6 +84,7 @@ nodes:
     depends_on: [next]
     when: "$next.output.state == 'run' && $next.output.role == 'refactor'"
     command: tdd-refactorer
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
     # Judgement: which smell the code shows, and which refactoring removes it.
     model: large
     context: same

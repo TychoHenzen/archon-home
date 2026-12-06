@@ -46,6 +46,23 @@ const node = (nodeId, extra = {}) => ({ nodeId, state: "completed", durationMs: 
 
 const spent = (usd) => ({ spend: { costUsd: { source: "provider", value: usd } }, node: { kind: "agent" } });
 
+test("workflowStats counts the ticks a low GitHub budget cost, whether the pick or a later step gave up", () => {
+  const low = "GitHub's API budget is low (the REST budget has 12 of 5000 left until 15:00 UTC)";
+  const atPick = run({ nodes: [node("pick", { outputPreview: `{"state":"busy","issue":null,"reason":"${low}"}` })] });
+  const midRun = run({
+    nodes: [
+      node("pick", { outputPreview: '{"state":"picked","issue":7}' }),
+      node("close", { outputPreview: `{\n  "discoveries": 0,\n  "parked": false,\n  "issue": 7,\n  "reason": "${low}"` }),
+    ],
+  });
+  const otherBusy = run({ nodes: [node("pick", { outputPreview: '{"state":"busy","issue":null,"reason":"pbi-build-queue is already running (r1)"}' })] });
+
+  const [row] = workflowStats([atPick, midRun, otherBusy]);
+
+  assert.equal(row.budgetSkips, 2);
+  assert.equal(row.idle, 2);
+});
+
 test("workflowStats counts idle fires apart from fires that worked and names the costliest and slowest leaf nodes", () => {
   const idle = () => run({ workflow: "pbi-merge-queue", binding: "b-merge", nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] });
   const worked = run({

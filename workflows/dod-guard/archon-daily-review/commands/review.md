@@ -14,22 +14,27 @@ before this session:
 
 - `window`: the hours reviewed. `complete: false` means only the newest
   runs were read.
-- `limit`: the most writes the script will make from your decisions.
-- `writable`: the repositories an issue may be filed on. The one no binding
-  serves is the pack's own repository.
+- `limit` is the largest number of writes the script will make based on
+  your decisions.
+- `writable` lists the repositories an issue may be filed on. One of them
+  has no binding pointing at it, and that one is the pack's own repository.
 - `bindings`: every trigger binding, with its workflow, checkout, interval,
   capacity, overlap, isolation and inputs.
-- `workflows`: one row per workflow and binding over the window: runs,
-  completed, failed, cancelled, `idle` (completed and found nothing to do),
-  `worked`, the median and total minutes, `costUsd` (what its agent nodes'
-  providers reported), and the `heaviest` nodes by cost, then time. A node
-  that waits on a person is left out of `heaviest`. An entry with
-  `totalMinutes: null` is a loop: Archon keeps only a loop's last pass per
-  child, so its cost is what the children did not show. Read the loop's YAML
-  to say which of its nodes spend it.
+- `workflows` has one row per workflow and binding over the window. Each
+  row gives its runs, completed, failed, cancelled, `idle` (completed and
+  found nothing to do), `worked`, the median and total minutes, `costUsd`
+  (what its agent nodes' providers reported), and the `heaviest` nodes by
+  cost, then time. `budgetSkips` counts the runs that gave up a tick
+  because GitHub's API budget was low, so a binding with many of them is
+  short of API budget rather than short of work. A node that waits on a
+  person is left out of `heaviest`. An entry with `totalMinutes: null` is a
+  loop. Archon keeps only the last pass of a loop for each child, so the
+  child entries record only part of what the loop cost, and the loop's own
+  entry holds the rest. Read the loop's YAML to work out which of its nodes
+  account for that cost.
 - `failures`: every run in the window that failed, with its failed node and
-  error. `failureGroups`: failures from here and from `open` that share a
-  node and an error.
+  error. `failureGroups` groups the runs that failed at the same node with
+  the same error, drawn from both `failures` and `open`.
 - `open`: failed runs nothing has picked up, from any time. `stale` says why
   nobody would resume one, or is null. `worktree.keep` says why its worktree
   must stay, or is null.
