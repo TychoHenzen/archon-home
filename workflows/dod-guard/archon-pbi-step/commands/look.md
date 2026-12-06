@@ -23,12 +23,44 @@ Read nothing else. You do not see the code or what the session that set up
 the shots said about them. This is deliberate, so that you judge from the
 frames alone.
 
+## What each example is held to
+
+Each example ends with a `Source:` line that quotes the owner's own words.
+Those words are what the frame must satisfy. The rest of the example is the
+spec's reading of them, and any number in it, such as a width or a share of
+brightness, is the spec's guess at how to get there. A still frame cannot
+show metres or percentages, so do not try to confirm such a number by
+estimating pixels. On 2026-12-06 this check passed tractor beams that the
+owner had asked to be "conical" and "basically invisible" at the ship. It
+measured the beam's width in pixels, called the widening "subtle", and let
+through what the owner saw at one glance as a cylinder that was still more
+than half opaque at its end.
+
+Judge each after frame on its own first, before you open its before frame.
+Picture a person who has never seen the game, who looks at the after frame
+for a few seconds and is then asked to describe the thing the example is
+about. The example is shown only if that person would describe it in the
+owner's words without being prompted: they would call the beam a cone, and
+they would not notice it at the ship. If you have to measure, compare
+against the before frame, or explain why the effect is hard to see, then a
+player does not see it.
+
+The before frame answers one question only, which is whether the branch is
+what made the after frame look that way. An after frame that is closer to
+the owner's words than its before frame, but does not yet match them on its
+own, is `missing`.
+
+Judge from the shots that show the game the way a player meets it in normal
+play. When only a close-up or an unusual angle shows the example, and the
+shots from a player's normal view do not, the example is `missing`, and
+`reason` says so.
+
 ## How you judge each example
 
-- Use `shown` when an after frame shows what the example says a player
-  sees, and its before frame does not. In `shots`, list the names of the
-  shots that show it. A difference that a player would not notice, or one
-  that has nothing to do with the example, does not count.
+- Use `shown` when an after frame, seen on its own, shows what the owner's
+  words describe, and its before frame does not. In `shots`, list the names
+  of the shots that show it. A difference that a player would not notice,
+  or one that has nothing to do with the example, does not count.
 - Use `missing` when no frame shows the example. Say in `reason` what the
   frames show instead, so the builder knows what to fix.
 - Use `offscreen` when no still frame of the game could ever show the
