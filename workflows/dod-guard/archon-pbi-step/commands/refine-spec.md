@@ -322,13 +322,21 @@ Recommended: `<option-id>` (<low, medium or high> confidence), <why, in one sent
   build refuses a first test that already passes, so behavior the code
   already has is never an example, and neither is a time, a rate, a size or
   every check passing.
+- How the game looks, such as a colour, a glow, a fade or a shape, is an
+  example when today's game lacks it, even though no test can see a
+  rendered frame. The build makes it without a failing test, and the render
+  check must then show it in frames of the game. Write it as what a player
+  sees and from where, in an example of its own, apart from behavior that a
+  test can check.
 - Write as few examples as cover the request, each one concrete (real
   values, a real screen or command, the exact result) and checkable by one
   test. An example names only what a player or user observes, never how the
   code does it.
 - Behavior the change must not break goes in a `Keeps:` line, and a result
   that only a measurement shows goes in a `Measured:` line with the command
-  that measures it and the bound as the request states it. Write only the
+  that measures it and the bound as the request states it. A `Measured:`
+  line is for a number that a command prints, never for how the game looks,
+  because the test-first build never builds that line. Write only the
   ones the request or its sources name. Never write a line saying the checks
   stay green, because every build already needs that.
 - When the request states a result, such as a number, a bound or a
@@ -494,7 +502,9 @@ When the direction is empty and no refine request is open, change nothing
 in `## Examples` unless an example contradicts its source, or breaks the
 rule above because the default branch already passes it or only a
 measurement shows it. Fix only that example: correct it, or move it to a
-`Keeps:` or `Measured:` line. When the direction carries the owner's answers
+`Keeps:` or `Measured:` line. A look that only a rendered frame shows is
+not a measurement, so it stays an example, even when a direction says that
+no test can fail first on it. When the direction carries the owner's answers
 to their questions, change the examples as "Questions for the owner" says
 and nothing else.
 

@@ -153,6 +153,24 @@ export function redVerdict({ scene, build, all, own, smoke, id }) {
   return red(`the new test fails: ${failures(own.output)}`);
 }
 
+// The tester's `frame` declaration: only a rendered frame of the game can
+// show what is left of the example, so the implementer builds it with no
+// failing test and the render check judges it. The turn changes nothing, and
+// the repository needs a render check (render.mjs RENDER_PROFILES), which
+// `rendered` says. `changed` is what the turn left in the checkout.
+export function frameVerdict({ changed, rendered, id, repository, summary }) {
+  if (changed.length > 0) {
+    return wrong(`the tester declared ${id} frame-only but changed files: ${changed.slice(0, 5).join(", ")}. A frame turn changes nothing.`);
+  }
+  if (!rendered) {
+    return {
+      outcome: "blocked",
+      detail: `the tester found that only a rendered frame of the game can show ${id}, but ${repository} has no render check that would show it.`,
+    };
+  }
+  return { outcome: "frame", detail: oneLine(summary, 900) || `only a rendered frame of the game can show ${id}` };
+}
+
 const under = (path, roots) => roots.some((root) => path.startsWith(root));
 
 // Godot writes these beside a new script or asset on import; the gates make

@@ -113,6 +113,27 @@ test("a refactor that fails twice is skipped, and the tester takes the next cycl
   assert.deepEqual([roleOf(skipped), skipped.turn.tries, nextTurn(skipped).state], ["test", [], "run"]);
 });
 
+// On 2026-12-06 write-off #126's tester could not write a failing test for
+// a beam that fades, which a shader draws, and refinement moved the example
+// to a Measured: line that no stage builds. The fade never got built.
+test("a frame example goes to the implementer with the tester's reason, and its built change closes it with no refactor", () => {
+  const framed = turn(state(), "frame");
+  assert.deepEqual([roleOf(framed), framed.red, framed.turn.frame], ["implement", null, "frame detail"]);
+  const retried = turn(framed, "wrong");
+  assert.deepEqual([roleOf(retried), retried.turn.frame, retried.turn.tries], ["implement", "frame detail", ["wrong detail"]]);
+  const built = turn(retried, "built", "fff");
+  assert.deepEqual([built.examples[0].done, built.examples[0].cycles, roleOf(built), nextTurn(built).id], [true, 0, "test", "E2"]);
+  assert.equal(built.turn.frame, undefined, "the next example's turns are ordinary ones");
+  const afterCases = turn(turn(cycle(state()), "frame"), "built", "fff");
+  assert.deepEqual([afterCases.examples[0].done, afterCases.examples[0].cycles], [true, 1], "the rest of a tested example can be frame-only too");
+});
+
+test("a frame declaration handed back returns to the tester and counts against its tries", () => {
+  const back = turn(turn(state(), "frame"), "handback");
+  assert.deepEqual([roleOf(back), back.turn.frame, back.red], ["test", undefined, null]);
+  assert.deepEqual(back.turn.tries, ["the implementer handed your frame declaration back: handback detail"]);
+});
+
 test("a session that says the example cannot be done blocks it at once", () => {
   const stopped = nextTurn(turn(state(), "blocked"));
   assert.equal(stopped.state, "blocked");
@@ -244,7 +265,10 @@ test("the brief says what the other roles did since this role's last turn, and w
   assert.match(first, /^# Your turn as the tester\n/u);
   assert.match(first, /The example is E1 \(one box\); its text is in `E1\.md`\. 0 of its test cases pass so far\./u);
   assert.match(first, /Nothing yet: this is the build's first turn\./u);
-  assert.match(first, /Add the one test case that starts E1: its simplest case, failing\. E1 gets at most 3 passing cases, and this is case 1 of 3\.\n/u);
+  assert.match(
+    first,
+    /Add the one test case that starts E1: its simplest case, failing\. When only a rendered frame of the game can show what is left of E1, declare `frame` instead\. E1 gets at most 3 passing cases, and this is case 1 of 3\.\n/u,
+  );
   const afterCycle = cycle(state(), "kept");
   const tester = briefFor(afterCycle, { file: "E1.md", head: "ccc" });
   assert.match(tester, /- The implementer made the failing test pass on E1 in commit bbb: green detail/u);
@@ -256,6 +280,12 @@ test("the brief says what the other roles did since this role's last turn, and w
   assert.match(last, /this is case 3 of 3\. It is the last: once it passes, the build closes E1 as done\./u);
   const implementer = briefFor(turn(afterCycle, "red", "f00ba12345"), { file: "E1.md", head: "f00ba12345" });
   assert.match(implementer, /The test is in commit f00ba123 \(`git show f00ba12345`\)\. The check saw: red detail/u);
+  const framed = briefFor(turn(state(), "frame"), { file: "E1.md", head: "abc" });
+  assert.match(framed, /^# Your turn as the implementer\n/u);
+  assert.match(framed, /- The tester found that only a rendered frame of the game can show the example on E1: frame detail/u);
+  assert.match(framed, /only a rendered frame of the game can show what is left of E1, so no test pins it\. The tester said: frame detail Build that/u);
+  assert.match(framed, /the render check renders the game before and after your change/u);
+  assert.doesNotMatch(framed, /git show/u);
   const refactorer = briefFor(turn(turn(afterCycle, "red", "f00"), "green", "b4r"), { file: "E1.md", head: "b4r" });
   assert.match(refactorer, /git diff origin\/main\.\.\.HEAD/u);
   const retry = briefFor(turn(state(), "wrong"), { file: "E1.md", head: "abcdef1234" });
@@ -371,6 +401,25 @@ test("covered pushes an empty commit whose trailer closes the example", (t) => {
   const trailer = git(run.repo, ["log", "-1", "--format=%(trailers:key=Example,valueonly)", `origin/${BRANCH}`]);
   assert.equal(trailer.trim(), "E1");
   assert.deepEqual([saved(run.dir).examples[0].done, nextTurn(saved(run.dir)).id], [true, "E2"]);
+});
+
+test("a frame declaration that changed nothing hands the example to the implementer, and one that changed files is refused", (t) => {
+  const run = build(t, state());
+  cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo);
+  const verdict = check(run, said("frame"));
+  assert.deepEqual([verdict.outcome, verdict.detail], ["frame", "frame said"]);
+  const next = cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo);
+  assert.deepEqual([next.role, next.id], ["implement", "E1"]);
+  assert.match(readFileSync(next.brief, "utf8"), /so no test pins it\. The tester said: frame said Build that/u);
+
+  const again = build(t, state());
+  cli(["next", `--dir=${again.dir}`, `--repo=${again.repo}`], again.repo);
+  mkdirSync(join(again.repo, "UnitTests"));
+  writeFileSync(join(again.repo, "UnitTests", "BoxTests.cs"), "// a test\n");
+  const refused = check(again, said("frame"));
+  assert.equal(refused.outcome, "wrong");
+  assert.match(refused.detail, /the tester declared E1 frame-only but changed files: UnitTests/u);
+  assert.equal(existsSync(join(again.repo, "UnitTests", "BoxTests.cs")), false);
 });
 
 test("covered is refused for an example with no passing case", (t) => {

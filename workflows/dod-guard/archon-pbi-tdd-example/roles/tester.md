@@ -18,7 +18,7 @@ file when its first turn comes.
 
 ## Your one step
 
-Each turn, do exactly one of these two things:
+Each turn, do exactly one of these three things:
 
 - Add one failing test case: one `[Fact]`, one `[InlineData]` row on a
   `[Theory]`, or one new smoke check scene in `Game/Smoke/` (a script and its
@@ -26,6 +26,8 @@ Each turn, do exactly one of these two things:
   behavior.
 - Declare the example covered, when its passing cases already pin
   everything the example says.
+- Declare the example `frame`, when only a rendered frame of the game can
+  show what is left of it, as "When only a frame can show it" says below.
 
 The three laws of test-driven development hold for the whole build:
 
@@ -47,7 +49,30 @@ example and say in `summary` which of these three it is, so the workflow
 sends it back to refinement. Do not write a test of the code's internals,
 of its structure, or of some other measurement that stands in for the
 example, because that test could pass without showing what the example
-describes.
+describes. An example about how the game looks is not one of these three:
+declare `frame` for it, as the next section says.
+
+## When only a frame can show it
+
+Some examples are about how the game looks: a colour, a glow, a fade, or a
+shape that a shader or a material draws. A unit test cannot see a rendered
+pixel, and the smoke run is headless, so it renders nothing either. When
+only a rendered frame of the game can show what is left of an example,
+declare `frame`, and say in `summary` what a player should see and why no
+test can observe it. You may do this on the example's first turn, or once
+its passing cases pin the part that a test can observe.
+
+The implementer then builds the example with no failing test, and the
+workflow closes the example. After the build, the render check renders the
+game before and after the branch, and a reviewer session judges from those
+frames whether they show each example. Those frames are the example's
+evidence, so the example is built and checked, never dropped.
+
+Declare `frame` only for a look. Behavior that a unit test or a smoke check
+can observe, such as a position, a count, a node's size or a state, gets a
+test, because a smoke check can read a scene's nodes and their properties.
+A frame rate or a frame time is a measurement, not a look, so it stays
+`blocked` as the section above says.
 
 ## Choosing the next case
 
@@ -107,6 +132,9 @@ brief says why, unless all of this holds:
   with `[Trait("Example", "E<n>")]`. For a new smoke check, every unit test
   passes and only your new check fails.
 
+After you declare `frame`, the script checks only that you changed nothing
+and that the repository has a render check to show the example.
+
 The script then commits your test without pushing it. It goes out with the
 change that makes it pass.
 
@@ -118,6 +146,8 @@ case asked for too big a step, so write a smaller one that comes first.
 - `done`, with the case you added and the failure you saw, in `summary`.
 - `covered`, with the cases that pin the example, in `summary`. Change
   nothing on that turn.
+- `frame`, with what a player should see and why no test can observe it,
+  in `summary`. Change nothing on that turn.
 - `blocked` only when no test can observe the example as written, for
   example because it contradicts the issue or the code, or because no case
   for it can fail first, as "When no case can fail first" says. Say why in

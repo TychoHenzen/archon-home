@@ -15,6 +15,7 @@ import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
 import { postComment, runProcess } from "./discoveries.mjs";
 import { changedPaths } from "./pbi.mjs";
+import { RENDER_PROFILES } from "./render.mjs";
 import { examplesFrom } from "./spec.mjs";
 import {
   abandoned,
@@ -33,6 +34,7 @@ import {
   caseCount,
   caseVerdict,
   failingSmoke,
+  frameVerdict,
   insideTests,
   oneLine,
   outsideTests,
@@ -244,9 +246,17 @@ function gatesFail(repo, profile) {
   return "";
 }
 
-// The implementer's turn: the tests untouched, every gate green. The green
-// commit carries `Cycle: <id>`, so a later run counts the example's passing cases.
-function greenCheck({ repo, profile, state, turn }) {
+// The tester's frame turn: nothing changed, and the repository has a render
+// check to show the example. The implementer's next turn builds it.
+function frameCheck({ repo, repository, turn, said }) {
+  const rendered = Object.hasOwn(RENDER_PROFILES, repository);
+  return frameVerdict({ changed: changedPaths(repo), rendered, id: turn.id, repository, summary: said.summary });
+}
+
+// The implementer's turn: the tests untouched, every gate green. Then the
+// change is committed with `message` ([subject, body]) and pushed, and the
+// turn ends in `verdict`.
+function implemented({ repo, profile, state }, message, verdict) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return wrong("the implementer changed nothing.");
@@ -259,18 +269,36 @@ function greenCheck({ repo, profile, state, turn }) {
   if (failed) {
     return wrong(failed);
   }
-  const example = state.examples.find(({ id }) => id === turn.id);
   git(repo, ["add", "-A"]);
-  git(repo, ["commit", "-q", "-m", `Pass ${turn.id} case ${example.cycles + 1}: ${turn.name} (#${state.issue})`, "-m", `Cycle: ${turn.id}`]);
+  git(repo, ["commit", "-q", "-m", message[0], "-m", message[1]]);
   // ASSUMPTION: a run that dies between this push and the state write leaves
   // origin ahead of the turn's base; the next start reads the trailer back
   // from origin and goes on from there.
   try {
     const head = pushed(repo, state.branch);
-    return { outcome: "green", detail: `the case passes with every gate green`, sha: head };
+    return { ...verdict, sha: head };
   } catch (error) {
-    return { outcome: "blocked", detail: `the workflow could not push the green commit: ${error.message}` };
+    return { outcome: "blocked", detail: `the workflow could not push the ${verdict.outcome} commit: ${error.message}` };
   }
+}
+
+// A green commit carries `Cycle: <id>`, so a later run counts the example's passing cases.
+function greenCheck(args) {
+  const { state, turn } = args;
+  const example = state.examples.find(({ id }) => id === turn.id);
+  const subject = `Pass ${turn.id} case ${example.cycles + 1}: ${turn.name} (#${state.issue})`;
+  return implemented(args, [subject, `Cycle: ${turn.id}`], { outcome: "green", detail: "the case passes with every gate green" });
+}
+
+// A frame turn's commit carries `Example: <id>`, which closes the example as
+// a covered example's commit does. No test pins what it built, so its
+// evidence is the render check's frames, and submit reads the subject to
+// tell the two apart.
+function builtCheck(args) {
+  const { state, turn } = args;
+  const subject = `Build ${turn.id} for the render check: ${turn.name} (#${state.issue})`;
+  const body = `No test can show ${turn.id}, so the render check's frames of the game are its evidence.\n\nExample: ${turn.id}`;
+  return implemented(args, [subject, body], { outcome: "built", detail: `${turn.id} is built with every gate green, for the render check to show` });
 }
 
 // The refactorer's turn: the tests untouched and every gate green, or the
@@ -315,8 +343,8 @@ function declared(result) {
   return { outcome: "done", summary: "the session ended without declaring a result" };
 }
 
-function verdictOf({ repo, profile, state, turn, said }) {
-  const args = { repo, profile, state, turn, said };
+function verdictOf({ repo, repository, profile, state, turn, said }) {
+  const args = { repo, repository, profile, state, turn, said };
   if (turn.role === "refactor") {
     return refactorCheck(args);
   }
@@ -324,9 +352,15 @@ function verdictOf({ repo, profile, state, turn, said }) {
     return { outcome: "blocked", detail: oneLine(said.summary, 900) };
   }
   if (turn.role === "implement") {
-    return said.outcome === "handback" ? { outcome: "handback", detail: oneLine(said.summary, 900) } : greenCheck(args);
+    if (said.outcome === "handback") {
+      return { outcome: "handback", detail: oneLine(said.summary, 900) };
+    }
+    return state.turn.frame ? builtCheck(args) : greenCheck(args);
   }
-  return said.outcome === "covered" ? coveredCheck(args) : redCheck(args);
+  if (said.outcome === "covered") {
+    return coveredCheck(args);
+  }
+  return said.outcome === "frame" ? frameCheck(args) : redCheck(args);
 }
 
 function checkCommand({ dir, repo, repository, result }) {
@@ -339,7 +373,7 @@ function checkCommand({ dir, repo, repository, result }) {
   // A commit the session made, though its rules forbid one, becomes a change
   // in the tree again, so the checks below see all of its work.
   git(repo, ["reset", "-q", state.pending.base]);
-  const verdict = verdictOf({ repo, profile, state, turn, said: declared(result) });
+  const verdict = verdictOf({ repo, repository, profile, state, turn, said: declared(result) });
   if (["wrong", "blocked", "handback"].includes(verdict.outcome)) {
     discard(repo, state.pending.base);
   }

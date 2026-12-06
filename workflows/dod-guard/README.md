@@ -389,7 +389,10 @@ refine-spec writes each example about behavior that today's code gets wrong
 or lacks, so that the test written for the example can fail on its first
 run. refine-spec puts behavior that must keep working on an acceptance line
 starting `Keeps:`, and a measured result on a line starting `Measured:`. It
-never writes an example that only says every check passes. No stage or
+never writes an example that only says every check passes. A look that only
+a rendered frame shows, such as a colour or a fade, stays an example even
+though no test can see it: the test-first build makes it without a test,
+and the render check judges it from frames of the game. No stage or
 resolver may loosen a result the request states unless it has first asked
 the owner (`archon-pbi/stage-rules.md`,
 `archon-pbi-step/commands/resolve.md`).
@@ -442,7 +445,16 @@ ordinary path. The test-first build runs these steps:
      uses names the code does not have yet. The script commits the red test
      locally. When the example's passing cases pin everything it says, the
      tester declares it covered instead, and the script pushes an empty
-     commit with the trailer `Example: E<n>`.
+     commit with the trailer `Example: E<n>`. When only a rendered frame of
+     the game can show what is left of an example, such as a colour or a
+     fade that a shader draws, the tester declares it `frame` instead and
+     changes nothing. The implementer then builds the example with no
+     failing test, under the same checks as any other change, and the
+     script commits it with the trailer `Example: E<n>`, which closes the
+     example with no refactor turn. The render check judges it from frames.
+     Before this turn existed, write-off #126's fade was moved to a
+     `Measured:` line that no stage builds, and its pull request opened
+     without the fade.
    - The implementer writes the least code that makes the case pass and may
      not touch the tests. It may hand a test that asks for too big a step
      back to the tester, and the script then throws the red test away. A
@@ -473,7 +485,9 @@ ordinary path. The test-first build runs these steps:
 3. Finish checks that every example is closed, the checkout is clean and
    origin holds the head.
 4. Submit opens the draft pull request on the ordinary path: a spec issue
-   has no handoff, and criterion `E<n>`'s evidence is its closing commit. A
+   has no handoff, and criterion `E<n>`'s evidence is its closing commit,
+   together with the render check's comment when the implementer built the
+   example for the render check with no test. A
    `Keeps:` line's evidence is a passing test that submit names, and a
    `Measured:` line's is its command's output at the head. After a plain
    build, submit takes each criterion's evidence from the tests and

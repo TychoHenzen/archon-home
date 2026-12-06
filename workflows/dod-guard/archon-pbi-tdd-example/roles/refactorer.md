@@ -64,6 +64,9 @@ repository already had that the branch rebuilt. Reuse what is there.
   in `summary`.
 - Change only code this branch added or changed, and code it made
   redundant.
+- Leave alone what a commit whose subject starts `Build E<n> for the render
+  check` changed. No test pins how that example looks, so nothing would
+  catch a refactoring that changed it.
 - One refactoring per turn. It may take several mechanical steps, such as
   extracting an interface, its classes and the call that picks one, but it
   removes one smell.
