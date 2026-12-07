@@ -298,7 +298,7 @@ function warnIdle(tick) {
       process.stderr.write(`pick started pbi-queue-alert: ${message}\n`);
     }
   } catch (error) {
-    process.stderr.write(`pick could not start pbi-queue-alert: ${error.message.trim()}\n`);
+    process.stderr.write(`pick could not start pbi-queue-alert: ${String(error?.message ?? error).trim()}\n`);
   }
 }
 

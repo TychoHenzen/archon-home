@@ -38,12 +38,20 @@ test("runs that say nothing about the queue's work neither break the row nor cou
     tick(30, HELD),
     tick(40, { state: "preview", issue: 6, reason: "Todo" }),
     tick(50, { state: "busy", issue: null, reason: "pbi-build-queue is already running (x)" }),
-    tick(55, HELD, { status: "failed" }),
+    tick(55, null, { status: "failed" }),
     tick(58, null),
     { ...tick(59, { state: "picked", issue: 7, reason: "ready" }), workflow_name: "pbi-merge-queue" },
     tick(60, HELD),
   ];
   assert.equal(heldBackSince(runs, QUEUE, read), at(60));
+});
+
+test("a run that took a root and then failed still started work, so it ends the row", () => {
+  const taken = { state: "picked", issue: 7, reason: "Todo" };
+  const runs = [tick(30, HELD), tick(60, HELD), tick(90, taken, { status: "failed" }), tick(120, HELD)];
+  assert.equal(heldBackSince(runs, QUEUE, read), at(60));
+  // One that held work back and failed after its pick is part of the row.
+  assert.equal(heldBackSince([tick(30, HELD), tick(60, HELD, { status: "cancelled" }), tick(90, HELD)], QUEUE, read), at(90));
 });
 
 test("the owner has the alert while one waits to be seen, or once one started after the hold began", () => {
@@ -59,6 +67,8 @@ test("the owner has the alert while one waits to be seen, or once one started af
   assert.equal(alerted([alert("completed", 60)], of, at(120)), true);
   // One the owner saw before this hold began is about an earlier hold.
   assert.equal(alerted([alert("completed", 600)], of, at(120)), false);
+  // One that failed or was cancelled reached nobody.
+  assert.equal(alerted([alert("failed", 60), alert("cancelled", 30)], of, at(120)), false);
   assert.equal(alerted([alert("paused", 60, { repository: "o/other", queue: "build" })], of, at(120)), false);
   assert.equal(alerted([alert("paused", 60, { repository: REPO, queue: "merge" })], of, at(120)), false);
   assert.equal(alerted([tick(60, HELD)], of, at(120)), false);

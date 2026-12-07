@@ -46,12 +46,14 @@ const heldBack = (pick) => pick?.state === "idle" && pick.waiting > 0;
 // When the unbroken row of `workflow` runs that held ready work back began:
 // the start of the oldest one, or null when the newest run that says anything
 // did not hold work back. `runs` is newest first and `read` gives a run's
-// pick.json. A run that has not completed has no say: the live one is this
-// tick, and a failed one never finished its pick.
+// pick.json. A live run has no say, since it is this tick. A run that failed
+// or was cancelled counts by the pick it saved: one that took a root and
+// failed in a later step still started work, and one that saved no pick is
+// passed over.
 export function heldBackSince(runs, workflow, read = pickOf) {
   let since = null;
   for (const run of runs) {
-    if (run.workflow_name !== workflow || run.status !== "completed") {
+    if (run.workflow_name !== workflow || LIVE.has(run.status)) {
       continue;
     }
     const pick = read(run);
@@ -67,14 +69,16 @@ export function heldBackSince(runs, workflow, read = pickOf) {
 }
 
 // Whether the owner has this alert already: a pbi-queue-alert run for the
-// queue is still waiting to be seen, or one started since the hold began.
+// queue is still waiting to be seen, or the owner marked one as seen that
+// started since the hold began. An alert run that failed or that Archon
+// cancelled reached nobody, so the next tick starts another.
 export function alerted(runs, { repository, queue }, since) {
   return runs.some(
     (run) =>
       run.workflow_name === ALERT_WORKFLOW &&
       run.metadata?.inputs?.repository === repository &&
       run.metadata?.inputs?.queue === queue &&
-      (LIVE.has(run.status) || Date.parse(run.started_at) >= Date.parse(since)),
+      (LIVE.has(run.status) || (run.status === "completed" && Date.parse(run.started_at) >= Date.parse(since))),
   );
 }
 
