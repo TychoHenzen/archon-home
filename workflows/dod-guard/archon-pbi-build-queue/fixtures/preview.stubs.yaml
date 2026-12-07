@@ -2,4 +2,5 @@
 preflight: { repository: o/r }
 pick: { state: preview, issue: 5, reason: "the root build would take" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "a pick-only run writes nothing" }
-close: { parked: false, issue: 5, reason: "preview: the root build would take", problem: "", steps: [] }
+close: { parked: false, issue: 5, reason: "preview: the root build would take", problem: "", again: false, steps: [] }
+report: { state: preview, issue: 5, reason: "preview: the root build would take", roots: [] }

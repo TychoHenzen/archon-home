@@ -10,4 +10,5 @@ root__implement: { outcome: blocked, blocked: "the lint rule the issue names doe
 root__look-result: { gate: off, show: null, look: null }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 is held: the lint rule the issue names does not exist", problem: "", steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is held: the lint rule the issue names does not exist", problem: "", again: true, steps: [] }
+report: { state: picked, issue: 5, reason: "#5 is held: the lint rule the issue names does not exist", roots: [5] }

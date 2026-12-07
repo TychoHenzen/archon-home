@@ -9,7 +9,7 @@ import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { isNotFound, retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
-import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
   askedIssues,
   askOwner,
@@ -217,24 +217,26 @@ function busyReason(workflow) {
 // pick-only run says so too rather than name a root. The build queue starts
 // no Todo root while `mergeLimit` roots or more wait for the merge queue
 // (route.mjs mergeGate), but still resumes its other work. The merge queue
-// has no gate. `held` is heldElsewhere's map.
-export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit = null, mergeLimit = null }) {
+// has no gate. `held` is heldElsewhere's map, and `earlier` the roots this
+// run already took, which it does not take again.
+export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit = null, mergeLimit = null, earlier = [] }) {
   const gates = {
     refine: () => refineGate(classified, todoLimit),
     build: () => mergeGate(classified, verdicts, mergeLimit),
   };
   const wait = gates[queue]?.() ?? "";
-  const picked = pickRoot(queue, classified, verdicts, held, wait);
+  const picked = pickRoot(queue, classified, verdicts, held, wait, new Set(earlier));
   const taken = preview ? "preview" : "picked";
   return { state: picked.issue === null ? "idle" : taken, ...picked };
 }
 
-// A queue run takes one root. It goes idle when another run of the same
+// Each pick takes one root. It goes idle when another run of the same
 // queue is live, or when pickFrom takes none; `workflow` is the queue's
 // workflow name and WORKFLOW_ID this run's id, which Archon gives every node.
 // With --pick-only=true it says which root it would take and changes nothing
 // on GitHub, so the merge queue does not apply the closure plan either.
-function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow }) {
+// `earlier` lists the roots this run already took (rootsTaken).
+function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, earlier }) {
   const busy = busyReason(workflow);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
@@ -244,10 +246,42 @@ function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLi
   return unlessShort(
     () => {
       const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview, flow });
-      return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit, mergeLimit });
+      return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit, mergeLimit, earlier });
     },
     (reason) => ({ state: "busy", issue: null, reason }),
   );
+}
+
+// The roots this run already took, oldest first, from the roots.json its
+// closes wrote. A run's first pick finds none.
+const tookRoot = ({ state }) => state === "picked";
+
+export function rootsTaken(dir) {
+  const file = join(dir, ROOTS_FILE);
+  return existsSync(file) ? readJson(file).filter(tookRoot).map(({ issue }) => issue) : [];
+}
+
+// A run starts each root after its first as a new run would: from a clean
+// checkout at the default branch as origin has it now. close left the
+// worktree detached at the last root's tip, and the run's copy of the
+// default branch is as old as the run, so a step that reads the checkout
+// before it switches branches would read the last root's work as the base.
+// A dirty checkout fails the pick, as preflight fails a run's first. Returns
+// the default branch's name.
+export function freshBase(repo) {
+  const dirty = changedPaths(repo);
+  if (dirty.length > 0) {
+    throw new Error(`checkout is not clean after the run's last root; a step would take these paths for its own: ${dirty.join(", ")}`);
+  }
+  const advertised = run("git", ["ls-remote", "--symref", "origin", "HEAD"], repo);
+  const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/mu.exec(advertised)?.[1];
+  if (!branch) {
+    throw new Error(`origin names no default branch: git ls-remote --symref origin HEAD printed ${oneLine(advertised)}`);
+  }
+  run("git", ["fetch", "-q", "origin", branch], repo);
+  run("git", ["switch", "-q", "--detach", `origin/${branch}`], repo);
+  syncSubmodules(repo);
+  return branch;
 }
 
 // The choice is also written to pick.json for close, which runs even when
@@ -261,6 +295,13 @@ function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLi
 // A picked root whose run cannot push or review (provePicked) fails the node
 // before pick.json is written, so close reports a run that chose no root and
 // holds nothing, as it did when preflight made those checks.
+// A pick after the run's first root starts from a fresh base (freshBase) and
+// passes over every root the run already took: the run's step history counts
+// "in this run" (a second plan stop, a rebuilt handoff, the step limit), so a
+// root that left the queue and came back would read as stopping twice. That
+// root waits for the next run instead. pick.json keeps `earlier` and the
+// pick's time `at` for idle.mjs, which must not count work held back from
+// before the run's last pick.
 function pickCommand(options) {
   const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
   ownersOf(queue);
@@ -277,11 +318,16 @@ function pickCommand(options) {
   const mergeLimit = limit("merge-limit", "build");
   rmSync(join(dir, "pick.json"), { force: true });
   rmSync(join(dir, "route.json"), { force: true });
-  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow) });
+  const at = new Date().toISOString();
+  const earlier = rootsTaken(dir);
+  if (earlier.length > 0) {
+    freshBase(process.cwd());
+  }
+  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow), earlier });
   provePicked(picked, { queue, registry });
-  writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
+  writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at, earlier });
   if (pickOnly !== "true") {
-    warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
+    warnIdle({ queue, workflow, repository, picked: { ...picked, earlier }, cwd: process.cwd() });
   }
   // `waiting` is for idle.mjs, which reads it from pick.json.
   const { waiting: _waiting, ...shown } = picked;
@@ -470,14 +516,18 @@ function letGo(repo) {
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the root is held quietly (holdIssue), so the next run that
 // takes it starts fresh instead of picking it up mid-way, and nobody is
-// asked. `held` is true only when the last
-// route stopped on a held root: its
-// stage ran and left it waiting on the owner, so the run may take another.
+// asked. `left` is true only when the last route stopped with the root out
+// of this queue: moved on to the next queue, complete, held, or gone from
+// the Project. Then nothing of this queue's is left on it, so the run may
+// take another root. A route that stopped with the root still here (`at` is
+// this queue: GitHub's API budget ran low, or GitHub lost the issue for a
+// moment) ends the run, since the next pick would take the same root, and a
+// route.json with no `at` is one written before routes said where.
 function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   const last = join(dir, "route.json");
   if (existsSync(last) && readJson(last).action === "stop") {
     const { reason, at } = readJson(last);
-    return { fields: { parked: false, issue: number, reason }, code: 0, held: at === "held" };
+    return { fields: { parked: false, issue: number, reason }, code: 0, left: typeof at === "string" && at !== queue };
   }
   if (limit) {
     const reason = `${waitReason(limit)}; the run's discoveries post when the resumed run closes`;
@@ -547,8 +597,9 @@ function recordRoot(dir, closed) {
 // discoveries, even when settling throws. Prints this root's steps. It reads
 // what pick chose from pick.json, so it also reports a run that took no root.
 // `--max-steps` is the queue's loop limit (its max_iterations). `again` is
-// true when the root ended held and close finished cleanly: a queue that
-// takes several roots per run may then take another.
+// true when the root left this queue (settleRoot) and close finished
+// cleanly: the queue's loop of roots then picks again, and the next root
+// starts without waiting for the trigger's next fire.
 function closeCommand({ dir, "max-steps": maxSteps }) {
   const max = Number(maxSteps);
   if (!Number.isInteger(max) || max < 1) {
@@ -558,13 +609,13 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   const chosen = join(dir, "pick.json");
   const past = historyOf(join(dir, "history.json"));
   // close prints every field but the pick's state, which only roots.json
-  // keeps, for report. A queue that takes several roots shows its last close
-  // at the top level, where daily-review reads state idle or busy as a fire
-  // that found nothing, and an idle pick after a held root is not one.
-  const done = (fields, code = 0, released = "", held = false) => {
+  // keeps, for report. A queue's loop of roots shows its last close at the
+  // top level, where daily-review reads state idle or busy as a fire that
+  // found nothing, and an idle pick after a root the run took is not one.
+  const done = (fields, code = 0, released = "", left = false) => {
     const { state, ...rest } = fields;
     const steps = past.filter((step) => step.issue === fields.issue);
-    const shown = { discoveries: 0, ...rest, released, again: held && code === 0, steps };
+    const shown = { discoveries: 0, ...rest, released, again: left && code === 0, steps };
     recordRoot(dir, { state, ...shown });
     return { out: JSON.stringify(shown, null, 2), code };
   };
@@ -590,12 +641,13 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   }
   const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");
   const fields = { state, ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };
-  return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released, settled.held === true);
+  return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released, settled.left === true);
 }
 
 // The result of a run that may take several roots: the last root it took, as
 // its close reported it, or why it took none, and the issue of every root it
-// took. A pick that found nothing after a held root does not hide that root.
+// took. A pick that found nothing after a root the run took does not hide
+// that root.
 // daily-review reads state idle or busy, the issue and a "#<n> is held"
 // reason from every top-level output, so the list holds issue numbers and
 // repeats no other root's reason. Each root's full close is in roots.json.

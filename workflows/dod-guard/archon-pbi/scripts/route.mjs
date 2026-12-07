@@ -227,12 +227,14 @@ export const whyOf = (group) => group.ahead || group.reasons.join("; ") || group
 // has checked out to that worktree's path. `wait` is the queue's gate reason
 // when its gate is shut, and "" otherwise: mergeGate's for the build queue,
 // which then holds its Todo roots back, and refineGate's for the refine
-// queue, which then refines only what a root in flight waits for.
-export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), wait = "") {
+// queue, which then refines only what a root in flight waits for. `earlier`
+// is the set of roots this run already took, which the run does not take
+// again (pbi.mjs pickCommand says why); the queue's next run takes them.
+export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), wait = "", earlier = new Set()) {
   ownersOf(queue);
   const mine = groups.filter((group) => queueOf(group, readyOf(readiness, group)) === queue);
   const allowed = mine.filter(startable(queue, groups, wait !== ""));
-  const free = allowed.filter((group) => !holderOf(held, group));
+  const free = allowed.filter((group) => !holderOf(held, group) && !earlier.has(group.rootIssueNumber));
   const waited = waitedFor(groups);
   const rank = (group) => RANK[queue](group, waited);
   const [first] = [...free].sort((a, b) => rank(a) - rank(b) || a.order - b.order);
@@ -247,6 +249,10 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
       issue: null,
       reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
     };
+  }
+  const again = allowed.find((group) => earlier.has(group.rootIssueNumber));
+  if (again) {
+    return { issue: null, reason: `#${again.rootIssueNumber} came back to the ${queue} queue after this run took it, so the queue's next run takes it` };
   }
   const withheld = queue === "build" ? withheldReason(mine, groups, wait) : wait;
   const idle = { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
