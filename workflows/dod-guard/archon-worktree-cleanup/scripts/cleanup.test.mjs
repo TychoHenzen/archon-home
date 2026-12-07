@@ -461,7 +461,10 @@ test("an ownership check that failed for another reason, or any other Archon fai
       ? { status: 1, stdout: "Merged cleanup complete: 0 cleaned, 0 skipped, 1 failed\n", stderr: `  Failed: archon/x (${error})\n` }
       : NOTHING_STALE;
   const denied = ORPHAN_ERROR.replace("ENOENT: no such file or directory", "EPERM: operation not permitted");
-  for (const error of [denied, "Command failed: gh pr view\nnetwork down"]) {
+  // A missing file deeper in the folder, or in another folder, is not a missing .git entry.
+  const deeper = ORPHAN_ERROR.replace("\\.git'", "\\.git\\HEAD'");
+  const elsewhere = ORPHAN_ERROR.replace(`open '${ORPHAN_PATH}`, "open 'C:\\repo");
+  for (const error of [denied, deeper, elsewhere, "Command failed: gh pr view\nnetwork down"]) {
     const report = cleanup({ includeClosed: false, archon: failing(error), git: runGit });
     assert.deepEqual(report.merged.orphans, []);
     assert.equal(report.merged.failed.length, 1);

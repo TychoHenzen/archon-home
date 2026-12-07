@@ -43,7 +43,8 @@ export function retryingReads(run, { pauses = RETRY_PAUSES_MS, pause = sleep } =
 const READ_VERBS = new Set(["list", "view", "checks", "status", "diff"]);
 const METHOD = /^(?:-X|--method)(?:=?(.+))?$/u;
 // `gh api` sends POST as soon as it is given a field or a body.
-const SENDS_BODY = /^(?:-f|-F|--field|--raw-field|--input)(?:=|$)/u;
+// gh also takes a short flag with its value attached, as in -fbody=x.
+const SENDS_BODY = /^(?:-[fF]|--field(?:=|$)|--raw-field(?:=|$)|--input(?:=|$))/u;
 
 function methodOf(args) {
   for (const [index, arg] of args.entries()) {

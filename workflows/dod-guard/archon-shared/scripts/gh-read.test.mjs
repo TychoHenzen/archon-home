@@ -95,6 +95,7 @@ test("isGhRead knows a read from a write, and counts a call it does not know as 
     ["api", "--method=DELETE", "repos/o/r/issues/comments/9"],
     ["api", "-XPOST", "repos/o/r/issues/5/comments"],
     ["api", "repos/o/r/issues/5/comments", "-f", "body=x"],
+    ["api", "repos/o/r/issues/5/comments", "-fbody=x"],
     ["api", "graphql", "-f", "query=mutation { closeIssue(input: {}) { clientMutationId } }"],
     ["api", "graphql", "-F", "query=@file.graphql"],
     ["workflow", "run", "ci.yml"],

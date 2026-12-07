@@ -31,7 +31,7 @@ const UNCOMMITTED = /^Worktree at .+ has uncommitted changes\.$/u;
 // printed it; no Archon source was at hand to confirm the words between.
 // A recorded run (dod-guard, 2026-12-06) repeats the first clause before
 // ENOENT, so the clause may occur more than once and the last folder is kept.
-const ORPHAN = /^(?:Cannot verify worktree ownership at (.+?): )+ENOENT\b[^\n]*[\\/]\.git(?![\w.-])/u;
+const ORPHAN = /^(?:Cannot verify worktree ownership at (.+?): )+ENOENT\b[^\n]*'\1[\\/]\.git'/u;
 // Git could not open the global config: Archon was rewriting it at that
 // moment (see safedirs.mjs), and git stopped before it did anything.
 const CONFIG_BUSY = /\.gitconfig': Permission denied/u;
