@@ -54,8 +54,8 @@ returns: close
 model: small
 
 nodes:
-  # goal-sdlc "Tool availability": a token that can push, a worktree of the
-  # run's own, a clean checkout, and quality-guard for review-pr's scan.
+  # goal-sdlc "Tool availability", the part every tick pays for: a repository
+  # the token can read, a worktree of the run's own and a clean checkout.
   - id: preflight
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=merge
@@ -67,13 +67,20 @@ nodes:
 
   # The one root this run holds, or why it holds none: another live run of
   # this queue, or no root waiting for it. A run's own inputs reach bash only
-  # as INPUTS_* variables.
+  # as INPUTS_* variables. Once it has picked a root it proves the rest of
+  # "Tool availability", a token that can push and quality-guard for
+  # review-pr's scan, and fails when either is missing; a tick that picks
+  # nothing skips both.
   - id: pick
     depends_on: [preflight]
+    # Twice Archon's default of five minutes: this pick can take two snapshots
+    # of about 200 gh calls each, with a closure apply between them.
+    timeout: 600000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=merge --workflow=pbi-merge-queue \
         --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
-        --pick-only="${INPUTS_PICK_ONLY:-false}" --flow="${INPUTS_FLOW:-plan}"
+        --pick-only="${INPUTS_PICK_ONLY:-false}" --flow="${INPUTS_FLOW:-plan}" \
+        --registry="$ARTIFACTS_DIR/plugins.json"
     output_format:
       type: object
       properties:

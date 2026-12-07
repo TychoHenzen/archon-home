@@ -60,9 +60,12 @@ fell behind its base once. When the proof classifies a ticket as structured,
 or refuses it, the ticket still goes to a complete-pr session.
 
 A run has four parts. `preflight` checks the repository, the run's own
-worktree and a clean checkout; the build and merge queues also check push
-access and quality-guard. `pick` takes one root, or says why it takes none.
-It takes none when another run of the same queue is live, when nothing is
+worktree and a clean checkout. `pick` takes one root, or says why it takes
+none. Once the build or merge queue has picked a root, `pick` also checks
+push access and quality-guard, and fails the run when either is missing. A
+run that picks nothing skips both checks: the push-access check is a network
+call, and the quality-guard check starts the Claude CLI. `pick` takes no
+root when another run of the same queue is live, when nothing is
 waiting, or when enough work already waits for the next queue. The refine
 queue takes no root while enough refined roots wait for the build queue, and
 the build queue starts no Todo root while enough pull requests wait for the
@@ -211,9 +214,10 @@ declares `mutates_checkout: false`: Archon cancels a run that changes files
 in a checkout another live run is in, and it cancelled questions that way
 seconds after they started. The queue waits until the question has reached
 Archon's attention queue before the hold says so; when Archon ends the run
-first, the hold asks the question on the issue instead. Beside `pick`, every
+first, the hold asks the question on the issue instead. After `pick`, every
 build queue run also runs `reask` over each open held root that no live
-`pbi-ask` run holds:
+`pbi-ask` run holds. It reads the snapshot `pick` saved, and takes one of its
+own only when `pick` left none:
 
 - A question the workflow asked is asked again, and one whose answer is
   already on the issue is released. Abandoning a question in Archon

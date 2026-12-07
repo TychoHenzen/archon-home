@@ -67,8 +67,8 @@ returns: close
 model: small
 
 nodes:
-  # goal-sdlc "Tool availability": a token that can push, a worktree of the
-  # run's own, a clean checkout, and quality-guard for review-pr's scan.
+  # goal-sdlc "Tool availability", the part every tick pays for: a repository
+  # the token can read, a worktree of the run's own and a clean checkout.
   - id: preflight
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=build
@@ -81,14 +81,19 @@ nodes:
   # The one root this run holds, or why it holds none: another live run of
   # this queue, no root waiting for it, or merge_limit roots or more waiting
   # for the merge queue while only Todo roots are left. A run's own inputs
-  # reach bash only as INPUTS_* variables.
+  # reach bash only as INPUTS_* variables. Once it has picked a root it proves
+  # the rest of "Tool availability", a token that can push and quality-guard
+  # for review-pr's scan, and fails when either is missing; a tick that picks
+  # nothing skips both.
   - id: pick
     depends_on: [preflight]
+    # Twice Archon's default of five minutes: the snapshot makes about 200 gh calls in a row.
+    timeout: 600000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=build --workflow=pbi-build-queue \
         --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
         --pick-only="${INPUTS_PICK_ONLY:-false}" --merge-limit="${INPUTS_MERGE_LIMIT:-3}" \
-        --flow="${INPUTS_FLOW:-plan}"
+        --flow="${INPUTS_FLOW:-plan}" --registry="$ARTIFACTS_DIR/plugins.json"
     output_format:
       type: object
       properties:
@@ -101,18 +106,21 @@ nodes:
   # the workflow asked is asked again in Archon, unless its answer is already
   # on the issue; a wait comes off once the issue it waits for closes; any
   # other hold goes back to its queue with a note, and is never put to the
-  # owner. It reads a snapshot of its own beside pick's, and a sweep that
-  # fails only says so in its report: the next run sweeps again, as it takes
-  # the issues under `later`. A question can take a minute to confirm, so the
-  # node gets twice Archon's default of five; reask.mjs stops asking before
-  # that.
+  # owner. It runs after pick and reads the snapshot pick saved, and takes
+  # one of its own only when pick left none. one_success runs it after a pick
+  # that failed too, and skips it when preflight failed and pick never ran. A
+  # sweep that fails only says so in its report: the next run sweeps again, as
+  # it takes the issues under `later`. A question can take a minute to
+  # confirm, so the node gets twice Archon's default of five; reask.mjs stops
+  # asking before that.
   - id: reask
-    depends_on: [preflight]
+    depends_on: [preflight, pick]
+    trigger_rule: one_success
     timeout: 600000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" reask --workflow=pbi-build-queue \
         --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi/reask" \
-        --pick-only="${INPUTS_PICK_ONLY:-false}"
+        --picked="$ARTIFACTS_DIR/pbi/annotated.json" --pick-only="${INPUTS_PICK_ONLY:-false}"
     output_format:
       type: object
       properties:
