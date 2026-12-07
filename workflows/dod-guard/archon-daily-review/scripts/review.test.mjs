@@ -191,6 +191,8 @@ test("a queue run is on the line of every root it worked, but not of the held ro
   });
   const known = { runs: [four, five, tookTwo], bindings: ["b-build"], installed: ["pbi-build-queue"], issueState: null };
   assert.deepEqual(issuesOf(tookTwo), [5, 4]);
+  const indented = run({ nodes: [node("report", { outputPreview: '{\n  "state": "picked",\n  "issue": 5,\n  "roots": [\n    4,\n    5\n  ]\n}' })] });
+  assert.deepEqual(issuesOf(indented).sort(), [4, 5]);
   assert.equal(staleOf(four, known).kind, "superseded");
   assert.equal(staleOf(five, known), null);
   assert.equal(workflowStats([tookTwo])[0].idle, 0);

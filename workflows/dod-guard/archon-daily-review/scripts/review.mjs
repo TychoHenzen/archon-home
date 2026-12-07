@@ -47,7 +47,8 @@ const HELD = /"reason":"#\d+ is held/u;
 // "busy: GitHub's API budget is low ...".
 const SHORT_BUDGET = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_BUDGET}`, "u");
 // The issue of every root a queue run took, as its report lists them.
-const ROOTS = /"roots":\[([\d,]*)\]/u;
+// report prints indented, so whitespace may sit around each number.
+const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
 // ASSUMPTION: every record a workflow leaves on an issue carries an HTML
 // comment marker, and a person's reply does not. Every comment on these
 // repositories is posted with the owner's token, so the author cannot tell
