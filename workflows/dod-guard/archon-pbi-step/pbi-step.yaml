@@ -452,10 +452,17 @@ nodes:
 
   # Runs however the loop ended, so a last turn that crashed is counted and
   # its leftovers cleared before settle could keep them. Its condition reads
-  # only pick: tdd-start may have been skipped.
+  # only pick, because tdd-start may have been skipped.
+  #
+  # one_success with pick, never all_done: Archon checks the trigger rule
+  # before `when`, and no other dependency can succeed unless pick did. So
+  # once pick has finished this runs whatever the others did, and when pick
+  # was skipped (route failed) it is skipped before `when` reads pick's
+  # missing output. all_done would read it, and fail as well. tdd-finish,
+  # look-result, review and step use the same guard.
   - id: tdd-state
-    depends_on: [tdd-start, examples]
-    trigger_rule: all_done
+    depends_on: [pick, tdd-start, examples]
+    trigger_rule: one_success
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" status --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" --repo="$(pwd)"
@@ -468,10 +475,11 @@ nodes:
 
   # Checks every example is closed, the checkout is clean and origin holds
   # its head, and leaves nothing untested for settle. Its condition reads
-  # only pick, like tdd-state's.
+  # only pick and it has tdd-state's guard, so it runs even when tdd-state
+  # failed, and is skipped when pick was.
   - id: tdd-finish
-    depends_on: [tdd-state]
-    trigger_rule: all_done
+    depends_on: [pick, tdd-state]
+    trigger_rule: one_success
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
       set -euo pipefail
@@ -637,10 +645,10 @@ nodes:
   # run, and says whether the gate started. Its condition reads only pick,
   # because a node that runs after skipped ones may not read their output,
   # so render-finish runs whenever the gate started, whatever show and look
-  # did.
+  # did. It has tdd-state's guard, so it is skipped when pick was.
   - id: look-result
-    depends_on: [render-start, show, look]
-    trigger_rule: all_done
+    depends_on: [pick, render-start, show, look]
+    trigger_rule: one_success
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd' || $pick.output.owner == 'next-ticket' && $pick.output.build == 'plain'"
     runtime: bun
     script: |
@@ -903,9 +911,11 @@ nodes:
           with:
             dir: "$review-prep.output.dir"
 
+  # Runs however the rounds ended, with tdd-state's guard: it is skipped
+  # when pick was.
   - id: review
-    depends_on: [review-prep, review-plan, review-batches, review-verify, review-judging, review-merging]
-    trigger_rule: all_done
+    depends_on: [pick, review-prep, review-plan, review-batches, review-verify, review-judging, review-merging]
+    trigger_rule: one_success
     # checkout's own gate: without a branch, review-prep never ran, the
     # join reads null, and the root parks.
     when: "$pick.output.owner == 'review-pr' && $pick.output.branch != ''"
@@ -914,10 +924,12 @@ nodes:
         --repository=$INPUTS.repository --pr=$pick.output.pull_request
     output_format: *stage
 
-  # Joins the stage that ran into the one step settle records.
+  # Joins the stage that ran into the one step settle records. It has
+  # tdd-state's guard: once pick has finished it runs whatever the stage
+  # did, and it is skipped when pick was.
   - id: step
     depends_on: [pick, refine, refine-spec, gate, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
-    trigger_rule: all_done
+    trigger_rule: one_success
     when: "$pick.output.owner != 'stop'"
     runtime: bun
     script: |
