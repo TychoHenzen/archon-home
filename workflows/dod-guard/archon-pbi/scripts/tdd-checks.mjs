@@ -170,6 +170,32 @@ export function redVerdict({ scene, build, all, own, smoke, id }) {
   return red(seen.join("\n"));
 }
 
+// A refactor turn that changed the tests: the refactorer may restructure
+// them, and rename what a production rename renamed, but which cases exist
+// is the tester's call (owner, 2026-12-07). So the turn leaves as many unit
+// cases and smoke scenes as it found. `cases` is caseCount of the turn's
+// diff, and `scenes` counts the smoke scenes it added and removed. Whether a
+// case still expects the same thing is beyond a script: the gates run every
+// case, and the pull request's review reads the diff.
+export function refactoredTestsVerdict({ cases, scenes }) {
+  if (cases.hidden) {
+    return wrong(
+      "the refactor moved test cases into [MemberData] or [ClassData], which hides how many cases there are. Keep each case a [Fact] or an [InlineData] row.",
+    );
+  }
+  if (cases.added !== cases.removed) {
+    return wrong(
+      `the refactor added ${cases.added} unit test case(s) and removed ${cases.removed}. A refactoring may restructure tests but leaves the same cases: adding or removing one is the tester's step.`,
+    );
+  }
+  if (scenes.added !== scenes.removed) {
+    return wrong(
+      `the refactor added ${scenes.added} smoke scene(s) and removed ${scenes.removed}. A refactoring leaves the same smoke checks: adding or removing one is the tester's step.`,
+    );
+  }
+  return null;
+}
+
 // The tester's `frame` declaration: only a rendered frame of the game can
 // show what is left of the example, so the implementer builds it with no
 // failing test and the render check judges it. The turn changes nothing, and
@@ -197,7 +223,9 @@ export const isSidecar = (path) => /\.(uid|import)$/u.test(path);
 // The tester's changes outside the test folders.
 export const outsideTests = (changed, roots) => changed.filter((path) => !under(path, roots));
 
-// The implementer's or the refactorer's changes inside them.
+// The implementer's or the refactorer's changes inside them. The
+// implementer may make none; the refactorer's are judged by
+// refactoredTestsVerdict.
 export const insideTests = (changed, roots) => changed.filter((path) => under(path, roots) && !isSidecar(path));
 
 // One line of a session's own words, safe for a commit subject.

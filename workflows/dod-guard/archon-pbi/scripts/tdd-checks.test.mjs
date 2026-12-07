@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { caseCount, caseVerdict, failingSmoke, failures, frameVerdict, insideTests, linesRemoved, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
+import { caseCount, caseVerdict, failingSmoke, failures, frameVerdict, insideTests, linesRemoved, oneLine, outsideTests, redVerdict, refactoredTestsVerdict, testCounts } from "./tdd-checks.mjs";
 
 const diff = (...lines) => ["diff --git a/UnitTests/BoxTests.cs b/UnitTests/BoxTests.cs", "--- a/UnitTests/BoxTests.cs", "+++ b/UnitTests/BoxTests.cs", "@@ -1,0 +2,3 @@", ...lines].join("\n");
 
@@ -85,6 +85,16 @@ test("testCounts reads dotnet test's summary and counts nothing without one", ()
 test("failingSmoke reads the scene names the smoke runner says never passed", () => {
   assert.deepEqual(failingSmoke("Running BoxShows\nBoxShows never printed SMOKE OK\nOther never printed SMOKE OK\nSmoke run failed"), ["BoxShows", "Other"]);
   assert.deepEqual(failingSmoke("Smoke run passed."), []);
+});
+
+test("refactoredTestsVerdict lets a refactoring restructure tests but keeps the same cases and scenes", () => {
+  const kept = (cases, scenes = { added: 0, removed: 0 }) => refactoredTestsVerdict({ cases, scenes });
+  assert.equal(kept({ added: 0, removed: 0, hidden: false }), null, "a rename or an extracted helper touches no case");
+  assert.equal(kept({ added: 2, removed: 2, hidden: false }, { added: 1, removed: 1 }), null, "cases moved to another file, and a renamed scene");
+  assert.match(kept({ added: 0, removed: 1, hidden: false }).detail, /added 0 unit test case\(s\) and removed 1.*the tester's step/u);
+  assert.match(kept({ added: 1, removed: 0, hidden: false }).detail, /added 1 unit test case\(s\) and removed 0/u);
+  assert.match(kept({ added: 0, removed: 0, hidden: false }, { added: 0, removed: 1 }).detail, /added 0 smoke scene\(s\) and removed 1/u);
+  assert.match(kept({ added: 1, removed: 1, hidden: true }).detail, /\[MemberData\] or \[ClassData\]/u);
 });
 
 const ROOTS = ["UnitTests/", "Game/Smoke/"];

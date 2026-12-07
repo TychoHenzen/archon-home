@@ -14,7 +14,8 @@
 //     (green), or hands a test that asks for too much back to the tester.
 //   - The refactorer then improves the design with every test still green,
 //     towards a known pattern only where the code already shows the smell
-//     that pattern removes.
+//     that pattern removes. It may refactor the tests as well, keeping the
+//     same cases and what each expects (owner, 2026-12-07).
 //
 // Each role is one session for the whole build (`context: same` in
 // pbi-tdd-example.yaml), so it remembers its own earlier turns. What the
@@ -362,8 +363,9 @@ const TASK = {
         `Build that in production code, so a player in the game sees it. After the build, the render check renders the game before and after your change, and a reviewer judges from those frames whether they show ${example.id}.`
       : `Make the tester's failing test pass with the least code. The test is in commit ${state.red.sha.slice(0, 8)} (\`git show ${state.red.sha}\`). The check saw: ${state.red.detail}`,
   refactor: (state) =>
-    "The implementer just made a test pass. Read the production code this branch has changed so far " +
-    `(\`git diff origin/${state.base}...HEAD -- . ":!UnitTests" ":!Game/Smoke"\`), find the worst smell in it, and remove that smell with one refactoring. When no smell is worth a change, change nothing.`,
+    "The implementer just made a test pass. Read the code and the tests this branch has changed so far " +
+    `(\`git diff origin/${state.base}...HEAD\`), find the worst smell in them, and remove that smell with one refactoring. ` +
+    "You may refactor the tests too, as long as every case still expects what it expected. When no smell is worth a change, change nothing.",
 };
 
 // The brief for the turn nextTurn names: what happened since the role last

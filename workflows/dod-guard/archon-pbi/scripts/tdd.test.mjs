@@ -452,7 +452,7 @@ test("covered is refused for an example with no passing case", (t) => {
   assert.match(verdict.detail, /no test case of E1 passes yet/u);
 });
 
-test("a refactorer that changed nothing hands the next cycle to the tester, and one that touched a test is refused", (t) => {
+test("a refactorer that changed nothing hands the next cycle to the tester, and one that added a test case is refused", (t) => {
   const atRefactor = turn(turn(state(), "red", "aaa"), "green", "bbb");
   const run = build(t, atRefactor);
   cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo);
@@ -462,11 +462,25 @@ test("a refactorer that changed nothing hands the next cycle to the tester, and 
   const again = build(t, atRefactor);
   cli(["next", `--dir=${again.dir}`, `--repo=${again.repo}`], again.repo);
   mkdirSync(join(again.repo, "UnitTests"));
-  writeFileSync(join(again.repo, "UnitTests", "BoxTests.cs"), "// renamed\n");
+  writeFileSync(join(again.repo, "UnitTests", "BoxTests.cs"), "class BoxTests\n{\n    [Fact]\n    public void Extra() {}\n}\n");
   const touched = check(again, said("refactored", { smell: "long method", refactoring: "Extract Method" }));
   assert.equal(touched.outcome, "wrong");
-  assert.match(touched.detail, /the refactorer changed the tests/u);
+  assert.match(touched.detail, /the refactor added 1 unit test case\(s\) and removed 0/u);
   assert.equal(existsSync(join(again.repo, "UnitTests", "BoxTests.cs")), false);
+});
+
+// The scratch checkout has no solution to build, so a refactoring of the
+// tests that keeps their cases goes on to the gates and is refused there.
+test("a refactorer may restructure the tests as long as the same cases remain", (t) => {
+  const run = build(t, turn(turn(state(), "red", "aaa"), "green", "bbb"));
+  mkdirSync(join(run.repo, "UnitTests"));
+  const tests = (name) => `class BoxTests\n{\n    [Fact]\n    public void ${name}() {}\n}\n`;
+  writeFileSync(join(run.repo, "UnitTests", "BoxTests.cs"), tests("Test1"));
+  commitAll(run.repo, "a test");
+  cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo);
+  writeFileSync(join(run.repo, "UnitTests", "BoxTests.cs"), tests("ShowsOneBox"));
+  const renamed = check(run, said("refactored", { smell: "a name that says nothing", refactoring: "Rename" }));
+  assert.match(renamed.detail, /^the refactor broke a gate: dotnet format/u, "the test change itself is accepted");
 });
 
 // The closing commit pushed for an example the limit closed, read back from origin.
