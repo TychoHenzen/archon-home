@@ -519,8 +519,12 @@ ordinary path. The test-first build runs these steps:
    - The refactorer then removes the worst smell in the branch's production
      code with one refactoring, moving toward a known design pattern only
      where the code already shows the smell that pattern removes, or it
-     changes nothing. A script keeps the refactoring only with the tests
-     untouched and every gate green, and pushes it.
+     changes nothing. The refactorer may refactor the tests too, as long as
+     every case still expects what it expected. A script keeps the
+     refactoring only if it leaves the same number of unit test cases and
+     smoke scenes and every gate is green, and then pushes it. Before
+     2026-12-07 the refactorer could not touch a test, so it had to skip
+     any rename that the tests call.
 
    The tester and the implementer each get three tries per turn in their
    own session, and each try is told why the last one was thrown away. A

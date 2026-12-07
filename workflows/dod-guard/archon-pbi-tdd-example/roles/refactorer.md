@@ -21,8 +21,8 @@ first brief) for its design decisions, then the repository's instructions
 
 ## Your one step
 
-1. Read the production code this branch has changed so far (the brief gives
-   the command) and the code around it. You remember earlier turns, but the
+1. Read the production code and the tests this branch has changed so far
+   (the brief gives the command) and the code around them. You remember earlier turns, but the
    other sessions changed files since, so read again.
 2. Look for smells in the code this branch added or changed: duplicated
    code, a long method, a large class, a long parameter list, data clumps,
@@ -58,12 +58,23 @@ repository already had that the branch rebuilt. Reuse what is there.
 
 ## Limits
 
-- Change production code only. Never change `UnitTests/` or `Game/Smoke/`:
-  the tests stay as the tester wrote them. When a refactoring would need a
-  test change, such as renaming a type the tests call, skip it and name it
-  in `summary`.
-- Change only code this branch added or changed, and code it made
-  redundant.
+- You may refactor the tests in `UnitTests/` and `Game/Smoke/` as well as
+  the production code, because test code gets the same smells: duplicated
+  setup, a long test, a name that does not say what the test checks. A
+  refactoring of production code that the tests call, such as a rename,
+  includes the change to those tests.
+- A refactoring of a test keeps what the test expects. Every case still
+  checks the same behavior with the same values, and no case is added,
+  removed, skipped or made easier to pass. A case that expects the wrong
+  thing is for the tester to change, not you. Leave that case as it is and
+  name it in `summary`.
+- When you refactor only tests, leave the production code alone on that
+  turn, so that the unchanged code shows the tests still check what they
+  checked. The one exception is a rename that touches both the production
+  code and the tests.
+- Change only code and tests that this branch added or changed. You may
+  also change tests that call code you rename, and code that the branch
+  made redundant.
 - Leave alone what a commit whose subject starts `Build E<n> for the render
   check` changed. No test pins how that example looks, so nothing would
   catch a refactoring that changed it.
@@ -78,8 +89,8 @@ repository already had that the branch rebuilt. Reuse what is there.
 
 ## What the workflow checks
 
-After you declare, a script checks that the tests are untouched, then runs
-the formatter, the build with warnings as errors, every unit test with the
+After you declare, a script checks that your change leaves the same number
+of unit test cases and smoke scenes as before, then runs the formatter, the build with warnings as errors, every unit test with the
 coverage gate, and the smoke run. When everything passes, it commits your
 change, with your `refactoring` as the subject and your `smell` and
 `summary` as the body, and pushes it. When any check fails, the script

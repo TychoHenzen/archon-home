@@ -40,6 +40,7 @@ import {
   oneLine,
   outsideTests,
   redVerdict,
+  refactoredTestsVerdict,
   tail,
   testCounts,
 } from "./tdd-checks.mjs";
@@ -312,17 +313,30 @@ function builtCheck(args) {
   return implemented(args, [subject, body], { outcome: "built", detail: `${turn.id} is built with every gate green, for the render check to show` });
 }
 
-// The refactorer's turn: the tests untouched and every gate green, or the
-// change is thrown away and the green code stays. Judged from the checkout,
-// so a turn that declared "unchanged" but changed files is judged the same.
+// How many smoke scenes the staged turn added (`filter` A) or removed (D).
+// A renamed scene counts as one of each.
+function sceneCount(repo, filter) {
+  return git(repo, ["diff", "--cached", "--no-renames", "--name-only", `--diff-filter=${filter}`, "--", "Game/Smoke/"])
+    .split(/\r?\n/u)
+    .filter((path) => path.endsWith(".tscn")).length;
+}
+
+// The refactorer's turn: the same test cases as before and every gate green,
+// or the change is thrown away and the green code stays. Judged from the
+// checkout, so a turn that declared "unchanged" but changed files is judged
+// the same.
 function refactorCheck({ repo, profile, state, said }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return { outcome: "unchanged", detail: oneLine(said.summary, 400) || "the refactorer changed nothing." };
   }
-  const touched = insideTests(changed, profile.tests);
-  if (touched.length > 0) {
-    return wrong(`the refactorer changed the tests, which stay as the tester wrote them: ${someOf(touched)}.`);
+  if (insideTests(changed, profile.tests).length > 0) {
+    git(repo, ["add", "-A"]);
+    const cases = caseCount(git(repo, ["diff", "--cached", "-U0", "--", "UnitTests/"]));
+    const kept = refactoredTestsVerdict({ cases, scenes: { added: sceneCount(repo, "A"), removed: sceneCount(repo, "D") } });
+    if (kept) {
+      return kept;
+    }
   }
   const failed = gatesFail(repo, profile);
   if (failed) {
