@@ -5,8 +5,9 @@
 // A command returns the text to print, or { out, code } when its exit code
 // carries the verdict (an empty out prints nothing).
 import { realpathSync } from "node:fs";
+import { basename } from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const OPTION = /^--([\w-]+)=(.*)$/s;
 
@@ -16,15 +17,33 @@ const OPTION = /^--([\w-]+)=(.*)$/s;
 // URL but leaves process.argv[1] as typed, so the script path is resolved the
 // same way before the two are compared.
 export function isEntry(url) {
+  return entryCheck(url).entry;
+}
+
+// The entry check and, when it fails, why: { entry, reason }.
+function entryCheck(url) {
   const script = process.argv[1];
   if (!script) {
-    return false;
+    return { entry: false, reason: "node was started without a script path" };
   }
   try {
-    return pathToFileURL(realpathSync(script)).href === url;
-  } catch {
-    return false;
+    const resolved = pathToFileURL(realpathSync(script)).href;
+    return { entry: resolved === url, reason: `${script} resolves to ${resolved}, not to ${url}` };
+  } catch (error) {
+    return { entry: false, reason: `${script} could not be resolved: ${error.message}` };
   }
+}
+
+// Whether node was started with a script whose file name is this module's own.
+// It separates a script that really is the program, but failed the entry check
+// because its path could not be resolved or resolved somewhere else, from a
+// module that a test or another script imports.
+// ASSUMPTION: no script imports a module that carries its own file name (a
+// test is <name>.test.mjs, never <name>.mjs), so the names match only when
+// the module is the program.
+function startedAsProgram(url) {
+  const script = process.argv[1];
+  return Boolean(script) && basename(script) === basename(fileURLToPath(url));
 }
 
 export function parseArgs(argv, required = []) {
@@ -73,9 +92,17 @@ function invoke(commands, args) {
 }
 
 // Runs the CLI when `url` (the caller's import.meta.url) is the entry script,
-// and does nothing when the module is only imported.
+// and does nothing when the module is only imported. A script that was started
+// as the program but fails the entry check exits 2 and says why: it used to
+// print nothing and exit 0, and Archon then failed the node on the empty
+// output with no hint of the cause.
 export function runCli({ url, name, commands, required = [] }) {
-  if (!isEntry(url)) {
+  const { entry, reason } = entryCheck(url);
+  if (!entry) {
+    if (startedAsProgram(url)) {
+      process.stderr.write(`${name}: started as the program but not recognised as the entry script: ${reason}\n`);
+      process.exitCode = 2;
+    }
     return;
   }
   try {
