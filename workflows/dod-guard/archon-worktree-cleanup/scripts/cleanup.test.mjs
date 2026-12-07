@@ -8,6 +8,8 @@ import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
 import {
   cleanup,
   deinitialize,
+  exitCode,
+  GIT_ATTEMPTS,
   gitEnv,
   keepReason,
   PASSES,
@@ -222,7 +224,7 @@ test("an age pass whose blocks, failures and summary disagree, or that has no su
     stdout: "No stale worktree environments found.\n\nCleanup complete: 0 cleaned, 0 skipped, 0 failed\n",
     stderr: "",
   });
-  assert.deepEqual(none, { cleaned: [], skipped: [], refused: [], failed: [] });
+  assert.deepEqual(none, { cleaned: [], skipped: [], refused: [], orphans: [], failed: [] });
 });
 
 test("a clean merged worktree with clean submodules can go", (t) => {
@@ -343,7 +345,7 @@ test("cleanup runs the merged pass and then the age pass, and one that cannot be
   assert.deepEqual(calls, ["isolation cleanup --merged", "isolation cleanup 21"]);
   assert.equal(report.merged.failed.length, 1);
   assert.match(report.merged.failed[0].error, /no summary/u);
-  assert.deepEqual(report.stale, { cleaned: [], deinitialized: [], kept: [], skipped: [], failed: [] });
+  assert.deepEqual(report.stale, { cleaned: [], deinitialized: [], kept: [], skipped: [], orphans: [], failed: [] });
 });
 
 test("the git environment adds core.longpaths after the config entries already set", () => {
@@ -412,6 +414,118 @@ test("with nothing to deinitialize, Archon runs once and its own failures stay f
   const report = sweep(PASSES.merged, { includeClosed: false }, { archon, git: runGit });
   assert.deepEqual(calls, ["isolation cleanup --merged"]);
   assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down)" }]);
+});
+
+const NOTHING_STALE = {
+  status: 0,
+  stdout: "No stale worktree environments found.\n\nCleanup complete: 0 cleaned, 0 skipped, 0 failed\n",
+  stderr: "",
+};
+const ORPHAN_PATH = "C:\\Users\\me\\.archon\\workspaces\\o\\r\\worktrees\\task-pbi-merge-queue-9049bb55";
+const ORPHAN_ERROR =
+  // The wording of a recorded run, which repeats its first clause.
+  `Cannot verify worktree ownership at ${ORPHAN_PATH}: Cannot verify worktree ownership at ${ORPHAN_PATH}: ENOENT: no such file or directory, open '${ORPHAN_PATH}\\.git'`;
+const ORPHAN_ENTRY = {
+  branch: "archon/task-pbi-merge-queue-9049bb55",
+  path: ORPHAN_PATH,
+  reason: "the folder has no .git entry, so it is no worktree any more",
+};
+
+test("a folder whose .git entry is gone is reported as an orphan by either pass, and the run passes", () => {
+  const archon = (args) =>
+    args.includes("--merged")
+      ? {
+          status: 1,
+          stdout: "Merged cleanup complete: 0 cleaned, 0 skipped, 1 failed\n",
+          stderr: `{"level":50,"msg":"env_remove_failed"}\n  Failed: archon/task-pbi-merge-queue-9049bb55 (${ORPHAN_ERROR})\n`,
+        }
+      : {
+          status: 1,
+          stdout:
+            "Found 1 stale worktree environment(s):\n\n" +
+            `Cleaning: archon/task-pbi-merge-queue-9049bb55\n  Path: ${ORPHAN_PATH}\n\n` +
+            "Cleanup complete: 0 cleaned, 0 skipped, 1 failed\n",
+          stderr: `{"level":40,"msg":"worktree_destroy_failed"}\n  Status: Failed - ${ORPHAN_ERROR}\n`,
+        };
+  const report = cleanup({ includeClosed: false, archon, git: runGit });
+  assert.deepEqual(report.merged.orphans, [ORPHAN_ENTRY]);
+  assert.deepEqual(report.stale.orphans, [ORPHAN_ENTRY]);
+  assert.deepEqual(report.merged.failed, []);
+  assert.deepEqual(report.stale.failed, []);
+  assert.equal(exitCode(report), 0);
+});
+
+test("an ownership check that failed for another reason, or any other Archon failure, still fails the run", () => {
+  const failing = (error) => (args) =>
+    args.includes("--merged")
+      ? { status: 1, stdout: "Merged cleanup complete: 0 cleaned, 0 skipped, 1 failed\n", stderr: `  Failed: archon/x (${error})\n` }
+      : NOTHING_STALE;
+  const denied = ORPHAN_ERROR.replace("ENOENT: no such file or directory", "EPERM: operation not permitted");
+  for (const error of [denied, "Command failed: gh pr view\nnetwork down"]) {
+    const report = cleanup({ includeClosed: false, archon: failing(error), git: runGit });
+    assert.deepEqual(report.merged.orphans, []);
+    assert.equal(report.merged.failed.length, 1);
+    assert.equal(report.merged.failed[0].branch, "archon/x");
+    assert.equal(exitCode(report), 1);
+  }
+  const unread = cleanup({ includeClosed: false, archon: () => ({ status: 1, stdout: "boom", stderr: "" }), git: runGit });
+  assert.equal(exitCode(unread), 1);
+});
+
+const CONFIG_DENIED = {
+  status: 128,
+  stdout: "",
+  stderr:
+    "warning: unable to access 'C:/Users/me/.gitconfig': Permission denied\n" +
+    "fatal: unknown error occurred while reading the configuration files\n",
+};
+
+// A git that answers from `results` in turn, and the pauses taken between.
+function fakeGit(results) {
+  const seen = { spawns: 0, pauses: [] };
+  const options = {
+    spawn: () => results[Math.min(seen.spawns++, results.length - 1)],
+    sleep: (ms) => seen.pauses.push(ms),
+  };
+  return { seen, git: (cwd, args) => runGit(cwd, args, options) };
+}
+
+test("a git that could not open the global config runs again and succeeds on the second attempt", () => {
+  const { seen, git: retried } = fakeGit([CONFIG_DENIED, { status: 0, stdout: "ok\n", stderr: "" }]);
+  assert.deepEqual(retried("C:/repo", ["status"]), { status: 0, stdout: "ok\n", stderr: "" });
+  assert.equal(seen.spawns, 2);
+  assert.equal(seen.pauses.length, 1);
+});
+
+test("a git that cannot open the global config three times in a row fails, and fails the run", (t) => {
+  const { seen, git: denied } = fakeGit([CONFIG_DENIED]);
+  assert.equal(denied("C:/repo", ["status"]).status, 128);
+  assert.equal(seen.spawns, GIT_ATTEMPTS);
+  assert.equal(seen.pauses.length, GIT_ATTEMPTS - 1);
+
+  const path = scratch(t, "wt-denied-");
+  const archon = (args) =>
+    args.includes("--merged")
+      ? {
+          status: 1,
+          stdout: "Merged cleanup complete: 0 cleaned, 0 skipped, 1 failed\n",
+          stderr:
+            `  Failed: archon/x (Command failed: git -C ${path} worktree remove ${path}\n` +
+            "fatal: working trees containing submodules cannot be moved or removed\n (exit code 128))\n",
+        }
+      : NOTHING_STALE;
+  const report = cleanup({ includeClosed: false, archon, git: denied });
+  assert.equal(report.merged.failed.length, 1);
+  assert.match(report.merged.failed[0].error, /\.gitconfig': Permission denied/u);
+  assert.equal(exitCode(report), 1);
+});
+
+test("a git that fails for any other reason runs once", () => {
+  const other = { status: 128, stdout: "", stderr: "fatal: not a git repository\n" };
+  const { seen, git: failing } = fakeGit([other]);
+  assert.deepEqual(failing("C:/repo", ["status"]), other);
+  assert.equal(seen.spawns, 1);
+  assert.deepEqual(seen.pauses, []);
 });
 
 test("the run's result holds each node's saved report, and null for a node that saved none", (t) => {
