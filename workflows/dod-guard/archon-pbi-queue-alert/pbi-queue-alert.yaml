@@ -1,0 +1,71 @@
+name: pbi-queue-alert
+description: |
+  Tell the repository owner that a pbi queue has held ready work back for
+  hours, and wait in Archon's attention queue until the owner has seen it.
+  The build queue starts no Todo root while another root is in flight, and
+  that hold has wedged the queue before with nobody told. The queue's pick
+  starts this run once every tick for two hours has held ready Todo roots
+  back (archon-pbi/scripts/idle.mjs).
+
+  The run changes nothing: it releases no hold and writes nothing on GitHub.
+  The message names the root that holds the work back and why. Mark it as
+  seen once you have looked. While the queue stays held, the alert comes
+  back after about eight hours.
+
+  A queue run cannot wait itself: a paused run still holds its queue. This
+  run holds nothing.
+
+  Use when: a pbi queue starts it with --detach.
+  NOT for: running by hand; read the alert it shows instead
+  (archon workflow attention, or the Archon web console).
+
+inputs:
+  repository:
+    description: The owner/name of the repository whose queue is held.
+  queue:
+    description: The queue that is held, such as build.
+  message:
+    description: What the owner reads, in plain English.
+
+returns: result
+
+model: small
+
+# The run only waits, so it needs no checkout of its own and holds no branch.
+worktree:
+  enabled: false
+
+# Archon refuses a run that changes files in a checkout another live run is
+# in, and this run waits in the repository's main checkout beside the
+# questions pbi-ask holds there. It changes no file.
+mutates_checkout: false
+
+nodes:
+  # A top-level input reaches only the environment, and the wait node reads
+  # node outputs, so this node hands the message on.
+  - id: alert
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/idle.mjs" text --message="${INPUTS_MESSAGE:-}"
+    output_format:
+      type: object
+      properties:
+        text: { type: string, pattern: '\S' }
+      required: [text]
+
+  - id: seen
+    depends_on: [alert]
+    wait:
+      attention: "$alert.output.text"
+      labels:
+        stage: pbi
+        kind: alert
+
+  - id: result
+    depends_on: [seen]
+    bash: |
+      printf '{"seen": true}\n'
+    output_format:
+      type: object
+      properties:
+        seen: { type: boolean }
+      required: [seen]

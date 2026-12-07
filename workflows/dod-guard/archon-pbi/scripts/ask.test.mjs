@@ -277,7 +277,7 @@ test("a listing Archon marks ok: false fails instead of reading as no runs", () 
 test("a detached launch names its run, and a launch that names none fails", () => {
   assert.equal(startedRun('{"ok":true,"action":"run","detached":true,"runId":"3d1d66ef"}'), "3d1d66ef");
   assert.throws(() => startedRun('{"ok":false,"error":"workflow not found"}'), /workflow not found/u);
-  assert.throws(() => startedRun('{"ok":true,"action":"run"}'), /without naming its run/u);
+  assert.throws(() => startedRun('{"ok":true,"action":"run"}'), /without naming it/u);
 });
 
 test("a run's status comes from workflow get, and an unknown run fails", () => {

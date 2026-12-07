@@ -84,6 +84,27 @@ flight, because dod-guard's classifier reads the park before it reads the
 branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
 were each left half built while the queue started the next Todo root.
 
+A closed root is never in flight, whatever branches it left behind, because
+no queue takes a closed issue and so nothing would end its hold. On
+2026-12-06 dod-guard issues #1317 and #1318 were closed by hand after
+another issue's pull request delivered them. Their own branches stayed
+pushed, and the build queue started none of nine ready Todo roots for 15
+hours.
+
+The in-flight rule does not guarantee that a hold ever ends, so the build
+queue's `pick` also watches for one that does not
+(`archon-pbi/scripts/idle.mjs`). When every build tick over the last two
+hours has held back ready Todo roots because a root is in flight, `pick`
+starts a `pbi-queue-alert` run. That run shows in Archon's attention queue
+how long the queue has been held, how many Todo roots wait, and the pick
+reason. The alert releases nothing, because only you can tell a wedged queue
+from half-built work that should finish first. Mark it as seen once you have
+looked. One alert is open per repository at a time, and while the queue
+stays held it comes back after about eight hours. The build queue also holds
+its Todo roots back while enough pull requests wait for the merge queue, and
+that hold raises no alert, because it ends as soon as the merge queue merges
+a root, and the Pipeline page reports a merge queue that cannot run.
+
 Of the Todo roots it can start, the build queue takes the owner's before the
 ones pbi-discovery-queue filed, whatever their Project order. It knows a
 filed discovery by the `<!-- pbi-discovery <ref> -->` lines in its body,
@@ -719,6 +740,7 @@ what one run of it does:
 | `pbi-review-judge` | one round of the four lens judges |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |
+| `pbi-queue-alert` | one alert that the build queue has held ready Todo roots back for hours, which waits until the owner has seen it |
 
 Only the three queues, `pbi-discovery-queue` and `pbi-upkeep-queue` are meant
 to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
@@ -765,6 +787,7 @@ archon workflow test pbi-merge-queue
 archon workflow test pbi-discovery-queue
 archon workflow test pbi-upkeep-queue
 archon workflow test pbi-ask
+archon workflow test pbi-queue-alert
 ```
 
 ## worktree-cleanup

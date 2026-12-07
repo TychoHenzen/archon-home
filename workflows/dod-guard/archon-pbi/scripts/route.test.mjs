@@ -118,12 +118,15 @@ test("the build queue starts no Todo root while another root is in flight, and n
   assert.deepEqual(pickRoot("build", held, verdicts()), {
     issue: null,
     reason: "Todo roots wait while #9 is in flight on codex/9-x with no pull request. #9 waits because codex/9-x has no pull request",
+    // idle.mjs reads how many Todo roots the hold kept back.
+    waiting: 1,
   });
   const parked = group(4, "hold", null, { inFlight: "codex/4-y", reasons: ["issue #4 is parked: Spec questions for #4; unblocks when: the owner answers"] });
   assert.deepEqual(pickRoot("build", queue([group(1, "eligible", "Todo"), unfinished, parked]), verdicts()), {
     issue: null,
     reason:
       "Todo roots wait while #4 is in flight on codex/4-y with no pull request (#9 too). #4 waits because issue #4 is parked: Spec questions for #4; unblocks when: the owner answers",
+    waiting: 1,
   });
   const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
   assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);
@@ -158,7 +161,7 @@ test("a shut merge gate holds back every Todo root, an awaited one too, and stil
   const blocker = group(6, "eligible", "Todo");
   const inFlight = group(9, "hold", null, { inFlight: "codex/9-x", awaits: [6], reasons: ["issue #9 is blocked by #6"] });
   const both = pickRoot("build", queue([blocker, inFlight]), verdicts(), new Map(), wait);
-  assert.equal(both.issue, null);
+  assert.deepEqual([both.issue, both.waiting], [null, 1]);
   assert.match(both.reason, /^Todo roots wait while #9 is in flight on codex\/9-x .* Todo roots wait while 1 roots with an open pull request/u);
   assert.equal(pickRoot("build", queue([blocker, inFlight]), verdicts(), new Map(), "").issue, 6);
 });

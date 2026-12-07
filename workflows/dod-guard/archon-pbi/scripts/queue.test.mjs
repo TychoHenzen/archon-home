@@ -244,6 +244,24 @@ test("a parked root with its own branch is in flight, and the build queue starts
   assert.deepEqual([resumed.groups[0].kind, resumed.groups[0].inFlight, pickRoot("build", resumed, new Map()).issue], ["in-progress", "", 5]);
 });
 
+// dod-guard #1317 and #1318 on 2026-12-06: each was closed by hand after
+// another issue's pull request delivered it, and its own branch stayed pushed.
+test("a closed root with its own branch left behind is not in flight, and the build queue starts the next Todo root", () => {
+  const taken = {
+    ...snapshot,
+    items: [item(5, "Done"), item(6, "Todo")],
+    issues: [
+      { ...issue(5), body: REFINED_BODY, state: "closed", state_reason: "completed" },
+      { ...issue(6), body: REFINED_BODY },
+    ],
+    branches: [{ name: "codex/5-boxes", openPullRequest: false }],
+  };
+  const classified = classify(taken);
+  const five = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === 5);
+  assert.deepEqual([five.kind, five.inFlight], ["hold", ""]);
+  assert.equal(pickRoot("build", classified, new Map()).issue, 6);
+});
+
 // Holding back the Todo root that a root in flight waits for would leave
 // both waiting for good, so that one root still starts, and no other.
 test("the build queue still starts the Todo root that a root in flight waits for", () => {

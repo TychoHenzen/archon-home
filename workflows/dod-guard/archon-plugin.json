@@ -12,6 +12,7 @@
     "pbi-discovery-queue": "archon-pbi-discovery-queue/pbi-discovery-queue.yaml",
     "pbi-upkeep-queue": "archon-pbi-upkeep-queue/pbi-upkeep-queue.yaml",
     "pbi-ask": "archon-pbi-ask/pbi-ask.yaml",
+    "pbi-queue-alert": "archon-pbi-queue-alert/pbi-queue-alert.yaml",
     "quick-pbi": "archon-quick-pbi/quick-pbi.yaml",
     "doc-reconcile": "archon-doc-reconcile/doc-reconcile.yaml",
     "clean-house": "archon-clean-house/clean-house.yaml",

@@ -1,0 +1,5 @@
+# The owner marks the alert as seen in Archon, and the run ends having
+# changed nothing.
+alert: { text: "The build queue of o/r has started no new issue for 2 hours, while 9 Todo issues are ready for it." }
+seen: { text: "Seen." }
+result: { seen: true }

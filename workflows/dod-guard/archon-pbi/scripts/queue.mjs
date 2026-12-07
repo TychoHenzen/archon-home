@@ -150,8 +150,13 @@ function summarizer({ flow, repository, epics, states }) {
 // ASSUMPTION: the snapshot lists each branch's name and pull request, not its
 // commits, so a pushed branch counts as one with commits, as dod-guard's
 // branchReasons counts it.
-function inFlightBranch({ rootIssueNumber, kind }, branches) {
-  if (kind !== "hold" && kind !== "needs-refinement") {
+// A closed root is never in flight: no queue takes a closed issue, so nothing
+// would ever end its hold. On 2026-12-06 dod-guard #1317 and #1318 were
+// closed by hand once #1379 had delivered them, their own branches stayed
+// pushed, and the build queue started none of nine ready Todo roots for 15
+// hours. `closed` is whether the root issue is closed.
+function inFlightBranch({ rootIssueNumber, kind }, branches, closed) {
+  if (closed || (kind !== "hold" && kind !== "needs-refinement")) {
     return "";
   }
   const own = branches.find((branch) => ownBranch(rootIssueNumber)(branch) && branch.openPullRequest !== true);
@@ -248,8 +253,9 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
     groups: groups.map((found) => {
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
-      const inFlight = inFlightBranch(group, taken.branches);
       const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
+      const closed = String(root?.issue?.state ?? "").toLowerCase() === "closed";
+      const inFlight = inFlightBranch(group, taken.branches, closed);
       const members = [
         found.rootIssueNumber,
         ...(found.records ?? []).map(({ issueNumber }) => issueNumber).filter((number) => number !== found.rootIssueNumber),

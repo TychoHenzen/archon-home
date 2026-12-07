@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { awaitedOf, holdOf } from "./ask.mjs";
+import { pickOf } from "./idle.mjs";
 import { classify, readinessOf, snapshot, worktreeBranches } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
 import { holderOf, inFlightRoots, queueOf, startable } from "./route.mjs";
@@ -543,17 +544,6 @@ function triggerFiles(home) {
 }
 
 const archonJson = (args, cwd) => JSON.parse(execFileSync("archon", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
-
-// ASSUMPTION: a queue run writes pick.json to <output_root>/artifacts/runs/<id>/pbi/
-// (pbi.mjs pickCommand), which is where Archon puts $ARTIFACTS_DIR.
-function pickOf(run) {
-  const path = run.output_root ? join(run.output_root, "artifacts", "runs", run.id, "pbi", "pick.json") : "";
-  try {
-    return path && existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
-  } catch {
-    return null;
-  }
-}
 
 // The run's log, one event per line, from the path Archon records for it.
 function logOf(id, cwd) {

@@ -249,7 +249,13 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
     };
   }
   const withheld = queue === "build" ? withheldReason(mine, groups, wait) : wait;
-  return { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
+  const idle = { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
+  // `waiting` counts the Todo roots the build queue held back behind a root
+  // in flight, so idle.mjs can tell such a tick from one with nothing to do.
+  // The merge gate alone sets none: it opens when the merge queue merges a
+  // root, which takes hours on an ordinary day.
+  const behind = queue === "build" && withheld !== "" && inFlightRoots(groups).length > 0;
+  return behind ? { ...idle, waiting: mine.filter((group) => group.status === "Todo").length } : idle;
 }
 
 // The roots waiting for the refine and build queues to start them. `build`
