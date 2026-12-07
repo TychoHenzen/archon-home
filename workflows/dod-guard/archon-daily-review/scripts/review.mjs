@@ -42,8 +42,12 @@ const HELD = /"reason":"#\d+ is held/u;
 // A tick a queue skipped for a low GitHub API budget reads as idle, or, when
 // the budget ran low mid-run, as a run that stopped. A binding that skips
 // often is short of budget, not of work, so those ticks are counted apart.
-// close prints its output indented, so a space may follow the colon.
-const SHORT_BUDGET = new RegExp(`"reason":\\s*"${LOW_BUDGET}`, "u");
+// close prints its output indented, so a space may follow the colon. A
+// queue's report names a pick that took no root by its state first, as
+// "busy: GitHub's API budget is low ...".
+const SHORT_BUDGET = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_BUDGET}`, "u");
+// The issue of every root a queue run took, as its report lists them.
+const ROOTS = /"roots":\[([\d,]*)\]/u;
 // ASSUMPTION: every record a workflow leaves on an issue carries an HTML
 // comment marker, and a person's reply does not. Every comment on these
 // repositories is posted with the owner's token, so the author cannot tell
@@ -106,7 +110,7 @@ export function failureOf(run) {
 }
 
 // The issue a run worked on: its input, or the first issue a top-level node
-// reported (a queue's pick, or the last root a refine run took).
+// reported (a queue's pick, or the last root a queue run took).
 export function issueOf(run) {
   const input = Number(run.metadata?.inputs?.issue);
   if (positive(input)) return input;
@@ -115,6 +119,17 @@ export function issueOf(run) {
     if (positive(found)) return found;
   }
   return null;
+}
+
+// Every issue a run worked on: issueOf's, and each root a queue run that
+// takes several roots lists in its report.
+export function issuesOf(run) {
+  const issues = new Set([issueOf(run)].filter(positive));
+  for (const { outputPreview } of topNodes(run)) {
+    const listed = ROOTS.exec(String(outputPreview ?? ""))?.[1] ?? "";
+    listed.split(",").map(Number).filter(positive).forEach((issue) => issues.add(issue));
+  }
+  return [...issues];
 }
 
 function median(values) {
@@ -221,15 +236,30 @@ export function workflowStats(runs) {
 // Runs on the same line of work: the same workflow on the same issue of the
 // same project, or the same binding (or workflow) when a run has no issue.
 // codebase_id is the run's Archon project, so two repositories' issues of one
-// number are two lines.
+// number are two lines. A queue run that took several roots is on each
+// root's line.
+const issueLine = (run, issue) => `${run.workflow_name}|${run.codebase_id ?? ""}|${issue}`;
 const lineOf = (run) => {
   const issue = issueOf(run);
-  return issue ? `${run.workflow_name}|${run.codebase_id ?? ""}|${issue}` : (bindingOf(run) ?? run.workflow_name);
+  return issue ? issueLine(run, issue) : (bindingOf(run) ?? run.workflow_name);
 };
-
-// A completed run that did its work: not an idle fire, and not a pick that
-// stopped at once because its root was held.
-const didWork = (run) => run.status === "completed" && !idleOf(run) && !says(run, HELD);
+// The lines a completed run did its work on: none for an idle fire, and none
+// for the root a pick stopped on at once because it was held. A queue run
+// that took several roots reports only its last one's reason, so a held
+// reason is about that root (issueOf), and the roots it took before it
+// still count.
+const workedLines = (run) => {
+  if (run.status !== "completed" || idleOf(run)) {
+    return [];
+  }
+  const issues = issuesOf(run);
+  const held = says(run, HELD);
+  if (issues.length === 0) {
+    return held ? [] : [lineOf(run)];
+  }
+  const stopped = held ? issueOf(run) : null;
+  return issues.filter((issue) => issue !== stopped).map((issue) => issueLine(run, issue));
+};
 
 // The first later run on the same line that did its work, or null. A failed
 // run with one is not the run anyone would resume.
@@ -237,7 +267,7 @@ export function supersededBy(run, runs) {
   const line = lineOf(run);
   const started = Date.parse(run.started_at);
   const later = runs
-    .filter((other) => didWork(other) && Date.parse(other.started_at) > started && lineOf(other) === line)
+    .filter((other) => Date.parse(other.started_at) > started && workedLines(other).includes(line))
     .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   return later[0]?.id ?? null;
 }

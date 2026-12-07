@@ -130,6 +130,7 @@ test("progressOf reads the open step, its open tool call, and what the agent las
   assert.deepEqual(progressOf(rows), {
     step: "root__finish",
     since: ago(60),
+    rootSince: null,
     lastAt: ago(54),
     calls: 2,
     failed: 1,
@@ -166,6 +167,24 @@ test("stallOf calls a busy run stalled once it has gone three hours without a co
   assert.equal(stallOf(moving, { lastCommitAt: ago(60), uncommitted: 0 }, NOW, ago(240)), null, "it committed an hour ago");
   assert.equal(stallOf(moving, old, NOW, ago(120)), null, "the run is two hours old");
   assert.equal(stallOf(moving, null, NOW, ago(240)), null, "no worktree to read");
+});
+
+// A queue run takes roots until a pick finds none, and each root starts at
+// the queue's own pick node. pbi-step's root__pick, inside a root, is not one.
+test("a run that took several roots counts its three hours without a commit from its latest pick", () => {
+  const rows = [
+    { type: "node_start", step: "pick", ts: ago(400) },
+    { type: "node_start", step: "root__pick", ts: ago(390) },
+    { type: "node_start", step: "pick", ts: ago(100) },
+    { type: "node_start", step: "root__pick", ts: ago(95) },
+  ];
+  assert.equal(progressOf(rows).rootSince, ago(100));
+  const old = { lastCommitAt: ago(380), uncommitted: 0 };
+  assert.equal(stallOf({ ...moving, rootSince: ago(100) }, old, NOW, ago(400)), null, "the current root is 100 minutes old");
+  assert.match(
+    stallOf({ ...moving, rootSince: ago(200) }, old, NOW, ago(400)),
+    /^the run's current root has gone 3h 20m without a commit, though its step root__finish is still logging\./u,
+  );
 });
 
 test("an issue a live run picked is working, and stuck once that run stalls", () => {

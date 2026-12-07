@@ -17,4 +17,5 @@ root__look-result: { gate: off, show: null, look: null }
 root__build-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }
+close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", again: true, steps: [] }
+report: { state: picked, issue: 5, reason: "#5 moved to the merge queue", roots: [5] }

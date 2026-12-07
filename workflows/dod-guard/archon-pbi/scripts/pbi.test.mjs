@@ -6,7 +6,20 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths, guardProblem, inPlaceProblem, pickFrom, provePicked, pushProblem, repositoryProblem, routeOf, setAside, sweepSnapshot } from "./pbi.mjs";
+import {
+  changedPaths,
+  freshBase,
+  guardProblem,
+  inPlaceProblem,
+  pickFrom,
+  provePicked,
+  pushProblem,
+  repositoryProblem,
+  rootsTaken,
+  routeOf,
+  setAside,
+  sweepSnapshot,
+} from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -587,7 +600,7 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
 
 const step = (issue, outcome) => ({ issue, owner: "refine", outcome, blocked: "", unblocks_when: "", summary: "" });
 
-test("close lets the run take another root only after one its stage left held, and report lists every root", (t) => {
+test("close lets the run take another root once the last one left the queue, and report lists every root", (t) => {
   const repo = initRepo(t, "pbi-close-again-repo-");
   const dir = scratch(t, "pbi-close-again-");
   writeFileSync(join(dir, "history.json"), JSON.stringify([step(5, "blocked"), step(6, "advanced")]));
@@ -598,16 +611,22 @@ test("close lets the run take another root only after one its stage left held, a
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   };
+  assert.deepEqual(rootsTaken(dir), []);
   const held = closeOn(5, { reason: "#5 is held: issue #5 is parked: q", at: "held" });
   assert.deepEqual([held.again, held.steps], [true, [step(5, "blocked")]]);
   const moved = closeOn(6, { reason: "#6 moved to the build queue", at: "build" });
-  assert.deepEqual([moved.again, moved.steps], [false, [step(6, "advanced")]]);
-  // A route.json from before this change has no `at`, and never repeats.
+  assert.deepEqual([moved.again, moved.steps], [true, [step(6, "advanced")]]);
+  assert.equal(closeOn(6, { reason: "#6 is complete", at: "done" }).again, true);
+  // A root whose route stopped with it still in this queue (GitHub's API
+  // budget ran low) would be the next pick's root again, so the run ends.
+  assert.equal(closeOn(6, { reason: "GitHub's API budget is low; #6 stays", at: "refine" }).again, false);
+  // A route.json from before routes said where has no `at`, and never repeats.
   const old = closeOn(6, { reason: "#6 is held: issue #6 is parked: q" });
   assert.equal(old.again, false);
   // A pick that then finds nothing does not hide the last root the run took.
   writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "idle", issue: null, reason: "no root waits" }));
   assert.equal(pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo).status, 0);
+  assert.deepEqual(rootsTaken(dir), [5, 6]);
   // The last close on #6 replaced the earlier one, and the list holds issue
   // numbers only, so daily-review reads no other root's reason as the run's.
   assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), {
@@ -625,6 +644,33 @@ test("close never lets a run go on from a root whose close failed", (t) => {
   const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], dir);
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).again, false);
+});
+
+// An origin whose default branch moved on while the run worked its last root,
+// and the run's checkout left detached at that root's tip, as close leaves it.
+test("freshBase starts the run's next root at origin's default branch as it is now, and refuses a dirty checkout", (t) => {
+  const origin = scratch(t, "pbi-base-origin-");
+  git(origin, ["init", "-q", "--bare", "--initial-branch=main"]);
+  const other = initRepo(t, "pbi-base-other-");
+  writeFileSync(join(other, "a.txt"), "a\n");
+  commitAll(other);
+  git(other, ["push", "-q", origin, "HEAD:refs/heads/main"]);
+  const repo = initRepo(t, "pbi-base-run-");
+  git(repo, ["remote", "add", "origin", origin]);
+  git(repo, ["fetch", "-q", "origin"]);
+  git(repo, ["switch", "-q", "-c", "codex/5-x", "origin/main"]);
+  writeFileSync(join(repo, "b.txt"), "b\n");
+  commitAll(repo, "root 5");
+  git(repo, ["switch", "-q", "--detach"]);
+  writeFileSync(join(other, "c.txt"), "c\n");
+  commitAll(other, "merged elsewhere");
+  git(other, ["push", "-q", origin, "HEAD:refs/heads/main"]);
+  writeFileSync(join(repo, "b.txt"), "left over\n");
+  assert.throws(() => freshBase(repo), /^Error: checkout is not clean after the run's last root; a step would take these paths for its own: b\.txt$/u);
+  git(repo, ["checkout", "--", "b.txt"]);
+  assert.equal(freshBase(repo), "main");
+  assert.deepEqual([git(repo, ["rev-parse", "HEAD"]), git(repo, ["branch", "--show-current"])], [git(other, ["rev-parse", "HEAD"]), ""]);
+  assert.equal(existsSync(join(repo, "b.txt")), false);
 });
 
 test("report says so when the run closed no root", (t) => {
@@ -811,6 +857,21 @@ test("pickFrom starts no Todo root while merge_limit roots wait for the merge qu
     assert.match(gated.reason, /^Todo roots wait while 1 roots with an open pull request wait for the merge queue, at or above merge_limit 1;/u);
   }
   assert.deepEqual(pickFrom("build", { ...merging, mergeLimit: 2 }), { state: "picked", issue: 1, reason: "Todo" });
+});
+
+// A root this run already took and that came back (#3 left refinement held
+// and an answer sent it back) waits for the next run, whose step history
+// starts empty. Another root still goes first.
+test("pickFrom passes over the roots this run already took, and says so when only those are left", () => {
+  const refine = pickFrom("refine", { ...gateRead(false, 3), earlier: [3] });
+  assert.deepEqual(refine, {
+    state: "idle",
+    issue: null,
+    reason: "#3 came back to the refine queue after this run took it, so the queue's next run takes it",
+  });
+  const twoBacklog = { ...gateQueue, groups: [...gateQueue.groups, gateGroup(5, "eligible", "Backlog")] };
+  const next = pickFrom("refine", { ...gateRead(false, 3), classified: twoBacklog, earlier: [3] });
+  assert.deepEqual(next, { state: "picked", issue: 5, reason: "Backlog" });
 });
 
 test("pick wants --todo-limit from the refine queue alone and --merge-limit from the build queue alone", (t) => {

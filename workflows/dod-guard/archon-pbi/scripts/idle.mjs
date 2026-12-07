@@ -44,12 +44,15 @@ export function pickOf(run) {
 const heldBack = (pick) => pick?.state === "idle" && pick.waiting > 0;
 
 // When the unbroken row of `workflow` runs that held ready work back began:
-// the start of the oldest one, or null when the newest run that says anything
-// did not hold work back. `runs` is newest first and `read` gives a run's
-// pick.json. A live run has no say, since it is this tick. A run that failed
-// or was cancelled counts by the pick it saved: one that took a root and
-// failed in a later step still started work, and one that saved no pick is
-// passed over.
+// the last pick of the oldest one, or null when the newest run that says
+// anything did not hold work back. `runs` is newest first and `read` gives a
+// run's pick.json, which holds the run's last pick. A live run has no say,
+// since it is this tick. A run that failed or was cancelled counts by the
+// pick it saved: one that took a root and failed in a later step still
+// started work, and one that saved no pick is passed over. A run takes roots
+// until a pick finds none, so one whose last pick held work back after it
+// took a root (`earlier`) worked until that pick, and the row starts there.
+// A pick.json from before picks were timed counts from the run's start.
 export function heldBackSince(runs, workflow, read = pickOf) {
   let since = null;
   for (const run of runs) {
@@ -63,7 +66,10 @@ export function heldBackSince(runs, workflow, read = pickOf) {
     if (!heldBack(pick)) {
       break;
     }
-    since = run.started_at;
+    since = pick.at ?? run.started_at;
+    if (pick.earlier?.length > 0) {
+      break;
+    }
   }
   return since;
 }
@@ -99,13 +105,15 @@ const DEPS = { main: mainCheckout, runs: statusRuns, recent: recentRuns, read: p
 // Starts the alert when this tick held ready work back and so did every tick
 // for ALERT_AFTER_MS before it, unless the owner has the alert already.
 // Returns the alert's text, or "" when it started none. `picked` is this
-// tick's pick.
+// tick's pick. A pick that follows roots this run took (`earlier`) starts
+// the row itself, since the run worked until that pick, and heldBackSince
+// passes over this live run and would read the row from before that work.
 // ASSUMPTION: Archon's latest 50 runs of a project (ask.mjs recentRuns) reach
 // back about eight hours, since three queues tick every 30 minutes. An alert
 // the owner marked as seen leaves that list after about that long, and a hold
 // that is still on then raises it again, which is the reminder wanted.
 export function idleAlert({ queue, workflow, repository, picked, cwd }, deps = DEPS) {
-  if (!heldBack(picked)) {
+  if (!heldBack(picked) || picked.earlier?.length > 0) {
     return "";
   }
   const folder = deps.main(cwd);

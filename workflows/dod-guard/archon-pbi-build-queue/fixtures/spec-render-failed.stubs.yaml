@@ -19,4 +19,5 @@ root__look-result: { gate: ready, show: null, look: null }
 root__render-finish: { outcome: blocked, blocked: "the capture saved 0 of 2 shots: Godot could not open a window", unblocks_when: "Someone runs the capture by hand and fixes what stops it.", summary: "no frames" }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 is held: the capture saved 0 of 2 shots", problem: "", steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is held: the capture saved 0 of 2 shots", problem: "", again: true, steps: [] }
+report: { state: picked, issue: 5, reason: "#5 is held: the capture saved 0 of 2 shots", roots: [5] }

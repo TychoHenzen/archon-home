@@ -11,4 +11,5 @@ root__tdd-finish: { outcome: blocked, blocked: "The spec build never started.", 
 root__look-result: { gate: off, show: null, look: null }
 root__step: ok
 root__settle: { decision: none, parked: true }
-close: { parked: true, issue: 5, reason: "#5 is assigned to someone else", problem: "", steps: [] }
+close: { parked: true, issue: 5, reason: "#5 is assigned to someone else", problem: "", again: false, steps: [] }
+report: { state: picked, issue: 5, reason: "#5 is assigned to someone else", roots: [5] }

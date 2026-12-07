@@ -10,6 +10,7 @@ import {
   failureOf,
   gather,
   issueOf,
+  issuesOf,
   parksOn,
   projectRepositories,
   reportOf,
@@ -171,6 +172,39 @@ test("a refine run that took several roots reads as the last root it took", () =
   // A run that ended before report still names its last root.
   const cut = refine("", '{"discoveries":0,"parked":false,"issue":6,"reason":"#6 moved to the build queue"}');
   assert.equal(issueOf(cut), 6);
+});
+
+// The build and merge queues take roots in a loop as the refine queue does.
+// A run's report names its last root and lists every root it took, and only
+// the last root's reason reaches the top level.
+test("a queue run is on the line of every root it worked, but not of the held root it stopped on", () => {
+  const failedOn = (issue) =>
+    run({ status: "failed", at: "2026-11-24T01:00:00Z", nodes: [node("pick", { outputPreview: `{"state":"picked","issue":${issue}}` })] });
+  const [four, five] = [failedOn(4), failedOn(5)];
+  const tookTwo = run({
+    at: "2026-11-24T05:00:00Z",
+    nodes: [
+      node("preflight", { outputPreview: '{"repository":"o/r"}' }),
+      node("roots", { outputPreview: '{"discoveries":0,"parked":false,"issue":5,"reason":"#5 is held: issue #5 is parked: q","again":true}' }),
+      node("report", { outputPreview: '{"state":"picked","issue":5,"reason":"#5 is held: issue #5 is parked: q","roots":[4,5]}' }),
+    ],
+  });
+  const known = { runs: [four, five, tookTwo], bindings: ["b-build"], installed: ["pbi-build-queue"], issueState: null };
+  assert.deepEqual(issuesOf(tookTwo), [5, 4]);
+  assert.equal(staleOf(four, known).kind, "superseded");
+  assert.equal(staleOf(five, known), null);
+  assert.equal(workflowStats([tookTwo])[0].idle, 0);
+});
+
+test("a queue's report of a pick the API budget refused counts as a budget skip", () => {
+  const low = "GitHub's API budget is low (the REST budget has 12 of 5000 left until 15:00 UTC)";
+  const skipped = run({
+    nodes: [
+      node("roots", { outputPreview: `{"discoveries":0,"parked":false,"issue":null,"reason":"busy: ${low}","again":false}` }),
+      node("report", { outputPreview: `{"state":"busy","issue":null,"reason":"busy: ${low}","roots":[]}` }),
+    ],
+  });
+  assert.deepEqual([workflowStats([skipped])[0].budgetSkips, workflowStats([skipped])[0].idle], [1, 1]);
 });
 
 test("failureGroups puts runs that failed the same way on one line", () => {

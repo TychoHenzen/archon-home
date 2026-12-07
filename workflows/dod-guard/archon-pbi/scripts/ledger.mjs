@@ -72,17 +72,25 @@ function clip(text) {
 // (`steps.root__finish`, prefixed with its loop group).
 const nodeOf = (step) => String(step ?? "").split(".").at(-1);
 
+// The queue's own pick node, which starts each root a run takes. pbi-step's
+// pick runs inside the steps loop as `root__pick`, so it never matches.
+const ROOT_START = "pick";
+
 // What a running run's log says its current step is doing. `rows` are the
-// events of Archon's run log (its transcript_path), oldest first.
+// events of Archon's run log (its transcript_path), oldest first. `rootSince`
+// is when the run's latest pick started, so the root it works now dates
+// from then: a queue run takes roots until a pick finds none.
 export function progressOf(rows) {
   const steps = new Map();
   let lastAt = null;
+  let rootSince = null;
   for (const row of rows) {
     lastAt = row.ts ?? row.observedAt ?? lastAt;
     const node = nodeOf(row.step);
     if (row.type === "node_start") {
       steps.delete(node);
       steps.set(node, { since: row.ts ?? null, calls: 0, failed: 0, said: "", open: new Map() });
+      rootSince = node === ROOT_START ? (row.ts ?? rootSince) : rootSince;
     } else if (String(row.type).startsWith("node_")) {
       steps.delete(node);
     } else if (row.type === "provider_event" && steps.has(node)) {
@@ -103,6 +111,7 @@ export function progressOf(rows) {
   return {
     step: name,
     since: step?.since ?? null,
+    rootSince,
     lastAt,
     calls: step?.calls ?? 0,
     failed: step?.failed ?? 0,
@@ -114,12 +123,16 @@ export function progressOf(rows) {
 // Why a running run is stalled, or null while it moves. `progress` is
 // progressOf's reading of its log; `tree` is its worktree's last commit time
 // and count of uncommitted paths, or null when the worktree cannot be read;
-// `startedAt` is when the run started.
+// `startedAt` is when the run started. The no-commit clock runs from the
+// later of the run's start and its latest pick, since a run that takes
+// several roots starts each one afresh, and the refine queue never commits.
 export function stallOf(progress, tree, now, startedAt = null) {
   const where = progress.step ? `its step ${progress.step}` : "it";
   const silent = hoursSince(progress.lastAt, now);
   const inStep = hoursSince(progress.since, now);
-  const ran = hoursSince(startedAt, now);
+  const ran = [hoursSince(startedAt, now), hoursSince(progress.rootSince, now)]
+    .filter((hours) => hours !== null)
+    .reduce((least, hours) => (least === null || hours < least ? hours : least), null);
   const commit = tree ? hoursSince(tree.lastCommitAt, now) : null;
   let why = null;
   if (silent !== null && silent * HOUR >= HUNG_AFTER) {
@@ -129,7 +142,8 @@ export function stallOf(progress, tree, now, startedAt = null) {
   } else if (inStep !== null && inStep * HOUR >= SPINNING_AFTER) {
     why = `${where} has run for ${span(inStep)} without finishing, over ${progress.calls} tool calls with ${progress.failed} failed`;
   } else if (tree && ran !== null && ran * HOUR >= SPINNING_AFTER && (commit === null || commit * HOUR >= SPINNING_AFTER)) {
-    why = `the run has gone ${span(ran)} without a commit, though ${where} is still logging`;
+    const what = progress.rootSince ? "the run's current root has" : "the run has";
+    why = `${what} gone ${span(ran)} without a commit, though ${where} is still logging`;
   }
   return why && `${why}${treeNote(tree, now)}`;
 }
