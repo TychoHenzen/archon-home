@@ -36,6 +36,7 @@ import {
   failingSmoke,
   frameVerdict,
   insideTests,
+  linesRemoved,
   oneLine,
   outsideTests,
   redVerdict,
@@ -163,10 +164,11 @@ function run(repo, command) {
   return { ...testCounts(result.output), output: result.output };
 }
 
-// The tester's case turn: only the test folders changed, exactly one new
-// case, and that case, and only that case, fails. A red test is committed,
-// never pushed: it goes out with the change that makes it pass.
-function redCheck({ repo, profile, state, turn }) {
+// The tester's case turn: only the test folders changed, at most one case
+// more than before, a reason for every existing test line the turn changed,
+// and only cases the turn wrote fail. A red test is committed, never
+// pushed: it goes out with the change that makes it pass.
+function redCheck({ repo, profile, state, turn, said }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return wrong("the tester changed nothing.");
@@ -184,7 +186,10 @@ function redCheck({ repo, profile, state, turn }) {
   const tagged = changed.some(
     (path) => path.startsWith("UnitTests/") && path.endsWith(".cs") && existsSync(join(repo, path)) && trait(turn.id).test(readFileSync(join(repo, path), "utf8")),
   );
-  const shape = caseVerdict({ cases, scenes, tagged, id: turn.id });
+  const smokeChanged = changed.some((path) => path.startsWith("Game/Smoke/"));
+  const edited = linesRemoved(git(repo, ["diff", "--cached", "--numstat", "--", ...profile.tests]));
+  const retired = edited > 0 ? oneLine(said.retired, 900) : "";
+  const shape = caseVerdict({ cases, scenes, smoke: smokeChanged, tagged, edited, retired, id: turn.id });
   if (shape) {
     return shape;
   }
@@ -198,20 +203,24 @@ function redCheck({ repo, profile, state, turn }) {
   let smoke = null;
   if (build.ok) {
     all = run(repo, profile.unit);
-    if (scene) {
+    own = run(repo, profile.unitOf(turn.id));
+    if (smokeChanged) {
       const result = exec(repo, profile.smoke(godot()));
       smoke = { failing: failingSmoke(result.output), output: result.output };
-    } else {
-      own = run(repo, profile.unitOf(turn.id));
     }
   }
   const verdict = redVerdict({ scene, build, all, own, smoke, id: turn.id });
   if (verdict.outcome !== "red") {
     return verdict;
   }
+  // The reason for the old cases the turn rewrote or removed goes in the
+  // commit, where the pull request's reviewer reads it, and in the verdict,
+  // which the implementer's brief quotes.
+  const message = ["-m", `Test ${turn.id}: ${turn.name} (#${state.issue})`, ...(retired ? ["-m", `Retired: ${retired}`] : [])];
   git(repo, ["add", "-A"]);
-  git(repo, ["commit", "-q", "-m", `Test ${turn.id}: ${turn.name} (#${state.issue})`]);
-  return { ...verdict, sha: git(repo, ["rev-parse", "HEAD"]) };
+  git(repo, ["commit", "-q", ...message]);
+  const detail = retired ? `${verdict.detail}\nThe tester also rewrote or removed existing tests: ${retired}` : verdict.detail;
+  return { ...verdict, detail, sha: git(repo, ["rev-parse", "HEAD"]) };
 }
 
 // The tester's covered turn: nothing changed, and at least one case of the
@@ -263,7 +272,9 @@ function implemented({ repo, profile, state }, message, verdict) {
   }
   const touched = insideTests(changed, profile.tests);
   if (touched.length > 0) {
-    return wrong(`the implementer changed the tests, which only the tester may do: ${someOf(touched)}.`);
+    return wrong(
+      `the implementer changed the tests, which only the tester may do: ${someOf(touched)}. When the issue makes an existing test wrong, hand the case back and name that test, and the tester rewrites or removes it.`,
+    );
   }
   const failed = gatesFail(repo, profile);
   if (failed) {

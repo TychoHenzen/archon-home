@@ -37,7 +37,9 @@ Each turn, make the one failing case pass with the least production code.
 - Put the code where the repository's architecture and the issue's design
   decisions place it. Change the code that is there before adding new code
   beside it.
-- Never change `UnitTests/` or `Game/Smoke/`.
+- Never change `UnitTests/` or `Game/Smoke/`. The tester brings old tests
+  up to date when the issue changes what they expect, and your brief says
+  which ones the tester rewrote or removed.
 - Run the gates yourself before you declare: the formatter, the Release build
   with warnings as errors, every unit test with coverage, and the smoke run.
   The repository's instructions list the commands.
@@ -73,6 +75,14 @@ tests something the example does not say, or contradicts an earlier case.
 Say in `summary` what is wrong, or which smaller case should come first. The
 workflow throws the test away and the tester writes another. A step that is
 merely hard is not a reason to hand it back.
+
+Also declare `handback` when the failing case cannot pass without breaking
+an existing test, because the issue changes or removes what that test
+expects. Name each such test in `summary`, with the words in the issue that
+make it wrong. The tester then writes the case again and rewrites or
+removes those tests on the same turn. Do not hand back for an existing test
+that the issue leaves right: that test shows your change broke something,
+so fix the change.
 
 ## What the workflow checks
 

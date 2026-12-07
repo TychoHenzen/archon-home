@@ -480,13 +480,23 @@ ordinary path. The test-first build runs these steps:
    earlier turns. Before every turn a script writes a brief under
    `pbi/tdd/<n>/turns/` that says what the other two did since that role
    last acted, and why its last try was thrown away, if it was.
-   - The tester adds exactly one test case per turn: one `[Fact]`, one
+   - The tester adds one test case per turn: one `[Fact]`, one
      `[InlineData]` row or one new scene in `Game/Smoke/`, tagged
      `[Trait("Example", "E<n>")]`, and changes nothing outside `UnitTests/`
-     and `Game/Smoke/`. A script keeps the test only when that case, and
-     only that case, fails, or when the test does not compile because it
-     uses names the code does not have yet. The script commits the red test
-     locally. When the example's passing cases pin everything it says, the
+     and `Game/Smoke/`. On the same turn the tester rewrites or removes
+     every existing case that the issue makes wrong, and tags each
+     rewritten case with the example. The tester lists the rewritten and
+     removed cases, each with its reason, in the `retired` field of the
+     turn's declaration. Before 2026-12-07 no role could change an old
+     test, and write-off #128 was parked because its old tests expected
+     what the issue removes. A script keeps the tester's turn only if the
+     turn adds no more than one case beyond those it removes, gives a
+     reason for every existing test line it changed, and leaves at least
+     one test failing, with every failing unit test tagged with the
+     example. The script also keeps the turn if the test fails to compile
+     because it uses names the code does not have yet. The script commits
+     the red test locally, with the tester's reason in the commit message.
+     When the example's passing cases pin everything it says, the
      tester declares it covered instead, and the script pushes an empty
      commit with the trailer `Example: E<n>`. When only a rendered frame of
      the game can show what is left of an example, such as a colour or a
@@ -499,8 +509,9 @@ ordinary path. The test-first build runs these steps:
      `Measured:` line that no stage builds, and its pull request opened
      without the fade.
    - The implementer writes the least code that makes the case pass and may
-     not touch the tests. It may hand a test that asks for too big a step
-     back to the tester, and the script then throws the red test away. A
+     not touch the tests. It may hand a test that asks for too big a step,
+     or one that an existing test contradicts, back to the tester, and the
+     script then throws the red test away. A
      script keeps the implementer's change only when the formatter, the
      build with warnings as errors, every test with the coverage gate and
      the smoke run all pass, then commits it with the trailer `Cycle: E<n>`

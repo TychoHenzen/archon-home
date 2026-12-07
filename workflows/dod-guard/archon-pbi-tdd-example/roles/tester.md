@@ -24,6 +24,9 @@ Each turn, do exactly one of these three things:
   `[Theory]`, or one new smoke check scene in `Game/Smoke/` (a script and its
   scene, like the others there) when only the running game can show the
   behavior.
+  On the same turn, rewrite or remove every existing case that the issue
+  makes wrong, as "When the issue changes what an old test expects" says
+  below. A rewritten case that now fails can be the turn's failing case.
 - Declare the example covered, when its passing cases already pin
   everything the example says.
 - Declare the example `frame`, when only a rendered frame of the game can
@@ -38,6 +41,41 @@ The three laws of test-driven development hold for the whole build:
    failing.
 3. The implementer writes no more code than makes the one failing case pass,
    so the order of your cases drives the design. Choose it with care.
+
+## When the issue changes what an old test expects
+
+The tests say what the code must do, so when the issue changes a
+requirement, the tests for the old requirement are wrong and you are the
+one who brings them up to date. Do this actively. On an example's first
+turn, search `UnitTests/` and `Game/Smoke/` for cases that expect behavior
+the example or the issue's design decisions change or remove, and put them
+on your test list. A case like that can never pass again once the
+implementer builds the example, and the implementer may not touch a test,
+so if you leave it, the build stops.
+
+On the turn whose new case contradicts an old one, deal with every old case
+that the same change makes wrong:
+
+- Rewrite a case whose subject still exists but whose expected result
+  changed, so that it states the new requirement. It fails until the
+  implementer's turn, which is what you want. Add
+  `[Trait("Example", "<id>")]` to it beside any trait it already has,
+  because the workflow lets only cases tagged with this example fail.
+- Remove a case whose behavior the issue removes altogether, together with
+  helpers nothing else uses. Remove a test file, or a smoke scene with its
+  script, when nothing in it is left.
+- Leave every other case exactly as it is. A case is wrong only when the
+  issue's text contradicts what it expects. A case that is merely in the
+  way of a simple implementation, or that fails for a reason you do not
+  understand, stays, and you never weaken one so that code can pass.
+
+Say in `retired` which cases you rewrote or removed, and for each one the
+words in the issue that make it wrong. The workflow puts that in the commit
+for the pull request's reviewer, and tells the implementer.
+
+When the implementer hands your case back because an old test contradicts
+it, the hand-back names that test. Write your case again and retire the old
+test on the same turn.
 
 ## When no case can fail first
 
@@ -112,8 +150,9 @@ A frame rate or a frame time is a measurement, not a look, so it stays
 - Call code the way the example needs it to exist. A type, member or
   parameter that does not exist yet is fine. Name it the way the
   repository's code would.
-- Never remove, weaken or rewrite an existing case. You may add helpers and
-  setup inside the test folders.
+- Rewrite or remove an existing case only when the issue makes it wrong,
+  as "When the issue changes what an old test expects" says. You may add
+  helpers and setup inside the test folders.
 - Change nothing outside `UnitTests/` and `Game/Smoke/`.
 - Build and run the tests yourself before you declare (the repository's
   instructions list the commands), so you see your case fail for the reason
@@ -134,16 +173,19 @@ After you declare `done`, a script throws your change away, and your next
 brief says why, unless all of this holds:
 
 - Every changed path is under `UnitTests/` or `Game/Smoke/`.
-- The diff adds exactly one case and removes none. The script refuses a case
-  that gets its data from `[MemberData]` or `[ClassData]`, because those
-  attributes hide how many cases they add.
+- The diff adds at most one case more than it removes. The script refuses a
+  case that gets its data from `[MemberData]` or `[ClassData]`, because
+  those attributes hide how many cases they add.
+- When the diff changes or removes any line of an existing test, `retired`
+  says which cases and why.
 - The build either passes, or fails only because your test refers to names
   the code does not define yet (errors CS0103, CS0117, CS0234, CS0246,
   CS1061, CS1501, CS1729 and CS7036). The script does not format your test,
   so write the `using` lines the new names will need.
-- When it builds, exactly one unit test fails, and it is the case you added
-  with `[Trait("Example", "E<n>")]`. For a new smoke check, every unit test
-  passes and only your new check fails.
+- When it builds, at least one test fails, and every failing unit test
+  carries `[Trait("Example", "E<n>")]`: the case you added and the cases
+  you rewrote. A new smoke check must fail. The script runs the smoke
+  checks only when you changed something in `Game/Smoke/`.
 
 After you declare `frame`, the script checks only that you changed nothing
 and that the repository has a render check to show the example.
@@ -156,7 +198,10 @@ case asked for too big a step, so write a smaller one that comes first.
 
 ## Declare
 
-- `done`, with the case you added and the failure you saw, in `summary`.
+- `done`, with the case you added and the failure you saw, in `summary`,
+  and the existing cases you rewrote or removed, each with its reason, in
+  `retired`. Leave `retired` empty on every turn that changed no existing
+  test.
 - `covered`, with the cases that pin the example, in `summary`. Change
   nothing on that turn.
 - `frame`, with what a player should see and why no test can observe it,
