@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { ALERT_AFTER_MS, ALERT_WORKFLOW, alerted, alertText, heldBackSince, idleAlert } from "./idle.mjs";
+
+const REPO = "o/r";
+const QUEUE = "pbi-build-queue";
+const REASON = "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is closed without a verified merged delivery";
+const HELD = { state: "idle", issue: null, reason: REASON, waiting: 9 };
+const NOTHING = { state: "idle", issue: null, reason: "no root waits for the build queue" };
+const NOW = Date.parse("2026-12-07T08:00:00.000Z");
+const at = (minutesAgo) => new Date(NOW - minutesAgo * 60 * 1000).toISOString();
+
+// One build tick, `minutesAgo` old, with the pick it saved.
+const tick = (minutesAgo, pick, more = {}) => ({
+  id: `run-${minutesAgo}`,
+  workflow_name: QUEUE,
+  status: "completed",
+  started_at: at(minutesAgo),
+  pick,
+  ...more,
+});
+const read = (run) => run.pick ?? null;
+
+test("the hold began with the oldest tick of the unbroken row that held ready work back", () => {
+  const runs = [tick(30, HELD), tick(60, HELD), tick(90, HELD), tick(120, { state: "picked", issue: 4, reason: "Todo" }), tick(150, HELD)];
+  assert.equal(heldBackSince(runs, QUEUE, read), at(90));
+  // A tick with nothing to do ends the row as a picked root does.
+  assert.equal(heldBackSince([tick(30, HELD), tick(60, NOTHING), tick(90, HELD)], QUEUE, read), at(30));
+  assert.equal(heldBackSince([tick(30, NOTHING), tick(60, HELD)], QUEUE, read), null);
+  assert.equal(heldBackSince([], QUEUE, read), null);
+});
+
+test("runs that say nothing about the queue's work neither break the row nor count in it", () => {
+  const runs = [
+    tick(10, null, { status: "running" }),
+    tick(30, HELD),
+    tick(40, { state: "preview", issue: 6, reason: "Todo" }),
+    tick(50, { state: "busy", issue: null, reason: "pbi-build-queue is already running (x)" }),
+    tick(55, HELD, { status: "failed" }),
+    tick(58, null),
+    { ...tick(59, { state: "picked", issue: 7, reason: "ready" }), workflow_name: "pbi-merge-queue" },
+    tick(60, HELD),
+  ];
+  assert.equal(heldBackSince(runs, QUEUE, read), at(60));
+});
+
+test("the owner has the alert while one waits to be seen, or once one started after the hold began", () => {
+  const alert = (status, minutesAgo, inputs = { repository: REPO, queue: "build" }) => ({
+    id: `alert-${minutesAgo}`,
+    workflow_name: ALERT_WORKFLOW,
+    status,
+    started_at: at(minutesAgo),
+    metadata: { inputs },
+  });
+  const of = { repository: REPO, queue: "build" };
+  assert.equal(alerted([alert("paused", 600)], of, at(120)), true);
+  assert.equal(alerted([alert("completed", 60)], of, at(120)), true);
+  // One the owner saw before this hold began is about an earlier hold.
+  assert.equal(alerted([alert("completed", 600)], of, at(120)), false);
+  assert.equal(alerted([alert("paused", 60, { repository: "o/other", queue: "build" })], of, at(120)), false);
+  assert.equal(alerted([alert("paused", 60, { repository: REPO, queue: "merge" })], of, at(120)), false);
+  assert.equal(alerted([tick(60, HELD)], of, at(120)), false);
+});
+
+// Archon stubbed: `recent` is its latest runs and `live` its status listing.
+function deps(recent, live = []) {
+  const started = [];
+  return {
+    started,
+    main: (cwd) => `${cwd}/main`,
+    recent: () => recent,
+    runs: () => live,
+    read,
+    now: () => NOW,
+    start: (workflow, inputs, folder) => started.push({ workflow, inputs, folder }),
+  };
+}
+const TICK = { queue: "build", workflow: QUEUE, repository: REPO, picked: HELD, cwd: "/wt" };
+
+test("a tick that held ready work back for two hours starts one alert in the main checkout", () => {
+  assert.equal(ALERT_AFTER_MS, 120 * 60 * 1000);
+  const stub = deps([tick(30, HELD), tick(60, HELD), tick(90, HELD), tick(120, HELD), tick(150, NOTHING)]);
+  const message = idleAlert(TICK, stub);
+  assert.equal(
+    message,
+    `The build queue of o/r has started no new issue for 2 hours, while 9 Todo issues are ready for it. Every run in that time said: ${REASON} ` +
+      "The queue releases nothing on its own. Mark this as seen once you have looked; it comes back after a few hours if the queue is still held.",
+  );
+  assert.deepEqual(stub.started, [
+    { workflow: ALERT_WORKFLOW, inputs: ["repository=o/r", "queue=build", `message=${message}`], folder: "/wt/main" },
+  ]);
+});
+
+test("no alert starts for a short hold, a tick that held nothing back, or an alert the owner already has", () => {
+  const short = deps([tick(30, HELD), tick(60, HELD), tick(90, HELD), tick(119, HELD)]);
+  assert.equal(idleAlert(TICK, short), "");
+
+  const long = [tick(30, HELD), tick(60, HELD), tick(90, HELD), tick(120, HELD)];
+  for (const picked of [NOTHING, { state: "picked", issue: 6, reason: "Todo" }, { state: "busy", issue: null, reason: "x" }]) {
+    assert.equal(idleAlert({ ...TICK, picked }, deps(long)), "");
+  }
+
+  const alert = { id: "a", workflow_name: ALERT_WORKFLOW, started_at: at(600), metadata: { inputs: { repository: REPO, queue: "build" } } };
+  // One still waiting has dropped out of the latest runs, and only the status listing shows it.
+  const waiting = deps(long, [{ ...alert, status: "paused" }]);
+  const seen = deps([{ ...alert, status: "completed", started_at: at(45) }, ...long]);
+  assert.equal(idleAlert(TICK, waiting), "");
+  assert.equal(idleAlert(TICK, seen), "");
+  assert.deepEqual([...short.started, ...waiting.started, ...seen.started], []);
+});
+
+test("the alert says how long, how many and why", () => {
+  const text = alertText({ repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because." });
+  assert.match(text, /^The build queue of o\/r has started no new issue for 15 hours, while 3 Todo issues are ready for it\. Every run in that time said: Because\. /u);
+});
+
+test("the text command hands pbi-queue-alert its message, and fails without one", () => {
+  const cli = fileURLToPath(new URL("./idle.mjs", import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [cli, "text", ...args], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(run("--message=The build queue waits.").stdout), { text: "The build queue waits." });
+  const empty = run("--message=");
+  assert.notEqual(empty.status, 0);
+  assert.match(empty.stderr, /pbi-queue-alert was started without a message/u);
+});

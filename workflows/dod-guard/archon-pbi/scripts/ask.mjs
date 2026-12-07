@@ -257,7 +257,7 @@ function answerOf(stdout, command) {
 export function startedRun(stdout) {
   const { runId } = answerOf(stdout, "run");
   if (typeof runId !== "string" || runId === "") {
-    throw new Error(`archon started pbi-ask without naming its run: ${stdout.trim()}`);
+    throw new Error(`archon started a run without naming it: ${stdout.trim()}`);
   }
   return runId;
 }
@@ -267,10 +267,10 @@ export function statusOf(stdout) {
   return String(answerOf(stdout, "get").status ?? "");
 }
 
-// Starts the question run and returns its id.
-function launch({ repository, issue, question, folder }) {
-  const args = ["workflow", "run", "pbi-ask", "--detach", "--json"];
-  const inputs = [`repository=${repository}`, `issue=${issue}`, `question=${question}`];
+// Starts a detached run of `workflow` in `folder` with `inputs`, each a
+// `name=value` string, and returns its id.
+export function startRun(workflow, inputs, folder) {
+  const args = ["workflow", "run", workflow, "--detach", "--json"];
   const env = Object.fromEntries(Object.entries(process.env).filter(ownVariable));
   const result = spawnSync("archon", [...args, ...inputs.flatMap((input) => ["--input", input])], {
     cwd: folder,
@@ -278,10 +278,14 @@ function launch({ repository, issue, question, folder }) {
     encoding: "utf8",
   });
   if (result.status !== 0) {
-    throw new Error(`archon would not start pbi-ask: ${(result.stderr || result.stdout).trim()}`);
+    throw new Error(`archon would not start ${workflow}: ${(result.stderr || result.stdout).trim()}`);
   }
   return startedRun(result.stdout);
 }
+
+// Starts the question run and returns its id.
+const launch = ({ repository, issue, question, folder }) =>
+  startRun("pbi-ask", [`repository=${repository}`, `issue=${issue}`, `question=${question}`], folder);
 
 function runStatus(folder, id) {
   const result = spawnSync("archon", ["workflow", "get", id, "--json"], { cwd: folder, encoding: "utf8" });

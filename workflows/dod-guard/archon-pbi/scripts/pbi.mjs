@@ -24,6 +24,7 @@ import {
 } from "./ask.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
+import { idleAlert } from "./idle.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
@@ -279,7 +280,26 @@ function pickCommand(options) {
   const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow) });
   provePicked(picked, { queue, registry });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
-  return JSON.stringify(picked);
+  if (pickOnly !== "true") {
+    warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
+  }
+  // `waiting` is for idle.mjs, which reads it from pick.json.
+  const { waiting: _waiting, ...shown } = picked;
+  return JSON.stringify(shown);
+}
+
+// Tells the owner when the queue has held ready work back for hours
+// (idle.mjs). The alert is beside the pick, never part of it: a tick whose
+// alert could not start still reports its pick, and the next tick tries again.
+function warnIdle(tick) {
+  try {
+    const message = idleAlert(tick);
+    if (message) {
+      process.stderr.write(`pick started pbi-queue-alert: ${message}\n`);
+    }
+  } catch (error) {
+    process.stderr.write(`pick could not start pbi-queue-alert: ${error.message.trim()}\n`);
+  }
 }
 
 // The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
