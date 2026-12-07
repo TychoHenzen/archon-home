@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
-import { retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
+import { isNotFound, retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
   askedIssues,
@@ -22,7 +22,7 @@ import {
   postAnswer,
   readAnswer,
 } from "./ask.mjs";
-import { publishDiscoveries, runProcess } from "./discoveries.mjs";
+import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
@@ -311,32 +311,51 @@ function handoffReader(repository, issue, { branches }) {
 // When GitHub's API budget is too low to read the Project, the route stops
 // with the root still in this queue, so close leaves it unparked and the
 // queue's next run carries on with it.
-function routeCommand({ queue, repository, dir, issue, history, flow = "plan" }) {
+// The read of the owner's pending answer comes seconds after the snapshot
+// read the same issue. When GitHub answers it 404, the issue was deleted or
+// transferred in between, or GitHub was wrong for a moment (write-off's
+// refine queue failed on one in the week before 2026-12-07). Either way this run cannot work
+// the root, so the route stops with the root still in this queue, as it does
+// for a low budget: close leaves it unparked and the next run reads it again.
+// Any other failed read still fails the step. `queueOf` and `answerOf` are
+// the tests' seams.
+export function routeOf({ queue, repository, dir, issue, history, flow = "plan" }, { queueOf = readQueue, answerOf = readAnswer } = {}) {
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
-  const queued = unlessShort(() => readQueue({ queue, repository, dir, only: number, flow: read }), stopped);
+  const queued = unlessShort(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
   if (queued.action === "stop") {
-    writeJson(join(dir, "route.json"), queued);
-    return JSON.stringify(queued);
+    return queued;
   }
   const { classified, verdicts } = queued;
   const reroutes = reroutesOf(dir);
   const pending = pendingReroute(reroutes, number);
   const handoff = handoffReader(repository, number, classified);
   const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending, handoff);
+  let answer = null;
+  try {
+    answer = STAGE_ACTIONS.has(routed.action) ? answerOf(repository, number) : null;
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+    return stopped(`GitHub answered 404 for #${number}'s comments just after the snapshot read the issue (${oneLine(error.message)}), so this run leaves it and the next run reads it again`);
+  }
   // A route that stops leaves the reroute unfollowed; the run ends anyway.
   if (pending && routed.action !== "stop") {
     pending.followed = true;
     writeJson(join(dir, REROUTE_FILE), reroutes);
   }
-  const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
   const note = [answer?.note, routed.note].filter(Boolean).join(" ");
   const reviewed = verdicts.get(number)?.reviewed === true;
   const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
   const build = group?.build ?? "plan";
-  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build, chose: routed.chose ?? "" };
-  writeJson(join(dir, "route.json"), out);
+  return { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build, chose: routed.chose ?? "" };
+}
+
+function routeCommand(options) {
+  const out = routeOf(options);
+  writeJson(join(options.dir, "route.json"), out);
   return JSON.stringify(out);
 }
 
@@ -706,7 +725,7 @@ function answerCommand({ repository, issue, question, answer }) {
 }
 
 function commentBody(repository, id) {
-  return JSON.parse(run("gh", ["api", `repos/${repository}/issues/comments/${id}`])).body;
+  return readComment(runProcess, repository, id).body;
 }
 
 function tasksCommand({ dir, repository, issue, branch, tasks }) {

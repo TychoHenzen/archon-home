@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths, guardProblem, inPlaceProblem, pickFrom, pushProblem, repositoryProblem, setAside } from "./pbi.mjs";
+import { changedPaths, guardProblem, inPlaceProblem, pickFrom, pushProblem, repositoryProblem, routeOf, setAside } from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -732,4 +732,47 @@ test("pick wants --todo-limit from the refine queue alone and --merge-limit from
   assert.match(pickWith("--queue=build", "--merge-limit=0").stderr, /--merge-limit must be a whole number above 0, not 0/u);
   assert.match(pickWith("--queue=merge", "--merge-limit=3").stderr, /--merge-limit is the build queue's alone, not the merge queue's/u);
   assert.match(pickWith("--queue=refine", "--todo-limit=8", "--merge-limit=3").stderr, /--merge-limit is the build queue's alone, not the refine queue's/u);
+});
+
+// Root 3 waits in Backlog, so the refine queue's route sends it to refinement
+// and reads the owner's pending answer for that stage.
+const routeIn = (t, answerOf) => {
+  const dir = scratch(t, "pbi-route-");
+  const args = { queue: "refine", repository: "o/r", dir, issue: "3", history: join(dir, "history.json") };
+  return routeOf(args, { queueOf: () => ({ classified: gateQueue, verdicts: new Map() }), answerOf });
+};
+const ghFailure = (stderr) => Object.assign(new Error(`gh api --paginate repos/o/r/issues/3/comments?per_page=100 failed: ${stderr}`), { stderr });
+
+test("route carries the owner's pending answer to the stage it runs", (t) => {
+  const routed = routeIn(t, () => ({ id: 9, note: "The workflow asked the owner: Keep it? The owner answered: Yes." }));
+
+  assert.deepEqual([routed.action, routed.issue, routed.answer], ["refine", 3, 9]);
+  assert.match(routed.note, /The owner answered: Yes\./u);
+});
+
+test("route stops with the root still in its queue when GitHub answers 404 for its comments", (t) => {
+  const routed = routeIn(t, () => {
+    throw ghFailure("gh: Not Found (HTTP 404)\n");
+  });
+
+  assert.deepEqual([routed.action, routed.issue, routed.at], ["stop", 3, "refine"]);
+  assert.match(routed.reason, /GitHub answered 404 for #3's comments .*Not Found \(HTTP 404\).*the next run reads it again/u);
+  assert.deepEqual(Object.keys(routed).sort(), ["action", "at", "issue", "reason"]);
+});
+
+test("route still fails on a 500, or any other failed read of the answer", (t) => {
+  assert.throws(
+    () =>
+      routeIn(t, () => {
+        throw ghFailure("gh: Server Error (HTTP 500)\n");
+      }),
+    /failed: gh: Server Error \(HTTP 500\)/u,
+  );
+  assert.throws(
+    () =>
+      routeIn(t, () => {
+        throw new Error("pendingAnswer read a comment that says HTTP 404");
+      }),
+    /says HTTP 404/u,
+  );
 });

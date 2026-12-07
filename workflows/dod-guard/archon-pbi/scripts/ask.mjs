@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import process from "node:process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -175,17 +176,19 @@ export function pendingAnswer(comments, login) {
 
 export const usedBody = (body) => body.replace(PENDING, USED);
 
-function gh(args, input) {
-  const result = spawnSync("gh", args, { encoding: "utf8", input });
-  if (result.status !== 0) {
-    throw new Error(`gh ${args.slice(0, 3).join(" ")} failed: ${(result.stderr || result.stdout).trim()}`);
-  }
-  return result.stdout;
-}
+// gh for this file's reads and writes. A read is asked again after a failure
+// that passes on its own, and a write runs once (gh-read.mjs tells them
+// apart). A failed call's error keeps gh's stderr, which isNotFound reads.
+// `seams` are the tests'.
+export const askGh = (seams = {}) =>
+  ghCalls({ ...seams, failure: (args, said) => `gh ${args.slice(0, 3).join(" ")} failed: ${said}` });
 
-export function readAnswer(repository, issue) {
-  const login = gh(["api", "user", "--jq", ".login"]).trim();
-  const comments = gh([
+const gh = askGh();
+
+// `run` is gh as askGh makes it; tests pass their own.
+export function readAnswer(repository, issue, run = gh) {
+  const login = run(["api", "user", "--jq", ".login"]).trim();
+  const comments = run([
     "api",
     "--paginate",
     `repos/${repository}/issues/${issue}/comments?per_page=100`,

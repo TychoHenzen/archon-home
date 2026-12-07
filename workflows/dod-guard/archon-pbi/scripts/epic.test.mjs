@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EPIC_LABEL, epicGroup, readEpics } from "./epic.mjs";
+import { EPIC_LABEL, epicGh, epicGroup, readEpics } from "./epic.mjs";
 
 const group = (kind, fields = {}) => ({ rootIssueNumber: 60, kind, reasons: [], openPullRequest: false, ...fields });
 
@@ -72,4 +72,26 @@ test("a done or held epic, an epic under review and every other root keep their 
   for (const [found, epics] of kept) {
     assert.equal(epicGroup(found, epics), found);
   }
+});
+
+test("readEpics asks gh again after a TLS timeout and returns the epics", () => {
+  const calls = [];
+  const waits = [];
+  const timeout = { status: 1, stdout: "", stderr: "net/http: TLS handshake timeout\n" };
+  const spawn = (...call) => {
+    calls.push(call);
+    return calls.length === 1 ? timeout : { status: 0, stdout: JSON.stringify([{ number: 60 }]), stderr: "" };
+  };
+  const gh = epicGh({ spawn, pauses: [2000, 8000], pause: (milliseconds) => waits.push(milliseconds) });
+
+  assert.deepEqual(readEpics("o/r", gh), [60]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1][1].slice(0, 2), ["issue", "list"]);
+  assert.deepEqual(waits, [2000]);
+});
+
+test("readEpics names the search when gh keeps failing", () => {
+  const spawn = () => ({ status: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)\n" });
+
+  assert.throws(() => readEpics("o/r", epicGh({ spawn, pause: () => {} })), /gh could not list the Effort 13 - Epic issues: gh: Not Found \(HTTP 404\)/u);
 });

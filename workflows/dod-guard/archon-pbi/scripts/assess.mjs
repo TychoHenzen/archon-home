@@ -13,9 +13,9 @@
 //
 // decide() is pure; read() does the GitHub reads through `gh(args)`, which
 // returns stdout or throws, so the tests drive both offline.
-import { spawnSync } from "node:child_process";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 import { oneLine, specBuild } from "./route.mjs";
 import { BUILDS } from "./spec.mjs";
 
@@ -371,13 +371,14 @@ export function assess(inputs, gh, wait) {
   }
 }
 
-function gh(args) {
-  const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (result.status !== 0) {
-    throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${(result.stderr || result.stdout).trim()}`);
-  }
-  return result.stdout;
-}
+// gh for assess's reads, each asked again after a failure that passes on its
+// own (gh-read.mjs). `seams` are the tests'.
+export const assessGh = (seams = {}) =>
+  ghCalls({
+    ...seams,
+    options: { maxBuffer: 64 * 1024 * 1024 },
+    failure: (args, said) => `gh ${args.slice(0, 2).join(" ")} failed: ${said}`,
+  });
 
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -388,6 +389,6 @@ runCli({
   name: "assess.mjs",
   required: ["repository", "issue", "build"],
   commands: {
-    read: (args) => JSON.stringify(assess(args, gh, sleep)),
+    read: (args) => JSON.stringify(assess(args, assessGh(), sleep)),
   },
 });

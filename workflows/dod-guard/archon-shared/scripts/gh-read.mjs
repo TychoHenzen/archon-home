@@ -1,6 +1,9 @@
 // Runs a read-only command again when it failed for a reason that passes on its own, such as a TLS
-// handshake timeout while the machine is paging. dod-guard's closure snapshot retries its own GitHub
-// reads the same way, and this module uses that snapshot's list of passing failures so the two agree.
+// handshake timeout while the machine is paging. Every GitHub read the queues' scripts make through gh
+// or through linked-project.mjs comes through here. The closure snapshot is dod-guard's own script and
+// retries its reads itself, and this module uses that snapshot's list of passing failures and its
+// pauses, so the two agree. A write runs once, whatever it answers.
+import { spawnSync } from "node:child_process";
 import { importDodGuard } from "./dod-guard.mjs";
 
 const { isTransientFailure, RETRY_PAUSES_MS, sleep } = await importDodGuard(
@@ -18,8 +21,9 @@ function failureText(reply) {
 }
 
 // Wraps a runner whose replies look like spawnSync's: { status, stdout, stderr }. Wrap only a runner that
-// reads, because a write that failed half way must never run twice. The last reply comes back as it is,
-// so the caller's own error message still says what failed.
+// reads, because a write that failed half way must never run twice: a runner that also writes goes
+// through retryingGhReads below. The last reply comes back as it is, so the caller's own error message
+// still says what failed.
 export function retryingReads(run, { pauses = RETRY_PAUSES_MS, pause = sleep } = {}) {
   return (...call) => {
     let reply = run(...call);
@@ -31,5 +35,73 @@ export function retryingReads(run, { pauses = RETRY_PAUSES_MS, pause = sleep } =
       reply = run(...call);
     }
     return reply;
+  };
+}
+
+// The gh subcommands that only ever read, whatever group they belong to: `gh issue list`, `gh repo
+// view`, `gh pr checks`. Every `gh search` reads too.
+const READ_VERBS = new Set(["list", "view", "checks", "status", "diff"]);
+const METHOD = /^(?:-X|--method)(?:=?(.+))?$/u;
+// `gh api` sends POST as soon as it is given a field or a body.
+const SENDS_BODY = /^(?:-f|-F|--field|--raw-field|--input)(?:=|$)/u;
+
+function methodOf(args) {
+  for (const [index, arg] of args.entries()) {
+    const match = METHOD.exec(arg);
+    if (match) {
+      return String(match[1] ?? args[index + 1] ?? "").toUpperCase();
+    }
+  }
+  return "";
+}
+
+// A GraphQL call is a POST either way, so its query says whether it reads.
+function graphqlReads(args) {
+  const queries = args.filter((arg, index) => index > 0 && /^(?:-f|-F|--field|--raw-field)$/u.test(args[index - 1]) && arg.startsWith("query="));
+  return methodOf(args) === "" && queries.length === 1 && /^query=\s*query\b/u.test(queries[0]);
+}
+
+// Whether a gh call is known to change nothing on GitHub. A call this does not know counts as a write:
+// the cost of the wrong answer there is one read that is not retried, never a write made twice.
+export function isGhRead(args) {
+  const [group, verb] = args;
+  if (group !== "api") {
+    return group === "search" || READ_VERBS.has(verb);
+  }
+  if (args.includes("graphql")) {
+    return graphqlReads(args);
+  }
+  const method = methodOf(args);
+  return method === "GET" || (method === "" && !args.some((arg) => SENDS_BODY.test(arg)));
+}
+
+// For a runner that both reads and writes, such as discoveries.mjs's runProcess: a gh call isGhRead
+// knows as a read is retried like retryingReads' own, and every other call, each write and each
+// command that is not gh, runs exactly once.
+export function retryingGhReads(run, retry) {
+  const read = retryingReads(run, retry);
+  return (command, args, ...rest) => (command === "gh" && isGhRead(args) ? read : run)(command, args, ...rest);
+}
+
+const NOT_FOUND = /\bHTTP 404\b/u;
+
+// Whether the error ghCalls threw says GitHub answered 404: the issue, comment or branch is not there.
+// Only gh's stderr is read, because stdout may quote a comment that says "HTTP 404".
+export function isNotFound(error) {
+  return NOT_FOUND.test(String(error?.stderr ?? ""));
+}
+
+// gh as a function from its arguments to its stdout, for the scripts that read GitHub that way. A
+// failed call throws `failure(args, said)`, with gh's stderr kept on the error. `spawn`, `pauses` and
+// `pause` are the tests' seams.
+export function ghCalls({ failure, options = {}, spawn = spawnSync, ...retry }) {
+  const run = retryingGhReads(spawn, retry);
+  return (args) => {
+    const reply = run("gh", args, { encoding: "utf8", ...options });
+    if (reply.status !== 0) {
+      const said = String(reply.stderr || reply.stdout || reply.error?.message || `exit ${reply.status}`).trim();
+      throw Object.assign(new Error(failure(args, said)), { stderr: String(reply.stderr ?? "") });
+    }
+    return reply.stdout;
   };
 }

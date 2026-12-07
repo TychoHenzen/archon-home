@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deliveryBranch, handoffVerdict, readHandoff } from "./handoff.mjs";
+import { deliveryBranch, handoffGh, handoffVerdict, readHandoff } from "./handoff.mjs";
 
 const TIP = "8b715e48061e787a998b8e683e3b24a502b0e0af";
 const OLD = "f13e725f989afddb9501e021eb696bee629c605a";
@@ -115,4 +115,26 @@ test("readHandoff turns a failed read into no verdict and a problem for the log"
   const read = readHandoff({ repository: "o/r", issue: 492, branches: [{ name: "codex/492-x" }] }, gh.run);
   assert.equal(read.verdict, null);
   assert.match(read.problem, /could not read #492: HTTP 502/u);
+});
+
+test("readHandoff asks gh again after a read that failed with an unexpected EOF", () => {
+  const answers = fakeGh({
+    "branches/codex/492-x": `${TIP}\n`,
+    "api user": "owner\n",
+    "issues/492 --jq": JSON.stringify({ body: "issue body", children: 0 }),
+    "issues/492/comments": pages([comment(5, handoffBody(TIP))]),
+  });
+  const waits = [];
+  let asked = 0;
+  const spawn = (command, args) => {
+    asked += 1;
+    return asked === 1 ? { status: 1, stdout: "", stderr: "unexpected EOF\n" } : { status: 0, stdout: answers.run(args), stderr: "" };
+  };
+  const gh = handoffGh({ spawn, pauses: [2000, 8000], pause: (milliseconds) => waits.push(milliseconds) });
+  const branches = [{ name: "codex/492-x", openPullRequest: false }];
+
+  const read = readHandoff({ repository: "o/r", issue: 492, branches }, gh, remainder("M9 unverified"));
+  assert.deepEqual(read, { verdict: { stale: true, handoff: 5, tip: TIP, remainder: ["M9 unverified"] }, problem: "" });
+  assert.equal(asked, 5);
+  assert.deepEqual(waits, [2000]);
 });

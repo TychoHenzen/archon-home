@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { discoveriesOf, publishDiscoveries, recordOf, renderComment } from "./discoveries.mjs";
+import { discoveriesOf, listComments, postComment, processRunner, publishDiscoveries, recordOf, renderComment } from "./discoveries.mjs";
 
 const RECORD = {
   title: "Retry comment names a removed flag",
@@ -154,4 +154,41 @@ test("a run with no records posts nothing, and a repeated close leaves its comme
   publish(again, recordsDir(t, { "a.json": RECORD }));
   assert.equal(again.calls.filter((args) => args.includes("POST")).length, 0);
   assert.ok(again.calls.some((args) => args[0] === "issue" && args.includes("--add-label")));
+});
+
+const TLS_TIMEOUT = { status: 1, stdout: "", stderr: "net/http: TLS handshake timeout\n" };
+
+// processRunner over a spawn that gives `replies` in order, with a pause that only records.
+function scriptedRunner(...replies) {
+  const calls = [];
+  const waits = [];
+  const spawn = (command, args) => {
+    calls.push([command, ...args]);
+    return replies[calls.length - 1];
+  };
+  return { calls, waits, run: processRunner({ spawn, pauses: [2000, 8000], pause: (milliseconds) => waits.push(milliseconds) }) };
+}
+
+test("the shared runner asks gh again after a comment read that timed out", () => {
+  const listed = { status: 0, stdout: JSON.stringify([[comment("first")]]), stderr: "" };
+  const { calls, waits, run } = scriptedRunner(TLS_TIMEOUT, listed);
+
+  assert.deepEqual(listComments(run, "o/r", 12), [comment("first")]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(waits, [2000]);
+});
+
+test("the shared runner posts a comment once, even when the post timed out", (t) => {
+  const { calls, waits, run } = scriptedRunner(TLS_TIMEOUT, { status: 0, stdout: "{}", stderr: "" });
+
+  assert.throws(() => postComment(run, { repository: "o/r", issue: 12, body: "a note", scratch: scratch(t, "pbi-post-") }), /commenting on #12 failed/u);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(waits, []);
+});
+
+test("the shared runner runs a command that is not gh once", () => {
+  const { calls, run } = scriptedRunner(TLS_TIMEOUT, { status: 0, stdout: "", stderr: "" });
+
+  assert.equal(run("archon", ["workflow", "status", "--json"]), TLS_TIMEOUT);
+  assert.equal(calls.length, 1);
 });

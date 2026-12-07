@@ -25,8 +25,9 @@ export class BudgetShort extends Error {
   }
 }
 
-// `gh api rate_limit`'s resources, or null when gh cannot say. A queue whose budget cannot be read
-// goes on to its reads, which retry a passing network failure on their own.
+// `gh api rate_limit`'s resources, or null when gh cannot say. This one read is tried once. A queue
+// whose budget cannot be read goes on to its reads: the closure snapshot retries a passing network
+// failure itself, and the scripts' own gh reads retry one through gh-read.mjs.
 export function ghLimits() {
   const reply = spawnSync("gh", ["api", "rate_limit"], { encoding: "utf8" });
   if (reply.status !== 0) {

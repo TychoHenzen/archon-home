@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
+import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 import { oneLine, STAGES } from "./review-steps.mjs";
 
 const FINDINGS = dodGuardPath("skills/review-pr/scripts/review-findings.mjs");
@@ -24,7 +25,12 @@ export function exec(cmd, args, cwd) {
 }
 
 export const git = (repo, args) => exec("git", args, repo).trim();
-export const gh = (args) => exec("gh", args);
+// gh for the review nodes' reads and writes. A read is asked again after a
+// failure that passes on its own, and a write, such as posting the review,
+// runs once (gh-read.mjs tells them apart). `seams` are the tests'.
+export const reviewGh = (seams = {}) =>
+  ghCalls({ ...seams, options: { maxBuffer: 256 * 1024 * 1024 }, failure: (args, said) => oneLine(said) });
+export const gh = reviewGh();
 export const findings = (args) => JSON.parse(exec(process.execPath, [FINDINGS, ...args]));
 
 export const stageFile = (dir, name) => at(dir, `stage-${name}.json`);

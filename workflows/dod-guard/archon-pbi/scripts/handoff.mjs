@@ -11,8 +11,8 @@
 // The verdict uses dod-guard's own rules: resume-state's live-handoff rule
 // for "names the tip", selectHandoff for which comment is the handoff, and
 // the post-push proof the draft-PR stage runs.
-import { spawnSync } from "node:child_process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 
 const { classify } = await importDodGuard("skills", "next-ticket", "scripts", "resume-state-classify.mjs");
 const { PROOFS } = await importDodGuard("skills", "next-ticket", "scripts", "handoff-proof-runs.mjs");
@@ -52,13 +52,14 @@ export function handoffVerdict({ body, comments, login, tip, children = 0 }, pro
   return { stale: true, handoff: handoff.id, tip, remainder: proved.remainder };
 }
 
-function gh(args) {
-  const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (result.status !== 0) {
-    throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${(result.stderr || result.stdout).trim()}`);
-  }
-  return result.stdout;
-}
+// gh for readHandoff's reads, each asked again after a failure that passes on
+// its own (gh-read.mjs). `seams` are the tests'.
+export const handoffGh = (seams = {}) =>
+  ghCalls({
+    ...seams,
+    options: { maxBuffer: 64 * 1024 * 1024 },
+    failure: (args, said) => `gh ${args.slice(0, 2).join(" ")} failed: ${said}`,
+  });
 
 // The delivery branch is `codex/<issue>-<slug>`; `branches` is the snapshot's
 // branch list ({name, openPullRequest}), which holds no head.
@@ -68,7 +69,7 @@ export function deliveryBranch(branches, issue) {
 
 // Reads what handoffVerdict needs from GitHub. A failed read leaves the route
 // as it was before this check existed, and says why for the run's log.
-export function readHandoff({ repository, issue, branches }, run = gh, proof = PROOFS["post-push"]) {
+export function readHandoff({ repository, issue, branches }, run = handoffGh(), proof = PROOFS["post-push"]) {
   const delivery = deliveryBranch(branches, issue);
   // ASSUMPTION: only a root with no open pull request is checked, the case
   // where the draft-PR stage comes next. Once a draft exists, the handoff

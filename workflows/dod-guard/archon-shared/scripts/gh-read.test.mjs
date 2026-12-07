@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { retryingReads } from "./gh-read.mjs";
+import { ghCalls, isGhRead, isNotFound, retryingGhReads, retryingReads } from "./gh-read.mjs";
 
 const PAUSES = [2000, 8000];
 const ANSWER = { status: 0, stdout: "TychoHenzen/dod-guard\n", stderr: "" };
@@ -71,4 +71,91 @@ test("an answer, or a failure that does not pass on its own, comes back at once"
     assert.equal(calls.length, 1);
     assert.deepEqual(waits, []);
   }
+});
+
+test("isGhRead knows a read from a write, and counts a call it does not know as a write", () => {
+  const reads = [
+    ["issue", "list", "--repo", "o/r", "--json", "number"],
+    ["repo", "view", "--json", "defaultBranchRef"],
+    ["search", "issues", "--repo", "o/r", "dod-guard-parked"],
+    ["api", "repos/o/r/issues/5"],
+    ["api", "--paginate", "--slurp", "repos/o/r/issues/5/comments?per_page=100"],
+    ["api", "user", "--jq", ".login"],
+    ["api", "-X", "GET", "repos/o/r/issues", "-f", "state=open"],
+    ["api", "graphql", "-f", "query=\nquery($owner: String!) { repository(owner: $owner) { id } }", "-f", "owner=o"],
+  ];
+  const writes = [
+    ["issue", "create", "--repo", "o/r", "--title", "list"],
+    ["issue", "edit", "5", "--repo", "o/r", "--add-label", "view"],
+    ["issue", "close", "5"],
+    ["label", "create", "x", "--force"],
+    ["pr", "merge", "7"],
+    ["api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", "body.json"],
+    ["api", "--method", "PATCH", "repos/o/r/issues/comments/9", "-f", "body=x"],
+    ["api", "--method=DELETE", "repos/o/r/issues/comments/9"],
+    ["api", "-XPOST", "repos/o/r/issues/5/comments"],
+    ["api", "repos/o/r/issues/5/comments", "-f", "body=x"],
+    ["api", "graphql", "-f", "query=mutation { closeIssue(input: {}) { clientMutationId } }"],
+    ["api", "graphql", "-F", "query=@file.graphql"],
+    ["workflow", "run", "ci.yml"],
+  ];
+  for (const args of reads) {
+    assert.equal(isGhRead(args), true, args.join(" "));
+  }
+  for (const args of writes) {
+    assert.equal(isGhRead(args), false, args.join(" "));
+  }
+});
+
+// A runner shared by reads and writes, as discoveries.mjs's runProcess is.
+function shared(...replies) {
+  const calls = [];
+  const waits = [];
+  const run = (...call) => {
+    calls.push(call);
+    return replies[calls.length - 1];
+  };
+  const seams = { pauses: PAUSES, pause: (milliseconds) => waits.push(milliseconds) };
+  return { calls, waits, run, seams };
+}
+
+test("a shared runner retries a gh read, and runs a write or another command once only", () => {
+  const read = shared(TLS_TIMEOUT, ANSWER);
+  assert.equal(retryingGhReads(read.run, read.seams)("gh", ["api", "repos/o/r/issues/5"]), ANSWER);
+  assert.equal(read.calls.length, 2);
+  assert.deepEqual(read.waits, [PAUSES[0]]);
+
+  const write = shared(TLS_TIMEOUT, ANSWER);
+  const post = ["api", "-X", "POST", "repos/o/r/issues/5/comments", "--input", "body.json"];
+  assert.equal(retryingGhReads(write.run, write.seams)("gh", post), TLS_TIMEOUT);
+  assert.equal(write.calls.length, 1);
+  assert.deepEqual(write.waits, []);
+
+  const other = shared(TLS_TIMEOUT, ANSWER);
+  assert.equal(retryingGhReads(other.run, other.seams)("node", ["project-status.mjs", "list"]), TLS_TIMEOUT);
+  assert.equal(other.calls.length, 1);
+});
+
+test("ghCalls returns a retried read's stdout, and throws the caller's words with gh's stderr kept", () => {
+  const failure = (args, said) => `gh ${args[0]} failed: ${said}`;
+  const flaky = shared(TLS_TIMEOUT, ANSWER);
+  assert.equal(ghCalls({ ...flaky.seams, spawn: flaky.run, failure })(["repo", "view"]), ANSWER.stdout);
+  assert.deepEqual(flaky.calls[1], ["gh", ["repo", "view"], { encoding: "utf8" }]);
+
+  const gone = shared({ status: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)\n" });
+  const missing = shared({ status: 1, stdout: '{"message":"HTTP 404 in a quoted comment"}', stderr: "gh: Server Error (HTTP 500)\n" });
+  const thrown = (made) => {
+    try {
+      ghCalls({ ...made.seams, spawn: made.run, failure })(["api", "repos/o/r/issues/5"]);
+    } catch (error) {
+      return error;
+    }
+    return null;
+  };
+  const notFound = thrown(gone);
+  assert.equal(notFound.message, "gh api failed: gh: Not Found (HTTP 404)");
+  assert.equal(isNotFound(notFound), true);
+  assert.equal(gone.calls.length, 1);
+  assert.equal(isNotFound(thrown(missing)), false);
+  assert.equal(isNotFound(new Error("HTTP 404")), false);
 });
