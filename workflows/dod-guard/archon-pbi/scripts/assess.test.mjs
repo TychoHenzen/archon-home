@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assess } from "./assess.mjs";
+import { assess, assessGh } from "./assess.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -259,4 +259,20 @@ test("inputs that could read as a path or an option are refused", () => {
   assert.throws(() => assess({ repository: "-o/r", issue: "5", build: "plan" }, gh, () => {}), /owner\/name/u);
   assert.throws(() => assess({ repository: "o/r", issue: "5;x", build: "plan" }, gh, () => {}), /issue number/u);
   assert.throws(() => assess({ repository: "o/r", issue: "5", build: "spec" }, gh, () => {}), /plan, tdd or plain/u);
+});
+
+test("assess asks gh again after a read that timed out in the TLS handshake", () => {
+  const { gh, calls } = github({ refs: [] });
+  const waits = [];
+  let asked = 0;
+  const spawn = (command, args) => {
+    asked += 1;
+    return asked === 1 ? { status: 1, stdout: "", stderr: "net/http: TLS handshake timeout\n" } : { status: 0, stdout: gh(args), stderr: "" };
+  };
+  const retrying = assessGh({ spawn, pauses: [2000, 8000], pause: (milliseconds) => waits.push(milliseconds) });
+
+  const result = assess({ repository: "o/r", issue: "5", build: "tdd" }, retrying, () => {});
+  assert.deepEqual([result.by, result.owner], ["script", "next-ticket"]);
+  assert.equal(asked, calls.length + 1);
+  assert.deepEqual(waits, [2000]);
 });

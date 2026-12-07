@@ -70,6 +70,38 @@ test("the entry script still runs when it is started through a linked folder", (
   assert.equal(run.status, 0);
 });
 
+// Each script below deletes the file node was started with before runCli
+// looks at it, which is how a run's copy of the pack looks when it cannot be
+// resolved: realpathSync throws and the entry check answers false.
+const VANISH = "import { unlinkSync } from 'node:fs';\nunlinkSync(process.argv[1]);\n";
+
+test("a script started as the program whose path cannot be resolved exits 2 and says why", (t) => {
+  const dir = scratch(t);
+  const script = join(dir, "tool.mjs");
+  const cli = pathToFileURL(join(import.meta.dirname, "cli.mjs")).href;
+  writeFileSync(
+    script,
+    VANISH +
+      `const { runCli } = await import(${JSON.stringify(cli)});\n` +
+      "runCli({ url: import.meta.url, name: 'tool', commands: { say: (args) => `hi ${args.dir}` } });\n",
+  );
+  const run = spawnSync(process.execPath, [script, "say", "--dir=x"], { encoding: "utf8" });
+  assert.equal(run.stdout, "");
+  assert.match(run.stderr, /^tool: started as the program but not recognised as the entry script: .*tool\.mjs could not be resolved: .+\n$/);
+  assert.equal(run.status, 2);
+});
+
+test("a module imported by a program whose path cannot be resolved does nothing", (t) => {
+  const dir = scratch(t);
+  const tool = writeTool(dir);
+  const importer = join(dir, "importer.mjs");
+  writeFileSync(importer, `${VANISH}await import(${JSON.stringify(pathToFileURL(tool).href)});\n`);
+  const run = spawnSync(process.execPath, [importer, "say", "--dir=x"], { encoding: "utf8" });
+  assert.equal(run.stdout, "");
+  assert.equal(run.stderr, "");
+  assert.equal(run.status, 0);
+});
+
 test("a module that only imports a runCli script prints nothing", (t) => {
   const dir = scratch(t);
   const tool = writeTool(dir);

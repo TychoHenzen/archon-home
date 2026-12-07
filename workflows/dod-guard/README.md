@@ -60,9 +60,12 @@ fell behind its base once. When the proof classifies a ticket as structured,
 or refuses it, the ticket still goes to a complete-pr session.
 
 A run has four parts. `preflight` checks the repository, the run's own
-worktree and a clean checkout; the build and merge queues also check push
-access and quality-guard. `pick` takes one root, or says why it takes none.
-It takes none when another run of the same queue is live, when nothing is
+worktree and a clean checkout. `pick` takes one root, or says why it takes
+none. Once the build or merge queue has picked a root, `pick` also checks
+push access and quality-guard, and fails the run when either is missing. A
+run that picks nothing skips both checks: the push-access check is a network
+call, and the quality-guard check starts the Claude CLI. `pick` takes no
+root when another run of the same queue is live, when nothing is
 waiting, or when enough work already waits for the next queue. The refine
 queue takes no root while enough refined roots wait for the build queue, and
 the build queue starts no Todo root while enough pull requests wait for the
@@ -211,9 +214,10 @@ declares `mutates_checkout: false`: Archon cancels a run that changes files
 in a checkout another live run is in, and it cancelled questions that way
 seconds after they started. The queue waits until the question has reached
 Archon's attention queue before the hold says so; when Archon ends the run
-first, the hold asks the question on the issue instead. Beside `pick`, every
+first, the hold asks the question on the issue instead. After `pick`, every
 build queue run also runs `reask` over each open held root that no live
-`pbi-ask` run holds:
+`pbi-ask` run holds. It reads the snapshot `pick` saved, and takes one of its
+own only when `pick` left none:
 
 - A question the workflow asked is asked again, and one whose answer is
   already on the issue is released. Abandoning a question in Archon
@@ -779,19 +783,33 @@ workflow instead of `archon-worktree-cleanup`, from the same kind of binding:
 archon workflow run worktree-cleanup
 ```
 
-It runs Archon's merged cleanup, `archon isolation cleanup --merged`, then its
-age sweep, `archon isolation cleanup <stale_days>` (14 by default, as the
-server's sweep uses), and from each takes only the worktrees Archon picked but
-git refused for submodules. A worktree goes only when it is clean, unlocked,
-and every submodule is clean, has no stash and has every commit on a remote.
-Those submodule folders are emptied and the worktree's own submodule clones
-dropped, which is how git leaves a submodule never initialized, and that
-cleanup runs again to remove the worktree, its local branch and Archon's
-record of it. Any other worktree stays and the report lists it under `kept`
-with the reason, or under `skipped` when Archon itself left it, for example
-for uncommitted changes; neither is a failure. The report has one part per
-cleanup, `merged` and `stale`. The run fails only for a removal that went
-wrong some other way, or Archon output it cannot read.
+The workflow's script runs Archon's merged cleanup,
+`archon isolation cleanup --merged`, and then Archon's age sweep,
+`archon isolation cleanup <stale_days>` (14 by default, as the server's sweep
+uses). From each result it handles only the worktrees that Archon chose to
+remove but that git refused to remove because they have submodules. The script
+removes a worktree only when the worktree is clean and unlocked, and every one
+of its submodules is clean, has no stash, and has all its commits on a remote.
+The script empties those submodule folders and drops the worktree's own
+submodule clones, which leaves them as git leaves a submodule that was never
+initialized. It then runs the same Archon cleanup again, which removes the
+worktree, its local branch and Archon's record of it. The script leaves any
+other worktree in place and lists it in the report under `kept` with the
+reason, or under `skipped` when Archon itself chose not to remove it, for
+example because of uncommitted changes. Neither is a failure.
+
+A folder whose `.git` entry is gone is what a removal that stopped halfway
+leaves behind. The report lists such a folder under `orphans` with its path.
+The folder is no longer a worktree, so it does not fail the run. The script
+leaves it for a person to remove, because the script cannot tell whether its
+files are work that no commit holds.
+
+The report has one part per cleanup, `merged` and `stale`. The run fails only
+when a removal fails for some other reason, or when the script cannot read
+Archon's output. When one of the script's own git calls cannot open
+`~/.gitconfig` because Archon is rewriting the file, the script retries the
+call after half a second, up to three attempts in all. The run fails only when
+all three attempts fail.
 
 To see whether one worktree would go, without changing anything:
 

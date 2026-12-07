@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ghJson, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { retryingGhReads } from "../../archon-shared/scripts/gh-read.mjs";
 
 const { isRecordComment, recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
 
@@ -178,8 +179,16 @@ export function parseRef(ref) {
 // --- GitHub ---
 
 // A root's comment list or an author's issue list can pass Node's 1 MiB default.
-export const runProcess = (command, args) =>
-  spawnSync(command, args, { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+// The scripts hand this one runner to their reads and their writes alike, so
+// it asks again only a gh call gh-read.mjs knows as a read, after a failure
+// that passes on its own. A write, and any command that is not gh, runs once.
+// `spawn`, `pauses` and `pause` are the tests' seams.
+export function processRunner({ spawn = spawnSync, ...retry } = {}) {
+  const once = (command, args) => spawn(command, args, { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  return retryingGhReads(once, retry);
+}
+
+export const runProcess = processRunner();
 
 export function listComments(run, repository, issue) {
   const endpoint = `repos/${repository}/issues/${issue}/comments?per_page=100`;

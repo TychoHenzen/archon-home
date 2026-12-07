@@ -26,7 +26,16 @@ const FAILED = /^\s*Failed: (\S+) (?:\(|\u2014 )(.*)$/u;
 const SUBMODULES =
   /^Command failed: git -C (.+?) worktree remove (.+)\nfatal: working trees containing submodules cannot be moved or removed/u;
 const UNCOMMITTED = /^Worktree at .+ has uncommitted changes\.$/u;
-const MERGED_SUMMARY = /Merged cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/u;
+// ASSUMPTION: Archon words a folder whose .git entry is gone as "Cannot verify
+// worktree ownership at <folder>: ENOENT ... <folder>\.git", as its failed runs
+// printed it; no Archon source was at hand to confirm the words between.
+// A recorded run (dod-guard, 2026-12-06) repeats the first clause before
+// ENOENT, so the clause may occur more than once and the last folder is kept.
+const ORPHAN = /^(?:Cannot verify worktree ownership at (.+?): )+ENOENT\b[^\n]*'\1[\\/]\.git'/u;
+// Git could not open the global config: Archon was rewriting it at that
+// moment (see safedirs.mjs), and git stopped before it did anything.
+const CONFIG_BUSY = /\.gitconfig': Permission denied/u;
+const MERGED_SUMMARY =/Merged cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/u;
 const CLEANED = /^\s*Cleaned: (\S+)\s*$/u;
 const SKIPPED = /^\s*Skipped: (\S+) \((.*)\)\s*$/u;
 const STALE_SUMMARY = /^Cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/mu;
@@ -58,16 +67,29 @@ export function gitEnv(base = process.env) {
   };
 }
 
-function runProcess(command, args, cwd) {
-  const result = spawnSync(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (result.error) {
-    throw new Error(`${command} did not start: ${result.error.message}`);
+export const GIT_ATTEMPTS = 3;
+const RETRY_MS = 500;
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Runs the command, and again after a pause, up to `attempts` times in all,
+// while it fails because the global git config could not be opened.
+function runProcess(command, args, cwd, { attempts = 1, spawn = spawnSync, sleep = sleepSync } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    const result = spawn(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    if (result.error) {
+      throw new Error(`${command} did not start: ${result.error.message}`);
+    }
+    const done = { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+    if (done.status === 0 || attempt >= attempts || !CONFIG_BUSY.test(done.stderr)) return done;
+    sleep(RETRY_MS);
   }
-  return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
+// Archon runs once: a second cleanup would no longer list what the first
+// removed. Every git this script runs only reads, so each can run again, and
+// the one write that goes through runGit, in safedirs.mjs, already repeats.
 export const runArchon = (args) => runProcess("archon", args);
-export const runGit = (cwd, args) => runProcess("git", args, cwd);
+export const runGit = (cwd, args, options) => runProcess("git", args, cwd, { attempts: GIT_ATTEMPTS, ...options });
 
 function gitOut(git, cwd, args) {
   const result = git(cwd, args);
@@ -90,24 +112,32 @@ function inside(parent, child) {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-// Each removal Archon could not make, sorted three ways: git's refusal for
+// Each removal Archon could not make, sorted four ways: git's refusal for
 // submodules, which this can make safe; Archon's own refusal of a worktree
-// with uncommitted changes, a skip like any other; and the rest, failures.
+// with uncommitted changes, a skip like any other; a folder with no .git
+// entry, which is what a removal that stopped halfway leaves and no worktree
+// any more, so an orphan to report; and the rest, failures. An orphan folder
+// stays on disk: its files may be work no commit holds, and with no .git
+// nothing here can tell.
 function sortFailures(failures) {
   const refused = [];
   const skipped = [];
+  const orphans = [];
   const failed = [];
   for (const { branch, error } of failures) {
     const match = SUBMODULES.exec(error);
+    const orphan = ORPHAN.exec(error.trim());
     if (match) {
       refused.push({ branch, repo: match[1].trim(), path: match[2].trim() });
     } else if (UNCOMMITTED.test(error.trim())) {
       skipped.push({ branch, reason: "has uncommitted changes" });
+    } else if (orphan) {
+      orphans.push({ branch, path: orphan[1].trim(), reason: "the folder has no .git entry, so it is no worktree any more" });
     } else {
       failed.push({ branch, error: error.trim() });
     }
   }
-  return { refused, skipped, failed };
+  return { refused, skipped, orphans, failed };
 }
 
 // Collects stderr entries that start on a line `start` matches; an error's
@@ -160,7 +190,13 @@ export function readMergedPass({ status, stdout, stderr }) {
     const skip = SKIPPED.exec(line);
     if (skip) skipped.push({ branch: skip[1], reason: skip[2] });
   }
-  return { cleaned, skipped: [...skipped, ...sorted.skipped], refused: sorted.refused, failed: sorted.failed };
+  return {
+    cleaned,
+    skipped: [...skipped, ...sorted.skipped],
+    refused: sorted.refused,
+    orphans: sorted.orphans,
+    failed: sorted.failed,
+  };
 }
 
 // One age pass. Archon prints a "Cleaning:" block per worktree on stdout,
@@ -210,6 +246,7 @@ export function readStalePass({ status, stdout, stderr }) {
     cleaned,
     skipped: [...skipped, ...sorted.skipped],
     refused: sorted.refused,
+    orphans: sorted.orphans,
     failed: [...sorted.failed, ...containers.map(({ branch, error }) => ({ branch, error: error.trim() }))],
   };
 }
@@ -320,7 +357,7 @@ export const PASSES = {
   },
 };
 
-const emptyReport = () => ({ cleaned: [], deinitialized: [], kept: [], skipped: [], failed: [] });
+const emptyReport = () => ({ cleaned: [], deinitialized: [], kept: [], skipped: [], orphans: [], failed: [] });
 
 // Each pass runs even when the other could not, and a pass that stops reports
 // why under its own failed.
@@ -368,7 +405,7 @@ export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) 
     // The worktrees already emptied stay listed: Archon removes them on its
     // next pass, as nothing in them is initialized any more.
     failed.push({ branch: null, error: error.message });
-    return { cleaned: first.cleaned, deinitialized, kept, skipped: first.skipped, failed };
+    return { cleaned: first.cleaned, deinitialized, kept, skipped: first.skipped, orphans: first.orphans, failed };
   }
   return finish(first, last, { deinitialized, kept, failed });
 }
@@ -384,8 +421,12 @@ function finish(first, last, { deinitialized, kept, failed }) {
     }
   }
   const cleaned = [...new Set([...first.cleaned, ...(last === first ? [] : last.cleaned)])];
-  return { cleaned, deinitialized, kept, skipped: last.skipped, failed };
+  return { cleaned, deinitialized, kept, skipped: last.skipped, orphans: last.orphans, failed };
 }
+
+// The run fails for a failed entry in either pass and for nothing else: a
+// worktree kept or skipped, or an orphan folder, is reported and passes.
+export const exitCode = (report) => (Object.values(report).some((pass) => pass.failed.length > 0) ? 1 : 0);
 
 // The workflow's nodes each leave their report in one folder, which the last
 // node reads: Archon refuses a reference to a failed node's output.
@@ -413,8 +454,7 @@ runCli({
         staleDays: countOption(args["stale-days"] ?? String(STALE_DAYS), "stale-days"),
       });
       if (args.dir) saveReport(args.dir, REPORTS.worktrees, report);
-      const failed = Object.values(report).some((pass) => pass.failed.length > 0);
-      return { out: JSON.stringify(report, null, 2), code: failed ? 1 : 0 };
+      return { out: JSON.stringify(report, null, 2), code: exitCode(report) };
     },
     report: (args) => {
       if (!args.dir) throw new Error("report needs --dir");

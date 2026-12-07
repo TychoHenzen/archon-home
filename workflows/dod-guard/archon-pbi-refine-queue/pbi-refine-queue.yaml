@@ -114,6 +114,8 @@ nodes:
         # waiting for it. A run's own inputs reach bash only as INPUTS_*
         # variables.
         - id: pick
+          # Twice Archon's default of five minutes: the snapshot makes about 200 gh calls in a row.
+          timeout: 600000
           bash: |
             node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
               --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \

@@ -18,6 +18,7 @@ import {
   sendBatch,
   stoppedAt,
 } from "./review-steps.mjs";
+import { reviewGh } from "./review-io.mjs";
 import { scanArgs } from "./review.mjs";
 
 const REVIEW = fileURLToPath(new URL("./review.mjs", import.meta.url));
@@ -439,4 +440,23 @@ test("prep's scan hands review-pr the merge base in flags its scan accepts", (t)
   const scan = spawnSync(process.execPath, [findings, ...args], { encoding: "utf8" });
   assert.notEqual(scan.status, 3, scan.stderr);
   assert.match(scan.stderr, /quality-guard/u);
+});
+
+test("the review's gh asks a read again after a 502, and posts the review once only", () => {
+  const busy = { status: 1, stdout: "", stderr: "gh: Server Error (HTTP 502)\n" };
+  const scripted = (...replies) => {
+    const calls = [];
+    const spawn = (command, args) => {
+      calls.push(args);
+      return replies[calls.length - 1];
+    };
+    return { calls, gh: reviewGh({ spawn, pauses: [2000, 8000], pause: () => {} }) };
+  };
+  const read = scripted(busy, { status: 0, stdout: '{"head":{"sha":"abc"}}', stderr: "" });
+  assert.equal(read.gh(["api", "repos/o/r/pulls/7"]), '{"head":{"sha":"abc"}}');
+  assert.equal(read.calls.length, 2);
+
+  const post = scripted(busy, { status: 0, stdout: "{}", stderr: "" });
+  assert.throws(() => post.gh(["api", "--method", "POST", "repos/o/r/pulls/7/reviews", "--input", "payload.json"]), /^Error: gh: Server Error \(HTTP 502\)$/u);
+  assert.equal(post.calls.length, 1);
 });

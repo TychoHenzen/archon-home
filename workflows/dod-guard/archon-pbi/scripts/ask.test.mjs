@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   answerBody,
   askedIssues,
+  askGh,
   askOwner,
   awaitedOf,
   clipped,
@@ -11,6 +12,7 @@ import {
   holdOf,
   liveRuns,
   pendingAnswer,
+  readAnswer,
   refTarget,
   runsOf,
   startedRun,
@@ -307,4 +309,38 @@ test("askOwner asks on the issue itself when Archon will not take the question",
   assert.match(asked.problem, /went on the issue instead of to Archon: archon is not on PATH/u);
   assert.equal(records[0].blocked, "Keep it?");
   assert.match(records[0].unblocksWhen, /answers the question in a comment on this issue/u);
+});
+
+const TLS_TIMEOUT = { status: 1, stdout: "", stderr: "net/http: TLS handshake timeout\n" };
+
+// gh behind askGh: `replies` are spawnSync's, in order, and no pause really waits.
+function scriptedGh(...replies) {
+  const calls = [];
+  const waits = [];
+  const spawn = (command, args) => {
+    calls.push(args);
+    return replies[calls.length - 1];
+  };
+  return { calls, waits, gh: askGh({ spawn, pauses: [2000, 8000], pause: (milliseconds) => waits.push(milliseconds) }) };
+}
+
+test("readAnswer asks gh again after a comment read that timed out, and returns the pending answer", () => {
+  const line = JSON.stringify({ id: 9, body: answerBody("Keep it?", "Yes."), login: "owner" });
+  const { calls, waits, gh } = scriptedGh({ status: 0, stdout: "owner\n", stderr: "" }, TLS_TIMEOUT, { status: 0, stdout: `${line}\n`, stderr: "" });
+
+  const answer = readAnswer("o/r", 5, gh);
+  assert.equal(answer.id, 9);
+  assert.match(answer.note, /The owner answered: Yes\./u);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[1], calls[2]);
+  assert.deepEqual(waits, [2000]);
+});
+
+test("a write through the same gh is tried once, whatever it failed on", () => {
+  const { calls, waits, gh } = scriptedGh(TLS_TIMEOUT, { status: 0, stdout: "{}", stderr: "" });
+  const post = ["api", "--method", "POST", "repos/o/r/issues/5/comments", "-f", "body=An answer"];
+
+  assert.throws(() => gh(post), /gh api --method POST failed: net\/http: TLS handshake timeout/u);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(waits, []);
 });

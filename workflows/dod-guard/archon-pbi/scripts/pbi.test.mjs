@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { changedPaths, guardProblem, inPlaceProblem, pickFrom, pushProblem, repositoryProblem, setAside } from "./pbi.mjs";
+import { changedPaths, guardProblem, inPlaceProblem, pickFrom, provePicked, pushProblem, repositoryProblem, routeOf, setAside, sweepSnapshot } from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -368,6 +368,98 @@ test("pushProblem passes a remote that accepts the push and names one that refus
   assert.equal(pushProblem(repo), "");
   git(repo, ["remote", "set-url", "origin", join(bare, "missing.git")]);
   assert.match(pushProblem(repo), /cannot push to origin \(git push --dry-run: /u);
+});
+
+// The seams of provePicked, counting what ran. `refused` is what the push
+// probe answers and `plugins` what the Claude CLI lists.
+const probes = ({ refused = "", plugins = [{ id: "quality-guard@dod-guard", enabled: true }] } = {}) => {
+  const ran = [];
+  const seams = {
+    probe: () => {
+      ran.push("push");
+      return refused;
+    },
+    listing: () => {
+      ran.push("plugins");
+      return JSON.stringify(plugins);
+    },
+  };
+  return { ran, seams };
+};
+
+test("a pick that took no root runs neither the push probe nor the plugin listing", (t) => {
+  const registry = join(scratch(t, "pbi-prove-"), "plugins.json");
+  const { ran, seams } = probes({ refused: "the token cannot push" });
+  for (const state of ["idle", "busy", "preview"]) {
+    for (const queue of ["build", "merge"]) {
+      provePicked({ state, issue: null, reason: "" }, { queue, registry }, seams);
+    }
+  }
+  provePicked({ state: "picked", issue: 3, reason: "Backlog" }, { queue: "refine", registry }, seams);
+
+  assert.deepEqual(ran, []);
+  assert.equal(existsSync(registry), false);
+});
+
+test("a picked root of the build or merge queue proves push access and saves the plugin list", (t) => {
+  for (const queue of ["build", "merge"]) {
+    const registry = join(scratch(t, "pbi-prove-"), "plugins.json");
+    const { ran, seams } = probes();
+    provePicked({ state: "picked", issue: 3, reason: "Todo" }, { queue, registry }, seams);
+
+    assert.deepEqual(ran, ["push", "plugins"]);
+    assert.deepEqual(JSON.parse(readFileSync(registry, "utf8")), [{ id: "quality-guard@dod-guard", enabled: true }]);
+  }
+});
+
+test("a picked root fails the pick with the probe's own message when the run cannot push or review", (t) => {
+  const registry = join(scratch(t, "pbi-prove-"), "plugins.json");
+  const taken = { state: "picked", issue: 3, reason: "Todo" };
+  const refused =
+    "the GitHub token this run uses cannot push to origin (git push --dry-run: denied); " +
+    "give that token write access to the repository's contents";
+  const unpushed = probes({ refused });
+  assert.throws(() => provePicked(taken, { queue: "build", registry }, unpushed.seams), { message: refused });
+  assert.deepEqual(unpushed.ran, ["push"], "the plugin listing does not start once the push is refused");
+
+  const unguarded = probes({ plugins: [{ id: "other@x", enabled: true }] });
+  assert.throws(() => provePicked(taken, { queue: "merge", registry }, unguarded.seams), /no quality-guard@ entry; review-pr cannot scan/u);
+  const disabled = probes({ plugins: [{ id: "quality-guard@dod-guard", enabled: false }] });
+  assert.throws(() => provePicked(taken, { queue: "merge", registry }, disabled.seams), /claude plugin enable quality-guard@dod-guard/u);
+  assert.throws(() => provePicked(taken, { queue: "build" }, probes().seams), /needs --registry/u);
+});
+
+// reask's own snapshot, which must not be taken while pick's is there.
+const never = () => {
+  throw new Error("reask took a snapshot of its own");
+};
+
+test("reask sweeps the snapshot pick saved and takes none of its own", (t) => {
+  const dir = scratch(t, "pbi-sweep-");
+  const picked = join(dir, "annotated.json");
+  const saved = { repository: "o/r", issues: [{ number: 7, state: "open", comments: [] }], epics: [] };
+  writeFileSync(picked, JSON.stringify(saved));
+
+  assert.deepEqual(sweepSnapshot({ picked, repository: "o/r", dir: join(dir, "reask") }, { take: never }), saved);
+  assert.equal(existsSync(join(dir, "reask")), false);
+});
+
+test("reask takes its own snapshot when pick left none, or left one that does not read", (t) => {
+  const dir = scratch(t, "pbi-sweep-");
+  const picked = join(dir, "annotated.json");
+  const own = join(dir, "reask");
+  const calls = [];
+  const take = (args) => {
+    calls.push(args);
+    assert.equal(existsSync(own), true, "the folder its snapshot goes to is there");
+    return { issues: [] };
+  };
+
+  assert.deepEqual(sweepSnapshot({ picked, repository: "o/r", dir: own }, { take }), { issues: [] });
+  writeFileSync(picked, '{"issues": [');
+  assert.deepEqual(sweepSnapshot({ picked, repository: "o/r", dir: own }, { take }), { issues: [] });
+  assert.deepEqual(sweepSnapshot({ repository: "o/r", dir: own }, { take }), { issues: [] });
+  assert.deepEqual(calls, Array(3).fill({ queue: "build", repository: "o/r", dir: own, apply: false }));
 });
 
 test("changedPaths reports both sides of a staged rename and each untracked file", (t) => {
@@ -732,4 +824,47 @@ test("pick wants --todo-limit from the refine queue alone and --merge-limit from
   assert.match(pickWith("--queue=build", "--merge-limit=0").stderr, /--merge-limit must be a whole number above 0, not 0/u);
   assert.match(pickWith("--queue=merge", "--merge-limit=3").stderr, /--merge-limit is the build queue's alone, not the merge queue's/u);
   assert.match(pickWith("--queue=refine", "--todo-limit=8", "--merge-limit=3").stderr, /--merge-limit is the build queue's alone, not the refine queue's/u);
+});
+
+// Root 3 waits in Backlog, so the refine queue's route sends it to refinement
+// and reads the owner's pending answer for that stage.
+const routeIn = (t, answerOf) => {
+  const dir = scratch(t, "pbi-route-");
+  const args = { queue: "refine", repository: "o/r", dir, issue: "3", history: join(dir, "history.json") };
+  return routeOf(args, { queueOf: () => ({ classified: gateQueue, verdicts: new Map() }), answerOf });
+};
+const ghFailure = (stderr) => Object.assign(new Error(`gh api --paginate repos/o/r/issues/3/comments?per_page=100 failed: ${stderr}`), { stderr });
+
+test("route carries the owner's pending answer to the stage it runs", (t) => {
+  const routed = routeIn(t, () => ({ id: 9, note: "The workflow asked the owner: Keep it? The owner answered: Yes." }));
+
+  assert.deepEqual([routed.action, routed.issue, routed.answer], ["refine", 3, 9]);
+  assert.match(routed.note, /The owner answered: Yes\./u);
+});
+
+test("route stops with the root still in its queue when GitHub answers 404 for its comments", (t) => {
+  const routed = routeIn(t, () => {
+    throw ghFailure("gh: Not Found (HTTP 404)\n");
+  });
+
+  assert.deepEqual([routed.action, routed.issue, routed.at], ["stop", 3, "refine"]);
+  assert.match(routed.reason, /GitHub answered 404 for #3's comments .*Not Found \(HTTP 404\).*the next run reads it again/u);
+  assert.deepEqual(Object.keys(routed).sort(), ["action", "at", "issue", "reason"]);
+});
+
+test("route still fails on a 500, or any other failed read of the answer", (t) => {
+  assert.throws(
+    () =>
+      routeIn(t, () => {
+        throw ghFailure("gh: Server Error (HTTP 500)\n");
+      }),
+    /failed: gh: Server Error \(HTTP 500\)/u,
+  );
+  assert.throws(
+    () =>
+      routeIn(t, () => {
+        throw new Error("pendingAnswer read a comment that says HTTP 404");
+      }),
+    /says HTTP 404/u,
+  );
 });

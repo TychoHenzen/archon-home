@@ -6,8 +6,8 @@
 // started write-off #60, Milestone 4, as one build of seven examples, with
 // #61 and #63 queued behind it. The queues now read the label themselves and
 // send every such root back to refinement, which splits it, whatever the flow.
-import { spawnSync } from "node:child_process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 
 const { trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
 
@@ -25,17 +25,15 @@ export const wasSplit = (comments) => trustedRecords(comments, SPLIT).length > 0
 // for something else, such as the replacement roots that split it.
 const SETTLED = new Set(["complete", "hold"]);
 
-function gh(args) {
-  const result = spawnSync("gh", args, { encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`gh could not list the ${EPIC_LABEL} issues: ${result.stderr.trim()}`);
-  }
-  return result.stdout;
-}
+// gh for the one search below, asked again after a failure that passes on its
+// own (gh-read.mjs): every snapshot runs it, so one TLS timeout here failed a
+// whole queue run. `seams` are the tests'.
+export const epicGh = (seams = {}) =>
+  ghCalls({ ...seams, failure: (args, said) => `gh could not list the ${EPIC_LABEL} issues: ${said}` });
 
 // The numbers of the repository's open epics. dod-guard's snapshot carries no
 // labels, so the queue reads them with one search of its own.
-export function readEpics(repository, run = gh) {
+export function readEpics(repository, run = epicGh()) {
   const args = ["issue", "list", "--repo", repository, "--state", "open", "--label", EPIC_LABEL];
   const listed = JSON.parse(run([...args, "--limit", "500", "--json", "number"]));
   return listed.map(({ number }) => number);

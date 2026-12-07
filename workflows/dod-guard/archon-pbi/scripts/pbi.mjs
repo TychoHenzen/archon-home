@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
-import { retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
+import { isNotFound, retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
   askedIssues,
@@ -22,7 +22,7 @@ import {
   postAnswer,
   readAnswer,
 } from "./ask.mjs";
-import { publishDiscoveries, runProcess } from "./discoveries.mjs";
+import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
@@ -132,18 +132,16 @@ export function inPlaceProblem({ repo, gitDir, commonDir }) {
 
 // goal-sdlc "Tool availability", for every queue: a GitHub repository the
 // run's token can read, a worktree of the run's own, and a clean checkout,
-// because settle reads every path a step leaves as that step's. A queue that
-// pushes checks push access too. Returns the repository's owner/name.
-export function checkoutReady({ push }) {
+// because settle reads every path a step leaves as that step's. Returns the
+// repository's owner/name.
+export function checkoutReady() {
   const repo = process.cwd();
   const repository = repositoryOf(repo);
-  const blocked =
-    (push ? pushProblem(repo) : "") ||
-    inPlaceProblem({
-      repo,
-      gitDir: run("git", ["rev-parse", "--absolute-git-dir"], repo),
-      commonDir: run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repo),
-    });
+  const blocked = inPlaceProblem({
+    repo,
+    gitDir: run("git", ["rev-parse", "--absolute-git-dir"], repo),
+    commonDir: run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repo),
+  });
   if (blocked) {
     throw new Error(blocked);
   }
@@ -154,23 +152,43 @@ export function checkoutReady({ push }) {
   return repository;
 }
 
-// The build and merge queues also push and review, so they check push access
-// and the plugin list review-prep reads. `dir` is the run's $ARTIFACTS_DIR.
+// Every tick runs this, and most ticks pick nothing, so it holds only the
+// local checks and the one read that names the repository. What only a run
+// that holds a root needs is proved once pick has picked one (provePicked).
+// `dir` is the run's $ARTIFACTS_DIR.
 export function preflight({ dir, queue }) {
   ownersOf(queue);
-  const repo = process.cwd();
-  const repository = checkoutReady({ push: queue !== "refine" });
+  const repository = checkoutReady();
   mkdirSync(join(dir, "pbi"), { recursive: true });
-  if (queue === "refine") {
-    return { repository };
+  return { repository };
+}
+
+const pluginListing = (repo) => run("claude", ["plugin", "list", "--json"], repo);
+
+// The build and merge queues push and review, so a run of theirs that holds
+// a root proves push access and saves the plugin list review-prep reads, at
+// `registry`, before its first step. The push probe is a network call and
+// the listing starts the Claude CLI, so a tick that picked nothing runs
+// neither, and neither does a pick-only run, which runs no step. The refine
+// queue edits only issues. `probe` and `listing` are the tests' seams.
+export function provePicked({ state }, { queue, registry }, { probe = pushProblem, listing = pluginListing } = {}) {
+  if (state !== "picked" || queue === "refine") {
+    return;
   }
-  const listing = run("claude", ["plugin", "list", "--json"], repo);
-  writeFileSync(join(dir, "plugins.json"), `${listing}\n`);
-  const problem = guardProblem(JSON.parse(listing));
+  if (!registry) {
+    throw new Error(`the ${queue} queue's pick needs --registry, the file the plugin list is saved to`);
+  }
+  const repo = process.cwd();
+  const refused = probe(repo);
+  if (refused) {
+    throw new Error(refused);
+  }
+  const listed = listing(repo);
+  writeFileSync(registry, `${listed}\n`);
+  const problem = guardProblem(JSON.parse(listed));
   if (problem) {
     throw new Error(problem);
   }
-  return { repository };
 }
 
 function issueOf(issue) {
@@ -239,8 +257,11 @@ function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLi
 // build queue alone, and each must pass its own: the workflow input holds the
 // one default.
 // --flow is the queue's `flow` input: "spec" reads spec bodies as spec.mjs says.
+// A picked root whose run cannot push or review (provePicked) fails the node
+// before pick.json is written, so close reports a run that chose no root and
+// holds nothing, as it did when preflight made those checks.
 function pickCommand(options) {
-  const { queue, workflow, repository, dir, "pick-only": pickOnly = "false", flow = "plan" } = options;
+  const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
   ownersOf(queue);
   const limit = (name, owner) => {
     if (queue !== owner) {
@@ -256,16 +277,38 @@ function pickCommand(options) {
   rmSync(join(dir, "pick.json"), { force: true });
   rmSync(join(dir, "route.json"), { force: true });
   const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow) });
+  provePicked(picked, { queue, registry });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked });
   return JSON.stringify(picked);
 }
 
+// The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
+// (queue.mjs takeSnapshot's annotated.json), so an idle tick takes one
+// snapshot, not two. The build queue's pick writes nothing on GitHub, so its
+// snapshot is as true for the sweep as one taken now. Pick saves none when
+// the budget was short or it failed before its read ended, and then reask
+// takes its own under `dir`. `take` is the tests' seam.
+// ASSUMPTION: a file that does not parse is one a step's route is writing
+// again at that moment, since the steps start beside reask and save their
+// snapshots to the same path, so it counts as missing.
+export function sweepSnapshot({ picked, repository, dir }, { take = snapshot } = {}) {
+  if (picked && existsSync(picked)) {
+    try {
+      return readJson(picked);
+    } catch (error) {
+      process.stderr.write(`reask takes its own snapshot: ${picked} does not read (${error.message.trim()})\n`);
+    }
+  }
+  mkdirSync(dir, { recursive: true });
+  return take({ queue: "build", repository, dir, apply: false });
+}
+
 // The build queue's sweep of parks whose question reaches nobody (reask.mjs).
-// It reads its own snapshot under `dir`, beside pick's, and leaves the sweep
-// to a live run of the queue, as pick leaves it the root. Nothing goes wrong
-// for the run when the sweep does: the problem is in its report, and the next
-// run sweeps again.
-function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "false" }) {
+// It runs after pick and reads pick's snapshot (sweepSnapshot), and leaves
+// the sweep to a live run of the queue, as pick leaves it the root. Nothing
+// goes wrong for the run when the sweep does: the problem is in its report,
+// and the next run sweeps again.
+function reaskCommand({ workflow, repository, dir, picked, "pick-only": pickOnly = "false" }) {
   const deadline = Date.now() + BUDGET_MS;
   const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" };
   try {
@@ -273,8 +316,7 @@ function reaskCommand({ workflow, repository, dir, "pick-only": pickOnly = "fals
     if (report.skipped) {
       return JSON.stringify(report);
     }
-    mkdirSync(dir, { recursive: true });
-    const taken = snapshot({ queue: "build", repository, dir, apply: false });
+    const taken = sweepSnapshot({ picked, repository, dir });
     const cwd = process.cwd();
     const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
     const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
@@ -311,32 +353,51 @@ function handoffReader(repository, issue, { branches }) {
 // When GitHub's API budget is too low to read the Project, the route stops
 // with the root still in this queue, so close leaves it unparked and the
 // queue's next run carries on with it.
-function routeCommand({ queue, repository, dir, issue, history, flow = "plan" }) {
+// The read of the owner's pending answer comes seconds after the snapshot
+// read the same issue. When GitHub answers it 404, the issue was deleted or
+// transferred in between, or GitHub was wrong for a moment (write-off's
+// refine queue failed on one in the week before 2026-12-07). Either way this run cannot work
+// the root, so the route stops with the root still in this queue, as it does
+// for a low budget: close leaves it unparked and the next run reads it again.
+// Any other failed read still fails the step. `queueOf` and `answerOf` are
+// the tests' seams.
+export function routeOf({ queue, repository, dir, issue, history, flow = "plan" }, { queueOf = readQueue, answerOf = readAnswer } = {}) {
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
-  const queued = unlessShort(() => readQueue({ queue, repository, dir, only: number, flow: read }), stopped);
+  const queued = unlessShort(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
   if (queued.action === "stop") {
-    writeJson(join(dir, "route.json"), queued);
-    return JSON.stringify(queued);
+    return queued;
   }
   const { classified, verdicts } = queued;
   const reroutes = reroutesOf(dir);
   const pending = pendingReroute(reroutes, number);
   const handoff = handoffReader(repository, number, classified);
   const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending, handoff);
+  let answer = null;
+  try {
+    answer = STAGE_ACTIONS.has(routed.action) ? answerOf(repository, number) : null;
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+    return stopped(`GitHub answered 404 for #${number}'s comments just after the snapshot read the issue (${oneLine(error.message)}), so this run leaves it and the next run reads it again`);
+  }
   // A route that stops leaves the reroute unfollowed; the run ends anyway.
   if (pending && routed.action !== "stop") {
     pending.followed = true;
     writeJson(join(dir, REROUTE_FILE), reroutes);
   }
-  const answer = STAGE_ACTIONS.has(routed.action) ? readAnswer(repository, number) : null;
   const note = [answer?.note, routed.note].filter(Boolean).join(" ");
   const reviewed = verdicts.get(number)?.reviewed === true;
   const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
   const build = group?.build ?? "plan";
-  const out = { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build, chose: routed.chose ?? "" };
-  writeJson(join(dir, "route.json"), out);
+  return { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build, chose: routed.chose ?? "" };
+}
+
+function routeCommand(options) {
+  const out = routeOf(options);
+  writeJson(join(options.dir, "route.json"), out);
   return JSON.stringify(out);
 }
 
@@ -706,7 +767,7 @@ function answerCommand({ repository, issue, question, answer }) {
 }
 
 function commentBody(repository, id) {
-  return JSON.parse(run("gh", ["api", `repos/${repository}/issues/comments/${id}`])).body;
+  return readComment(runProcess, repository, id).body;
 }
 
 function tasksCommand({ dir, repository, issue, branch, tasks }) {
