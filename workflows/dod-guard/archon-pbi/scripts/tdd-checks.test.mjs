@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { caseCount, caseVerdict, failingSmoke, failures, frameVerdict, insideTests, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
+import { caseCount, caseVerdict, failingSmoke, failures, frameVerdict, insideTests, linesRemoved, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
 
 const diff = (...lines) => ["diff --git a/UnitTests/BoxTests.cs b/UnitTests/BoxTests.cs", "--- a/UnitTests/BoxTests.cs", "+++ b/UnitTests/BoxTests.cs", "@@ -1,0 +2,3 @@", ...lines].join("\n");
 
@@ -12,43 +12,62 @@ test("caseCount counts each [Fact], [Property] and [InlineData] row the diff add
   assert.deepEqual(caseCount(diff('+        var text = "[Fact]";', "+    // [Fact] in a comment")), { added: 0, removed: 0, hidden: false });
 });
 
-const shape = (cases, scenes = [], tagged = true) => caseVerdict({ cases, scenes, tagged, id: "E1" });
+test("linesRemoved adds up the existing lines a numstat says the turn changed or removed", () => {
+  assert.equal(linesRemoved("12\t0\tUnitTests/BoxTests.cs\n"), 0, "a turn that only adds lines edits no existing test");
+  assert.equal(linesRemoved("3\t2\tUnitTests/BoxTests.cs\r\n0\t40\tUnitTests/OldTests.cs\n-\t-\tGame/Smoke/Old.res\n"), 43);
+  assert.equal(linesRemoved(""), 0);
+});
 
-test("caseVerdict takes exactly one new case and nothing removed, before anything is built", () => {
+const shape = (cases, { scenes = [], tagged = true, edited = 0, retired = "" } = {}) =>
+  caseVerdict({ cases, scenes, smoke: scenes.length > 0, tagged, edited, retired, id: "E1" });
+
+test("caseVerdict takes at most one case more than the turn removes, before anything is built", () => {
   assert.equal(shape({ added: 1, removed: 0, hidden: false }), null);
-  assert.equal(shape({ added: 0, removed: 0, hidden: false }, ["BoxShows"], false), null, "a smoke scene needs no trait");
-  assert.match(shape({ added: 0, removed: 0, hidden: false }).detail, /added no test case/u);
-  assert.match(shape({ added: 1, removed: 0, hidden: false }, ["BoxShows"]).detail, /added 2 test cases\. Add exactly one/u);
-  assert.match(shape({ added: 1, removed: 1, hidden: false }).detail, /removed 1 existing test case/u);
+  assert.equal(shape({ added: 0, removed: 0, hidden: false }, { scenes: ["BoxShows"], tagged: false }), null, "a smoke scene needs no trait");
+  assert.match(shape({ added: 1, removed: 0, hidden: false }, { scenes: ["BoxShows"] }).detail, /adds 2 more test cases than it removes\. Add at most one/u);
   assert.match(shape({ added: 1, removed: 0, hidden: true }).detail, /\[MemberData\] or \[ClassData\]/u);
-  assert.match(shape({ added: 1, removed: 0, hidden: false }, [], false).detail, /does not carry \[Trait\("Example", "E1"\)\]/u);
+  assert.match(shape({ added: 1, removed: 0, hidden: false }, { tagged: false }).detail, /no unit test file the turn changed carries \[Trait\("Example", "E1"\)\]/u);
+});
+
+test("caseVerdict lets the tester rewrite or remove existing cases once it says why", () => {
+  const why = "BinStrippedTests: the issue removes the credit to the bins";
+  assert.equal(shape({ added: 1, removed: 3, hidden: false }, { edited: 40, retired: why }), null, "a new case with three old ones removed");
+  assert.equal(shape({ added: 0, removed: 0, hidden: false }, { edited: 2, retired: why }), null, "an old case rewritten in place is the turn's case");
+  assert.equal(shape({ added: 2, removed: 1, hidden: false }, { edited: 1, retired: why }), null, "a changed [InlineData] row counts as one out, one in");
+  assert.match(shape({ added: 1, removed: 1, hidden: false }, { edited: 9 }).detail, /changed or removed 9 line\(s\) of existing tests and gave no reason\. Name in `retired`/u);
+  assert.match(shape({ added: 1, removed: 0, hidden: false }, { edited: 1, retired: "  " }).detail, /gave no reason/u);
 });
 
 const built = (output = "") => ({ ok: output === "", output });
 const runOf = (failed, total) => ({ failed, total, output: `Failed: ${failed}, Passed: ${total - failed}, Skipped: 0, Total: ${total}` });
 const verdict = (input) => redVerdict({ scene: "", all: null, own: null, smoke: null, id: "E1", ...input });
 
-test("redVerdict takes the one new case failing, or not compiling for a name the code lacks", () => {
+test("redVerdict takes the example's cases failing, or not compiling for a name the code lacks", () => {
   const missing = built("A.cs(3,5): error CS0246: The type or namespace name 'Box' could not be found");
   assert.equal(verdict({ build: missing }).outcome, "red");
   const red = verdict({ build: built(), all: runOf(1, 40), own: runOf(1, 1) });
   assert.equal(red.outcome, "red");
-  assert.match(red.detail, /^the new test fails: Failed: 1/u);
-  const smoke = verdict({ build: built(), all: runOf(0, 40), scene: "BoxShows", smoke: { failing: ["BoxShows"], output: "BoxShows never printed SMOKE OK" } });
+  assert.match(red.detail, /^1 test\(s\) of E1 fail: Failed: 1/u);
+  const rewritten = verdict({ build: built(), all: runOf(3, 40), own: runOf(3, 4) });
+  assert.equal(rewritten.outcome, "red", "a new case and two rewritten ones may fail together");
+  const failing = { failing: ["BoxShows"], output: "BoxShows never printed SMOKE OK" };
+  const smoke = verdict({ build: built(), all: runOf(0, 40), own: runOf(0, 0), scene: "BoxShows", smoke: failing });
   assert.equal(smoke.outcome, "red");
+  const changed = verdict({ build: built(), all: runOf(1, 40), own: runOf(1, 1), smoke: { failing: ["StripBenchSmoke"], output: "" } });
+  assert.match(changed.detail, /^1 test\(s\) of E1 fail: .*\nthe smoke check\(s\) StripBenchSmoke fail/su, "a rewritten smoke check may fail beside the unit case");
 });
 
-test("redVerdict refuses a broken test, a passing one, a broken neighbour and an untagged failure", () => {
+test("redVerdict refuses a broken test, a turn nothing fails after, and an untagged failure", () => {
   const syntax = built("A.cs(3,5): error CS1002: ; expected\nA.cs(4,1): error CS0246: missing");
   assert.match(verdict({ build: syntax }).detail, /for a reason other than a missing name/u);
   assert.match(verdict({ build: built(), all: runOf(0, 0), own: runOf(0, 0) }).detail, /printed no result/u);
-  assert.match(verdict({ build: built(), all: runOf(0, 41), own: runOf(0, 1) }).detail, /passes already/u);
-  assert.match(verdict({ build: built(), all: runOf(2, 41), own: runOf(1, 1) }).detail, /^2 unit tests fail, and only the new one may/u);
-  assert.match(verdict({ build: built(), all: runOf(1, 41), own: runOf(0, 1) }).detail, /is not the new test tagged/u);
-  const smoke = (failing, all = runOf(0, 40)) => verdict({ build: built(), all, scene: "BoxShows", smoke: { failing, output: "" } }).detail;
+  assert.match(verdict({ build: built(), all: runOf(0, 41), own: runOf(0, 1) }).detail, /every test passes already/u);
+  assert.match(verdict({ build: built(), all: runOf(2, 41), own: runOf(1, 1) }).detail, /^1 failing unit test\(s\) do not carry \[Trait\("Example", "E1"\)\]/u);
+  assert.match(verdict({ build: built(), all: runOf(1, 41), own: runOf(0, 1) }).detail, /^1 failing unit test\(s\) do not carry/u);
+  const smoke = (failing, all = runOf(0, 40)) => verdict({ build: built(), all, own: runOf(0, 0), scene: "BoxShows", smoke: { failing, output: "" } }).detail;
   assert.match(smoke([]), /BoxShows passes already/u);
-  assert.match(smoke(["BoxShows", "Other"]), /other smoke checks fail too.*Other/u);
-  assert.match(smoke(["BoxShows"], runOf(1, 40)), /1 unit test\(s\) fail/u);
+  assert.match(smoke(["BoxShows"], runOf(1, 40)), /1 failing unit test\(s\) do not carry/u);
+  assert.match(verdict({ build: built(), all: runOf(0, 40), own: runOf(0, 0), smoke: { failing: [], output: "" } }).detail, /every test passes already/u);
 });
 
 test("failures drops dotnet test's banner and starts at the first failing test", () => {

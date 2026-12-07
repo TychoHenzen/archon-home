@@ -2,7 +2,10 @@
 // by three sessions that take turns, one small step per turn.
 //
 //   - The tester adds one failing test case (red), or declares the example
-//     covered once passing tests pin everything it says. When only a
+//     covered once passing tests pin everything it says. On the same turn
+//     it rewrites or removes the existing cases the issue makes wrong, so
+//     a changed requirement never leaves an old test in the build's way
+//     (owner, 2026-12-07). When only a
 //     rendered frame of the game can show what is left of the example, such
 //     as a colour or a fade that a shader draws, the tester declares it
 //     `frame` instead, and the implementer builds it with no failing test.
@@ -351,6 +354,7 @@ const TASK = {
       ? `Add the one test case that starts ${example.id}: its simplest case, failing.`
       : `Add the one next failing test case for ${example.id}, or declare ${example.id} covered when its ${example.cycles} passing case(s) already pin everything the example says.`) +
     ` When only a rendered frame of the game can show what is left of ${example.id}, declare \`frame\` instead.` +
+    ` When an existing test expects what #${state.issue} changes or removes, rewrite or remove it on this turn and say so in \`retired\`.` +
     limitLine(example),
   implement: (state, example) =>
     state.turn.frame

@@ -60,7 +60,10 @@ nodes:
       properties:
         outcome: { type: string, enum: [done, covered, frame, blocked] }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, summary]
+        # The existing cases the turn rewrote or removed, each with the
+        # reason the issue gives. Empty when it changed none.
+        retired: { type: string }
+      required: [outcome, summary, retired]
 
   - id: implementer
     depends_on: [next]

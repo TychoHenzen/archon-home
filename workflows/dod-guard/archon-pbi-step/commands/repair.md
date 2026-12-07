@@ -11,7 +11,11 @@ Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
 
 Read the failing job, fix its cause on this branch with a normal commit, and
-push. Never weaken, skip or delete a test to pass. Then rebind the handoff and
+push. Never weaken, skip or delete a test just to make the job pass. If a
+test expects behavior that the issue changes or removes, the test is out of
+date. Rewrite it to match what the issue asks for, or delete it if the issue
+removes the behavior. In your summary, name the test and quote the part of
+the issue that justifies the change. Then rebind the handoff and
 Preflight checkpoint to the new head by following
 `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/submit-draft-pr/SKILL.md` in Update mode. Run no review.
 

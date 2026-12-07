@@ -86,41 +86,61 @@ export function caseCount(diff) {
 const wrong = (detail) => ({ outcome: "wrong", detail });
 const red = (detail) => ({ outcome: "red", detail });
 
-// The tester's diff, before anything is built: exactly one new case, and
-// nothing taken away. `scenes` are the smoke scenes the turn adds; `tagged`
-// says whether a changed unit test file carries the example's trait.
-export function caseVerdict({ cases, scenes, tagged, id }) {
+// The lines a `git diff --numstat` of the test folders says the turn took
+// away or changed. A binary file prints "-", which counts as one.
+export function linesRemoved(numstat) {
+  let removed = 0;
+  for (const line of String(numstat).split(/\r?\n/u)) {
+    const count = line.split("\t")[1];
+    if (count !== undefined) {
+      removed += count === "-" ? 1 : Number(count);
+    }
+  }
+  return removed;
+}
+
+// The tester's diff, before anything is built: at most one case more than
+// it takes away, and a reason for every existing line it changed. An issue
+// that changes a requirement makes the old cases for it wrong, so the tester
+// rewrites or removes them (owner, 2026-12-07: write-off #128 was parked
+// because no role could retire tests that expected what the issue removes).
+// `scenes` are the smoke scenes the turn adds, and `smoke` says whether it
+// changed anything in Game/Smoke/. `tagged` says whether a changed unit test
+// file carries the example's trait. `edited` is how many existing test lines
+// the turn changed or removed, and `retired` is the tester's reason for them.
+export function caseVerdict({ cases, scenes, smoke, tagged, edited, retired, id }) {
   if (cases.hidden) {
     return wrong(
       "a new test takes its cases from [MemberData] or [ClassData], which hides how many it adds. Write the one case as a [Fact] or a single [InlineData] row.",
     );
   }
-  if (cases.removed > 0) {
-    return wrong(`the turn removed ${cases.removed} existing test case(s). The tester only adds, one case per turn.`);
+  if (edited > 0 && !String(retired ?? "").trim()) {
+    return wrong(
+      `the turn changed or removed ${edited} line(s) of existing tests and gave no reason. Name in \`retired\` each existing case you rewrote or removed, and what in the issue makes it wrong.`,
+    );
   }
-  const added = cases.added + scenes.length;
-  if (added === 0) {
-    return wrong("the turn added no test case: no [Fact], [Property] or [InlineData] row in UnitTests/, and no new scene in Game/Smoke/.");
+  const more = cases.added + scenes.length - cases.removed;
+  if (more > 1) {
+    return wrong(`the turn adds ${more} more test cases than it removes. Add at most one new case per turn: the smallest one that fails.`);
   }
-  if (added > 1) {
-    return wrong(`the turn added ${added} test cases. Add exactly one per turn: the smallest one that fails.`);
-  }
-  if (scenes.length === 0 && !tagged) {
-    return wrong(`the new test does not carry [Trait("Example", "${id}")].`);
+  if (!smoke && !tagged) {
+    return wrong(`no unit test file the turn changed carries [Trait("Example", "${id}")]. Tag the case you added or rewrote.`);
   }
   return null;
 }
 
-// The red verdict once the one new case is built and run. `build` is the
+// The red verdict once the turn's tests are built and run. `build` is the
 // compile ({ok, output}); `all` is the whole unit run and `own` the run of
 // the example's tagged tests, both {failed, total, output} and null when the
 // build failed; `smoke` is the smoke run ({failing, output}), or null when
-// the new case is a unit test.
+// the turn changed nothing in Game/Smoke/; `scene` is the smoke scene the
+// turn added, or "". The tester changes only tests, so a smoke check that
+// fails here fails because of what the turn wrote.
 export function redVerdict({ scene, build, all, own, smoke, id }) {
   if (!build.ok) {
     const { codes, lines } = compileErrors(build.output);
     if (codes.length > 0 && codes.every((code) => MISSING_NAME.has(code))) {
-      return red(`the new test does not compile yet, for names the code lacks: ${shown(lines)}`);
+      return red(`the test does not compile yet, for names the code lacks: ${shown(lines)}`);
     }
     const why = lines.length > 0 ? shown(lines) : tail(build.output, 800);
     return wrong(`the test does not compile, for a reason other than a missing name: ${why}`);
@@ -128,29 +148,26 @@ export function redVerdict({ scene, build, all, own, smoke, id }) {
   if (all.total === 0) {
     return wrong(`the unit run printed no result: ${tail(all.output, 800)}`);
   }
-  if (scene) {
-    if (all.failed > 0) {
-      return wrong(`${all.failed} unit test(s) fail, and with a new smoke check every unit test must still pass: ${tail(all.output, 800)}`);
-    }
-    if (!smoke.failing.includes(scene)) {
-      return wrong(`the new smoke check ${scene} passes already, so it pins nothing the code lacks.`);
-    }
-    const others = smoke.failing.filter((name) => name !== scene);
-    if (others.length > 0) {
-      return wrong(`other smoke checks fail too, and only the new one may: ${others.join(", ")}`);
-    }
-    return red(`the new smoke check ${scene} fails: ${tail(smoke.output, 800)}`);
+  if (all.failed !== own.failed) {
+    return wrong(
+      `${all.failed - own.failed} failing unit test(s) do not carry [Trait("Example", "${id}")]. Only a case this turn added or rewrote may fail, so tag each case you rewrote, and leave alone a case the issue does not make wrong: ${failures(all.output, 800)}`,
+    );
   }
-  if (all.failed === 0) {
-    return wrong("the new test passes already, so it pins nothing the code lacks. Write a case the code gets wrong today.");
+  const failing = smoke?.failing ?? [];
+  if (scene && !failing.includes(scene)) {
+    return wrong(`the new smoke check ${scene} passes already, so it pins nothing the code lacks.`);
   }
-  if (all.failed > 1) {
-    return wrong(`${all.failed} unit tests fail, and only the new one may: ${failures(all.output, 800)}`);
+  if (all.failed === 0 && failing.length === 0) {
+    return wrong("every test passes already, so the turn pins nothing the code lacks. Write or rewrite a case the code gets wrong today.");
   }
-  if (own.failed !== 1) {
-    return wrong(`the one failing test is not the new test tagged [Trait("Example", "${id}")]: ${failures(all.output, 800)}`);
+  const seen = [];
+  if (all.failed > 0) {
+    seen.push(`${all.failed} test(s) of ${id} fail: ${failures(own.output)}`);
   }
-  return red(`the new test fails: ${failures(own.output)}`);
+  if (failing.length > 0) {
+    seen.push(`the smoke check(s) ${failing.join(", ")} fail: ${tail(smoke.output, 800)}`);
+  }
+  return red(seen.join("\n"));
 }
 
 // The tester's `frame` declaration: only a rendered frame of the game can

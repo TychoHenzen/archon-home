@@ -267,7 +267,7 @@ test("the brief says what the other roles did since this role's last turn, and w
   assert.match(first, /Nothing yet: this is the build's first turn\./u);
   assert.match(
     first,
-    /Add the one test case that starts E1: its simplest case, failing\. When only a rendered frame of the game can show what is left of E1, declare `frame` instead\. E1 gets at most 3 passing cases, and this is case 1 of 3\.\n/u,
+    /Add the one test case that starts E1: its simplest case, failing\. When only a rendered frame of the game can show what is left of E1, declare `frame` instead\. When an existing test expects what #5 changes or removes, rewrite or remove it on this turn and say so in `retired`\. E1 gets at most 3 passing cases, and this is case 1 of 3\.\n/u,
   );
   const afterCycle = cycle(state(), "kept");
   const tester = briefFor(afterCycle, { file: "E1.md", head: "ccc" });
@@ -377,6 +377,28 @@ test("check judges a commit the session made and throws the turn away to where i
   assert.equal(existsSync(join(run.repo, "Core", "Box.cs")), false);
   const after = saved(run.dir);
   assert.deepEqual([after.pending, after.turn.tries.length], [null, 1]);
+});
+
+// The scratch checkout has no solution to build, so a turn whose shape is
+// accepted goes on to the compile and is refused there.
+test("the tester may remove an old test the issue makes wrong, once it says why", (t) => {
+  const run = build(t, state());
+  mkdirSync(join(run.repo, "UnitTests"));
+  writeFileSync(join(run.repo, "UnitTests", "OldTests.cs"), "class OldTests\n{\n    [Fact]\n    public void CreditsTheBins() {}\n}\n");
+  commitAll(run.repo, "an old test");
+  const retire = () => {
+    cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo);
+    rmSync(join(run.repo, "UnitTests", "OldTests.cs"));
+    writeFileSync(join(run.repo, "UnitTests", "BoxTests.cs"), 'class BoxTests\n{\n    [Fact]\n    [Trait("Example", "E1")]\n    public void LeavesTheBinsEmpty() {}\n}\n');
+  };
+  retire();
+  const silent = check(run, said("done", { retired: "" }));
+  assert.equal(silent.outcome, "wrong");
+  assert.match(silent.detail, /changed or removed 5 line\(s\) of existing tests and gave no reason/u);
+  assert.equal(existsSync(join(run.repo, "UnitTests", "OldTests.cs")), true, "the refused turn's removal is undone");
+  retire();
+  const reasoned = check(run, said("done", { retired: "OldTests.CreditsTheBins: the issue removes the credit to the bins" }));
+  assert.match(reasoned.detail, /^the test does not compile, for a reason other than a missing name/u, "the removal itself is accepted");
 });
 
 test("a test handed back is thrown away with its red commit, and the tester writes another", (t) => {

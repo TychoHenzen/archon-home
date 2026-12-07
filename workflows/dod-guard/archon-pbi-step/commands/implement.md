@@ -38,6 +38,11 @@ issue, and you do not write one either.
   for that kind of behavior.
 - A `Keeps:` criterion is behavior that must still work, so make sure an
   existing test covers it, or add one.
+- When the issue changes or removes behavior that an existing test expects,
+  that test is out of date. Rewrite it to state what the issue asks for, or
+  delete it when the issue removes the behavior, and name each such test in
+  `summary` with the issue's words that make it wrong. Leave every other
+  existing test as it is, and never weaken one so that your change passes.
 - A `Measured:` criterion names a command and a bound. Run the command
   before and after your change, and keep the bound exactly as the issue
   states it.
