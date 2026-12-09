@@ -8,17 +8,26 @@ Your brief is the file `brief.json` in `$INPUTS.dir`. It names the pull
 request, its base and head, the slots file, the diff, the violations file, the
 PBI and its sub-issues, and the governing instruction files. Read each one.
 
-The investigators cannot run Git. `gitFacts.path` in the brief, when present,
-is a file of Git facts review prep wrote for them: the merge base, the
-commits, each changed file's size and line count at the merge base, at head
-and at each commit the PBI names, and which of those commits are ancestors of
-head. Read it. A question whose answer needs a Git fact lists that file's path
-in `files`. Ask no question that needs a Git fact the file does not state,
-because no investigator can answer it.
+This workflow runs no investigators. Each question is assigned to a lens
+judge. That judge answers it from the checkout, using read-only Git where it
+helps, and cites the single line that settles the answer. So write each
+question for that judge, and list in `files` the files where the judge
+should start.
 
-Write the plan, the JSON array that section describes, to the file `plan.json`
-in `$INPUTS.dir`, and write no other file. Edit nothing in the checkout. The
-workflow checks the plan's shape before any investigator runs.
+Facts about Git history, such as the merge base or which commits exist,
+don't appear on any line of the checkout, so the judge would have nothing to
+cite for them. When `gitFacts.path` is present in the brief, it names a file
+of Git facts that review prep wrote: the merge base, the commits, each
+changed file's size and line count at the merge base, at head and at each
+commit the PBI names, and which of those commits are ancestors of head. Read
+that file. When a question's answer is one of those facts, list the file's
+path in the question's `files`, so the judge can cite the line that states
+the fact.
 
-Declare `written` once the file is saved, or `blocked` naming why no plan can
-cover the slots.
+Write the plan as the JSON array that the "### Plan" section describes, and
+save it to `plan.json` in `$INPUTS.dir`. Write no other file, and edit
+nothing in the checkout. The workflow checks the plan's shape before any
+judge runs.
+
+When the file is saved, declare `written`. If no plan can cover the slots,
+declare `blocked` and say why.

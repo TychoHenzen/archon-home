@@ -6,7 +6,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { answers, batchLeft, batchNext, reject, verified } from "./review-investigate.mjs";
 import { tryGitFacts } from "./review-facts.mjs";
 import { at, exec, findings, gh, git, headOf, inputs, stage, step, writeJson } from "./review-io.mjs";
 import { build, judged, judgePlan, mergePlan, settledLoop } from "./review-judge.mjs";
@@ -90,8 +89,10 @@ function prep({ repository, pr, issue, repo, registry, root }) {
   }
 }
 
-// review-pr "Investigate": `batches` checks the plan's shape and the largest
-// body and inline comment the review can post before any investigator runs.
+// `batches` checks the plan's shape and the largest body and inline comment
+// the review can post before any judge runs. It also cuts the plan into the
+// batch files that review-findings.mjs checks answers by (review-judge.mjs
+// checkAnswers).
 function planCheck({ dir }) {
   return step(dir, "plan", () => {
     if (!existsSync(at(dir, "plan.json"))) {
@@ -113,11 +114,6 @@ runCli({
   commands: {
     prep,
     "plan-check": planCheck,
-    "batch-next": batchNext,
-    "batch-left": batchLeft,
-    answers,
-    reject,
-    verified,
     "judge-plan": judgePlan,
     judged,
     "judge-left": ({ dir }) => settledLoop(dir, "judge"),

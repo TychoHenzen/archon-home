@@ -1,6 +1,7 @@
-// Review prep's Git facts. Investigators read files and run no Git, so prep
-// works out the Git facts a review question may need, once, and writes them
-// one per line to git-facts.txt in the review directory. dod-guard's answers
+// Review prep's Git facts. An answer cites a path and a line, and a Git fact
+// has neither, so prep works out the Git facts a review question may need,
+// once, and writes them one per line to git-facts.txt in the review
+// directory, where a judge can cite them. dod-guard's answers
 // and pending accept a citation of that exact file when given --facts, and
 // citeFlags refuses it once it no longer matches the hash prep recorded.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -140,7 +141,7 @@ function leftOut(count, noun) {
 }
 
 // One line per fact. Every line names what it is about, so a line read alone,
-// as an investigator cites it, still says the whole fact.
+// as a judge cites it, still says the whole fact.
 export function gitFacts({ repo, base, baseRef, head, texts }) {
   const tip = git(repo, ["rev-parse", `origin/${baseRef}^{commit}`]);
   const commits = git(repo, ["log", "--reverse", "--format=%H %s", `${base}..${head}`]).split("\n").filter(Boolean);
@@ -198,7 +199,7 @@ export function writeGitFacts({ dir, ...facts }) {
   return { path, sha256: sha256(text) };
 }
 
-// Prep's call. The facts help investigators but a review can run without
+// Prep's call. The facts give a judge a line to cite for a Git fact, but a review can run without
 // them, so a failure to write them leaves them out of brief.json and says why,
 // and the review runs as it did before the facts file existed.
 export function tryGitFacts({ dir, ...facts }) {

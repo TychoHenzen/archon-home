@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
-import { initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { commitAll, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import {
   LENSES,
   lensBrief,
-  nextBatch,
-  nextBatches,
+  lensByQuestion,
   planStatuses,
+  problemLenses,
   refusedLenses,
-  SLOTS,
-  sendBatch,
   stoppedAt,
 } from "./review-steps.mjs";
 import { reviewGh } from "./review-io.mjs";
@@ -24,49 +22,6 @@ import { scanArgs } from "./review.mjs";
 const REVIEW = fileURLToPath(new URL("./review.mjs", import.meta.url));
 const FIXTURE = dodGuardPath("skills/review-pr/scripts/fixtures/pr-909/");
 const HEAD = "0909090909090909090909090909090909090909";
-
-const pending = (batch, problems = ["answers file is missing"]) => ({ batch, questions: 2, problems });
-
-// A batch that failed every rung is given up, never a stop: the owner wants
-// the one review to post what it found, not a question about one batch.
-test("nextBatch sends a batch back once on the cheap tier, then once on stage-standard, then skips it", () => {
-  let attempts = {};
-  const rungs = [];
-  for (let index = 0; index < 3; index += 1) {
-    const next = nextBatch([pending("b1")], attempts);
-    rungs.push(`${next.model}/${next.agent}`);
-    attempts = sendBatch(attempts, next.batch);
-  }
-  assert.deepEqual(rungs, ["small/stage-cheap", "small/stage-cheap", "medium/stage-standard"]);
-  assert.deepEqual(nextBatch([pending("b1", ["answers file is truncated"])], attempts), {
-    state: "skip",
-    batch: "b1",
-    failures: "answers file is truncated",
-  });
-  assert.deepEqual(nextBatch([], attempts), { state: "done" });
-});
-
-test("the first dispatch carries no failure record", () => {
-  assert.equal(nextBatch([pending("b1")], {}).failures, "");
-});
-
-// Batches run side by side so the investigation does not take most of the
-// review. A spent batch takes no slot, and each batch keeps its own rung.
-test("nextBatches fills at most SLOTS slots with distinct batches that still have a rung left", () => {
-  const spent = sendBatch(sendBatch(sendBatch({}, "b1"), "b1"), "b1");
-  const attempts = sendBatch(spent, "b2");
-  const runs = nextBatches(["b1", "b2", "b3", "b4", "b5"].map((batch) => pending(batch)), attempts);
-  assert.equal(runs.length, SLOTS);
-  assert.deepEqual(
-    runs.map(({ batch, model, failures }) => [batch, model, failures]),
-    [
-      ["b2", "small", "answers file is missing"],
-      ["b3", "small", ""],
-      ["b4", "small", ""],
-    ],
-  );
-  assert.deepEqual(nextBatches([pending("b1")], spent), []);
-});
 
 const plan = [
   {
@@ -92,9 +47,11 @@ test("planStatuses marks answered questions verified and unanswered questions un
   assert.deepEqual(statuses[1], plan[1]);
 });
 
-test("a lens brief holds only that lens's slots and no question's risk or files", () => {
+// A judge answers its own questions, so it is told where the planner would
+// look, but not the risk the planner had in mind.
+test("a lens brief holds only that lens's slots, with each question's files and no risk", () => {
   assert.deepEqual(lensBrief(plan, "feature"), [
-    { slot: "file:a.mjs", questions: [{ id: "F1", question: "q1", status: undefined }] },
+    { slot: "file:a.mjs", questions: [{ id: "F1", question: "q1", files: ["a.mjs"] }] },
   ]);
   assert.deepEqual(
     lensBrief(plan, "hygiene")[0].questions.map(({ id }) => id),
@@ -102,6 +59,15 @@ test("a lens brief holds only that lens's slots and no question's risk or files"
   );
   assert.deepEqual(lensBrief(plan, "design"), [{ slot: "criterion:1", excluded: plan[1].excluded }]);
   assert.deepEqual(lensBrief(plan, "reliability"), []);
+});
+
+test("a problem with an answer goes to the lens that owns the question it names", () => {
+  const lensOfId = lensByQuestion(plan);
+  const ids = [...lensOfId.keys()];
+  assert.deepEqual(problemLenses("missing answer for H1", ids, lensOfId), ["hygiene"]);
+  assert.deepEqual(problemLenses("F1: answered without a path", ids, lensOfId), ["feature"]);
+  assert.deepEqual(problemLenses("answers file is for another plan", ids, lensOfId), []);
+  assert.deepEqual(problemLenses("missing answer for F10", ids, lensOfId), []);
 });
 
 test("refusedLenses names each judge a refusal cites, once", () => {
@@ -115,13 +81,11 @@ test("refusedLenses names each judge a refusal cites, once", () => {
 test("stoppedAt names the first step that is missing or not ready", () => {
   const ready = { state: "ready" };
   assert.equal(
-    stoppedAt({ prep: ready, plan: ready, investigate: { state: "blocked", blocked: "b2 failed" } }).blocked,
-    "b2 failed",
+    stoppedAt({ prep: ready, plan: ready, judge: { state: "blocked", blocked: "refused twice" } }).blocked,
+    "refused twice",
   );
-  assert.equal(stoppedAt({ prep: ready, plan: ready }).name, "investigate");
-  const all = Object.fromEntries(
-    ["prep", "plan", "investigate", "verify", "judge", "build"].map((name) => [name, ready]),
-  );
+  assert.equal(stoppedAt({ prep: ready, plan: ready }).name, "judge");
+  const all = Object.fromEntries(["prep", "plan", "judge", "build"].map((name) => [name, ready]));
   assert.equal(stoppedAt(all), null);
 });
 
@@ -134,23 +98,124 @@ function review(args) {
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const stageOf = (dir, name) => readJson(join(dir, `stage-${name}.json`));
 
-// A review directory at the judge step: the pr-909 inputs, verified answers,
-// and each lens's fixture result as its judge file.
+const CITED = "cited.txt";
+
+// The answers each lens's judge wrote for its own questions, by lens. Every
+// answer cites the first line of a file committed in the checkout.
+function lensAnswers(dir) {
+  const byLens = Object.fromEntries(LENSES.map((lens) => [lens, []]));
+  for (const { slot, questions } of readJson(join(dir, "plan.json"))) {
+    for (const { id, lens } of questions ?? []) {
+      const answer = { id, slot, status: "answered", path: CITED, line: 1, fact: "the line says so" };
+      byLens[lens.replace("review-pr-", "")].push(answer);
+    }
+  }
+  return byLens;
+}
+
+const answersFile = (dir, lens) => join(dir, `answers-${lens}.json`);
+
+// A review directory after the four judges ran: the pr-909 inputs, the plan
+// cut into batches, each lens's answers to its own questions, and each lens's
+// fixture result as its judge file.
 function judgeDir(t) {
+  const repo = initRepo(t, "pbi-review-repo-");
+  writeFileSync(join(repo, CITED), "one line\n");
+  commitAll(repo);
   const dir = scratch(t, "pbi-review-");
   cpSync(FIXTURE, dir, { recursive: true });
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD }));
-  for (const name of ["prep", "plan", "investigate", "verify"]) {
-    writeFileSync(join(dir, `stage-${name}.json`), JSON.stringify({ state: "ready" }));
+  rmSync(join(dir, "answers.json"));
+  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
+  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
+  review(["plan-check", `--dir=${dir}`]);
+  assert.equal(stageOf(dir, "plan").state, "ready");
+  for (const [lens, answers] of Object.entries(lensAnswers(dir))) {
+    writeFileSync(answersFile(dir, lens), JSON.stringify(answers));
   }
   for (const result of readJson(join(dir, "results.json"))) {
     writeFileSync(join(dir, `judge-${result.reviewer.replace("review-pr-", "")}.json`), JSON.stringify(result));
   }
-  return dir;
+  return { dir, repo };
 }
 
+test("judge-plan briefs each lens on its own questions and where to write its answers", (t) => {
+  const { dir } = judgeDir(t);
+  const plan = review(["judge-plan", `--dir=${dir}`]);
+  assert.deepEqual(
+    LENSES.map((lens) => plan[lens]),
+    ["run", "run", "run", "run"],
+  );
+  const brief = readJson(join(dir, "brief-design.json"));
+  assert.equal(brief.answers, answersFile(dir, "design"));
+  assert.deepEqual(
+    brief.slots.flatMap(({ questions }) => questions.map(({ id, files }) => [id, files.length])),
+    [["D1", 1]],
+  );
+});
+
+// The planned bounds on the review's size are known before any judge runs.
+test("plan-check reports the largest body and inline comment the review can post", (t) => {
+  const { dir } = judgeDir(t);
+  const planned = stageOf(dir, "plan");
+  assert.ok(planned.bodyBound > 0 && planned.bodyBound <= 8000, JSON.stringify(planned));
+  assert.ok(planned.commentBound > 0 && planned.commentBound <= 2000, JSON.stringify(planned));
+});
+
+test("judged merges the judges' answers and saves every question as verified", (t) => {
+  const { dir } = judgeDir(t);
+  review(["judged", `--dir=${dir}`]);
+  assert.equal(stageOf(dir, "judge").state, "ready");
+  const merged = readJson(join(dir, "answers.json")).answers;
+  assert.deepEqual(merged.map(({ id }) => id).sort(), ["D1", "F1", "H1", "R1"]);
+  const statuses = readJson(join(dir, "plan.json")).flatMap((entry) => entry.questions.map(({ status }) => status));
+  assert.deepEqual([...new Set(statuses)], ["verified"]);
+});
+
+// A judge that cites a line the file does not have made the answer up, so it
+// alone is asked again, and a second bad answers file stops the review.
+test("judged sends a bad citation back to the lens that wrote it, once", (t) => {
+  const { dir } = judgeDir(t);
+  const [answer] = lensAnswers(dir).reliability;
+  writeFileSync(answersFile(dir, "reliability"), JSON.stringify([{ ...answer, line: 99 }]));
+  review(["judged", `--dir=${dir}`]);
+  assert.deepEqual(stageOf(dir, "judge"), { state: "redo", round: 1, redo: ["reliability"] });
+  assert.match(readFileSync(join(dir, "redo-reliability.txt"), "utf8"), /answers-reliability\.json: R1: /u);
+  assert.equal(existsSync(join(dir, "answers.json")), false);
+  review(["judged", `--dir=${dir}`]);
+  assert.match(stageOf(dir, "judge").blocked, /refused twice: review-pr-reliability/u);
+});
+
+test("judged asks a lens again when it answered none of its questions or another lens's", (t) => {
+  const { dir } = judgeDir(t);
+  rmSync(answersFile(dir, "hygiene"));
+  writeFileSync(answersFile(dir, "design"), JSON.stringify(lensAnswers(dir).feature));
+  review(["judged", `--dir=${dir}`]);
+  assert.deepEqual(stageOf(dir, "judge").redo, ["design", "hygiene"]);
+  assert.match(readFileSync(join(dir, "redo-design.txt"), "utf8"), /answers "F1", which is not a question of this lens/u);
+  assert.match(readFileSync(join(dir, "redo-hygiene.txt"), "utf8"), /missing answer for H1/u);
+});
+
+test("an answer the judge could not find stays unanswered in the plan", (t) => {
+  const { dir } = judgeDir(t);
+  const [{ id, slot }] = lensAnswers(dir).hygiene;
+  writeFileSync(
+    answersFile(dir, "hygiene"),
+    JSON.stringify([{ id, slot, status: "unanswered", searched: "read the test file, searched for parse-error" }]),
+  );
+  review(["judged", `--dir=${dir}`]);
+  const saved = readJson(join(dir, "plan.json")).flatMap((entry) => entry.questions);
+  assert.equal(saved.find((question) => question.id === id).status, "unanswered");
+});
+
+test("judged refuses a judge that wrote in the checkout", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, "stray.txt"), "x\n");
+  review(["judged", `--dir=${dir}`]);
+  assert.match(stageOf(dir, "judge").blocked, /a judge wrote in the checkout: \?\? stray\.txt/u);
+});
+
 test("judged accepts four valid judge files and records the candidate counts", (t) => {
-  const dir = judgeDir(t);
+  const { dir } = judgeDir(t);
   review(["judged", `--dir=${dir}`]);
   const judge = stageOf(dir, "judge");
   assert.equal(judge.state, "ready");
@@ -159,7 +224,7 @@ test("judged accepts four valid judge files and records the candidate counts", (
 });
 
 test("judged asks only the refused lens for its one correction, and blocks on a second refusal", (t) => {
-  const dir = judgeDir(t);
+  const { dir } = judgeDir(t);
   writeFileSync(
     join(dir, "judge-design.json"),
     JSON.stringify({ reviewer: "review-pr-feature", rulings: [], findings: [] }),
@@ -178,7 +243,7 @@ test("judged asks only the refused lens for its one correction, and blocks on a 
 });
 
 test("build writes the payload from the merge file and reports the recommendation", (t) => {
-  const dir = judgeDir(t);
+  const { dir } = judgeDir(t);
   review(["judged", `--dir=${dir}`]);
   review(["build", `--dir=${dir}`, "--merged=run"]);
   const built = stageOf(dir, "build");
@@ -188,7 +253,7 @@ test("build writes the payload from the merge file and reports the recommendatio
 });
 
 test("a refused merge file gets one correction round, then blocks", (t) => {
-  const dir = judgeDir(t);
+  const { dir } = judgeDir(t);
   review(["judged", `--dir=${dir}`]);
   writeFileSync(join(dir, "merge.json"), JSON.stringify({ groups: [], scanner: [] }));
   review(["build", `--dir=${dir}`, "--merged=run"]);
@@ -199,8 +264,8 @@ test("a refused merge file gets one correction round, then blocks", (t) => {
 });
 
 test("every step after a stopped one is a no-op", (t) => {
-  const dir = judgeDir(t);
-  writeFileSync(join(dir, "stage-verify.json"), JSON.stringify({ state: "blocked", blocked: "b1 failed" }));
+  const { dir } = judgeDir(t);
+  writeFileSync(join(dir, "stage-plan.json"), JSON.stringify({ state: "blocked", blocked: "b1 failed" }));
   assert.equal(review(["judge-plan", `--dir=${dir}`]).state, "halt");
   assert.deepEqual(review(["judged", `--dir=${dir}`]), { state: "halt" });
   assert.equal(existsSync(join(dir, "stage-judge.json")), false);
@@ -212,208 +277,6 @@ test("every step after a stopped one is a no-op", (t) => {
   ]);
   assert.equal(post.outcome, "blocked");
   assert.equal(post.blocked, "b1 failed");
-});
-
-function answerBatch(dir, batch) {
-  const doc = readJson(join(dir, "batches", `${batch}.json`));
-  const answers = doc.questions.map(({ slot, id }) => ({ slot, id, status: "unanswered", searched: "the diff" }));
-  writeFileSync(
-    join(dir, "answers", `${batch}.json`),
-    JSON.stringify({ planHash: doc.planHash, headSha: doc.headSha, batch: doc.batch, answers }),
-  );
-}
-
-const exitOf = (args) => spawnSync(process.execPath, [REVIEW, ...args], { encoding: "utf8" }).status;
-
-// The batches one batch-next wave sends, in slot order. An unused slot's
-// fields are empty.
-function wave(next) {
-  return Array.from({ length: SLOTS }, (_, slot) => ({
-    batch: next[`s${slot}_batch`],
-    model: next[`s${slot}_model`],
-    failures: next[`s${slot}_failures`],
-  })).filter(({ batch }) => batch !== "");
-}
-
-// Runs batch-next wave after wave until no batch is left, the way the
-// pbi-review-verify loop does, and hands each sent batch to `answer`.
-function investigate(dir, answer) {
-  for (
-    let next = review(["batch-next", `--dir=${dir}`]);
-    next.state === "run";
-    next = review(["batch-next", `--dir=${dir}`])
-  ) {
-    wave(next).forEach(answer);
-  }
-}
-
-function planned(t, plan) {
-  const repo = initRepo(t, "pbi-review-repo-");
-  const dir = scratch(t, "pbi-review-");
-  writeFileSync(join(dir, "plan.json"), JSON.stringify(plan));
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
-  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
-  review(["plan-check", `--dir=${dir}`]);
-  return { repo, dir };
-}
-
-// Four slots of eight questions each, so plan-check cuts four batches.
-function fourBatchPlan() {
-  const [question] = readJson(join(FIXTURE, "plan.json"))[0].questions;
-  return [0, 1, 2, 3].map((slot) => ({
-    slot: `file:s${slot}.test.mjs`,
-    questions: Array.from({ length: 8 }, (_, index) => ({
-      ...question,
-      id: `F${slot * 8 + index + 1}`,
-      files: [`s${slot}.test.mjs`],
-    })),
-  }));
-}
-
-test("batch-next sends three batches in one wave, each recorded once, and the fourth in the next wave", (t) => {
-  const { repo, dir } = planned(t, fourBatchPlan());
-  assert.equal(stageOf(dir, "plan").batches, 4);
-  const first = review(["batch-next", `--dir=${dir}`]);
-  assert.equal(first.state, "run");
-  assert.deepEqual(
-    wave(first).map(({ batch, model }) => [batch, model]),
-    [
-      ["b01", "small"],
-      ["b02", "small"],
-      ["b03", "small"],
-    ],
-  );
-  assert.equal(first.s0_answers_file, join(dir, "answers", "b01.json"));
-  const sent = readJson(join(dir, "attempts.json"));
-  assert.deepEqual(
-    Object.entries(sent).map(([batch, { sent: count }]) => [batch, count]),
-    [
-      ["b01", 1],
-      ["b02", 1],
-      ["b03", 1],
-    ],
-  );
-  wave(first).forEach(({ batch }) => answerBatch(dir, batch));
-  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 1);
-  const second = review(["batch-next", `--dir=${dir}`]);
-  assert.deepEqual(
-    wave(second).map(({ batch }) => batch),
-    ["b04"],
-  );
-  assert.deepEqual([second.s1_batch, second.s1_model, second.s2_batch], ["", "", ""]);
-  answerBatch(dir, "b04");
-  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
-  assert.equal(review(["batch-next", `--dir=${dir}`]).state, "done");
-  review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
-  assert.equal(stageOf(dir, "investigate").state, "ready");
-});
-
-// A batch whose investigator keeps failing must not hold the others back:
-// they finish in the first wave, and it alone climbs the ladder.
-test("a failing batch climbs its own ladder while the others in its wave finish", (t) => {
-  const { dir } = planned(t, fourBatchPlan());
-  const rungs = [];
-  investigate(dir, ({ batch, model }) => {
-    if (batch === "b02") {
-      rungs.push(model);
-    } else {
-      answerBatch(dir, batch);
-    }
-  });
-  assert.deepEqual(rungs, ["small", "small", "medium"]);
-  const attempts = readJson(join(dir, "attempts.json"));
-  assert.deepEqual(
-    ["b01", "b02", "b03", "b04"].map((batch) => attempts[batch].sent),
-    [1, 3, 1, 1],
-  );
-  assert.equal(attempts.b02.gaveUp, true);
-  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
-});
-
-// The owner will not have one pull request hold the merge queue for hours of
-// verify rounds, so the review verifies once and sends nothing back.
-test("a rejected batch is never dispatched again: its questions go to the judges unanswered with the gap", (t) => {
-  const repo = initRepo(t, "pbi-review-repo-");
-  const dir = scratch(t, "pbi-review-");
-  cpSync(join(FIXTURE, "plan.json"), join(dir, "plan.json"));
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
-  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
-  review(["plan-check", `--dir=${dir}`]);
-  const planned = stageOf(dir, "plan");
-  assert.equal(planned.state, "ready");
-  // The largest body and inline comment the review can post are known before any investigator runs.
-  assert.ok(planned.bodyBound > 0 && planned.bodyBound <= 8000, JSON.stringify(planned));
-  assert.ok(planned.commentBound > 0 && planned.commentBound <= 2000, JSON.stringify(planned));
-  const opened = review(["batch-next", `--dir=${dir}`]);
-  const [first] = wave(opened);
-  assert.deepEqual([opened.state, first.model, first.failures], ["run", "small", ""]);
-  wave(opened).forEach(({ batch }) => answerBatch(dir, batch));
-  investigate(dir, ({ batch }) => answerBatch(dir, batch));
-  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
-  review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
-  assert.equal(stageOf(dir, "investigate").state, "ready");
-  const gap = "F1 names no search; read lib/a.mjs:12";
-  const rejected = review(["reject", `--dir=${dir}`, `--failed=${JSON.stringify([{ batch: first.batch, gap }])}`]);
-  assert.deepEqual(rejected, { state: "ready", rejected: [first.batch] });
-  assert.equal(stageOf(dir, "investigate").state, "ready");
-  assert.equal(exitOf(["verified", `--dir=${dir}`]), 0);
-  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
-  assert.equal(review(["batch-next", `--dir=${dir}`]).state, "done");
-  assert.ok(existsSync(join(dir, "rejected", `${first.batch}.json`)));
-  const ids = new Set(readJson(join(dir, "batches", `${first.batch}.json`)).questions.map(({ id }) => id));
-  const merged = readJson(join(dir, "answers.json")).answers.filter(({ id }) => ids.has(id));
-  assert.equal(merged.length, ids.size);
-  assert.ok(
-    merged.every(({ status, searched }) => status === "unanswered" && searched.includes(gap)),
-    JSON.stringify(merged),
-  );
-  assert.equal(readJson(join(dir, "attempts.json"))[first.batch].gaveUp, true);
-  review(["judge-plan", `--dir=${dir}`]);
-  const statuses = readJson(join(dir, "plan.json")).flatMap((entry) => entry.questions.map(({ status }) => status));
-  assert.deepEqual([...new Set(statuses)], ["unanswered"]);
-  assert.ok(existsSync(join(dir, "brief-feature.json")));
-});
-
-test("a batch that failed every try is given up unanswered, and the review goes on", (t) => {
-  const repo = initRepo(t, "pbi-review-repo-");
-  const dir = scratch(t, "pbi-review-");
-  cpSync(join(FIXTURE, "plan.json"), join(dir, "plan.json"));
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
-  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
-  review(["plan-check", `--dir=${dir}`]);
-  let given = "";
-  let sent = 0;
-  investigate(dir, ({ batch }) => {
-    given ||= batch;
-    if (batch === given) {
-      sent += 1;
-    } else {
-      answerBatch(dir, batch);
-    }
-  });
-  assert.equal(sent, 3);
-  assert.equal(readJson(join(dir, "attempts.json"))[given].gaveUp, true);
-  const left = readJson(join(dir, "answers", `${given}.json`)).answers;
-  assert.ok(left.every(({ status, searched }) => status === "unanswered" && /^not investigated: this batch failed 3 times/u.test(searched)));
-  assert.equal(exitOf(["batch-left", `--dir=${dir}`]), 0);
-  review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
-  assert.equal(stageOf(dir, "investigate").state, "ready");
-  review(["reject", `--dir=${dir}`, `--failed=${JSON.stringify([{ batch: given, gap: "F1 names no search" }])}`]);
-  assert.equal(stageOf(dir, "verify").state, "ready", "a given-up batch is never sent back");
-  assert.equal(exitOf(["verified", `--dir=${dir}`]), 0);
-});
-
-test("answers refuses an investigator that wrote in the checkout", (t) => {
-  const repo = initRepo(t, "pbi-review-repo-");
-  writeFileSync(join(repo, "stray.txt"), "x\n");
-  const dir = scratch(t, "pbi-review-");
-  cpSync(join(FIXTURE, "plan.json"), join(dir, "plan.json"));
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
-  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
-  review(["plan-check", `--dir=${dir}`]);
-  investigate(dir, ({ batch }) => answerBatch(dir, batch));
-  review(["answers", `--dir=${dir}`, `--repo=${repo}`]);
-  assert.match(stageOf(dir, "investigate").blocked, /wrote in the checkout: \?\? stray\.txt/u);
 });
 
 test("post blocks rather than fails when prep never ran", () => {
