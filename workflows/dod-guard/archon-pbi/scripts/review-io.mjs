@@ -66,4 +66,3 @@ export const inputs = (dir) => ({
 });
 
 export const headOf = (dir) => readJson(at(dir, "brief.json")).head;
-export const attemptsOf = (dir) => readOr(at(dir, "attempts.json"), {});

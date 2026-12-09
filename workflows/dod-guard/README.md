@@ -183,8 +183,8 @@ to Sonnet, large to Opus), by the kind of work it does:
 
 | Tier | Sessions |
 | --- | --- |
-| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr, review investigators (first rung) |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, verifier, lens judges and merge pass, discovery decisions |
+| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, lens judges and merge pass, discovery decisions |
 | large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the render gate's judge, the last rung of every ladder |
 
 Refinement plans from reading the code and never tries a plan out: the work
@@ -198,8 +198,14 @@ ladder: cheap tasks climb small, small, medium, medium, large, and standard
 tasks climb medium, medium, large. A finish session verifies, records evidence
 and pushes. The workflow commits each task's `File:` paths itself, and an
 attempt that touched any other path fails and climbs the ladder. review-pr runs
-its planner, investigators, verifier, four lens judges and merge pass as
-separate sessions, with the scan, batching and posting done by its script.
+its planner, four lens judges and merge pass as separate sessions, with the
+scan, the checks and the posting done by its script. The skill's
+investigators and verifier do not run: each lens judge answers its own
+questions from the repository, cites the line that settles each one, and the
+script checks every citation. In the week to 2026-12-09 the verifier rejected
+at least one batch of investigator answers in 118 of its 162 passes, the
+judges then settled those questions themselves, and the two steps cost more
+than half of every review.
 
 A queue run never waits for a person. When a step blocks, when the same stage
 advances a root twice in a row, or when the root still waits for refinement
@@ -759,7 +765,7 @@ include node only as read-only YAML. Each loop holds a single include, and the
 workflow it names opens in the editor as a full graph. Each queue's loop of
 roots is the one exception. It holds the pick, the steps loop and the close
 directly rather than in a workflow of their own, because that workflow would
-nest `pbi-review-batch` four includes deep. The table lists each workflow and
+nest `pbi-review-judge` one include deeper. The table lists each workflow and
 what one run of it does:
 
 | Workflow | One run of it is |
@@ -768,9 +774,7 @@ what one run of it does:
 | `pbi-build-queue` | preflight, then up to three roots, each picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task on its ladder's tier |
-| `pbi-review-verify` | the one investigate-and-verify pass of a review-pr review, never repeated |
-| `pbi-review-batch` | one wave of up to three investigator batches, side by side |
-| `pbi-review-judge` | one round of the four lens judges |
+| `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |
 | `pbi-queue-alert` | one alert that the build queue has held ready Todo roots back for hours, which waits until the owner has seen it |

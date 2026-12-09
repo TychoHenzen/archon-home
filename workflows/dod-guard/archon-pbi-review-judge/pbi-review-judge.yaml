@@ -2,7 +2,8 @@ name: pbi-review-judge
 description: |
   One judging round of pbi-step's review-pr: review.mjs says which of the four
   lenses still need a result, each of those lens judges runs as its own fresh
-  session, and review.mjs checks what they wrote. A building block of
+  session, answers its own lens's questions from the repository and judges
+  from them, and review.mjs checks the answers and the results they wrote. A building block of
   pbi-step, not a workflow to run on its own.
 
 inputs:
@@ -40,12 +41,15 @@ nodes:
     model: medium
     context: fresh
     mutates_checkout: false
-    allowed_tools: &judge-tools [Read, Grep, Glob, Write]
+    # Bash is for read-only Git: a judge answers its own questions, and
+    # review.mjs judged refuses a checkout a judge wrote in.
+    allowed_tools: &judge-tools [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
       lens: feature
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-feature.json"
+      answers: "$INPUTS.dir/answers-feature.json"
       result: "$INPUTS.dir/judge-feature.json"
       correction: "$INPUTS.dir/redo-feature.txt"
     output_format: &written
@@ -69,6 +73,7 @@ nodes:
       lens: design
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-design.json"
+      answers: "$INPUTS.dir/answers-design.json"
       result: "$INPUTS.dir/judge-design.json"
       correction: "$INPUTS.dir/redo-design.txt"
     output_format: *written
@@ -87,6 +92,7 @@ nodes:
       lens: reliability
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-reliability.json"
+      answers: "$INPUTS.dir/answers-reliability.json"
       result: "$INPUTS.dir/judge-reliability.json"
       correction: "$INPUTS.dir/redo-reliability.txt"
     output_format: *written
@@ -105,6 +111,7 @@ nodes:
       lens: hygiene
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-hygiene.json"
+      answers: "$INPUTS.dir/answers-hygiene.json"
       result: "$INPUTS.dir/judge-hygiene.json"
       correction: "$INPUTS.dir/redo-hygiene.txt"
     output_format: *written

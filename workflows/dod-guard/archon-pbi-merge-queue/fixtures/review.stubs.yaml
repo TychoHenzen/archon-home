@@ -1,4 +1,4 @@
-# review-pr path: an In Progress root with its draft pull request through review-pr's verify, judge and
+# review-pr path: an In Progress root with its draft pull request through review-pr's judge and
 # merge rounds.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "#7 has no review-pr review" }
@@ -11,11 +11,6 @@ root__checkout: abc123
 root__review-prep: { state: ready, dir: /tmp/rv, head: abc123 }
 root__review-plan: { outcome: written, summary: planned }
 root__review-batches: ok
-batch__batch-next: { state: run, facts_file: "", s0_batch: b1, s0_batch_file: /tmp/rv/b1.json, s0_answers_file: /tmp/rv/a1.json, s0_model: small, s0_agent: read-cheap, s0_failures: "", s1_batch: "", s1_batch_file: "", s1_answers_file: "", s1_model: "", s1_agent: "", s1_failures: "", s2_batch: "", s2_batch_file: "", s2_answers_file: "", s2_model: "", s2_agent: "", s2_failures: "" }
-batch__slot0-small: { outcome: done, summary: answered }
-verify-round__review-answers: { state: ready }
-verify-round__verify: { failed: [], summary: verified }
-verify-round__reject: ok
 judge-round__judge-plan: { state: run, feature: run, design: run, reliability: run, hygiene: run }
 judge-round__judge-feature: { outcome: written, summary: judged }
 judge-round__judge-design: { outcome: written, summary: judged }

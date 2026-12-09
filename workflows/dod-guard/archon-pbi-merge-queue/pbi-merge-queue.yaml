@@ -10,8 +10,8 @@ description: |
   Before each pick, the run applies dod-guard's closure plan: delivered issues
   are closed and set Done, even ones merged by hand. Only this queue writes
   it. pick takes those roots in Project order. Each step runs one owner:
-  review-pr once (planner, investigators, a verifier, four lens judges and a
-  merge pass as separate sessions), fix-pr-review on its threads, a
+  review-pr once (planner, four lens judges and a merge pass as separate
+  sessions), fix-pr-review on its threads, a
   required-check repair, after a conflict conflict triage and submit-draft-pr
   at the merge commit, and the merge. complete-pr refuses to merge while any
   review thread is open. An ordinary ticket merges by script with no

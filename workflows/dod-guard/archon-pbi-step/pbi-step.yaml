@@ -6,9 +6,8 @@ description: |
   not a workflow to run on its own.
 
   The owners are refine-backlog-item, next-ticket (start, one pbi-task
-  per step-plan task, finish), submit-draft-pr, review-pr (one
-  pbi-review-verify pass, then pbi-review-judge and pbi-review-merge with
-  one correction round each),
+  per step-plan task, finish), submit-draft-pr, review-pr (pbi-review-judge
+  and pbi-review-merge with one correction round each),
   fix-pr-review, complete-pr, conflict triage and a required-check repair.
   Each queue runs only its own owners (route.mjs). When a stage stops, a
   resolver session reads why, and answers the stage's own question if it
@@ -818,9 +817,10 @@ nodes:
     output_format: *stage
 
   # review-pr: review.mjs runs the skill's deterministic steps. The
-  # planner, each investigator batch, the verifier, the four lens judges
-  # and the merge pass are separate sessions, so no judge sees another
-  # lens's result or an owner's conclusion.
+  # planner, the four lens judges and the merge pass are separate sessions,
+  # so no judge sees another lens's result or an owner's conclusion. The
+  # skill's investigators and verifier do not run here: each judge answers
+  # its own lens's questions (review-judge.mjs says why).
   - id: review-prep
     depends_on: [checkout]
     when: "$pick.output.owner == 'review-pr'"
@@ -863,28 +863,10 @@ nodes:
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir=$review-prep.output.dir
 
-  # Investigate and Verify, one pbi-review-verify pass and never a second:
-  # a batch the verifier rejects is not sent back, its questions go to the
-  # judges unanswered, so one pull request never holds the merge queue for
-  # hours of verify rounds.
-  - id: review-verify
-    depends_on: [review-batches]
-    loop_group:
-      max_iterations: 1
-      on_exhausted: complete
-      fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" verified --dir=$review-prep.output.dir'
-      nodes:
-        - id: verify-round
-          include: pbi-review-verify
-          with:
-            dir: "$review-prep.output.dir"
-            head: "$review-prep.output.head"
-
-  # Judge, one pbi-review-judge per round: one correction round, for
-  # the lenses whose result was refused.
+  # Answer and judge, one pbi-review-judge per round: one correction round,
+  # for the lenses whose answers or result were refused.
   - id: review-judging
-    depends_on: [review-verify]
+    depends_on: [review-batches]
     loop_group:
       max_iterations: 2
       on_exhausted: complete
@@ -914,7 +896,7 @@ nodes:
   # Runs however the rounds ended, with tdd-state's guard: it is skipped
   # when pick was.
   - id: review
-    depends_on: [pick, review-prep, review-plan, review-batches, review-verify, review-judging, review-merging]
+    depends_on: [pick, review-prep, review-plan, review-batches, review-judging, review-merging]
     trigger_rule: one_success
     # checkout's own gate: without a branch, review-prep never ran, the
     # join reads null, and the root parks.

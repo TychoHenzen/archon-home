@@ -27,8 +27,7 @@ description: |
   Any other end stops the run, and its result lists every root it took.
 
   Each loop body is its own workflow: pbi-step is one step, pbi-task one
-  step-plan task, and pbi-review-verify, -batch, -judge and -merge are
-  review-pr's rounds.
+  step-plan task, and pbi-review-judge and -merge are review-pr's rounds.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
   refined PBIs should be built unattended, usually from a timer binding.
