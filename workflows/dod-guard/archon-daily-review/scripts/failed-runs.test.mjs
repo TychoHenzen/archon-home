@@ -194,6 +194,21 @@ test(
 );
 
 test(
+  "a transient unpark releases a park when Archon adds what git printed" +
+    " for an outage to the ls-remote failure",
+  () => {
+    const access = "fatal: unable to access 'https://github.com/o/r.git/': ";
+    const outages = [
+      `${LS_REMOTE}\n${access}Could not resolve host: github.com`,
+      `${LS_REMOTE}\n${access}The requested URL returned error: 502`,
+    ];
+    for (const error of outages) {
+      assert.equal(transient({ error }), "", error);
+    }
+  },
+);
+
+test(
   "a transient unpark still releases every wording it released before",
   () => {
     const dropped = [
@@ -238,6 +253,10 @@ test(
         ": The requested URL returned error: 403",
       `${LS_REMOTE}\nfatal: Authentication failed for ` +
         "'https://github.com/o/r.git/'",
+      `${LS_REMOTE}\ngit@github.com: Permission denied (publickey).\n` +
+        "fatal: Could not read from remote repository.",
+      `${LS_REMOTE}\nfatal: could not read Username for ` +
+        "'https://github.com': terminal prompts disabled",
     ];
     for (const error of kept) {
       assert.match(transient({ error }), /provider or network/u, error);

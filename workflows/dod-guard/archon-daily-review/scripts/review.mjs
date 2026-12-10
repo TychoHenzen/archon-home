@@ -27,6 +27,7 @@ import {
   shapeProblems,
   text,
 } from "./decisions.mjs";
+import { isTransient } from "./transient.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -69,31 +70,6 @@ const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
 const MARKER = /<!--\s*[\w-]+/u;
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
-// Failures that say nothing about the work: the model provider or the network
-// dropped the run. A park caused by one is released for another try.
-// ASSUMPTION: these phrases are how Archon 0.14, its Claude provider, gh and
-// git word such a failure. One worded otherwise is not released; the session
-// reports it.
-// Archon could not read the remote's default branch before the first node.
-// Archon adds what git printed, if anything. When git names an answer from
-// the remote (no such repository, a refused login, a remote that is not a
-// repository), the setup failed, not the network.
-const LS_REMOTE = /Cannot detect default branch\b[\s\S]*\bgit\b[\s\S]*\bls-remote\b/iu;
-const REMOTE_ANSWERED =
-  /does not appear to be a git repository|Repository not found|Authentication failed|Permission denied|could not read Username|returned error: 4\d\d/iu;
-const TRANSIENT = [
-  // Archon's own verdict on an agent node. Archon already judged the failure
-  // a drop, so a new provider wording after it needs no change here.
-  /provider reported transient/iu,
-  /provider stream ended/iu,
-  /rate.?limit/iu,
-  /overloaded/iu,
-  /ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/u,
-  /\bHTTP 50[234]\b|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Timeout)\b/iu,
-  /TLS handshake timeout/iu,
-  /error connecting to api\.github\.com/iu,
-  { test: (error) => LS_REMOTE.test(error) && !REMOTE_ANSWERED.test(error) },
-];
 
 const files = {
   digest: (dir) => join(dir, "digest.json"),
@@ -569,7 +545,9 @@ function unmet(run, when, comments, parkComment, digest) {
     const { error, startedAt } = failedRunOf(digest, when.run);
     const parkedAt = comments.find(({ id }) => id === parkComment)?.created_at ?? "";
     if (!(Date.parse(parkedAt) >= Date.parse(startedAt))) return `the park came before run ${when.run}, so that run did not cause it`;
-    return TRANSIENT.some((pattern) => pattern.test(error)) ? null : `run ${when.run} did not fail for a provider or network reason`;
+    return isTransient(error)
+      ? null
+      : `run ${when.run} did not fail for a provider or network reason`;
   }
   if (when.type === "merged" || when.type === "closed") {
     const endpoint = when.type === "merged" ? "pulls" : "issues";
