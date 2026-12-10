@@ -15,13 +15,13 @@ import {
   projectRepositories,
   reportOf,
   runRepository,
-  shapeProblems,
   staleOf,
   workflowStats,
 } from "./review.mjs";
-
-const PARK = (blocked, unblocks) => `## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: ${blocked}\nUnblocks when: ${unblocks}`;
-const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
+import {
+  commentsRoute, decisionsOf, digestOf, fakeRun, ok, OPEN_ID, PARK,
+  parkComment, unpark,
+} from "./testing/fakes.mjs";
 
 let serial = 0;
 // Archon's run listing names a run's project by id only; it has no
@@ -258,58 +258,6 @@ test("parksOn reads trusted parks and every later comment by someone with write 
 
 // --- apply ---
 
-const OPEN_ID = "11111111-1111-4111-8111-111111111111";
-const digestOf = (extra = {}) => ({
-  limit: 10,
-  writable: ["o/r", "o/pack"],
-  parks: [{ repository: "o/r", issue: 9, comment: 1 }],
-  failures: [],
-  open: [],
-  ...extra,
-});
-const decisionsOf = (actions, extra = {}) => ({ actions, findings: [], owner: [], summary: "s", ...extra });
-const unpark = (when) => ({ kind: "unpark", repository: "o/r", issue: 9, comment: 1, when, reason: "r" });
-
-// A fake gh and archon that answer only what a test names; any other call fails the test.
-function fakeRun(routes) {
-  const calls = [];
-  const fn = (command, args) => {
-    const joined = `${command} ${args.join(" ")}`;
-    calls.push(joined);
-    for (const [prefix, reply] of routes) {
-      if (joined.startsWith(prefix)) return typeof reply === "function" ? reply(joined) : reply;
-    }
-    throw new Error(`unexpected call: ${joined}`);
-  };
-  return { fn, calls };
-}
-const commentsRoute = (comments) => ["gh api --paginate --slurp repos/o/r/issues/9/comments", ok([comments])];
-const parkComment = { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("waits on #4", "#4 merges") };
-
-test("shapeProblems refuses a file that acts outside what the digest showed", () => {
-  const problems = shapeProblems(
-    digestOf(),
-    decisionsOf(
-      [
-        { kind: "answer", reason: "r" },
-        { ...unpark({ type: "merged", repository: "o/r", number: 4 }), issue: 10 },
-        { kind: "abandon", run: OPEN_ID, reason: "r" },
-        { kind: "file", repository: "x/y", key: "k-1", title: "t", idea: "i", context: "c", reason: "r" },
-        { kind: "file", repository: "o/r", key: "k-1", title: "t", idea: "i", context: "c", reason: "r" },
-      ],
-      { summary: "" },
-    ),
-  );
-  assert.equal(problems.length, 6, problems.join("\n"));
-
-  const ask = (issue) => ({ repository: "o/r", issue, question: "q", recommended: "a", why: "w" });
-  const asked = shapeProblems(digestOf(), decisionsOf([], { owner: [ask(9), ask(10), { ...ask(9), issue: "9" }] }));
-  assert.deepEqual(asked, [
-    "owner[1]: repository and issue must name one of the digest's parks",
-    "owner[2]: repository and issue must name one of the digest's parks",
-  ]);
-});
-
 test("an unpark lands only when its condition holds live, and a refused one writes nothing", () => {
   const parked = [];
   const park = (options) => {
@@ -341,21 +289,6 @@ test("an answered unpark needs a later reply from the owner that is not a workfl
   assert.match(applyDecisions({ run: record.fn, git: runGit, park, digest: digestOf(), decisions }).refused[0].reason, /workflow record/u);
   const human = fakeRun([commentsRoute([parkComment, reply("Q1: A, Q2: B")])]);
   assert.equal(applyDecisions({ run: human.fn, git: runGit, park, digest: digestOf(), decisions }).applied.length, 1);
-});
-
-test("a transient unpark needs a failed run on the same issue that the provider or network dropped", () => {
-  const park = () => ({ ok: true, problem: null });
-  const failure = (issue, error, startedAt = "2026-11-19T00:00:00.000Z") => ({ id: OPEN_ID, workflow: "pbi-refine-queue", issue, startedAt, node: "steps.root__refine", error });
-  const decisions = decisionsOf([unpark({ type: "transient", run: OPEN_ID })]);
-  const drop = "Provider plugin claude protocol failed (invalid_message): provider stream ended before settled";
-  const gh = fakeRun([commentsRoute([parkComment])]);
-  assert.equal(applyDecisions({ run: gh.fn, git: runGit, park, digest: digestOf({ failures: [failure(9, drop)] }), decisions }).applied.length, 1);
-  const after = digestOf({ failures: [failure(9, drop, "2026-11-21T00:00:00.000Z")] });
-  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: after, decisions }).refused[0].reason, /park came before/u);
-  const real = digestOf({ failures: [failure(9, "fatal: pathspec 'a.cs.uid' did not match any files")] });
-  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: real, decisions }).refused[0].reason, /provider or network/u);
-  const elsewhere = digestOf({ failures: [failure(10, "provider stream ended")] });
-  assert.throws(() => applyDecisions({ run: gh.fn, git: runGit, park, digest: elsewhere, decisions }), /same issue/u);
 });
 
 function worktreeRepo(t) {
