@@ -3,3 +3,5 @@
 /*
 !/.gitignore
 !/workflows/
+# GitHub reads the CI workflow from here.
+!/.github/
