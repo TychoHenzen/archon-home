@@ -100,24 +100,48 @@ function repositoryOf(repo) {
   throw new Error(repositoryProblem({ repo, remotes: remotesOf(repo), said: firstLineOf(view) }));
 }
 
+// The lines by which a remote refuses the token: HTTP 401 or 403, or GitHub's
+// own words for a refusal.
+const REFUSALS = [
+  /\bHTTP(?:\/[\d.]+)?\s+40[13]\b/u,
+  /returned error:\s*40[13]\b/u,
+  /Permission to \S.* denied/u,
+  /Authentication failed/iu,
+];
+
+// Why a failed trial push failed, in git's own words. git prints its warnings
+// first, such as the one for an unreadable ~/.gitconfig, so the quote is its
+// first line that is not a warning. Only a refusal by the remote blames the
+// token. Any other failure still stops the run, because the run's later pushes
+// would fail the same way.
+export function pushFailure(remote, probe) {
+  const lines = String(probe.stderr ?? "")
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const said = lines.find((line) => !line.startsWith("warning:")) ?? lines[0] ?? probe.error?.message;
+  const failed = `cannot push to ${remote} (git push --dry-run: ${said ?? `exit ${probe.status}`})`;
+  if (lines.some((line) => REFUSALS.some((refusal) => refusal.test(line)))) {
+    return `the GitHub token this run uses ${failed}; give that token write access to the repository's contents`;
+  }
+  return (
+    `this run ${failed}; git's output shows no refusal of the token, ` +
+    "so the failure came from git on this machine or the network, not from the token's access"
+  );
+}
+
 // A token that can read but not push lets a run interview, file and implement,
 // and then fail at its first push. A dry-run push asks the remote for write
-// access and changes nothing there.
-export function pushProblem(repo) {
+// access and changes nothing there. `env` is the tests' seam.
+export function pushProblem(repo, { env = process.env } = {}) {
   const remotes = remotesOf(repo);
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
   const probe = spawnSync("git", ["push", "--dry-run", "--quiet", remote, "HEAD:refs/heads/archon-preflight-probe"], {
     cwd: repo,
     encoding: "utf8",
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    env: { ...env, GIT_TERMINAL_PROMPT: "0" },
   });
-  if (probe.status === 0) {
-    return "";
-  }
-  return (
-    `the GitHub token this run uses cannot push to ${remote} (git push --dry-run: ${firstLineOf(probe)}); ` +
-    "give that token write access to the repository's contents"
-  );
+  return probe.status === 0 ? "" : pushFailure(remote, probe);
 }
 
 // A step switches branches and keeps whatever it leaves uncommitted, so a run
