@@ -2,8 +2,8 @@
 // the failed runs nothing has picked up, every parked issue on the bound
 // repositories and every trigger binding, into digest.json. One fresh session
 // reads the digest and writes decisions.json. apply checks each action in it
-// against live state just before its write and refuses what no longer holds.
-// report reads the files, so it also reports a run whose nodes failed.
+// against the digest and against live state just before its write, refuses
+// one that is wrong or no longer holds, and makes the rest. report reads the files, so it also reports a run whose nodes failed.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +59,6 @@ const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
 // them apart.
 const MARKER = /<!--\s*[\w-]+/u;
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
-const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const KEY = /^[a-z0-9][a-z0-9-]{2,80}$/u;
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
@@ -553,6 +552,8 @@ function isStringList(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
+// A run is known by the digest's own lists, whatever its id looks like: some
+// workflows' runs have ids of 32 hex characters with no dashes.
 const failedRunOf = (digest, id) => [...digest.failures, ...digest.open].find((entry) => entry.id === id);
 const pullOrIssue = (when) => REPOSITORY.test(String(when.repository)) && positive(when.number);
 const WHEN_SHAPES = {
@@ -560,35 +561,41 @@ const WHEN_SHAPES = {
   closed: { ok: pullOrIssue, needs: "repository and number" },
   answered: { ok: (when) => positive(when.comment), needs: "comment" },
   transient: {
-    ok: (when, action, digest) => RUN_ID.test(String(when.run)) && failedRunOf(digest, when.run)?.issue === action.issue,
+    ok: (when, action, digest) => {
+      const failed = failedRunOf(digest, when.run);
+      return Boolean(failed) && failed.issue === action.issue;
+    },
     needs: "run, a failed run in the digest on the same issue",
   },
 };
 
-function actionProblems(action, at, digest) {
-  if (!KINDS.includes(action?.kind)) return [`${at}: kind must be one of ${KINDS.join(", ")}`];
-  const problems = text(action.reason) === "" ? [`${at}: reason is empty`] : [];
+// Why one decision cannot be made as the digest stands, or []. keys holds
+// the keys of the file decisions before it, so a repeated key is refused.
+function actionProblems(action, digest, keys) {
+  if (!KINDS.includes(action?.kind)) return [`kind must be one of ${KINDS.join(", ")}`];
+  const problems = text(action.reason) === "" ? ["reason is empty"] : [];
   if (action.kind === "unpark") {
     const known = digest.parks.some(
       (park) => park.repository === action.repository && park.issue === action.issue && park.comment === action.comment,
     );
-    if (!known) problems.push(`${at}: no park in the digest matches ${action.repository}#${action.issue} comment ${action.comment}`);
+    if (!known) problems.push(`no park in the digest matches ${action.repository}#${action.issue} comment ${action.comment}`);
     const when = action.when ?? {};
     if (!CONDITIONS.includes(when.type)) {
-      problems.push(`${at}: when.type must be one of ${CONDITIONS.join(", ")}`);
+      problems.push(`when.type must be one of ${CONDITIONS.join(", ")}`);
     } else if (!WHEN_SHAPES[when.type].ok(when, action, digest)) {
-      problems.push(`${at}: when ${when.type} needs ${WHEN_SHAPES[when.type].needs}`);
+      problems.push(`when ${when.type} needs ${WHEN_SHAPES[when.type].needs}`);
     }
   } else if (action.kind === "abandon") {
-    if (!RUN_ID.test(String(action.run)) || !digest.open.some(({ id }) => id === action.run)) {
-      problems.push(`${at}: run ${action.run} is not a failed run in the digest`);
+    if (!digest.open.some(({ id }) => id === action.run)) {
+      problems.push(`run ${action.run} is not a failed run in the digest`);
     }
   } else {
-    if (!digest.writable.includes(action.repository)) problems.push(`${at}: ${action.repository} is not a repository this run may file on`);
-    if (!KEY.test(String(action.key))) problems.push(`${at}: key must be 3 to 81 lowercase letters, digits and hyphens`);
-    if (text(action.title) === "" || text(action.title).length > TITLE_LIMIT) problems.push(`${at}: title must be 1 to ${TITLE_LIMIT} characters`);
-    if (text(action.idea) === "" || text(action.context) === "") problems.push(`${at}: idea and context must be filled`);
-    if (action.questions !== undefined && !isStringList(action.questions)) problems.push(`${at}: questions must be a list of strings`);
+    if (!digest.writable.includes(action.repository)) problems.push(`${action.repository} is not a repository this run may file on`);
+    if (!KEY.test(String(action.key))) problems.push("key must be 3 to 81 lowercase letters, digits and hyphens");
+    if (text(action.title) === "" || text(action.title).length > TITLE_LIMIT) problems.push(`title must be 1 to ${TITLE_LIMIT} characters`);
+    if (text(action.idea) === "" || text(action.context) === "") problems.push("idea and context must be filled");
+    if (action.questions !== undefined && !isStringList(action.questions)) problems.push("questions must be a list of strings");
+    if (keys.has(action.key)) problems.push(`key ${action.key} is used by an earlier file action`);
   }
   return problems;
 }
@@ -602,14 +609,12 @@ function noteProblems(list, name, fields) {
 }
 
 // Problems with the file as a whole. Any of them means the session misread
-// its brief, so apply writes nothing.
+// its brief, so apply writes nothing. A problem with one decision is not one
+// of them: apply refuses that decision and makes the rest.
 export function shapeProblems(digest, decisions) {
   if (!decisions || typeof decisions !== "object") return ["decisions.json is not an object"];
   if (!Array.isArray(decisions.actions)) return ["actions must be a list"];
-  const problems = decisions.actions.flatMap((action, index) => actionProblems(action, `actions[${index}]`, digest));
-  const keys = decisions.actions.filter(({ kind }) => kind === "file").map(({ key }) => key);
-  if (new Set(keys).size !== keys.length) problems.push("two file actions share a key");
-  problems.push(...noteProblems(decisions.findings, "findings", ["area", "subject", "finding", "recommendation"]));
+  const problems = noteProblems(decisions.findings, "findings", ["area", "subject", "finding", "recommendation"]);
   if (Array.isArray(decisions.findings)) {
     decisions.findings.forEach((finding, index) => {
       if (!AREAS.includes(finding?.area)) problems.push(`findings[${index}]: area must be one of ${AREAS.join(", ")}`);
@@ -752,11 +757,12 @@ const LABELS = {
   abandon: ({ run }) => ({ kind: "abandon", run }),
   file: ({ repository, key }) => ({ kind: "file", repository, key }),
 };
-const labelOf = (action) => LABELS[action.kind](action);
+const labelOf = (action) => LABELS[action?.kind]?.(action) ?? { kind: action?.kind ?? null };
 
-// Each action is checked against live state just before its own write. One
-// that no longer holds is refused and the rest go on; one whose write fails is
-// listed under failed. At most digest.limit writes happen.
+// Each action is checked against the digest, then against live state just
+// before its own write. One that fails either check is refused and the rest
+// go on; one whose write fails is listed under failed. At most digest.limit
+// writes happen.
 export function applyDecisions({
   run,
   git,
@@ -774,9 +780,16 @@ export function applyDecisions({
   }
   const result = { applied: [], refused: [], failed: [] };
   const filed = new Map();
+  const keys = new Set();
   let writes = 0;
   for (const action of decisions.actions) {
     const label = labelOf(action);
+    const wrong = actionProblems(action, digest, keys);
+    if (action?.kind === "file") keys.add(action.key);
+    if (wrong.length > 0) {
+      result.refused.push({ ...label, reason: wrong.join("; ") });
+      continue;
+    }
     if (writes >= digest.limit) {
       result.refused.push({ ...label, reason: `over this run's limit of ${digest.limit} writes` });
       continue;
