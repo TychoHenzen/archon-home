@@ -5,6 +5,7 @@
 // pauses, so the two agree. A write runs once, whatever it answers.
 import { spawnSync } from "node:child_process";
 import { importDodGuard } from "./dod-guard.mjs";
+import { countRequests } from "./gh-tally.mjs";
 
 const { isTransientFailure, RETRY_PAUSES_MS, sleep } = await importDodGuard(
   "skills",
@@ -24,15 +25,20 @@ function failureText(reply) {
 // reads, because a write that failed half way must never run twice: a runner that also writes goes
 // through retryingGhReads below. The last reply comes back as it is, so the caller's own error message
 // still says what failed.
+// Each try is one request GitHub charges (gh-tally.mjs), linked-project.mjs's one GraphQL read included.
 export function retryingReads(run, { pauses = RETRY_PAUSES_MS, pause = sleep } = {}) {
+  const once = (...call) => {
+    countRequests({ charged: 1 });
+    return run(...call);
+  };
   return (...call) => {
-    let reply = run(...call);
+    let reply = once(...call);
     for (const milliseconds of pauses) {
       if (reply.status === 0 || !isTransientFailure(failureText(reply))) {
         return reply;
       }
       pause(milliseconds);
-      reply = run(...call);
+      reply = once(...call);
     }
     return reply;
   };
