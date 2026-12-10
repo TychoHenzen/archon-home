@@ -14,7 +14,12 @@ const parkComment = (id, { blocked, unblocks_when: unblocksWhen }, association =
 });
 const issue = (number, comments, state = "open") => ({ number, state, comments });
 const plan = (issues, asking = []) =>
-  reaskPlan({ groups: issues.map(({ number }) => ({ rootIssueNumber: number })), issues, asking: new Set(asking) });
+  reaskPlan({
+    groups: issues.map(({ number }) => ({ rootIssueNumber: number })),
+    issues,
+    asking: new Set(asking),
+    repository: "o/r",
+  });
 
 // A hold written before the resolver existed, as #481's was on 2026-11-24.
 const session = { blocked: "next-ticket left uncommitted paths", unblocks_when: "keep or revert it" };
@@ -50,7 +55,7 @@ test("every open parked root with no live question is planned by who wrote its p
     { number: 477, parkId: 10, act: "ask", question: "Which limit applies?" },
     { number: 481, parkId: 11, act: "release", held },
     { number: 482, parkId: 12, act: "ask", question: "May the full run go ahead?" },
-    { number: 500, parkId: 13, act: "wait", on: "#482" },
+    { number: 500, parkId: 13, act: "wait", on: "#482", open: true },
   ]);
 });
 
@@ -185,6 +190,40 @@ test("a wait hold stays while its issue is open, and comes off once that issue c
     ["open", "#482"],
     ["open", "o/r#490"],
     ["unpark", 496],
+  ]);
+});
+
+// An idle build fire runs this sweep after its pick, so a wait read from
+// GitHub every fire would grow its reads with the parks.
+test("a wait takes its issue's state from the snapshot that holds it", () => {
+  const waits = (number, id, on) =>
+    issue(number, [parkComment(id, waitPark(on, "r"))]);
+  const steps = plan([
+    issue(482, []),
+    issue(490, [], "closed"),
+    waits(500, 10, "#482"),
+    waits(496, 11, "O/R#490"),
+    waits(497, 12, "x/y#482"),
+    waits(498, 13, "#700"),
+  ]);
+  const opens = steps.map(({ number, open }) => [number, open]);
+  assert.deepEqual(opens, [
+    [500, true],
+    [496, false],
+    [497, null],
+    [498, null],
+  ]);
+
+  const { calls, deps } = fakes({}, { open: ["x/y#482"] });
+  const result = swept(steps, deps);
+
+  const expected = { unparked: [496, 498], waiting: [500, 497] };
+  assert.deepEqual(result, report(expected));
+  assert.deepEqual(calls, [
+    ["unpark", 496],
+    ["open", "x/y#482"],
+    ["open", "#700"],
+    ["unpark", 498],
   ]);
 });
 

@@ -18,7 +18,7 @@ test("every try of a read counts as one request GitHub charges", () => {
 
   read("gh", ["api", "graphql"]);
 
-  assert.deepEqual(counted(), { charged: 2, free: 0 });
+  assert.deepEqual(counted(), { charged: 2, free: 0, uncounted: 0 });
   resetTally();
 });
 
@@ -42,11 +42,17 @@ test("a command that made requests adds one line to the run's reads file, and on
   countRequests({ charged: 1 });
   saveTally({ script: "pbi.mjs", command: "route", at: "2026-12-10T14:05:00Z", path });
   resetTally();
+  // A snapshot that failed reported no requests, and its line says so.
+  countRequests({ uncounted: 1 });
+  const at = "2026-12-10T14:30:00Z";
+  saveTally({ script: "pbi.mjs", command: "pick", at, path });
+  resetTally();
   writeFileSync(path, `${readFileSync(path, "utf8")}not a line\n`);
 
   assert.deepEqual(readTally(path), [
-    { at: "2026-12-10T13:57:12Z", charged: 2, free: 210 },
-    { at: "2026-12-10T14:05:00Z", charged: 1, free: 0 },
+    { at: "2026-12-10T13:57:12Z", charged: 2, free: 210, uncounted: 0 },
+    { at: "2026-12-10T14:05:00Z", charged: 1, free: 0, uncounted: 0 },
+    { at, charged: 0, free: 0, uncounted: 1 },
   ]);
   assert.equal(readTally(join(path, "..", "missing.jsonl")), null);
 });

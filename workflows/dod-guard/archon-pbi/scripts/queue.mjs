@@ -1,103 +1,28 @@
-// What a queue reads before it decides: the Project snapshot dod-guard's
-// closure script takes, the classifier's groups, each In Progress root's
-// merge readiness, and whether another run of the same queue is working.
+// What a queue reads before it decides: the Project snapshot
+// (snapshot.mjs), the classifier's groups, each In Progress root's merge
+// readiness, and whether another run of the same queue is working.
 // route.mjs decides from what this returns.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
-import { countRequests } from "../../archon-shared/scripts/gh-tally.mjs";
 import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
-import { epicGroup, readEpics } from "./epic.mjs";
+import { epicGroup } from "./epic.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
+import { takeSnapshot } from "./snapshot.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { PROFILES } from "./tdd.mjs";
-import { probe, readStored, stillCurrent, storeDir, storeEntry } from "./unchanged.mjs";
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { structuredMarkers } = await importDodGuard("skills", "complete-pr", "scripts", "lib", "ordinary-evidence.mjs");
 
-const CLOSURE = dodGuardPath("skills", "complete-pr", "scripts", "closure.mjs");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-
-function closure(args) {
-  return execFileSync(process.execPath, [CLOSURE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-}
-
-// The closure's own report goes to the run's log, not to the node's output.
-function logged(args) {
-  process.stderr.write(closure(args));
-}
-
-// What a closure snapshot's GitHub requests cost, from its report's
-// `requests`: GitHub charges the conditional reads it answered in full and
-// the GraphQL reads passed through, and not a 304 Not Modified. A report
-// that does not say counts nothing.
-export function snapshotCost(report) {
-  try {
-    const { charged = 0, notModified = 0, passedThrough = 0 } = JSON.parse(report).requests ?? {};
-    return { charged: charged + passedThrough, free: notModified };
-  } catch {
-    return { charged: 0, free: 0 };
-  }
-}
-
-// A snapshot's report goes to the run's log, and its cost to the tally
-// (gh-tally.mjs).
-function snapshotLogged(args) {
-  const report = closure(args);
-  process.stderr.write(report);
-  countRequests(snapshotCost(report));
-}
-
-// How many closes and Status repairs the closure plan holds for the snapshot at `taken`.
-function pendingClosures(taken) {
-  const { closes, statusRepairs } = JSON.parse(closure(["plan", `--snapshot=${taken}`]));
-  return closes.length + statusRepairs.length;
-}
-
-// The merge queue alone applies the closure plan: it closes delivered issues
-// and sets them Done, even ones merged by hand, so only one queue ever writes
-// it. The other queues read the same snapshot and leave it alone, and so does
-// a run told not to write (`apply` false). It throws BudgetShort when GitHub's
-// API budget is too low to take it (gh-budget.mjs).
-export function snapshot(options) {
-  return withinBudget(() => takeSnapshot(options));
-}
-
-function takeSnapshot(options) {
-  return fullSnapshot(options).read;
-}
-
-// The snapshot as takeSnapshot reads it, and `pending`, the closes and Status
-// repairs its closure plan still holds when `plan` is set: a snapshot pick
-// saves for the merge queue must say whether it has closes to apply.
-function fullSnapshot({ queue, repository, dir, apply = true, plan = false }) {
-  const taken = join(dir, "snapshot.json");
-  snapshotLogged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
-  let pending = queue === "merge" && apply ? pendingClosures(taken) : null;
-  if (pending > 0) {
-    logged(["apply", `--snapshot=${taken}`]);
-    snapshotLogged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
-    pending = null;
-  }
-  if (plan && pending === null) {
-    pending = pendingClosures(taken);
-  }
-  const annotated = join(dir, "annotated.json");
-  logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`]);
-  // The open epics go into the saved snapshot, so every later reader of it
-  // (others.mjs, the ledger, the route step) classifies them the same way.
-  const read = { ...readJson(annotated), epics: readEpics(repository) };
-  writeFileSync(annotated, `${JSON.stringify(read, null, 2)}\n`);
-  return { read, pending };
-}
 
 const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${number}-`);
 
@@ -330,62 +255,6 @@ export function readQueue({ queue, repository, dir, only = null, apply = true, f
     const classified = classify(takeSnapshot({ queue, repository, dir, apply }), { flow, repository });
     return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
   });
-}
-
-// The change query's answer, or null when it failed: a failed query costs
-// this fire a full read, never a decision on an old snapshot.
-function probed(repository, gh) {
-  try {
-    return probe(repository, gh ? { gh } : {});
-  } catch (error) {
-    process.stderr.write(`pick reads the whole Project: ${error.message.trim()}\n`);
-    return null;
-  }
-}
-
-// The pick's read of the queue, and its decision. `decide({ classified,
-// verdicts })` is pickFrom's. A fire that finds nothing to do should cost a
-// handful of GitHub reads, not the whole Project (unchanged.mjs). So the pick
-// first asks GitHub whether anything changed since the snapshot the
-// repository's queues saved last. When nothing did, it decides from that
-// snapshot, and when that finds nothing to do, the fire ends there, with the
-// snapshot copied to `dir` for the build queue's sweep (pbi.mjs reask). A
-// fire that finds work reads the whole Project again before it acts, and so
-// does one that GitHub changed under, which saves its snapshot for the next
-// fire. The merge queue alone applies the closure plan, so it reads the
-// whole Project while a saved snapshot still holds closes to apply.
-// `seams` are the tests': `gh` answers the change query, `take` takes the
-// whole snapshot as fullSnapshot does, `readPulls` is ghPulls's, `store` the
-// folder the snapshots are saved in ("" for none), `now` the clock, and
-// `limits` gh-budget.mjs's.
-export function pickQueue({ queue, repository, dir, apply = true, flow = "plan", decide }, seams = {}) {
-  const { gh, take = fullSnapshot, readPulls = ghPulls(repository), store = storeDir(), now = Date.now, limits } = seams;
-  return withinBudget(
-    () => {
-      const at = now();
-      const today = localDate(new Date(at));
-      const fingerprint = store ? probed(repository, gh) : null;
-      const saved = store ? readStored(store, repository) : null;
-      const closing = queue === "merge" && apply && saved?.pending !== 0;
-      if (!closing && stillCurrent(saved, fingerprint, { now: at, today })) {
-        const picked = decide({ classified: classify(saved.snapshot, { flow, repository }), verdicts: new Map(saved.verdicts) });
-        if (picked.state === "idle") {
-          writeFileSync(join(dir, "annotated.json"), `${JSON.stringify(saved.snapshot)}\n`);
-          process.stderr.write(`pick found nothing to do in the Project snapshot of ${saved.at}: GitHub shows no change since\n`);
-          return { ...picked, unchangedSince: saved.at };
-        }
-      }
-      const { read, pending } = take({ queue, repository, dir, apply, plan: Boolean(store) });
-      const classified = classify(read, { flow, repository });
-      const verdicts = readinessOf(classified, readPulls);
-      if (fingerprint) {
-        const iso = new Date(at).toISOString();
-        storeEntry(store, { repository, at: iso, on: today, fingerprint, pending, verdicts: [...verdicts], snapshot: read });
-      }
-      return decide({ classified, verdicts });
-    },
-    limits ? { limits } : {},
-  );
 }
 
 export const LIVE = new Set(["running", "pending", "paused"]);

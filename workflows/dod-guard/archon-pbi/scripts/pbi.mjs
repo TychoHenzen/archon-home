@@ -28,8 +28,17 @@ import { readHandoff } from "./handoff.mjs";
 import { idleAlert } from "./idle.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
-import { busyWith, classify, heldElsewhere, historyOf, liveRuns, pickQueue, readQueue, snapshot } from "./queue.mjs";
+import { pickQueue } from "./pick-queue.mjs";
+import {
+  busyWith,
+  classify,
+  heldElsewhere,
+  historyOf,
+  liveRuns,
+  readQueue,
+} from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
+import { snapshot } from "./snapshot.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import {
   builtSpec,
@@ -239,7 +248,7 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
 // `earlier` lists the roots this run already took (rootsTaken). A machine
 // with too little memory available (`memoryMb`, memory.mjs) is busy as well,
 // before any read starts: the next tick picks. The read itself is
-// queue.mjs pickQueue's, which reads the whole Project only when GitHub
+// pick-queue.mjs pickQueue's, which reads the whole Project only when GitHub
 // changed since the repository's last snapshot or the queue has work.
 function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, earlier, memoryMb }) {
   const busy = busyReason(workflow) || memoryShortfall(memoryMb);
@@ -360,12 +369,12 @@ function warnIdle(tick) {
 }
 
 // The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
-// (queue.mjs takeSnapshot's annotated.json), so an idle tick takes one
+// (snapshot.mjs takeSnapshot's annotated.json), so an idle tick takes one
 // snapshot, not two. A pick that found nothing in the repository's saved
 // snapshot, with GitHub showing no change since, copies that one there
-// (queue.mjs pickQueue), so such a tick takes none. The build queue's pick
-// writes nothing on GitHub, so its snapshot is as true for the sweep as one
-// taken now. Pick saves none when
+// (pick-queue.mjs pickQueue), so such a tick takes none. The build queue's
+// pick writes nothing on GitHub, so its snapshot is as true for the sweep as
+// one taken now. Pick saves none when
 // the budget was short or it failed before its read ended, and then reask
 // takes its own under `dir`. `take` is the tests' seam.
 // ASSUMPTION: a file that does not parse is one a step's route is writing
@@ -399,7 +408,8 @@ function reaskCommand({ workflow, repository, dir, picked, "pick-only": pickOnly
     const taken = sweepSnapshot({ picked, repository, dir });
     const cwd = process.cwd();
     const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
-    const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
+    const groups = classify(taken).groups;
+    const plan = reaskPlan({ ...taken, groups, asking });
     return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
   } catch (error) {
     if (isBudgetShort(error)) {

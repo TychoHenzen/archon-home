@@ -2,11 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { pickFrom } from "./pbi.mjs";
-import { classify, pickQueue, snapshotCost } from "./queue.mjs";
+import { stuckPark, waitPark } from "./ask.mjs";
+import { pickFrom, sweepSnapshot } from "./pbi.mjs";
+import { pickQueue } from "./pick-queue.mjs";
+import { classify } from "./queue.mjs";
+import { reaskPlan, sweep } from "./reask.mjs";
 import { MAX_AGE_MS, PROBE_QUERY, probe, readStored, storeDir } from "./unchanged.mjs";
+
+const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
 const REPO = "o/r";
 const QUEUES = ["refine", "build", "merge"];
@@ -41,6 +47,26 @@ const issue = (number, state, extra = {}) => ({
 
 // A Project on which no queue has work: every issue closed and Done.
 const finished = (size) => Array.from({ length: size }, (_, index) => ({ number: index + 1, status: "Done", state: "closed" }));
+
+// An open Todo issue that its newest comment parks, as the owner's token
+// writes parks.
+const held = (number, { blocked, unblocks_when: unblocksWhen }) => {
+  const body = renderParkedRecord({ blocked, unblocksWhen });
+  const comments = [{ id: number, author_association: "OWNER", body }];
+  return { number, status: "Todo", state: "open", issue: { comments } };
+};
+
+// The Project `finished` gives, and a held pair for every 25 issues: a
+// root that waits for the other to close, and the other, held for good.
+// No queue takes either, and the build queue's sweep reads both each fire.
+function parked(size) {
+  const roots = Array.from({ length: size / 25 }, (_, at) => 1001 + 2 * at);
+  const pairs = roots.flatMap((root) => [
+    held(root, waitPark(`#${root + 1}`, "it builds on it")),
+    held(root + 1, stuckPark("review-pr stopped again")),
+  ]);
+  return [...finished(size), ...pairs];
+}
 
 function snapshotOf(issues) {
   return {
@@ -129,17 +155,52 @@ function fire(t, queue, hub, store) {
   return { dir, picked: pickQueue({ queue, repository: REPO, dir, decide: decider(queue) }, { ...hub.seams, store }) };
 }
 
+// The build queue's sweep after its pick (pbi.mjs reask), as an idle fire
+// runs it: it reads the snapshot the pick left in `dir`. Each GitHub read
+// and each write it makes goes to `hub.calls`.
+function sweptAfter(hub, dir) {
+  const picked = join(dir, "annotated.json");
+  const whole = () => assert.fail("the sweep read the whole Project");
+  const where = { picked, repository: REPO, dir };
+  const taken = sweepSnapshot(where, { take: whole });
+  const groups = classify(taken).groups;
+  const plan = reaskPlan({ ...taken, groups, asking: new Set() });
+  const call = (name, answer) => (...args) => {
+    hub.calls.push(`${name} ${JSON.stringify(args)}`);
+    return answer;
+  };
+  const deps = {
+    answer: call("comments", null),
+    put: call("put", undefined),
+    park: call("park", { ok: true }),
+    isOpen: call("issue", true),
+    note: call("note", undefined),
+    now: () => 0,
+  };
+  return sweep({ plan, repository: REPO, cwd: dir, deadline: 1 }, deps);
+}
+
+// Every fire's preflight names the repository with one `gh repo view`
+// (pbi.mjs repositoryOf), whatever the Project holds.
+const PREFLIGHT_READS = 1;
+
 test("an idle fire of each queue makes as many GitHub reads on a Project of 25 issues as on one of 100, and at most 10", (t) => {
   for (const queue of QUEUES) {
     const reads = new Map();
     for (const size of [25, 100]) {
-      const hub = github(finished(size));
+      const hub = github(parked(size));
       const store = scratch(t, "pbi-store-");
       assert.equal(fire(t, queue, hub, store).picked.state, "idle");
       const whole = hub.calls.splice(0).length;
       hub.state.now += 30 * 60 * 1000;
-      assert.equal(fire(t, queue, hub, store).picked.state, "idle");
-      reads.set(size, { whole, idle: hub.calls.length });
+      const { dir, picked } = fire(t, queue, hub, store);
+      assert.equal(picked.state, "idle");
+      if (queue === "build") {
+        const swept = sweptAfter(hub, dir);
+        assert.equal(swept.waiting.length, size / 25, "every wait is swept");
+        assert.equal(swept.stuck.length, size / 25, "every hold is swept");
+      }
+      reads.set(size, { whole, idle: PREFLIGHT_READS + hub.calls.length });
     }
     assert.ok(reads.get(100).whole > reads.get(25).whole, `${queue}: a read of the whole Project grows with it`);
     assert.equal(reads.get(25).idle, reads.get(100).idle, `${queue}: an idle fire reads as much on 25 issues as on 100`);
@@ -302,11 +363,4 @@ test("the change query reads equal only while nothing it shows has changed", () 
   assert.notDeepEqual(read("2026-12-10T13:48:41Z"), read("2026-12-10T14:02:00Z"));
   assert.deepEqual(asked[0].slice(-4), ["-f", "owner=TychoHenzen", "-f", "name=write-off"]);
   assert.throws(() => probe(REPO, { gh: () => '{"data":{"repository":null}}' }), /without the repository/u);
-});
-
-test("a closure snapshot's report says what GitHub charged for its reads", () => {
-  const report = JSON.stringify({ output: "snapshot.json", items: 104, requests: { charged: 3, notModified: 209, passedThrough: 1 } });
-  assert.deepEqual(snapshotCost(report), { charged: 4, free: 209 });
-  assert.deepEqual(snapshotCost('{"output":"snapshot.json"}'), { charged: 0, free: 0 });
-  assert.deepEqual(snapshotCost("not json"), { charged: 0, free: 0 });
 });

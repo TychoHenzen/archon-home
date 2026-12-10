@@ -24,7 +24,18 @@
 // leaves its hold alone and reports it, and still asks no one.
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { UNASKED, WAITING, awaitedOf, holdOf, issueOpen, postComment, putQuestion, readAnswer, retryNote } from "./ask.mjs";
+import {
+  UNASKED,
+  WAITING,
+  awaitedOf,
+  holdOf,
+  issueOpen,
+  postComment,
+  putQuestion,
+  readAnswer,
+  refTarget,
+  retryNote,
+} from "./ask.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -52,21 +63,43 @@ export function planOfPark({ blocked, unblocksWhen }) {
 
 // Each open, parked root that no live pbi-ask run asks about, with its newest
 // park's comment id and what to do with it. `groups` are classify's, `issues`
-// the snapshot's, and `asking` the issue numbers a live pbi-ask run asks
-// about. A root whose question waits in Archon is left alone whoever wrote
-// its park: the owner's answer releases it.
-export function reaskPlan({ groups, issues, asking }) {
+// and `repository` the snapshot's, and `asking` the issue numbers a live
+// pbi-ask run asks about. A root whose question waits in Archon is left alone
+// whoever wrote its park: the owner's answer releases it. A wait carries
+// `open` (openIn), so an idle build fire reads no issue per wait.
+export function reaskPlan({ groups, issues, asking, repository }) {
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
   const plan = [];
   for (const { rootIssueNumber: number } of groups) {
     const issue = byNumber.get(number);
     const park = parkedRecords(issue?.comments).at(-1);
     if (issue?.state === "open" && park && !asking.has(number)) {
-      plan.push({ number, parkId: park.commentId, ...planOfPark(park) });
+      plan.push(parkStep(number, park, { byNumber, repository }));
     }
   }
   return plan;
 }
+
+function parkStep(number, park, { byNumber, repository }) {
+  const step = { number, parkId: park.commentId, ...planOfPark(park) };
+  if (step.act !== "wait") {
+    return step;
+  }
+  return { ...step, open: openIn(byNumber, step.on, repository) };
+}
+
+// Whether the issue a wait names is open, as the snapshot holds it, or null
+// when the snapshot does not hold it (an issue of another repository, or a
+// pull request), which the sweep then reads from GitHub. The snapshot is as
+// current as GitHub: the pick reads it again once an issue changes.
+function openIn(byNumber, on, repository) {
+  const target = refTarget(on, repository);
+  const found = byNumber.get(target.number);
+  const held = found && sameName(target.repository, repository);
+  return held ? found.state === "open" : null;
+}
+
+const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 // The comment a released issue gets, so its history still says why it was
 // held once the park comment is gone.
@@ -109,7 +142,7 @@ function sweepOne(step, { repository, cwd }, deps) {
     }
   }
   if (step.act === "wait") {
-    if (deps.isOpen(repository, step.on)) {
+    if (step.open ?? deps.isOpen(repository, step.on)) {
       return { key: "waiting" };
     }
     unpark(deps, repository, number);
@@ -141,6 +174,7 @@ export const BUDGET_MS = 8 * 60_000;
 
 // Does each planned park's act: asks a question again, or unparks it when the
 // owner's answer came after its park; leaves a wait while its issue is open
+// (`open`, or GitHub's answer when the snapshot does not hold the issue)
 // and unparks it once that closes; releases a first quiet hold with a note
 // and leaves a stuck one; releases any other park with a note. The
 // snapshot keeps no comment authors, so the answer is read as the build step

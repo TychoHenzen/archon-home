@@ -2,11 +2,13 @@
 // GitHub budget it used. GitHub gives one user 5000 charged requests an hour, and on 2026-12-02 the queue
 // fires ran it out. daily-review sums each run's lines per binding, over the day and in its busiest hour.
 //
-// `charged` counts the requests GitHub takes from the hourly budget. `free` counts the ones it does not:
-// a 304 Not Modified answer to a conditional read, and `gh api rate_limit`. Every read through gh-read.mjs
-// counts as charged, a GraphQL query as one request, whatever its points. The closure snapshot reports
-// its own counts (queue.mjs). Reads made by an agent session or by a dod-guard script other than the
-// closure snapshot are not counted here.
+// `charged` counts the requests GitHub takes from the hourly budget, and
+// `free` the ones it does not: a 304 Not Modified answer to a conditional
+// read, and `gh api rate_limit`. A read through gh-read.mjs is charged, a
+// GraphQL query as one request whatever its points. The closure snapshot
+// reports its own counts (snapshot.mjs); `uncounted` counts the snapshots
+// that failed and reported none. Reads by an agent session or a dod-guard
+// script other than the closure snapshot are not counted here.
 //
 // A process that imports this module saves its line to the run's reads file when it exits, so a script
 // records its reads with no call of its own. A process under `node --test`, or one a test started, saves
@@ -18,13 +20,18 @@ import process from "node:process";
 
 export const READS_FILE = "github-reads.jsonl";
 
-const tally = { charged: 0, free: 0 };
-
 const whole = (value) => (Number.isInteger(value) && value > 0 ? value : 0);
+const countsOf = ({ charged, free, uncounted }) => ({
+  charged: whole(charged),
+  free: whole(free),
+  uncounted: whole(uncounted),
+});
+const tally = countsOf({});
 
-export function countRequests({ charged = 0, free = 0 } = {}) {
-  tally.charged += whole(charged);
-  tally.free += whole(free);
+export function countRequests(counts = {}) {
+  for (const [name, value] of Object.entries(countsOf(counts))) {
+    tally[name] += value;
+  }
 }
 
 export function counted() {
@@ -33,8 +40,7 @@ export function counted() {
 
 // For the tests, which count one call at a time.
 export function resetTally() {
-  tally.charged = 0;
-  tally.free = 0;
+  Object.assign(tally, countsOf({}));
 }
 
 // The run's reads file, or "" outside a run. Archon gives every bash node LOG_DIR and WORKFLOW_ID and
@@ -49,13 +55,14 @@ export function readsPath(env = process.env) {
 // Adds one line for this process to the run's reads file when it made any request. A file that cannot be
 // written loses only this line, so the command's own result stands.
 export function saveTally({ script, command, at = new Date().toISOString(), path = readsPath() }) {
-  const { charged, free } = tally;
-  if (!path || charged + free === 0) {
+  const { charged, free, uncounted } = tally;
+  if (!path || charged + free + uncounted === 0) {
     return false;
   }
   try {
     mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, `${JSON.stringify({ at, script, command, charged, free })}\n`);
+    const line = { at, script, command, ...tally };
+    appendFileSync(path, `${JSON.stringify(line)}\n`);
     return true;
   } catch {
     return false;
@@ -80,8 +87,8 @@ export function readTally(path) {
       .filter(Boolean)
       .flatMap((line) => {
         try {
-          const { at, charged, free } = JSON.parse(line);
-          return typeof at === "string" ? [{ at, charged: whole(charged), free: whole(free) }] : [];
+          const { at, ...counts } = JSON.parse(line);
+          return typeof at === "string" ? [{ at, ...countsOf(counts) }] : [];
         } catch {
           return [];
         }

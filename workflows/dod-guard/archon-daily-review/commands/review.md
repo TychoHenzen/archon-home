@@ -32,8 +32,12 @@ before this session:
   `githubReads` gives the GitHub requests the row's runs counted: `day`
   over the window, `busiestHour` in its busiest UTC clock hour (the one
   starting at `hour`), both of the requests GitHub charges to the owner's
-  5,000 an hour, `free` the ones it does not charge, and `unrecorded` the
-  runs that left no count, such as runs from before the count began. With
+  5,000 an hour, and `inBusiestHour` in the digest's busiest hour (the
+  top-level `githubReads.hour`). `free` counts the ones GitHub does not
+  charge, `uncounted` the Project snapshots that failed part way and so
+  reported none of their requests, which makes `day` and the hourly counts
+  short by those, and `unrecorded` the runs that left no count, such as
+  runs from before the count began. With
   `window.complete: false` they cover only the runs read. A node that waits on a
   person is left out of `heaviest`. An entry with `totalMinutes: null` is a
   loop. Archon keeps only the last pass of a loop for each child, so the

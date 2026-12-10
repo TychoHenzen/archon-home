@@ -211,35 +211,55 @@ const hourOf = (at) => `${new Date(at).toISOString().slice(0, 13)}:00Z`;
 // (gh-tally.mjs): `day` over the window and `busiestHour` in its busiest
 // UTC clock hour, the one starting at `hour`, both of the requests GitHub
 // charges to the hourly budget of 5000. `free` counts the ones it does not
-// charge (a 304 Not Modified answer and the rate_limit read), and
-// `unrecorded` the runs that left no reads file, such as runs from before
-// runs counted their reads. `read` gives a run's lines (readsOf).
-export function githubReads(runs, read = readsOf) {
+// charge (a 304 Not Modified answer and the rate_limit read), `uncounted`
+// the closure snapshots that failed and reported none of theirs, so `day`
+// and `busiestHour` are short by those, and `unrecorded` the runs that left
+// no reads file, such as runs from before runs counted their reads. Given
+// `digestHour`, the digest's busiest hour, `inBusiestHour` gives the
+// requests charged in it. `read` gives a run's lines (readsOf).
+export function githubReads(runs, read = readsOf, digestHour) {
+  const { hours, total } = tallied(runs, read);
+  const reads = { ...total, ...busiest(hours) };
+  if (digestHour !== undefined) {
+    reads.inBusiestHour = hours.get(digestHour) ?? 0;
+  }
+  return reads;
+}
+
+// What githubReads adds up over `runs`, with the charged requests of each
+// UTC clock hour in `hours`.
+function tallied(runs, read) {
   const hours = new Map();
-  const total = { day: 0, busiestHour: 0, hour: null, free: 0, unrecorded: 0 };
-  for (const run of runs) {
-    const lines = read(run);
-    if (lines === null) {
-      total.unrecorded += 1;
-      continue;
-    }
-    for (const { at, charged, free } of lines) {
+  const total = { day: 0, free: 0, uncounted: 0, unrecorded: 0 };
+  for (const lines of runs.map((run) => read(run))) {
+    total.unrecorded += lines === null ? 1 : 0;
+    for (const { at, charged, free, uncounted = 0 } of lines ?? []) {
       total.day += charged;
       total.free += free;
+      total.uncounted += uncounted;
       hours.set(hourOf(at), (hours.get(hourOf(at)) ?? 0) + charged);
     }
   }
-  for (const [hour, charged] of [...hours].sort(([a], [b]) => a.localeCompare(b))) {
-    if (charged > total.busiestHour) {
-      Object.assign(total, { busiestHour: charged, hour });
+  return { hours, total };
+}
+
+// The hour of `hours` with the most charged requests, the earliest of
+// equals, or a null hour when none was charged.
+function busiest(hours) {
+  let top = { busiestHour: 0, hour: null };
+  const ordered = [...hours].sort(([a], [b]) => a.localeCompare(b));
+  for (const [hour, charged] of ordered) {
+    if (charged > top.busiestHour) {
+      top = { busiestHour: charged, hour };
     }
   }
-  return total;
+  return top;
 }
 
 // One row per workflow and binding: how often it fired, how often it found
-// nothing to do, where its time went, and the GitHub reads it made.
-export function workflowStats(runs, read = readsOf) {
+// nothing to do, where its time went, and the GitHub reads it made, in the
+// digest's busiest hour too when `digestHour` names it.
+export function workflowStats(runs, read = readsOf, digestHour) {
   const groups = new Map();
   for (const run of runs) {
     const key = `${run.workflow_name}|${bindingOf(run) ?? ""}`;
@@ -269,7 +289,7 @@ export function workflowStats(runs, read = readsOf) {
         worked: count("completed") - idle,
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
-        githubReads: githubReads(group, read),
+        githubReads: githubReads(group, read, digestHour),
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
         costUsd: dollars(costUsd),
@@ -531,6 +551,8 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
     return { ...entry, stale: staleOf(r, { ...known, issueState }), issueState, worktree: worktreeState(git, r.working_path) };
   });
   const failures = recent.filter(({ status }) => status === "failed").map((r) => runEntry(r, now, repositoryOfRun));
+  // Every fire a trigger binding started, the queues' included.
+  const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
   return {
     window: {
       from: new Date(since).toISOString(),
@@ -540,9 +562,8 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
     },
     writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
     bindings,
-    workflows: workflowStats(recent, read),
-    // Every fire a trigger binding started, the queues' included.
-    githubReads: githubReads(recent.filter((r) => bindingOf(r) !== null), read),
+    workflows: workflowStats(recent, read, fired.hour),
+    githubReads: fired,
     failures,
     failureGroups: failureGroups([...failures, ...open]),
     open,

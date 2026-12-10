@@ -773,14 +773,18 @@ in the day to 2026-12-10, 317 of the 420 fires that found nothing to do read
 a Project whose every page GitHub confirmed unchanged since the last
 snapshot.
 
-So `pick` (`archon-pbi/scripts/queue.mjs` `pickQueue`) first asks GitHub one
-GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and pull
-request update, the last push and the branch count, and each linked
+So `pick` (`archon-pbi/scripts/pick-queue.mjs` `pickQueue`) first asks GitHub
+one GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and
+pull request update, the last push and the branch count, and each linked
 Project's last update and item count. When the answer matches the one saved
 with the repository's last snapshot, on the same local date and less than
 two hours ago, the pick decides from that snapshot. A fire that finds
 nothing to do ends there, after the budget check, that query and the
-preflight's `gh repo view`, however large the Project. A fire that finds
+preflight's `gh repo view`, however large the Project. The build queue's
+sweep of parked issues (`reask`) then reads the same snapshot: a park that
+waits for an issue the snapshot holds takes that issue's state from it, so
+only a wait on another repository's issue or on a pull request costs one
+read each fire. A fire that finds
 work, or that GitHub changed under, reads the whole Project before it acts
 and saves it for the repository's next fire of any queue. The merge queue
 also reads the whole Project while the saved snapshot holds closes to apply.
@@ -792,7 +796,9 @@ Every script that reads GitHub through `archon-shared/scripts/gh-read.mjs` or
 `gh-budget.mjs`, and every closure snapshot, counts its requests
 (`archon-shared/scripts/gh-tally.mjs`). When it exits, each such script adds
 one line to `github-reads.jsonl` in its run's artifacts folder: the requests
-GitHub charges, and the free ones (a 304 and the `rate_limit` read). A script
+GitHub charges, and the free ones (a 304 and the `rate_limit` read). A closure
+snapshot that fails reports none of its requests, so its line marks it
+`uncounted` and the daily review says its count is short. A script
 a test started adds none. daily-review
 sums them per binding. Reads an agent session makes, and those of a
 dod-guard script other than the closure snapshot, are not counted.
@@ -827,8 +833,9 @@ through a shared queue block, and why review-pr's own steps sit in
 `pbi-step`. A block's commands live in its own `commands/` folder, because
 Archon resolves a command from the folder of the workflow that uses it, and a
 folder may hold only one workflow file. The scripts the queues share live in
-`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs`, `ready.mjs` and
-`handoff.mjs` read GitHub, `discoveries.mjs` writes and reads the discoveries comment, and
+`archon-pbi/scripts/`: `route.mjs` decides, `pick-queue.mjs`, `snapshot.mjs`,
+`ready.mjs` and `handoff.mjs` read GitHub, `queue.mjs` classifies what they
+read, `discoveries.mjs` writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call.
 
 `ledger.mjs` is no queue's step. It answers, for one repository, whether
