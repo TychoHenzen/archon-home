@@ -26,7 +26,9 @@ before this session:
   (what its agent nodes' providers reported), and the `heaviest` nodes by
   cost, then time. `budgetSkips` counts the runs that gave up a tick
   because GitHub's API budget was low, so a binding with many of them is
-  short of API budget rather than short of work. A node that waits on a
+  short of API budget rather than short of work. `memorySkips` counts the
+  runs that gave up a tick because the machine had too little memory
+  available, so a binding with many of them is short of memory. A node that waits on a
   person is left out of `heaviest`. An entry with `totalMinutes: null` is a
   loop. Archon keeps only the last pass of a loop for each child, so the
   child entries record only part of what the loop cost, and the loop's own
