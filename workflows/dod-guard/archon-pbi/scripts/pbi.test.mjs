@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../archon-shared/scripts/testing.mjs";
 import {
+  actCommand,
   changedPaths,
   freshBase,
   guardProblem,
@@ -21,7 +22,7 @@ import {
   sweepSnapshot,
 } from "./pbi.mjs";
 import { stepOf } from "./step.mjs";
-import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+import { newState, planOf } from "./tasks.mjs";
 
 const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
 
@@ -131,94 +132,6 @@ test("stepOf blocks a stage that ended without a result", () => {
   assert.match(step.blocked, /^The code review stage on #3 ended without reporting a result/u);
 });
 
-test("planOf reads the tier line and refuses a comment for another task", () => {
-  assert.equal(planOf("task-1", "## Step plan: task-1\nTier: standard\n").tier, "standard");
-  assert.equal(planOf("task-1", "## Step plan: task-1\nTier: cheap\n").tier, "cheap");
-  assert.throws(() => planOf("task-1", "## Step plan: task-2\n"), /not headed/u);
-});
-
-function failTimes(state, count) {
-  let current = state;
-  for (let index = 0; index < count; index += 1) {
-    const { task, model } = nextTask(current);
-    current = recordAttempt(current, { task, model, outcome: "failed", summary: `try ${index + 1}` });
-  }
-  return current;
-}
-
-test("nextTask climbs one rung after each send-back and blocks after the strong tier", () => {
-  const cheap = newState({ issue: 3, branch: "codex/3-x", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  const models = [0, 1, 2, 3, 4].map((count) => nextTask(failTimes(cheap, count)).model);
-  assert.deepEqual(models, ["small", "small", "medium", "medium", "large"]);
-  const exhausted = nextTask(failTimes(cheap, 5));
-  assert.equal(exhausted.state, "blocked");
-  assert.match(exhausted.blocked, /attempt 1 \(haiku\): try 1; .*attempt 5 \(opus\): try 5$/u);
-  const standard = newState({
-    issue: 3,
-    branch: "b",
-    tasks: [planOf("task-1", "## Step plan: task-1\nTier: standard\n")],
-  });
-  assert.equal(nextTask(failTimes(standard, 3)).state, "blocked");
-});
-
-test("a done attempt with a workflow problem counts as failed", () => {
-  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  const after = recordAttempt(state, {
-    task: "task-1",
-    model: "small",
-    outcome: "done",
-    summary: "ok",
-    problem: "stray",
-  });
-  assert.equal(nextTask(after).model, "small");
-  const done = recordAttempt(state, { task: "task-1", model: "small", outcome: "done", summary: "ok", problem: "" });
-  assert.equal(nextTask(done).state, "done");
-});
-
-test("commitPlan refuses a wrong branch and paths the plan does not own", () => {
-  const base = { branch: "codex/3-x", expected: "codex/3-x", planFiles: ["src/a.mjs"] };
-  assert.deepEqual(commitPlan({ ...base, changed: ["src/a.mjs"] }), { paths: ["src/a.mjs"] });
-  assert.match(commitPlan({ ...base, changed: ["src/a.mjs", "notes.md"] }).problem, /notes\.md/u);
-  assert.match(commitPlan({ ...base, branch: "master", changed: [] }).problem, /not codex\/3-x/u);
-  assert.deepEqual(commitPlan({ ...base, changed: ["src/a.mjs", "notes.md"] }).stray, ["notes.md"]);
-});
-
-test("a second stray-path refusal in a row is a plan defect, not a reason to climb tiers", () => {
-  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-3", "## Step plan: task-3\n")] });
-  const refused = (current) =>
-    recordAttempt(current, {
-      task: "task-3",
-      model: nextTask(current).model,
-      outcome: "done",
-      summary: "renamed the files",
-      problem: "changed paths the plan does not name: new/a.cs",
-      stray: ["new/a.cs"],
-    });
-  const once = refused(state);
-  assert.deepEqual([nextTask(once).state, nextTask(once).model], ["run", "small"]);
-  const twice = nextTask(refused(once));
-  assert.equal(twice.state, "plan-defect");
-  assert.match(twice.blocked, /task-3 does not list every file .*Two attempts in a row .*: new\/a\.cs/u);
-});
-
-test("a worker's plan-defect stops the task at once", () => {
-  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  const after = recordAttempt(state, {
-    task: "task-1",
-    model: "small",
-    outcome: "plan-defect",
-    summary: "step 2 edits Foo.cs, which does not exist",
-    problem: "",
-  });
-  const next = nextTask(after);
-  assert.equal(next.state, "plan-defect");
-  assert.match(next.blocked, /task-1 cannot be carried out as written: step 2 edits Foo\.cs/u);
-});
-
-test("an empty task list is done at once, so finish rebinds the handoff at the head", () => {
-  assert.equal(nextTask(newState({ issue: 3, branch: "b", tasks: [] })).state, "done");
-});
-
 test("stepOf records a plan defect from the task loop or from finish", () => {
   const ready = { outcome: "ready" };
   const fromTasks = stepOf({
@@ -269,13 +182,6 @@ test("record commits the files the plan names and marks the task done", (t) => {
   assert.equal(git(repo, ["status", "--porcelain"]), "");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "fix: change a (#3)");
   assert.equal(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).tasks[0].done, true);
-});
-
-test("commitSubject takes the plan's Commit line, else the task and issue, never the report", () => {
-  const plan = "## Step plan: task-2\n\n  Commit: refactor: move tile loading (#476)  \nFile: a.cs\n";
-  assert.equal(commitSubject(plan, { task: "task-2", issue: 476 }), "refactor: move tile loading (#476)");
-  assert.equal(commitSubject("## Step plan: task-2\nCommit:\nFile: a.cs\n", { task: "task-2", issue: 476 }), "task-2 for #476");
-  assert.equal(commitSubject("## Step plan: task-2\nFile: a.cs\n", { task: "task-2", issue: 476 }), "task-2 for #476");
 });
 
 test("record commits a move and a delete the worker already staged", (t) => {
@@ -751,14 +657,23 @@ function pbiIn(args, cwd, env) {
   return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8", env });
 }
 
+// Writes the joined step where the settle node puts it, and returns its path.
+function stepFile(dir, joined) {
+  const file = join(dir, "step.json");
+  writeFileSync(file, JSON.stringify(joined));
+  return file;
+}
+
 test("settle leaves a root the usage limit stopped unparked and out of the history, keeping its leftovers", (t) => {
   const { repo } = taskRepo(t);
   const bare = join(scratch(t, "pbi-settle-bare-"), "remote.git");
   git(repo, ["init", "-q", "--bare", bare]);
   git(repo, ["remote", "add", "origin", bare]);
   writeFileSync(join(repo, "a.txt"), "half done\n");
-  const history = join(scratch(t, "pbi-settle-"), "history.json");
-  const step = JSON.stringify({ pick: pick("next-ticket"), start: { outcome: "ready" }, tasks: null, finish: null });
+  const dir = scratch(t, "pbi-settle-");
+  const history = join(dir, "history.json");
+  const joined = { start: { outcome: "ready" }, tasks: null, finish: null };
+  const step = stepFile(dir, { pick: pick("next-ticket"), ...joined });
   const args = ["settle", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const result = pbiIn(args, repo, limitedRun(t));
   assert.equal(result.status, 0, result.stderr);
@@ -779,7 +694,7 @@ test("settle hands a stop to the resolver with the reroutes this run has left fo
   const sent = (issue) => ({ issue, owner: "refine", note: "n", reason: "r", followed: true });
   writeFileSync(join(dir, "reroutes.json"), JSON.stringify([sent(3), sent(9)]));
   const submit = { outcome: "blocked", blocked: "The handoff is stale.", unblocks_when: "Rebuild it.", summary: "s", question: "" };
-  const step = JSON.stringify({ pick: pick("submit-draft-pr"), submit });
+  const step = stepFile(dir, { pick: pick("submit-draft-pr"), submit });
   const args = ["settle", "--queue=build", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
   const result = pbiIn(args, repo, env);
@@ -795,13 +710,90 @@ test("settle tells the resolver a stopped review has no reroutes left, even on i
   const dir = scratch(t, "pbi-settle-review-");
   const history = join(dir, "history.json");
   const review = { outcome: "blocked", blocked: "review-pr stopped at verify", unblocks_when: "u", summary: "s" };
-  const step = JSON.stringify({ pick: pick("review-pr"), review });
+  const step = stepFile(dir, { pick: pick("review-pr"), review });
   const args = ["settle", "--queue=merge", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
   const result = pbiIn(args, repo, env);
   assert.equal(result.status, 0, result.stderr);
   const settled = JSON.parse(result.stdout);
   assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "0"]);
+});
+
+// A stop report longer than a Windows command line, which is 32,767 characters.
+const longReport = () =>
+  "The build stopped because the gate run failed on the render check. "
+    .repeat(320)
+    .trim();
+
+// E2: settle reads the step from the run's folder, records it and hands it on.
+test("settle hands a 40,000-character step in a file to the resolver", (t) => {
+  const { repo } = taskRepo(t);
+  const dir = scratch(t, "pbi-settle-long-");
+  const history = join(dir, "history.json");
+  const report = longReport();
+  const submit = {
+    outcome: "blocked",
+    blocked: report,
+    unblocks_when: "Rebuild it.",
+    summary: report,
+    question: "",
+  };
+  const step = stepFile(dir, { pick: pick("submit-draft-pr"), submit });
+  assert.ok(readFileSync(step, "utf8").length > 40_000);
+  const flags = [`--history=${history}`, "--repository=o/r", `--repo=${repo}`];
+  const args = ["settle", "--queue=build", `--step=${step}`, ...flags];
+  const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
+  const result = pbiIn(args, repo, env);
+  assert.equal(result.status, 0, result.stderr);
+  const settled = JSON.parse(result.stdout);
+  assert.deepEqual(
+    [settled.decision, settled.issue, settled.blocked, settled.summary],
+    ["resolve", 3, report, report],
+  );
+  const recorded = JSON.parse(readFileSync(history, "utf8"));
+  assert.deepEqual(
+    recorded.map(({ issue, owner, outcome }) => [issue, owner, outcome]),
+    [[3, "submit-draft-pr", "blocked"]],
+  );
+  const saved = readFileSync(join(dir, "settled.json"), "utf8");
+  assert.deepEqual(JSON.parse(saved), settled);
+});
+
+// E1: act reads the settled stop from the run's folder, not its command line.
+test("act carries out a hold on a 40,000-character stop in a file", (t) => {
+  const dir = scratch(t, "pbi-act-long-");
+  const report = longReport();
+  const words = { blocked: report, unblocks_when: "u", summary: report };
+  const step = { issue: 3, owner: "next-ticket", outcome: "blocked", ...words };
+  const stage = "next-ticket (the build)";
+  const stop = { decision: "resolve", step, parked: false, issue: 3, stage };
+  const rest = { note: "", owners: "refine", question: "" };
+  const settled = JSON.stringify({ ...stop, ...words, ...rest });
+  assert.ok(settled.length > 40_000);
+  writeFileSync(join(dir, "settled.json"), settled);
+  const reason =
+    "The render check fails on main too, so the root waits for the next run.";
+  const empty = { owner: "", note: "", waits_on: "", moves_to: "" };
+  const answer = { act: "hold", ...empty, question: "", reason };
+  writeFileSync(join(dir, "resolved.json"), JSON.stringify(answer));
+  const parked = [];
+  const park = (request) => {
+    parked.push(request);
+    return { ok: true, problem: null, parked: [request] };
+  };
+  const options = { queue: "build", repository: "o/r", dir, repo: dir };
+  const result = actCommand(options, { park, retried: () => false });
+  assert.equal(result.code, 0);
+  const acted = JSON.parse(result.out);
+  assert.deepEqual(
+    [acted.parked, acted.rerouted, acted.asked, acted.problem],
+    [true, false, false, ""],
+  );
+  assert.deepEqual(
+    parked.map(({ action, repository, issue }) => [action, repository, issue]),
+    [["park", "o/r", 3]],
+  );
+  assert.ok(parked[0].blocked.endsWith(reason), parked[0].blocked);
 });
 
 test("close leaves a root the usage limit stopped unparked and its discoveries to the resumed close, without reading GitHub", (t) => {
