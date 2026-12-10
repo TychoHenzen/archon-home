@@ -13,14 +13,12 @@ import {
   inPlaceProblem,
   pickFrom,
   provePicked,
-  pushProblem,
-  repositoryOf,
-  repositoryProblem,
   rootsTaken,
   routeOf,
   setAside,
   sweepSnapshot,
 } from "./pbi.mjs";
+import { pushProblem, repositoryProblem } from "./repository.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
 
@@ -370,59 +368,6 @@ test("repositoryProblem tells a folder with no remote apart from a token that ca
   const unseen = repositoryProblem({ repo: "C:/r", remotes: ["origin"], said: "Could not resolve to a Repository" });
   assert.match(unseen, /gh cannot read the repository behind C:\/r's remote \(gh repo view: Could not resolve/u);
   assert.match(unseen, /GH_TOKEN when it is set, needs access/u);
-});
-
-const PAUSES = [2000, 8000];
-const VIEWED = { status: 0, stdout: "TychoHenzen/dod-guard\n", stderr: "" };
-
-// `gh repo view` as a runner that gives the replies in order, and a pause that records each wait.
-function viewing(repo, ...replies) {
-  const calls = [];
-  const waits = [];
-  const spawn = (...call) => {
-    calls.push(call);
-    return replies[calls.length - 1];
-  };
-  const view = () => repositoryOf(repo, { spawn, pauses: PAUSES, pause: (ms) => waits.push(ms) });
-  return { calls, waits, view };
-}
-
-test("a repository check that GitHub's server fails with 504 on every try says so and does not blame the token", () => {
-  const timeout = { status: 1, stdout: "", stderr: "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)\n" };
-  const { calls, waits, view } = viewing("C:/r", timeout, timeout, timeout);
-
-  assert.throws(view, (error) => {
-    assert.match(error.message, /^GitHub's server failed with HTTP 504 while gh read the repository behind C:\/r's remote/u);
-    assert.match(error.message, /\(gh repo view: HTTP 504: 504 Gateway Timeout/u);
-    assert.doesNotMatch(error.message, /token|needs access/u);
-    return true;
-  });
-  assert.equal(calls.length, PAUSES.length + 1);
-  assert.deepEqual(waits, PAUSES);
-});
-
-test("a repository check that a 504 failed once goes on with the repository the retry read", () => {
-  const timeout = { status: 1, stdout: "", stderr: "HTTP 504: 504 Gateway Timeout\n" };
-  const { calls, view } = viewing("C:/r", timeout, VIEWED);
-
-  assert.equal(view(), "TychoHenzen/dod-guard");
-  assert.equal(calls.length, 2);
-});
-
-test("a repository check GitHub refused with 401, 403 or 404 stops at once with the token advice", (t) => {
-  const repo = initRepo(t, "pbi-view-");
-  git(repo, ["remote", "add", "origin", "https://github.com/TychoHenzen/dod-guard.git"]);
-  for (const said of [
-    "HTTP 401: Bad credentials (https://api.github.com/graphql)",
-    "HTTP 403: Resource not accessible by personal access token (https://api.github.com/graphql)",
-    "HTTP 404: Not Found (https://api.github.com/graphql)",
-  ]) {
-    const { calls, waits, view } = viewing(repo, { status: 1, stdout: "", stderr: `${said}\n` }, VIEWED);
-
-    assert.throws(view, /gh cannot read the repository behind .*\(gh repo view: HTTP 40[134].*GH_TOKEN when it is set, needs access/u);
-    assert.equal(calls.length, 1);
-    assert.deepEqual(waits, []);
-  }
 });
 
 test("pushProblem passes a remote that accepts the push and names one that refuses it", (t) => {

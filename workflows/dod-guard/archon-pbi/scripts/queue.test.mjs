@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { UNASKED, waitingPark, waitPark } from "./ask.mjs";
-import { busyWith, classify, closure, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
+import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot, waitingRoots } from "./route.mjs";
 import { specQuestion } from "./spec.mjs";
 
@@ -385,44 +385,5 @@ test("busyWith counts only other live runs of the same queue", () => {
   assert.deepEqual(
     busyWith(runs, "pbi-build-queue", "me").map(({ id }) => id),
     ["a"],
-  );
-});
-
-// execFileSync as closure.mjs fails it: exit 1, and its one failure line on the stderr the caller pipes.
-const closureFails = (line) => () => {
-  throw Object.assign(new Error(`Command failed: node closure.mjs\n${line}\n`), { status: 1, stdout: "", stderr: `${line}\n` });
-};
-
-test("a Project snapshot that GitHub's server failed with 504 on every try says so and names the read", () => {
-  const line = "closure snapshot failed: closure snapshot read failed: graphql repository.projectsV2: gh: HTTP 504";
-  const args = ["snapshot", "--repository=TychoHenzen/CardCleaner", "--output=s.json"];
-
-  assert.throws(
-    () => closure(args, closureFails(line)),
-    (error) => {
-      assert.match(error.message, /^GitHub's server failed with HTTP 504 while the closure snapshot read the Project/u);
-      assert.ok(error.message.includes(`(${line})`), error.message);
-      return true;
-    },
-  );
-});
-
-test("a Project snapshot that failed for any other reason throws closure's own failure as it was", () => {
-  const line = "closure snapshot failed: closure snapshot read failed: repos/o/r/issues/5: gh: Server Error (HTTP 500)";
-  const args = ["snapshot", "--repository=o/r", "--output=s.json"];
-
-  assert.throws(() => closure(args, closureFails(line)), (error) => error.message === `Command failed: node closure.mjs\n${line}\n`);
-});
-
-test("a closure command that writes keeps its own failure, 502 or not", () => {
-  const line = "closure apply failed: closing #5: gh: Server Error (HTTP 502)";
-
-  assert.throws(() => closure(["apply", "--snapshot=s.json"], closureFails(line)), /^Error: Command failed: node closure\.mjs/u);
-});
-
-test("a closure command that succeeds returns its stdout", () => {
-  assert.equal(
-    closure(["plan", "--snapshot=s.json"], () => '{"closes":[]}\n'),
-    '{"closes":[]}\n',
   );
 });
