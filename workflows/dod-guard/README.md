@@ -33,9 +33,12 @@ archon workflow run pbi-build-queue --branch pbi-build/run
 archon workflow run pbi-merge-queue --branch pbi-merge/run
 ```
 
-The PBIs are the GitHub issues themselves. No queue keeps a copy or a state
-store: every step re-reads the Project with dod-guard's `closure.mjs` and
-queue classifier, and a run's only memory is its own step history. The
+The PBIs are the GitHub issues themselves. No queue keeps a state store:
+every step that acts re-reads the Project with dod-guard's `closure.mjs` and
+queue classifier, and a run's only memory is its own step history. The one
+copy is the last Project snapshot of each repository, which a pick that
+finds nothing to do reads instead of GitHub while GitHub shows no change
+(see "What a fire reads from GitHub" below). The
 root's GitHub state alone decides which queue holds it, so no two queues ever
 take the same root:
 
@@ -758,6 +761,42 @@ housekeeping issue collects a day's records at a time.
 `pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
 86400 seconds, once a day.
 
+### What a fire reads from GitHub
+
+GitHub gives the owner's token 5,000 charged requests an hour, shared by every
+queue and every agent session. A whole Project snapshot is about 200
+requests, and on 2026-12-02 three queue runs failed when the fires ran the
+budget out. Since 2026-12-07 dod-guard's snapshot sends each read with the
+ETag GitHub last answered, and an unchanged page comes back as a 304 that
+GitHub does not charge. A fire still made those 200 requests, though, and
+in the day to 2026-12-10, 317 of the 420 fires that found nothing to do read
+a Project whose every page GitHub confirmed unchanged since the last
+snapshot.
+
+So `pick` (`archon-pbi/scripts/queue.mjs` `pickQueue`) first asks GitHub one
+GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and pull
+request update, the last push and the branch count, and each linked
+Project's last update and item count. When the answer matches the one saved
+with the repository's last snapshot, on the same local date and less than
+two hours ago, the pick decides from that snapshot. A fire that finds
+nothing to do ends there, after the budget check, that query and the
+preflight's `gh repo view`, however large the Project. A fire that finds
+work, or that GitHub changed under, reads the whole Project before it acts
+and saves it for the repository's next fire of any queue. The merge queue
+also reads the whole Project while the saved snapshot holds closes to apply.
+The snapshots live in `archon-pbi/snapshots` under `LOCALAPPDATA`,
+`XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_SNAPSHOT_CACHE` names;
+`PBI_SNAPSHOT_CACHE=off` makes every fire read the whole Project.
+
+Every script that reads GitHub through `archon-shared/scripts/gh-read.mjs` or
+`gh-budget.mjs`, and every closure snapshot, counts its requests
+(`archon-shared/scripts/gh-tally.mjs`). When it exits, each such script adds
+one line to `github-reads.jsonl` in its run's artifacts folder: the requests
+GitHub charges, and the free ones (a 304 and the `rate_limit` read). A script
+a test started adds none. daily-review
+sums them per binding. Reads an agent session makes, and those of a
+dod-guard script other than the closure snapshot, are not counted.
+
 ### The workflows
 
 Every loop body is its own workflow, because the Archon editor shows a loop or
@@ -991,7 +1030,11 @@ archon workflow run daily-review --input pick_only=true
 
 `collect` reads every run of the window, every failed run nothing has picked
 up, every parked issue on the repositories the bindings serve, and every
-binding, into `daily-review/digest.json` in the run's artifacts. With
+binding, into `daily-review/digest.json` in the run's artifacts. Each
+workflow and binding's row, and the digest as a whole for every fire a
+binding started, gives the GitHub requests the runs' scripts counted
+(`githubReads`): over the window and in its busiest hour, against the
+5,000 an hour GitHub allows (see "What a fire reads from GitHub"). With
 `pick_only=true` the run stops there. One fresh session on the strong tier
 reads the digest and `archon-daily-review/policy.md`, finds why runs failed
 and why issues are parked, and writes `decisions.json`. It writes nothing
