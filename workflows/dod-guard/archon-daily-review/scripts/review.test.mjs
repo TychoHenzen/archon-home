@@ -15,13 +15,20 @@ import {
   projectRepositories,
   reportOf,
   runRepository,
-  shapeProblems,
   staleOf,
   workflowStats,
 } from "./review.mjs";
-
-const PARK = (blocked, unblocks) => `## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: ${blocked}\nUnblocks when: ${unblocks}`;
-const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
+import {
+  commentsRoute,
+  decisionsOf,
+  digestOf,
+  fakeRun,
+  ok,
+  OPEN_ID,
+  PARK,
+  parkComment,
+  unpark,
+} from "./testing/fakes.mjs";
 
 let serial = 0;
 // Archon's run listing names a run's project by id only; it has no
@@ -258,191 +265,6 @@ test("parksOn reads trusted parks and every later comment by someone with write 
 
 // --- apply ---
 
-const OPEN_ID = "11111111-1111-4111-8111-111111111111";
-const digestOf = (extra = {}) => ({
-  limit: 10,
-  writable: ["o/r", "o/pack"],
-  parks: [{ repository: "o/r", issue: 9, comment: 1 }],
-  failures: [],
-  open: [],
-  ...extra,
-});
-const decisionsOf = (actions, extra = {}) => ({ actions, findings: [], owner: [], summary: "s", ...extra });
-const unpark = (when) => ({ kind: "unpark", repository: "o/r", issue: 9, comment: 1, when, reason: "r" });
-
-// A fake gh and archon that answer only what a test names; any other call fails the test.
-function fakeRun(routes) {
-  const calls = [];
-  const fn = (command, args) => {
-    const joined = `${command} ${args.join(" ")}`;
-    calls.push(joined);
-    for (const [prefix, reply] of routes) {
-      if (joined.startsWith(prefix)) return typeof reply === "function" ? reply(joined) : reply;
-    }
-    throw new Error(`unexpected call: ${joined}`);
-  };
-  return { fn, calls };
-}
-const commentsRoute = (comments) => ["gh api --paginate --slurp repos/o/r/issues/9/comments", ok([comments])];
-const parkComment = { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("waits on #4", "#4 merges") };
-
-// Failed runs of some workflows (probe-select, codex-migrate) have ids of 32
-// hex characters with no dashes.
-const UNDASHED = "6d268c3d1b6ac032af0b588d4f739f1e";
-const UNDASHED_TOO = "b43d1f8bdce29f4669fc4fb7c3c198b2";
-// A failed run nobody needs: its workflow is gone and it has no worktree.
-const retired = (id) => ({ id, workflow: "probe-select", binding: null, project: "o/r", issue: null, stale: { kind: "workflow-removed", reason: "its workflow probe-select is no longer installed" } });
-const cancellable = (ids) =>
-  fakeRun([
-    ["archon workflow list --json", ok({ workflows: [{ name: "pbi-build-queue" }] })],
-    ...ids.flatMap((id) => [
-      [`archon workflow get ${id} --json`, ok({ status: "failed", working_path: null, metadata: {} })],
-      [`archon workflow abandon ${id} --json`, ok({ ok: true, status: "cancelled" })],
-    ]),
-  ]);
-const cancel = (id) => ({ kind: "abandon", run: id, reason: "r" });
-
-test("E1: a cancel of a listed failed run with a 32-character id is applied", () => {
-  const archon = cancellable([UNDASHED]);
-  const result = applyDecisions({ run: archon.fn, git: runGit, digest: digestOf({ open: [retired(UNDASHED)] }), decisions: decisionsOf([cancel(UNDASHED)]) });
-  assert.deepEqual(
-    result.applied.map(({ kind, run: id }) => [kind, id]),
-    [["abandon", UNDASHED]],
-  );
-  assert.deepEqual(result.refused, []);
-  assert.ok(archon.calls.includes(`archon workflow abandon ${UNDASHED} --json`));
-});
-
-test("E2: a transient release on a listed failed run with a 32-character id on the same issue passes the check", () => {
-  const parked = [];
-  const park = (options) => {
-    parked.push(options);
-    return { ok: true, problem: null };
-  };
-  const failed = { id: UNDASHED_TOO, workflow: "codex-migrate", issue: 9, startedAt: "2026-11-19T00:00:00.000Z", node: "migrate", error: "request failed: read ECONNRESET" };
-  const gh = fakeRun([commentsRoute([parkComment])]);
-  const result = applyDecisions({ run: gh.fn, git: runGit, park, digest: digestOf({ open: [failed] }), decisions: decisionsOf([unpark({ type: "transient", run: UNDASHED_TOO })]) });
-  assert.deepEqual(result.refused, []);
-  assert.equal(result.applied.length, 1);
-  assert.deepEqual(parked, [{ action: "unpark", repository: "o/r", issue: 9 }]);
-});
-
-test("E3: a wrong decision is refused with its reason, and the other decisions in the file are made", () => {
-  const unknown = "0123456789abcdef0123456789abcdef";
-  const archon = cancellable([UNDASHED, UNDASHED_TOO]);
-  const result = applyDecisions({
-    run: archon.fn,
-    git: runGit,
-    digest: digestOf({ open: [retired(UNDASHED), retired(UNDASHED_TOO)] }),
-    decisions: decisionsOf([cancel(UNDASHED), cancel(unknown), cancel(UNDASHED_TOO)]),
-  });
-  assert.deepEqual(
-    result.applied.map(({ run: id }) => id),
-    [UNDASHED, UNDASHED_TOO],
-  );
-  assert.deepEqual(result.refused, [{ kind: "abandon", run: unknown, reason: `run ${unknown} is not a failed run in the digest` }]);
-  assert.ok(!archon.calls.some((call) => call.includes(unknown)));
-});
-
-test("a decision that fails a check is refused with its reason, whatever the check, and a sound one is still made", () => {
-  const unlisted = "22222222-2222-4222-8222-222222222222";
-  const filing = (extra) => ({ kind: "file", repository: "o/pack", key: "k-1", title: "t", idea: "i", context: "c", reason: "r", ...extra });
-  const file = () => 41;
-  const gh = fakeRun([["gh issue list --repo o/pack", ok([])]]);
-  const result = applyDecisions({
-    run: gh.fn,
-    git: runGit,
-    file,
-    digest: digestOf({ open: [retired(OPEN_ID)] }),
-    decisions: decisionsOf([
-      { kind: "answer", reason: "r" },
-      { ...unpark({ type: "merged", repository: "o/r", number: 4 }), issue: 10 },
-      unpark({ type: "later" }),
-      unpark({ type: "answered" }),
-      unpark({ type: "transient", run: unlisted }),
-      cancel(unlisted),
-      { ...cancel(OPEN_ID), reason: " " },
-      filing({ key: "k-elsewhere", repository: "x/y" }),
-      filing({ key: "K!" }),
-      filing({ key: "k-untitled", title: "" }),
-      filing({ key: "k-no-idea", idea: "" }),
-      filing({ key: "k-asks", questions: "q" }),
-      filing(),
-      filing({ title: "again" }),
-    ]),
-  });
-  assert.deepEqual(
-    result.refused.map(({ reason }) => reason),
-    [
-      "kind must be one of unpark, abandon, file",
-      "no park in the digest matches o/r#10 comment 1",
-      "when.type must be one of merged, closed, answered, transient",
-      "when answered needs comment",
-      "when transient needs run, a failed run in the digest on the same issue",
-      `run ${unlisted} is not a failed run in the digest`,
-      "reason is empty",
-      "x/y is not a repository this run may file on",
-      "key must be 3 to 81 lowercase letters, digits and hyphens",
-      "title must be 1 to 200 characters",
-      "idea and context must be filled",
-      "questions must be a list of strings",
-      "key k-1 is used by an earlier file action",
-    ],
-  );
-  assert.deepEqual(
-    result.applied.map(({ key, issue }) => [key, issue]),
-    [["k-1", 41]],
-  );
-  assert.deepEqual(result.failed, []);
-});
-
-test("a decision live state no longer supports is refused while the rest are made", () => {
-  const park = () => ({ ok: true, problem: null });
-  const archon = cancellable([UNDASHED]);
-  const gh = fakeRun([commentsRoute([parkComment]), ["gh api repos/o/r/pulls/4", ok({ merged: false })]]);
-  const both = (command, args) => (command === "gh" ? gh.fn(command, args) : archon.fn(command, args));
-  const result = applyDecisions({
-    run: both,
-    git: runGit,
-    park,
-    digest: digestOf({ open: [retired(UNDASHED)] }),
-    decisions: decisionsOf([unpark({ type: "merged", repository: "o/r", number: 4 }), cancel(UNDASHED)]),
-  });
-  assert.deepEqual(
-    result.refused.map(({ kind, reason }) => [kind, reason]),
-    [["unpark", "o/r#4 is not merged"]],
-  );
-  assert.deepEqual(
-    result.applied.map(({ kind, run: id }) => [kind, id]),
-    [["abandon", UNDASHED]],
-  );
-});
-
-test("a problem with the file as a whole writes nothing, whatever its decisions", () => {
-  const archon = cancellable([UNDASHED]);
-  const sound = [cancel(UNDASHED)];
-  const misread = [
-    [null, "decisions.json is not an object"],
-    [{ ...decisionsOf(sound), actions: {} }, "actions must be a list"],
-    [decisionsOf(sound, { summary: "" }), "summary is empty"],
-    [decisionsOf(sound, { findings: [{ area: "trigger", subject: "b", finding: "", recommendation: "r" }] }), "findings[0]: finding must be filled"],
-    [decisionsOf(sound, { findings: [{ area: "mood", subject: "b", finding: "f", recommendation: "r" }] }), "findings[0]: area must be one of trigger, workflow, failure, park, other"],
-    [decisionsOf(sound, { owner: "none" }), "owner must be a list"],
-  ];
-  for (const [decisions, problem] of misread) {
-    assert.deepEqual(shapeProblems(digestOf({ open: [retired(UNDASHED)] }), decisions), [problem]);
-    assert.throws(() => applyDecisions({ run: archon.fn, git: runGit, digest: digestOf({ open: [retired(UNDASHED)] }), decisions }), { message: `nothing was written: ${problem}` });
-  }
-  assert.deepEqual(archon.calls, []);
-
-  const ask = (issue) => ({ repository: "o/r", issue, question: "q", recommended: "a", why: "w" });
-  const asked = shapeProblems(digestOf(), decisionsOf([], { owner: [ask(9), ask(10), { ...ask(9), issue: "9" }] }));
-  assert.deepEqual(asked, [
-    "owner[1]: repository and issue must name one of the digest's parks",
-    "owner[2]: repository and issue must name one of the digest's parks",
-  ]);
-});
-
 test("an unpark lands only when its condition holds live, and a refused one writes nothing", () => {
   const parked = [];
   const park = (options) => {
@@ -474,21 +296,6 @@ test("an answered unpark needs a later reply from the owner that is not a workfl
   assert.match(applyDecisions({ run: record.fn, git: runGit, park, digest: digestOf(), decisions }).refused[0].reason, /workflow record/u);
   const human = fakeRun([commentsRoute([parkComment, reply("Q1: A, Q2: B")])]);
   assert.equal(applyDecisions({ run: human.fn, git: runGit, park, digest: digestOf(), decisions }).applied.length, 1);
-});
-
-test("a transient unpark needs a failed run on the same issue that the provider or network dropped", () => {
-  const park = () => ({ ok: true, problem: null });
-  const failure = (issue, error, startedAt = "2026-11-19T00:00:00.000Z") => ({ id: OPEN_ID, workflow: "pbi-refine-queue", issue, startedAt, node: "steps.root__refine", error });
-  const decisions = decisionsOf([unpark({ type: "transient", run: OPEN_ID })]);
-  const drop = "Provider plugin claude protocol failed (invalid_message): provider stream ended before settled";
-  const gh = fakeRun([commentsRoute([parkComment])]);
-  assert.equal(applyDecisions({ run: gh.fn, git: runGit, park, digest: digestOf({ failures: [failure(9, drop)] }), decisions }).applied.length, 1);
-  const after = digestOf({ failures: [failure(9, drop, "2026-11-21T00:00:00.000Z")] });
-  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: after, decisions }).refused[0].reason, /park came before/u);
-  const real = digestOf({ failures: [failure(9, "fatal: pathspec 'a.cs.uid' did not match any files")] });
-  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: real, decisions }).refused[0].reason, /provider or network/u);
-  const elsewhere = digestOf({ failures: [failure(10, "provider stream ended")] });
-  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: elsewhere, decisions }).refused[0].reason, /same issue/u);
 });
 
 function worktreeRepo(t) {
