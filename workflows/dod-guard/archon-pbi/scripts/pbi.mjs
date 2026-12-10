@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
-import { isNotFound, retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
+import { isNotFound, retryingReads, serverFailed, serverFailure } from "../../archon-shared/scripts/gh-read.mjs";
 import { availableMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
@@ -89,11 +89,19 @@ export function repositoryProblem({ repo, remotes, said }) {
   );
 }
 
-function repositoryOf(repo) {
+// The checkout's GitHub repository as owner/name. A view that GitHub's server
+// still failed with 502, 503 or 504 after the retries says so: GitHub never
+// answered whether the token can read the repository, so the token is not
+// blamed. `spawn` and `retry` are the tests' seams.
+export function repositoryOf(repo, { spawn = spawnSync, ...retry } = {}) {
   const args = ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"];
-  const view = retryingReads(spawnSync)("gh", args, { cwd: repo, encoding: "utf8" });
+  const view = retryingReads(spawn, retry)("gh", args, { cwd: repo, encoding: "utf8" });
   if (view.status === 0) {
     return view.stdout.trim();
+  }
+  const status = serverFailure(view);
+  if (status) {
+    throw new Error(serverFailed(status, `gh read the repository behind ${repo}'s remote`, `gh repo view: ${firstLineOf(view)}`));
   }
   throw new Error(repositoryProblem({ repo, remotes: remotesOf(repo), said: firstLineOf(view) }));
 }
