@@ -51,6 +51,7 @@ import { nextQuestion, questionsShown, recordAnswers, specGate } from "./questio
 import { flowOf, isSpecQuestion } from "./spec.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+import { waitStates } from "./waited.mjs";
 
 const { parseStepPlans } = await importDodGuard("lib", "step-plan-parse.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -401,7 +402,8 @@ function reaskCommand({ workflow, repository, dir, picked, "pick-only": pickOnly
     const cwd = process.cwd();
     const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
     const groups = classify(taken).groups;
-    const plan = reaskPlan({ ...taken, groups, asking });
+    const planned = reaskPlan({ groups, issues: taken.issues, asking });
+    const plan = waitStates(planned, taken);
     return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
   } catch (error) {
     if (isBudgetShort(error)) {

@@ -11,6 +11,7 @@ import { pickQueue } from "./pick-queue.mjs";
 import { classify } from "./queue.mjs";
 import { reaskPlan, sweep } from "./reask.mjs";
 import { MAX_AGE_MS, PROBE_QUERY, probe, readStored, storeDir } from "./unchanged.mjs";
+import { waitStates } from "./waited.mjs";
 
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
@@ -164,7 +165,9 @@ function sweptAfter(hub, dir) {
   const where = { picked, repository: REPO, dir };
   const taken = sweepSnapshot(where, { take: whole });
   const groups = classify(taken).groups;
-  const plan = reaskPlan({ ...taken, groups, asking: new Set() });
+  const asking = new Set();
+  const planned = reaskPlan({ groups, issues: taken.issues, asking });
+  const plan = waitStates(planned, taken);
   const call = (name, answer) => (...args) => {
     hub.calls.push(`${name} ${JSON.stringify(args)}`);
     return answer;
