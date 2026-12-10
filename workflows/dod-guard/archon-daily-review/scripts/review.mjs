@@ -16,6 +16,7 @@ import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } fr
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
+import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
@@ -46,6 +47,9 @@ const HELD = /"reason":"#\d+ is held/u;
 // queue's report names a pick that took no root by its state first, as
 // "busy: GitHub's API budget is low ...".
 const SHORT_BUDGET = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_BUDGET}`, "u");
+// A tick a queue skipped because the machine was low on memory (memory.mjs)
+// reads the same way, and is counted apart for the same reason.
+const SHORT_MEMORY = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_MEMORY}`, "u");
 // The issue of every root a queue run took, as its report lists them.
 // report prints indented, so whitespace may sit around each number.
 const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
@@ -225,6 +229,7 @@ export function workflowStats(runs) {
         idle,
         worked: count("completed") - idle,
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
+        memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
         costUsd: dollars(costUsd),

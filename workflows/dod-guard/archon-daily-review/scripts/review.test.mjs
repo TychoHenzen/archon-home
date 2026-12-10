@@ -64,6 +64,18 @@ test("workflowStats counts the ticks a low GitHub budget cost, whether the pick 
   assert.equal(row.idle, 2);
 });
 
+test("workflowStats counts the ticks low memory cost apart from the ones a low budget cost", () => {
+  const short = "This machine is low on memory (612 MB available, below the 1024 MB a queue keeps free), so this tick waits for the next";
+  const atPick = run({ nodes: [node("pick", { outputPreview: `{"state":"busy","issue":null,"reason":"${short}"}` })] });
+  const reported = run({ nodes: [node("report", { outputPreview: `{"state":"busy","issue":null,"reason":"busy: ${short}","roots":[]}` })] });
+  const otherBusy = run({ nodes: [node("pick", { outputPreview: '{"state":"busy","issue":null,"reason":"pbi-build-queue is already running (r1)"}' })] });
+
+  const [row] = workflowStats([atPick, reported, otherBusy]);
+
+  assert.equal(row.memorySkips, 2);
+  assert.equal(row.budgetSkips, 0);
+});
+
 test("workflowStats counts idle fires apart from fires that worked and names the costliest and slowest leaf nodes", () => {
   const idle = () => run({ workflow: "pbi-merge-queue", binding: "b-merge", nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] });
   const worked = run({
