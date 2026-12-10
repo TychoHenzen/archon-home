@@ -871,12 +871,33 @@ The folder is no longer a worktree, so it does not fail the run. The script
 leaves it for a person to remove, because the script cannot tell whether its
 files are work that no commit holds.
 
+Archon checks a worktree before it removes it: the merged cleanup asks git and
+GitHub whether the branch merged, and a pass lists the project's worktrees.
+Archon's merged cleanup checks every registered project, whichever checkout
+the binding starts in, and such a check can fail for a moment and work again
+on the next run. A worktree whose check failed is not removed. The report
+lists it under `unchecked` with Archon's error (one that starts with
+`merge check failed:`, or a failed `git worktree list`), and the run still
+completes. Archon keeps only the git command of the read that failed and
+drops git's message, so the script asks git the same question again, either
+whether the branch exists or the repository's worktree list, and the entry's
+`git` field holds git's answer: the message git printed, or that the read
+succeeds now. When Archon's error names no such read, as with
+`merge check failed: Git integration check failed`, the `git` field says so.
+
+Each run saves its check errors to `~/.archon/worktree-cleanup/check-errors.json`,
+whichever project's timer starts it. When the next run gets the same error for
+the same branch, the check did not clear by itself, so that run lists the
+branch under `failed` with a `note` that the previous run reported the same
+error, and the run fails. A different error for that branch, or one after a
+run that did not report it, counts as a first error again.
+
 The report has one part per cleanup, `merged` and `stale`. The run fails only
-when a removal fails for some other reason, or when the script cannot read
-Archon's output. When one of the script's own git calls cannot open
-`~/.gitconfig` because Archon is rewriting the file, the script retries the
-call after half a second, up to three attempts in all. The run fails only when
-all three attempts fail.
+when a removal fails for some other reason, when a check error repeats, or
+when the script cannot read Archon's output. When one of the script's own git
+calls cannot open `~/.gitconfig` because Archon is rewriting the file, the
+script retries the call after half a second, up to three attempts in all. The
+run fails only when all three attempts fail.
 
 To see whether one worktree would go, without changing anything:
 

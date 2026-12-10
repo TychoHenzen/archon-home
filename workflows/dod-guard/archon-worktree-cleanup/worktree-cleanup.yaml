@@ -21,6 +21,14 @@ description: |
   main checkout's submodules are never touched. The report has one part per
   cleanup, `merged` and `stale`.
 
+  A worktree Archon could not check (its merge check failed, or listing its
+  project's worktrees failed) is not removed and is listed under `unchecked`
+  with Archon's error and git's answer when the script asks git the same read
+  again. Each run saves those errors to
+  ~/.archon/worktree-cleanup/check-errors.json, and the next run, whichever
+  project's timer starts it, fails when it gets the same error for the same
+  branch, listing that branch under `failed` with a note.
+
   Run artifacts: every project's artifacts/runs/<run id> folder that nothing
   has written to for 3 days goes when Archon's record says the run finished
   (completed, failed or cancelled), or when Archon has no record of the run.
@@ -71,8 +79,10 @@ returns: report
 
 nodes:
   # Fails only on what it could not do: a removal that failed for another
-  # reason, or Archon output it cannot read. A worktree kept for a reason is
-  # not a failure; it is listed under kept.
+  # reason, a check error the previous run also reported for that branch, or
+  # Archon output it cannot read. A worktree kept for a reason is not a
+  # failure; it is listed under kept. A worktree Archon could not check is
+  # listed under unchecked, and fails the run only on a repeat.
   - id: cleanup
     bash: |
       node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" run --include-closed="${INPUTS_INCLUDE_CLOSED:-false}" \
