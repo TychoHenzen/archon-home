@@ -1011,6 +1011,12 @@ most `limit` (10 by default) of them write:
   repository a binding serves or this pack's own. A key it filed before is
   never filed again.
 
+A wrong action, such as one that names a run or a park the digest does not
+list, is refused with its reason, and the other actions are still made. A
+run is known by the digest's lists, whatever its id looks like. Only a file
+the session got wrong as a whole, such as one with no summary or a finding
+with an empty field, writes nothing.
+
 Everything else is reported: binding changes (interval, capacity, overlap)
 as findings with the numbers behind them, and every park that waits on the
 owner with the question, a recommended answer and why. It never answers a

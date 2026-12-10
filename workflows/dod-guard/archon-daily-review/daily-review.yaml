@@ -93,8 +93,10 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, summary]
 
-  # Checks every action against live state just before its write. One that
-  # no longer holds is refused; the run fails only when a write itself did.
+  # Checks every action against the digest and against live state just
+  # before its write. One that is wrong or no longer holds is refused and the
+  # rest are made. The run fails only when a write itself did, or when the
+  # file as a whole is malformed and nothing was written.
   - id: apply
     depends_on: [review]
     when: "$review.output.outcome == 'written'"
