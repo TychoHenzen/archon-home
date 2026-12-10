@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../archon-shared/scripts/testing.mjs";
 import {
+  actCommand,
   changedPaths,
   freshBase,
   guardProblem,
@@ -751,14 +752,22 @@ function pbiIn(args, cwd, env) {
   return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8", env });
 }
 
+// The joined step as the settle node writes it to the run's folder, and its path.
+function stepFile(dir, joined) {
+  const file = join(dir, "step.json");
+  writeFileSync(file, JSON.stringify(joined));
+  return file;
+}
+
 test("settle leaves a root the usage limit stopped unparked and out of the history, keeping its leftovers", (t) => {
   const { repo } = taskRepo(t);
   const bare = join(scratch(t, "pbi-settle-bare-"), "remote.git");
   git(repo, ["init", "-q", "--bare", bare]);
   git(repo, ["remote", "add", "origin", bare]);
   writeFileSync(join(repo, "a.txt"), "half done\n");
-  const history = join(scratch(t, "pbi-settle-"), "history.json");
-  const step = JSON.stringify({ pick: pick("next-ticket"), start: { outcome: "ready" }, tasks: null, finish: null });
+  const dir = scratch(t, "pbi-settle-");
+  const history = join(dir, "history.json");
+  const step = stepFile(dir, { pick: pick("next-ticket"), start: { outcome: "ready" }, tasks: null, finish: null });
   const args = ["settle", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const result = pbiIn(args, repo, limitedRun(t));
   assert.equal(result.status, 0, result.stderr);
@@ -779,7 +788,7 @@ test("settle hands a stop to the resolver with the reroutes this run has left fo
   const sent = (issue) => ({ issue, owner: "refine", note: "n", reason: "r", followed: true });
   writeFileSync(join(dir, "reroutes.json"), JSON.stringify([sent(3), sent(9)]));
   const submit = { outcome: "blocked", blocked: "The handoff is stale.", unblocks_when: "Rebuild it.", summary: "s", question: "" };
-  const step = JSON.stringify({ pick: pick("submit-draft-pr"), submit });
+  const step = stepFile(dir, { pick: pick("submit-draft-pr"), submit });
   const args = ["settle", "--queue=build", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
   const result = pbiIn(args, repo, env);
@@ -795,13 +804,67 @@ test("settle tells the resolver a stopped review has no reroutes left, even on i
   const dir = scratch(t, "pbi-settle-review-");
   const history = join(dir, "history.json");
   const review = { outcome: "blocked", blocked: "review-pr stopped at verify", unblocks_when: "u", summary: "s" };
-  const step = JSON.stringify({ pick: pick("review-pr"), review });
+  const step = stepFile(dir, { pick: pick("review-pr"), review });
   const args = ["settle", "--queue=merge", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
   const result = pbiIn(args, repo, env);
   assert.equal(result.status, 0, result.stderr);
   const settled = JSON.parse(result.stdout);
   assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "0"]);
+});
+
+// A stop report longer than a Windows command line, which is 32,767 characters.
+const longReport = () => "The build stopped because the gate run failed on the render check. ".repeat(320).trim();
+
+// E2
+test("settle reads a step of over 40,000 characters from the run's folder, records it and hands it to the resolver", (t) => {
+  const { repo } = taskRepo(t);
+  const dir = scratch(t, "pbi-settle-long-");
+  const history = join(dir, "history.json");
+  const report = longReport();
+  const submit = { outcome: "blocked", blocked: report, unblocks_when: "Rebuild it.", summary: report, question: "" };
+  const step = stepFile(dir, { pick: pick("submit-draft-pr"), submit });
+  assert.ok(readFileSync(step, "utf8").length > 40_000);
+  const args = ["settle", "--queue=build", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
+  const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
+  const result = pbiIn(args, repo, env);
+  assert.equal(result.status, 0, result.stderr);
+  const settled = JSON.parse(result.stdout);
+  assert.deepEqual([settled.decision, settled.issue, settled.blocked, settled.summary], ["resolve", 3, report, report]);
+  const recorded = JSON.parse(readFileSync(history, "utf8"));
+  assert.deepEqual(
+    recorded.map(({ issue, owner, outcome }) => [issue, owner, outcome]),
+    [[3, "submit-draft-pr", "blocked"]],
+  );
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "settled.json"), "utf8")), settled);
+});
+
+// E1
+test("act reads a settled stop of over 40,000 characters from the run's folder and holds the root as the resolver chose", (t) => {
+  const dir = scratch(t, "pbi-act-long-");
+  const report = longReport();
+  const step = { issue: 3, owner: "next-ticket", outcome: "blocked", blocked: report, unblocks_when: "u", summary: report };
+  const stop = { decision: "resolve", step, parked: false, issue: 3, stage: "next-ticket (the build)", blocked: report };
+  const settled = JSON.stringify({ ...stop, unblocks_when: "u", summary: report, note: "", owners: "refine", question: "" });
+  assert.ok(settled.length > 40_000);
+  writeFileSync(join(dir, "settled.json"), settled);
+  const reason = "The render check fails on main too, so the root waits for the next run.";
+  const answer = { act: "hold", owner: "", note: "", waits_on: "", moves_to: "", question: "", reason };
+  writeFileSync(join(dir, "resolved.json"), JSON.stringify(answer));
+  const parked = [];
+  const park = (request) => {
+    parked.push(request);
+    return { ok: true, problem: null, parked: [request] };
+  };
+  const result = actCommand({ queue: "build", repository: "o/r", dir, repo: dir }, { park, retried: () => false });
+  assert.equal(result.code, 0);
+  const acted = JSON.parse(result.out);
+  assert.deepEqual([acted.parked, acted.rerouted, acted.asked, acted.problem], [true, false, false, ""]);
+  assert.deepEqual(
+    parked.map(({ action, repository, issue }) => [action, repository, issue]),
+    [["park", "o/r", 3]],
+  );
+  assert.ok(parked[0].blocked.endsWith(reason), parked[0].blocked);
 });
 
 test("close leaves a root the usage limit stopped unparked and its discoveries to the resumed close, without reading GitHub", (t) => {
