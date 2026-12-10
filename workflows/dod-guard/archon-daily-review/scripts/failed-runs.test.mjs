@@ -6,18 +6,8 @@ import { test } from "node:test";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { applyDecisions } from "./review.mjs";
 import {
-  cancel,
-  cancellable,
-  commentsRoute,
-  decisionsOf,
-  digestOf,
-  fakeRun,
-  OPEN_ID,
-  parkComment,
-  retired,
-  UNDASHED,
-  UNDASHED_TOO,
-  unpark,
+  cancel, cancellable, commentsRoute, decisionsOf, digestOf, fakeRun,
+  OPEN_ID, parkComment, retired, UNDASHED, UNDASHED_TOO, unpark,
 } from "./testing/fakes.mjs";
 
 const parker = () => {

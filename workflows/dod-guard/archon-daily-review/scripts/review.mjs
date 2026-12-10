@@ -721,12 +721,14 @@ export function applyDecisions({
     const outcome = decide(context, action);
     if (outcome.failed !== undefined) {
       result.failed.push({ ...label, error: outcome.failed });
-    } else if (outcome.refused) {
-      result.refused.push({ ...label, reason: outcome.refused });
-    } else {
-      result.applied.push({ ...label, ...outcome.done });
-      context.writes += outcome.wrote ? 1 : 0;
+      continue;
     }
+    if (outcome.refused) {
+      result.refused.push({ ...label, reason: outcome.refused });
+      continue;
+    }
+    result.applied.push({ ...label, ...outcome.done });
+    context.writes += outcome.wrote ? 1 : 0;
   }
   return result;
 }

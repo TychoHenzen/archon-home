@@ -19,15 +19,8 @@ import {
   workflowStats,
 } from "./review.mjs";
 import {
-  commentsRoute,
-  decisionsOf,
-  digestOf,
-  fakeRun,
-  ok,
-  OPEN_ID,
-  PARK,
-  parkComment,
-  unpark,
+  commentsRoute, decisionsOf, digestOf, fakeRun, ok, OPEN_ID, PARK,
+  parkComment, unpark,
 } from "./testing/fakes.mjs";
 
 let serial = 0;
