@@ -1,0 +1,50 @@
+// One GitHub issue, faked for the quiet hold's tests: its comments, oldest
+// first, in the shape the snapshot keeps them, the questions put to the
+// owner, and gh's reads and writes on them as the scripts' seams take them.
+
+import { importDodGuard } from "../../../archon-shared/scripts/dod-guard.mjs";
+
+const RECORDS = ["lib", "parked-record.mjs"];
+const { parkedRecords, renderParkedRecord } = await importDodGuard(...RECORDS);
+
+export const parksOn = (hub) => parkedRecords(hub.comments);
+
+export function post(hub, body) {
+  hub.comments.push({ id: hub.next, body, author_association: "OWNER" });
+  hub.next += 1;
+}
+
+// GitHub answers 404 for a comment that is not there.
+function remove(hub, id) {
+  const at = hub.comments.findIndex((comment) => comment.id === id);
+  if (at === -1) {
+    throw new Error(`gh api failed: HTTP 404, no comment ${id}`);
+  }
+  hub.comments.splice(at, 1);
+}
+
+// A park already on the issue stays, as parkIssue keeps it.
+function park(hub, { action, blocked, unblocksWhen }) {
+  if (action === "park" && parksOn(hub).length === 0) {
+    post(hub, renderParkedRecord({ blocked, unblocksWhen }));
+  }
+  if (action === "unpark") {
+    parksOn(hub).forEach(({ commentId }) => remove(hub, commentId));
+  }
+  return { ok: true, problem: null, parked: parksOn(hub) };
+}
+
+export function fakeIssue() {
+  const hub = { comments: [], asked: [], next: 100 };
+  hub.deps = {
+    comments: () => [...hub.comments],
+    park: (args) => park(hub, args),
+    note: (repository, issue, body) => post(hub, body),
+    drop: (repository, id) => remove(hub, id),
+    put: (question) => hub.asked.push(question),
+    answer: () => null,
+    isOpen: () => true,
+    now: () => 0,
+  };
+  return hub;
+}

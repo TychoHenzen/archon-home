@@ -14,7 +14,6 @@ import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/s
 import {
   askedIssues,
   askOwner,
-  holdIssue,
   holdUntil,
   issueOpen,
   liveRunsIn,
@@ -25,6 +24,7 @@ import {
 } from "./ask.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
+import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
@@ -57,6 +57,8 @@ const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "pa
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const statePath = (dir) => join(dir, "state.json");
+// settle's record of a step, which act reads (settleCommand, actCommand).
+const SETTLED_FILE = "settled.json";
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
 
 // review-pr scans with quality-guard, so a missing or disabled one would stop
@@ -747,13 +749,24 @@ function keepLeftovers(repo, step) {
 // `decision` tells the next nodes what to do: "none" moves on, and "resolve"
 // hands the stop to the resolve node, which sends it back, holds it, or asks
 // the owner only for a permission, a secret or a forbidden action.
-function settleCommand({ step: raw, queue, history, repository, repo }) {
-  rmSync(join(dirname(history), RESOLVED_FILE), { force: true });
-  const joined = JSON.parse(raw);
+//
+// The joined step comes from the file `--step` names, and the settled record
+// also goes to SETTLED_FILE beside the history, where act reads it. Both
+// outgrow a Windows command line (32,767 characters) once a stage stops with
+// a long report.
+function settleCommand({ step: stepFile, queue, history, repository, repo }) {
+  const dir = dirname(history);
+  rmSync(join(dir, RESOLVED_FILE), { force: true });
+  rmSync(join(dir, SETTLED_FILE), { force: true });
+  const joined = readJson(stepFile);
   const step = stepOf(joined);
   const kept = keepLeftovers(repo, step);
   const limit = runLimitStop();
-  const print = (fields, code = 0) => ({ out: JSON.stringify({ decision: "none", step, parked: false, ...fields }), code });
+  const print = (fields, code = 0) => {
+    const out = JSON.stringify({ decision: "none", step, parked: false, ...fields });
+    writeFileSync(join(dir, SETTLED_FILE), out);
+    return { out, code };
+  };
   if (limit) {
     const leftovers = kept ? `; its leftovers are kept as ${kept.sha} on ${kept.branch}` : "";
     return print({ waiting: `${waitReason(limit)}${leftovers}` });
@@ -806,9 +819,11 @@ function moveRoot({ repository, issue, to, reason, dir }) {
 // issue it names closes; a move files the root in the repository its fix
 // belongs in and closes it here; a hold parks it quietly for the next run;
 // only the resolver's own ask puts a question to the owner. A resolver that
-// failed left no answer file, and the root is held.
-function actCommand({ queue, repository, dir, settled, repo }) {
-  const stop = JSON.parse(settled);
+// failed left no answer file, and the root is held. The stop is the record
+// settle left in SETTLED_FILE. `parks` stands in for ask.mjs's GitHub calls
+// in a test; Archon's act node passes none.
+export function actCommand({ queue, repository, dir, repo }, parks) {
+  const stop = readJson(join(dir, SETTLED_FILE));
   const reroutes = reroutesOf(dir);
   const answer = join(dir, RESOLVED_FILE);
   const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
@@ -822,7 +837,7 @@ function actCommand({ queue, repository, dir, settled, repo }) {
     return { out: JSON.stringify({ ...acted, rerouted: true, owner: chosen.reroute.owner }), code: 0 };
   }
   if (chosen.wait) {
-    const held = holdUntil({ repository, issue: stop.issue, ...chosen.wait });
+    const held = holdUntil({ repository, issue: stop.issue, ...chosen.wait }, parks);
     const out = { ...acted, parked: held.ok, waits_on: chosen.wait.on, problem: held.problem ?? "" };
     return { out: JSON.stringify(out), code: held.ok ? 0 : 1 };
   }
@@ -832,11 +847,11 @@ function actCommand({ queue, repository, dir, settled, repo }) {
   }
   const reason = moved ? moved.failed : chosen.hold?.reason;
   if (reason) {
-    const held = holdIssue({ repository, issue: stop.issue, reason });
+    const held = holdIssue({ repository, issue: stop.issue, reason }, parks);
     const problem = [chosen.problem, moved?.problem ?? "", held.problem ?? ""].filter(Boolean).join("; ");
     return { out: JSON.stringify({ ...acted, parked: held.ok, problem }), code: held.ok ? 0 : 1 };
   }
-  const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo });
+  const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo }, parks);
   const problem = [chosen.problem, asked.problem].filter(Boolean).join("; ");
   const out = { ...acted, parked: asked.parked, asked: asked.asked, problem };
   return { out: JSON.stringify(out), code: asked.parked ? 0 : 1 };
