@@ -245,12 +245,14 @@ work and pushes it to the issue's own branch.
 A hold comment quotes why, cut to a few hundred characters, and says no
 question is asked. The reason is what the resolver said the next run should
 try, so when the cut leaves part of it out, the workflow posts all of it in a
-comment of its own beside the hold. The build queue's next run releases the
-hold once, with a "Trying again" comment that quotes the whole reason, and
-removes that comment, so the reason is on the issue once. The root's queue
-then tries it again, and its sessions read all of the advice. If it stops
-again, it is held as stuck and stays that way until someone deletes the hold
-comment; the Pipeline page lists it as stuck.
+comment of its own beside the hold, and removes any such comment an earlier
+hold left. The build queue's next run releases the hold once, with a "Trying
+again" comment that quotes the whole reason, and then removes the comment
+beside the hold, so the reason is on the issue once. The root's queue then
+tries it again, and a session that reads the issue's comments reads all of
+the advice. If it stops again, it is held as stuck, with its whole reason
+beside the hold the same way, and stays that way until someone deletes the
+hold comment; the Pipeline page lists it as stuck.
 
 A real question parks the root and a separate `pbi-ask` run puts it in
 Archon's attention queue (`archon workflow attention`, or the web console).

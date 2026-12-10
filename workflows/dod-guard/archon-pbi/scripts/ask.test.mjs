@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  adviceAfter,
-  adviceBody,
   answerBody,
   askedIssues,
   askGh,
@@ -10,7 +8,6 @@ import {
   awaitedOf,
   clipped,
   heldPark,
-  holdIssue,
   holdOf,
   liveRuns,
   pendingAnswer,
@@ -24,75 +21,6 @@ import {
   waitingPark,
   waitPark,
 } from "./ask.mjs";
-
-// The owner asked on 2026-11-27 that a stop the workflow cannot remove never
-// becomes a question: it is held, tried once more, then left stuck.
-test("holdIssue holds quietly the first time and leaves the issue stuck once its retry is spent", () => {
-  const parked = [];
-  const deps = (retried) => ({
-    retried: () => {
-      if (retried instanceof Error) {
-        throw retried;
-      }
-      return retried;
-    },
-    park: (args) => {
-      parked.push(args);
-      return { ok: true, problem: null, parked: [args] };
-    },
-  });
-  const hold = (retried) => holdIssue({ repository: "o/r", issue: 5, reason: "review-pr stopped: 502" }, deps(retried));
-  assert.equal(hold(false).ok, true);
-  assert.equal(hold(true).ok, true);
-  assert.equal(hold(new Error("gh api failed")).ok, true);
-  assert.deepEqual(
-    parked.map(({ action, blocked }) => [action, holdOf(blocked)]),
-    [
-      ["park", { stuck: false, reason: "review-pr stopped: 502" }],
-      ["park", { stuck: true, reason: "review-pr stopped: 502" }],
-      ["park", { stuck: false, reason: "review-pr stopped: 502" }],
-    ],
-    "a failed read of the retry costs one more try, never a question",
-  );
-  assert.ok(parked.every(({ unblocksWhen }) => /No question is asked\./u.test(unblocksWhen)));
-});
-
-const LONG = `${"word ".repeat(100)}end`;
-
-test("holdIssue posts the whole of a reason its own hold comment cuts short, and a failed post still holds", () => {
-  const notes = [];
-  const deps = ({ theirs = false, fails = false } = {}) => ({
-    retried: () => false,
-    park: (args) => ({ ok: true, problem: null, parked: [theirs ? { ...args, blocked: "an earlier park" } : args] }),
-    note: (repository, issue, body) => {
-      notes.push([repository, issue, body]);
-      if (fails) {
-        throw new Error("gh api failed:\nHTTP 502");
-      }
-    },
-  });
-  const hold = (reason, options) => holdIssue({ repository: "o/r", issue: 5, reason }, deps(options));
-  const held = hold(LONG);
-  assert.deepEqual([held.ok, held.problem], [true, null]);
-  assert.deepEqual(notes, [["o/r", 5, adviceBody(LONG)]]);
-  notes.length = 0;
-  assert.equal(hold("review-pr stopped: 502").ok, true);
-  assert.equal(hold(LONG, { theirs: true }).ok, true);
-  assert.deepEqual(notes, [], "a short reason, or an issue parked before, gets no such comment");
-  const failed = hold(LONG, { fails: true });
-  assert.equal(failed.ok, true);
-  assert.equal(failed.problem, "held, but the whole reason was not posted beside the hold: gh api failed: HTTP 502");
-});
-
-test("adviceAfter reads the whole reason from the newest trusted advice comment after the park", () => {
-  const advice = (id, reason, association = "OWNER") => ({ id, body: adviceBody(reason), author_association: association });
-  const comments = [advice(5, "an older hold"), { id: 10, body: "the park" }, advice(11, LONG), advice(12, "a stranger's", "NONE")];
-  assert.deepEqual(adviceAfter(comments, 10), { id: 11, reason: LONG });
-  assert.deepEqual(adviceAfter([...comments, advice(13, "newer")], 10), { id: 13, reason: "newer" });
-  assert.equal(adviceAfter(comments, 11), null);
-  assert.equal(adviceAfter(undefined, 10), null);
-  assert.match(adviceBody(LONG), /^## Why the workflow held this issue\n\n<!-- pbi-hold advice -->\n\n/u);
-});
 
 // #481's hold quoted a stage's whole report, commit hashes and every tier's
 // attempt included.

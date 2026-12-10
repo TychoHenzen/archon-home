@@ -1,0 +1,84 @@
+// Holding an issue for the next run without asking anyone: a HELD park the
+// first time, a STUCK park once reask has released one before (ask.mjs
+// words both). The hold's whole reason goes beside it (advice.mjs).
+
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { adviceBody, adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
+import {
+  RETRIED,
+  clipped,
+  heldPark,
+  issueComments,
+  postComment,
+  stuckPark,
+} from "./ask.mjs";
+import { oneLine } from "./route.mjs";
+
+const PARK = ["skills", "goal-sdlc", "scripts", "park.mjs"];
+const { parkIssue } = await importDodGuard(...PARK);
+
+const DEPS = {
+  park: parkIssue,
+  comments: issueComments,
+  note: postComment,
+  drop: deleteComment,
+};
+
+// ASSUMPTION: a failed read of the issue's comments counts as no retry yet,
+// so the worst case is one more retry, never a question.
+function commentsOr(deps, repository, issue) {
+  try {
+    return deps.comments(repository, issue);
+  } catch {
+    return [];
+  }
+}
+
+// Whether `held` shows `park` as the issue's one park. An issue parked
+// before keeps that park, and its comments stay as they are.
+const ownPark = (held, park) =>
+  held.ok &&
+  held.parked?.length === 1 &&
+  held.parked[0].blocked === park.blocked;
+
+function postAdvice(deps, { repository, issue }, whole) {
+  try {
+    deps.note(repository, issue, adviceBody(whole));
+    return "";
+  } catch (error) {
+    const said = oneLine(error.message);
+    return `the whole reason was not posted beside the hold: ${said}`;
+  }
+}
+
+// The advice of earlier holds goes, since those holds are gone, and this
+// hold's goes beside it unless `whole` is "". Returns what failed, or "".
+function renewAdvice(deps, target, { comments, whole }) {
+  const stale = adviceOn(comments).map(({ id }) => id);
+  const stayed = dropAdvice(deps, target.repository, stale);
+  return [
+    stayed && `an earlier hold's whole reason stayed: ${stayed}`,
+    whole && postAdvice(deps, target, whole),
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
+// Holds the issue, asking no one. When the hold comment cuts the reason
+// short, the whole of it goes in a comment beside the hold. A failed write
+// of that comment leaves the issue held, with the failure as the problem.
+export function holdIssue({ repository, issue, reason }, deps = DEPS) {
+  const comments = commentsOr(deps, repository, issue);
+  const retried = comments.some(({ body }) => String(body).includes(RETRIED));
+  const park = retried ? stuckPark(reason) : heldPark(reason);
+  const { blocked, unblocks_when: unblocksWhen } = park;
+  const at = { repository, issue, blocked, unblocksWhen };
+  const held = deps.park({ action: "park", ...at });
+  if (!ownPark(held, park)) {
+    return held;
+  }
+  const whole = oneLine(reason, "the stop gave no reason");
+  const kept = { comments, whole: clipped(whole) === whole ? "" : whole };
+  const problem = renewAdvice(deps, { repository, issue }, kept);
+  return problem ? { ...held, problem: `held, but ${problem}` } : held;
+}

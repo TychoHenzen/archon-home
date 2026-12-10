@@ -16,7 +16,6 @@ import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
-const { recordPrefix, trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
 
 const PENDING = "<!-- pbi-answer state=pending -->";
 const USED = "<!-- pbi-answer state=used -->";
@@ -128,32 +127,6 @@ export function holdOf(blocked) {
   return blocked.startsWith(STUCK) ? { stuck: true, reason: blocked.slice(STUCK.length) } : null;
 }
 
-// A hold comment quotes only the start of a long reason, and the reason is
-// what the resolver said the next run should try. So holdIssue posts the
-// whole of it in a comment of its own, and reask carries all of it into the
-// retry note when it releases the hold. The hold comment stays as short as
-// it was.
-const ADVICE = Object.freeze({ heading: "## Why the workflow held this issue", marker: "<!-- pbi-hold advice -->" });
-const ADVICE_INTRO = "The hold comment quotes only the start of this. The next run that tries this issue reads all of it.";
-
-export function adviceBody(reason) {
-  return [recordPrefix(ADVICE), ADVICE_INTRO, oneLine(reason)].join("\n\n") + "\n";
-}
-
-// The whole reason of the hold whose park comment is `parkId`, from the
-// newest advice comment a trusted author posted after that park, or null.
-// `comments` is the issue's comment list, oldest first.
-export function adviceAfter(comments, parkId) {
-  const advice = trustedRecords(comments, ADVICE)
-    .filter(({ commentId }) => Number(commentId) > Number(parkId))
-    .at(-1);
-  if (!advice) {
-    return null;
-  }
-  const text = advice.body.slice(recordPrefix(ADVICE).length).trim();
-  return { id: advice.commentId, reason: oneLine(text.startsWith(ADVICE_INTRO) ? text.slice(ADVICE_INTRO.length) : text) };
-}
-
 // The note reask posts when it releases a hold, so the issue keeps why it
 // was held and the next hold knows the one retry is spent.
 export function retryNote(reason) {
@@ -212,20 +185,20 @@ export const askGh = (seams = {}) =>
 
 const gh = askGh();
 
-// `run` is gh as askGh makes it; tests pass their own.
-export function readAnswer(repository, issue, run = gh) {
-  const login = run(["api", "user", "--jq", ".login"]).trim();
-  const comments = run([
-    "api",
-    "--paginate",
-    `repos/${repository}/issues/${issue}/comments?per_page=100`,
-    "--jq",
-    ".[] | {id, body, login: .user.login}",
-  ])
+// The issue's comments, oldest first, in the snapshot's shape plus each
+// author's login. `run` is gh as askGh makes it; tests pass their own.
+export function issueComments(repository, issue, run = gh) {
+  const path = `repos/${repository}/issues/${issue}/comments?per_page=100`;
+  const shape = ".[] | {id, body, login: .user.login, author_association}";
+  return run(["api", "--paginate", path, "--jq", shape])
     .split("\n")
     .filter((line) => line.trim() !== "")
     .map((line) => JSON.parse(line));
-  return pendingAnswer(comments, login);
+}
+
+export function readAnswer(repository, issue, run = gh) {
+  const login = run(["api", "user", "--jq", ".login"]).trim();
+  return pendingAnswer(issueComments(repository, issue, run), login);
 }
 
 export function markUsed(repository, id) {
@@ -233,18 +206,8 @@ export function markUsed(repository, id) {
   gh(["api", "--method", "PATCH", `repos/${repository}/issues/comments/${id}`, "-f", `body=${usedBody(body)}`]);
 }
 
-// Whether reask already released a hold on the issue once.
-export function wasRetried(repository, issue) {
-  const bodies = gh(["api", "--paginate", `repos/${repository}/issues/${issue}/comments?per_page=100`, "--jq", ".[].body"]);
-  return bodies.includes(RETRIED);
-}
-
 export function postComment(repository, issue, body) {
   gh(["api", "--method", "POST", `repos/${repository}/issues/${issue}/comments`, "-f", `body=${body}`]);
-}
-
-export function deleteComment(repository, id) {
-  gh(["api", "--method", "DELETE", `repos/${repository}/issues/comments/${id}`]);
 }
 
 export function postAnswer(repository, issue, question, answer) {
@@ -370,8 +333,6 @@ const DEPS = {
   recent: recentRuns,
   get: runStatus,
   launch,
-  retried: wasRetried,
-  note: postComment,
   now: Date.now,
   sleep,
 };
@@ -432,35 +393,6 @@ const parkWith = (deps, { repository, issue }, { blocked, unblocks_when: unblock
 // keeps that park, as askOwner leaves it.
 export function holdUntil({ repository, issue, on, reason }, deps = DEPS) {
   return parkWith(deps, { repository, issue }, waitPark(on, reason));
-}
-
-// Holds the issue for the next run, asking no one: a HELD park the first
-// time, a STUCK park once reask has released one before. ASSUMPTION: a
-// failed read of the issue's comments counts as no retry yet, so the worst
-// case is one more retry, never a question. When the hold comment cuts the
-// reason short, the whole of it goes in a comment of its own (adviceBody).
-// An issue parked before keeps that park and gets no such comment, since
-// the reason is not that park's. A failed post still leaves the issue held.
-export function holdIssue({ repository, issue, reason }, deps = DEPS) {
-  let retried = false;
-  try {
-    retried = deps.retried(repository, issue);
-  } catch {
-    retried = false;
-  }
-  const park = retried ? stuckPark(reason) : heldPark(reason);
-  const held = parkWith(deps, { repository, issue }, park);
-  const whole = oneLine(reason, "the stop gave no reason");
-  const ours = held.ok && held.parked?.length === 1 && held.parked[0].blocked === park.blocked;
-  if (!ours || clipped(whole) === whole) {
-    return held;
-  }
-  try {
-    deps.note(repository, issue, adviceBody(whole));
-    return held;
-  } catch (error) {
-    return { ...held, problem: `held, but the whole reason was not posted beside the hold: ${oneLine(error.message)}` };
-  }
 }
 
 // Parks the issue and puts the question to the owner. The park comes first:
