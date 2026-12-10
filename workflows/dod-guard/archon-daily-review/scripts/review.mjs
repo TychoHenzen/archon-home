@@ -2,7 +2,8 @@
 // the failed runs nothing has picked up, every parked issue on the bound
 // repositories and every trigger binding, into digest.json. One fresh session
 // reads the digest and writes decisions.json. apply checks each action in it
-// against live state just before its write and refuses what no longer holds.
+// against the digest (decisions.mjs) and against live state just before its
+// write, refuses one that is wrong or no longer holds, and makes the rest.
 // report reads the files, so it also reports a run whose nodes failed.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -18,6 +19,14 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
+import {
+  actionProblems,
+  failedRunOf,
+  positive,
+  REPOSITORY,
+  shapeProblems,
+  text,
+} from "./decisions.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -58,14 +67,8 @@ const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
 // repositories is posted with the owner's token, so the author cannot tell
 // them apart.
 const MARKER = /<!--\s*[\w-]+/u;
-const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
-const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const KEY = /^[a-z0-9][a-z0-9-]{2,80}$/u;
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
-const TITLE_LIMIT = 200;
-const KINDS = ["unpark", "abandon", "file"];
-const CONDITIONS = ["merged", "closed", "answered", "transient"];
 // Failures that say nothing about the work: the model provider or the network
 // dropped the run. A park caused by one is released for another try.
 // ASSUMPTION: these phrases are how Archon 0.14, its Claude provider, gh and
@@ -91,7 +94,6 @@ const TRANSIENT = [
   /error connecting to api\.github\.com/iu,
   { test: (error) => LS_REMOTE.test(error) && !REMOTE_ANSWERED.test(error) },
 ];
-const AREAS = ["trigger", "workflow", "failure", "park", "other"];
 
 const files = {
   digest: (dir) => join(dir, "digest.json"),
@@ -101,13 +103,11 @@ const files = {
 };
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-const text = (value) => (typeof value === "string" ? value.trim() : "");
 const clip = (value, max) => {
   const whole = String(value ?? "").trim();
   return whole.length > max ? `${whole.slice(0, max)}...` : whole;
 };
 const minutes = (ms) => Math.round(ms / 6000) / 10;
-const positive = (value) => Number.isInteger(value) && value > 0;
 
 // --- Runs ---
 
@@ -563,85 +563,6 @@ function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly
 
 // --- apply ---
 
-function isStringList(value) {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-const failedRunOf = (digest, id) => [...digest.failures, ...digest.open].find((entry) => entry.id === id);
-const pullOrIssue = (when) => REPOSITORY.test(String(when.repository)) && positive(when.number);
-const WHEN_SHAPES = {
-  merged: { ok: pullOrIssue, needs: "repository and number" },
-  closed: { ok: pullOrIssue, needs: "repository and number" },
-  answered: { ok: (when) => positive(when.comment), needs: "comment" },
-  transient: {
-    ok: (when, action, digest) => RUN_ID.test(String(when.run)) && failedRunOf(digest, when.run)?.issue === action.issue,
-    needs: "run, a failed run in the digest on the same issue",
-  },
-};
-
-function actionProblems(action, at, digest) {
-  if (!KINDS.includes(action?.kind)) return [`${at}: kind must be one of ${KINDS.join(", ")}`];
-  const problems = text(action.reason) === "" ? [`${at}: reason is empty`] : [];
-  if (action.kind === "unpark") {
-    const known = digest.parks.some(
-      (park) => park.repository === action.repository && park.issue === action.issue && park.comment === action.comment,
-    );
-    if (!known) problems.push(`${at}: no park in the digest matches ${action.repository}#${action.issue} comment ${action.comment}`);
-    const when = action.when ?? {};
-    if (!CONDITIONS.includes(when.type)) {
-      problems.push(`${at}: when.type must be one of ${CONDITIONS.join(", ")}`);
-    } else if (!WHEN_SHAPES[when.type].ok(when, action, digest)) {
-      problems.push(`${at}: when ${when.type} needs ${WHEN_SHAPES[when.type].needs}`);
-    }
-  } else if (action.kind === "abandon") {
-    if (!RUN_ID.test(String(action.run)) || !digest.open.some(({ id }) => id === action.run)) {
-      problems.push(`${at}: run ${action.run} is not a failed run in the digest`);
-    }
-  } else {
-    if (!digest.writable.includes(action.repository)) problems.push(`${at}: ${action.repository} is not a repository this run may file on`);
-    if (!KEY.test(String(action.key))) problems.push(`${at}: key must be 3 to 81 lowercase letters, digits and hyphens`);
-    if (text(action.title) === "" || text(action.title).length > TITLE_LIMIT) problems.push(`${at}: title must be 1 to ${TITLE_LIMIT} characters`);
-    if (text(action.idea) === "" || text(action.context) === "") problems.push(`${at}: idea and context must be filled`);
-    if (action.questions !== undefined && !isStringList(action.questions)) problems.push(`${at}: questions must be a list of strings`);
-  }
-  return problems;
-}
-
-function noteProblems(list, name, fields) {
-  if (!Array.isArray(list)) return [`${name} must be a list`];
-  return list.flatMap((item, index) => {
-    const missing = fields.filter((field) => text(item?.[field]) === "");
-    return missing.length > 0 ? [`${name}[${index}]: ${missing.join(", ")} must be filled`] : [];
-  });
-}
-
-// Problems with the file as a whole. Any of them means the session misread
-// its brief, so apply writes nothing.
-export function shapeProblems(digest, decisions) {
-  if (!decisions || typeof decisions !== "object") return ["decisions.json is not an object"];
-  if (!Array.isArray(decisions.actions)) return ["actions must be a list"];
-  const problems = decisions.actions.flatMap((action, index) => actionProblems(action, `actions[${index}]`, digest));
-  const keys = decisions.actions.filter(({ kind }) => kind === "file").map(({ key }) => key);
-  if (new Set(keys).size !== keys.length) problems.push("two file actions share a key");
-  problems.push(...noteProblems(decisions.findings, "findings", ["area", "subject", "finding", "recommendation"]));
-  if (Array.isArray(decisions.findings)) {
-    decisions.findings.forEach((finding, index) => {
-      if (!AREAS.includes(finding?.area)) problems.push(`findings[${index}]: area must be one of ${AREAS.join(", ")}`);
-    });
-  }
-  problems.push(...noteProblems(decisions.owner, "owner", ["repository", "question", "recommended", "why"]));
-  // Answering on the issue is what releases a park, so a question the owner
-  // cannot place on its issue cannot be acted on.
-  if (Array.isArray(decisions.owner)) {
-    decisions.owner.forEach((entry, index) => {
-      const parked = digest.parks.some(({ repository, issue }) => repository === entry?.repository && issue === entry?.issue);
-      if (!parked) problems.push(`owner[${index}]: repository and issue must name one of the digest's parks`);
-    });
-  }
-  if (text(decisions.summary) === "") problems.push("summary is empty");
-  return problems;
-}
-
 // Why the condition the unpark rests on does not hold now, or null.
 function unmet(run, when, comments, parkComment, digest) {
   if (when.type === "transient") {
@@ -766,11 +687,31 @@ const LABELS = {
   abandon: ({ run }) => ({ kind: "abandon", run }),
   file: ({ repository, key }) => ({ kind: "file", repository, key }),
 };
-const labelOf = (action) => LABELS[action.kind](action);
+const labelOf = (action) =>
+  LABELS[action?.kind]?.(action) ?? { kind: action?.kind ?? null };
 
-// Each action is checked against live state just before its own write. One
-// that no longer holds is refused and the rest go on; one whose write fails is
-// listed under failed. At most digest.limit writes happen.
+// One decision's outcome: refused with a reason, failed with an error, or
+// done. A file decision claims its key only once it passes the digest's
+// checks, so a wrong one never costs a later sound one with the same key.
+function decide(context, action) {
+  const { digest, keys } = context;
+  const wrong = actionProblems(action, digest, keys);
+  if (wrong.length > 0) return { refused: wrong.join("; ") };
+  if (action.kind === "file") keys.add(action.key);
+  if (context.writes >= digest.limit) {
+    return { refused: `over this run's limit of ${digest.limit} writes` };
+  }
+  try {
+    return APPLY[action.kind]({ ...context, action });
+  } catch (error) {
+    return { failed: error.message };
+  }
+}
+
+// Each action is checked against the digest, then against live state just
+// before its own write. One that fails either check is refused and the rest
+// go on; one whose write fails is listed under failed. At most digest.limit
+// writes happen.
 export function applyDecisions({
   run,
   git,
@@ -787,25 +728,21 @@ export function applyDecisions({
     throw new Error(`nothing was written: ${problems.join("; ")}`);
   }
   const result = { applied: [], refused: [], failed: [] };
-  const filed = new Map();
-  let writes = 0;
+  const context = { run, git, park, file, triggersDir, digest, runId, scratch };
+  Object.assign(context, { filed: new Map(), keys: new Set(), writes: 0 });
   for (const action of decisions.actions) {
     const label = labelOf(action);
-    if (writes >= digest.limit) {
-      result.refused.push({ ...label, reason: `over this run's limit of ${digest.limit} writes` });
+    const outcome = decide(context, action);
+    if (outcome.failed !== undefined) {
+      result.failed.push({ ...label, error: outcome.failed });
       continue;
     }
-    try {
-      const outcome = APPLY[action.kind]({ run, git, park, file, triggersDir, digest, action, runId, scratch, filed });
-      if (outcome.refused) {
-        result.refused.push({ ...label, reason: outcome.refused });
-      } else {
-        result.applied.push({ ...label, ...outcome.done });
-        writes += outcome.wrote ? 1 : 0;
-      }
-    } catch (error) {
-      result.failed.push({ ...label, error: error.message });
+    if (outcome.refused) {
+      result.refused.push({ ...label, reason: outcome.refused });
+      continue;
     }
+    result.applied.push({ ...label, ...outcome.done });
+    context.writes += outcome.wrote ? 1 : 0;
   }
   return result;
 }

@@ -14,14 +14,12 @@ import {
   inPlaceProblem,
   pickFrom,
   provePicked,
-  pushFailure,
-  pushProblem,
-  repositoryProblem,
   rootsTaken,
   routeOf,
   setAside,
   sweepSnapshot,
 } from "./pbi.mjs";
+import { pushFailure, pushProblem, repositoryProblem } from "./repository.mjs";
 import { stepOf } from "./step.mjs";
 import { newState, planOf } from "./tasks.mjs";
 

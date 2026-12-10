@@ -38,6 +38,28 @@ export function retryingReads(run, { pauses = RETRY_PAUSES_MS, pause = sleep } =
   };
 }
 
+// HTTP 502, 503 and 504 mean GitHub's own server failed, not the request: the token, the repository and
+// its Project link were all fine. These are the statuses the retry above asks again on, so a read that
+// still answers one has failed on every try. An HTTP 500 and every other failure are not counted here,
+// and keep the caller's own message.
+const SERVER_FAILURE = /\bHTTP (50[234])\b/u;
+
+// The HTTP status of a failed reply when GitHub's server failed it, such as "504", or "" when it did not.
+// It reads the same text as the retry, so a stdout that quotes "HTTP 502" is not counted. `reply` looks
+// like spawnSync's, or is the error execFileSync throws, which carries the same stderr.
+export function serverFailure(reply) {
+  return SERVER_FAILURE.exec(failureText(reply))?.[1] ?? "";
+}
+
+// What a read that gave up on GitHub's server says: the HTTP status, the read, and gh's own line. It
+// gives no advice about a token or a Project link, because neither caused the failure.
+export function serverFailed(status, read, said) {
+  return (
+    `GitHub's server failed with HTTP ${status} while ${read}, on the first try and on every retry (${said}); ` +
+    "the failure is GitHub's own, so the next run can try again"
+  );
+}
+
 // The gh subcommands that only ever read, whatever group they belong to: `gh issue list`, `gh repo
 // view`, `gh pr checks`. Every `gh search` reads too.
 const READ_VERBS = new Set(["list", "view", "checks", "status", "diff"]);

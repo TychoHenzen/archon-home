@@ -57,7 +57,7 @@ export function shortfall(resources, reserve = RESERVE) {
 
 // Runs `reads` when the budget allows them, and throws BudgetShort when it does not. A failure while
 // the budget is short counts as the budget's, whatever its text says, because the closure snapshot
-// prints GitHub's rate-limit message on a stderr nobody here reads.
+// words GitHub's rate-limit answer in a failure line that nothing here parses for it.
 export function withinBudget(reads, { limits = ghLimits, reserve = RESERVE } = {}) {
   const before = shortfall(limits(), reserve);
   if (before) {
