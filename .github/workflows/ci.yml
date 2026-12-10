@@ -1,0 +1,52 @@
+# CI - runs the workflow script tests on every pull request and on main.
+#
+# dod-guard's complete-pr merges a pull request only after a run of this file
+# passes on the pull request's newest commit and main's required check passes.
+# The required check on main is the `test` job below, so renaming that job
+# means changing main's branch protection too.
+#
+# complete-pr starts a run itself (workflow_dispatch) when a head has none.
+
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    # The queues run these scripts on Windows, so the tests run there too.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: workflows/dod-guard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The scripts read dod-guard's code from the one path that
+      # archon-shared/scripts/dod-guard.mjs names, so CI puts dod-guard there.
+      - name: Clone dod-guard where the scripts look for it
+        working-directory: ${{ github.workspace }}
+        run: >-
+          git clone --depth 1 https://github.com/TychoHenzen/dod-guard.git
+          C:/Users/siriu/mcp-servers/dod-guard
+      # The glob is quoted so that node expands it, the form the README gives.
+      # The runner's own temp folder is spelled C:\Users\RUNNER~1\..., and git
+      # answers with the long spelling, so the worktree tests could not match
+      # the two. runner.temp has only one spelling.
+      - name: Run the workflow script tests
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node --test "archon-*/scripts/*.test.mjs"

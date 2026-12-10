@@ -14,7 +14,6 @@ import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/s
 import {
   askedIssues,
   askOwner,
-  holdIssue,
   holdUntil,
   issueOpen,
   liveRunsIn,
@@ -25,6 +24,7 @@ import {
 } from "./ask.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
+import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
