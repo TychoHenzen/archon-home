@@ -107,11 +107,18 @@ export function idleOf(run) {
 }
 
 // The deepest failed node names the cause: a parent node fails because a
-// node inside it did.
+// node inside it did. A run Archon failed while it was still preparing it,
+// before any node started, has no failed node, so its own error names the
+// cause, such as a base branch Archon could not read.
+// ASSUMPTION: the listing's metadata.error is the run record's error, the
+// text `archon workflow get` shows as terminal_record.error. In Archon 0.18
+// every failed run carries it, those with no failed node too, so collect
+// needs no second read per run.
 export function failureOf(run) {
   const failed = (run.nodes ?? []).filter(({ state }) => state === "failed");
   const node = failed.reduce((best, next) => (best && depth(best.nodeId) >= depth(next.nodeId) ? best : next), null);
-  return node ? { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600) } : { node: null, error: "" };
+  if (node) return { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600) };
+  return { node: null, error: clip(run.metadata?.error, 600) };
 }
 
 // The issue a run worked on: its input, or the first issue a top-level node
@@ -295,12 +302,12 @@ export function staleOf(run, { runs, bindings, installed, issueState }) {
 }
 
 // Failures that share a node and an error, numbers and ids aside, so a
-// workflow bug that failed many runs shows as one line.
+// workflow bug that failed many runs shows as one line. Runs that failed
+// before any node started share "before any node" in place of a node.
 export function failureGroups(entries) {
   const groups = new Map();
   for (const entry of entries) {
-    if (!entry.node) continue;
-    const leaf = entry.node.split(".").at(-1);
+    const leaf = entry.node ? entry.node.split(".").at(-1) : "before any node";
     const first = entry.error.split("\n")[0].replace(/[0-9a-f]{7,}|\d+/gu, "#").slice(0, 120);
     const signature = `${entry.workflow} ${leaf}: ${first}`;
     const group = groups.get(signature) ?? { signature, runs: [], example: entry.error };
