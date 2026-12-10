@@ -208,7 +208,8 @@ nodes:
   # issue of every root it took, read from roots.json because Archon
   # withholds the loop's output once the loop failed. daily-review reads
   # state, issue and a held reason from every top-level output, and the
-  # roots list for every root the run worked on.
+  # roots list for every root the run worked on. A run that found nothing to
+  # do also deletes its Project snapshots here (pbi.mjs dropIdle).
   - id: report
     depends_on: [preflight, roots]
     trigger_rule: all_done

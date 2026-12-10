@@ -3,7 +3,7 @@
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
@@ -601,6 +601,34 @@ function recordRoot(dir, closed) {
   writeJson(file, [...others, closed]);
 }
 
+// The Project snapshots that a run's steps saved under `dir` (queue.mjs
+// takeSnapshot writes snapshot.json and annotated.json, about 3 MB each in
+// December 2026), which only steps of the same run read. A run whose every
+// pick found nothing (idle) or found another run of its queue at work (busy)
+// drops them when it reports. Ticks like that fire several times an hour,
+// and keeping their snapshots grew Archon's home by about 2 GB a day. A run
+// that took or previewed a root, or closed none, keeps them for whoever
+// later reads why it did what it did. A snapshot that cannot be removed is
+// named on stderr and never fails the report.
+const SNAPSHOT_FILES = new Set(["snapshot.json", "annotated.json"]);
+const NOTHING_DONE = new Set(["idle", "busy"]);
+
+function dropIdle(dir, closed) {
+  if (closed.length === 0 || !closed.every(({ state }) => NOTHING_DONE.has(state))) {
+    return;
+  }
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && SNAPSHOT_FILES.has(entry.name)) {
+      const path = join(entry.parentPath, entry.name);
+      try {
+        rmSync(path, { force: true });
+      } catch (error) {
+        process.stderr.write(`report kept ${path}: ${error.message.trim()}\n`);
+      }
+    }
+  }
+}
+
 // After the step loop: settle the root, then let its branch go and post its
 // discoveries, even when settling throws. Prints this root's steps. It reads
 // what pick chose from pick.json, so it also reports a run that took no root.
@@ -659,9 +687,11 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
 // daily-review reads state idle or busy, the issue and a "#<n> is held"
 // reason from every top-level output, so the list holds issue numbers and
 // repeats no other root's reason. Each root's full close is in roots.json.
+// A run that found nothing to do also drops its Project snapshots (dropIdle).
 function reportCommand({ dir }) {
   const file = join(dir, ROOTS_FILE);
   const closed = existsSync(file) ? readJson(file) : [];
+  dropIdle(dir, closed);
   const taken = closed.filter(({ state }) => state === "picked");
   const last = taken.at(-1) ?? closed.at(-1) ?? { state: "none", issue: null, reason: "the run took no root; its log says why" };
   const roots = taken.map(({ issue }) => issue);
