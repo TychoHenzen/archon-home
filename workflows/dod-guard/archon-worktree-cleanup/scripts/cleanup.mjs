@@ -22,7 +22,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 
-const FAILED = /^\s*Failed: (\S+) (?:\(|\u2014 )(.*)$/u;
+const FAILED = /^\s*Failed: (\S+) (\(|\u2014 )(.*)$/u;
 const SUBMODULES =
   /^Command failed: git -C (.+?) worktree remove (.+)\nfatal: working trees containing submodules cannot be moved or removed/u;
 const UNCOMMITTED = /^Worktree at .+ has uncommitted changes\.$/u;
@@ -168,15 +168,20 @@ const noSummary = ({ status, stdout, stderr }) =>
 const formatChanged = (detail, stderr) => new Error(`${detail}; its output format changed:\n${stderr}`);
 
 // One merged pass, read from what it prints. Each removal it could not make is
-// one "Failed:" line on stderr. A count that disagrees with Archon's own
-// summary means the format changed, so nothing is trusted and the run stops.
+// one "Failed:" line on stderr, `Failed: <branch> (<error>)`, so the last ")"
+// closes Archon's own parenthesis and is not part of the error. A count that
+// disagrees with Archon's own summary means the format changed, so nothing is
+// trusted and the run stops.
 export function readMergedPass({ status, stdout, stderr }) {
   const summary = MERGED_SUMMARY.exec(stdout);
   if (!summary) throw noSummary({ status, stdout, stderr });
   const failures = readEntries(stderr, (line) => {
     const start = FAILED.exec(line);
-    return start ? { branch: start[1], error: start[2] } : null;
-  });
+    return start ? { branch: start[1], error: start[3], wrapped: start[2] === "(" } : null;
+  }).map(({ branch, error, wrapped }) => ({
+    branch,
+    error: wrapped ? error.trimEnd().replace(/\)$/u, "") : error,
+  }));
   const branchFailures = failures.filter((failure) => !/^[0-9a-f]{8}$/u.test(failure.branch));
   if (branchFailures.length !== Number(summary[3])) {
     throw formatChanged(`archon reported ${summary[3]} failed but printed ${branchFailures.length} Failed lines`, stderr);

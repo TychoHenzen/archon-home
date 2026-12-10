@@ -413,7 +413,8 @@ test("with nothing to deinitialize, Archon runs once and its own failures stay f
   };
   const report = sweep(PASSES.merged, { includeClosed: false }, { archon, git: runGit });
   assert.deepEqual(calls, ["isolation cleanup --merged"]);
-  assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down)" }]);
+  // The last ")" closes Archon's `Failed: <branch> (<error>)`, so it is not kept.
+  assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down" }]);
 });
 
 const NOTHING_STALE = {
