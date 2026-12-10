@@ -210,6 +210,134 @@ test("a queue run is on the line of every root it worked, but not of the held ro
   assert.equal(workflowStats([tookTwo])[0].idle, 0);
 });
 
+// A queue run as Archon listed the failed queue runs of 2026-12-03: the loop
+// of roots shows no output once it failed, each node inside it keeps only its
+// last pass, and report names only the roots whose close recorded them.
+const queueRun = (workflow, binding, at, status, nodes) => run({ workflow, binding, at, status, nodes });
+const preflight = () => node("preflight", { outputPreview: '{"repository":"o/r"}' });
+const report = (state, issue, reason, roots = []) => node("report", { outputPreview: JSON.stringify({ state, issue, reason, roots }) });
+const loopPick = (state, issue, reason = "Backlog") => node("roots.pick", { outputPreview: JSON.stringify({ state, issue, reason }) });
+const failedNode = (nodeId, error) => node(nodeId, { state: "failed", outputPreview: "", error });
+const idleRun = (workflow, binding, at, queue) =>
+  queueRun(workflow, binding, at, "completed", [
+    preflight(),
+    node("roots", { outputPreview: `{"discoveries":0,"parked":false,"issue":null,"reason":"idle: no root waits for the ${queue} queue","released":"","again":false,"steps":[]}` }),
+    report("idle", null, `idle: no root waits for the ${queue} queue`),
+    loopPick("idle", null, `no root waits for the ${queue} queue`),
+  ]);
+// A run that took `issue`, moved it on, and then found nothing more to do.
+const workedRun = (workflow, binding, at, issue, queue) =>
+  queueRun(workflow, binding, at, "completed", [
+    preflight(),
+    node("roots", { outputPreview: `{"discoveries":0,"parked":false,"issue":null,"reason":"idle: no root waits for the ${queue} queue","released":"","again":false,"steps":[]}` }),
+    report("picked", issue, `#${issue} moved on`, [issue]),
+    loopPick("idle", null, `no root waits for the ${queue} queue`),
+  ]);
+// A run that picked `issue` and failed on it, and whose close then failed
+// too, so no top-level node names the issue.
+const failedOnRoot = (workflow, binding, at, issue, stage, earlier = []) =>
+  queueRun(workflow, binding, at, "failed", [
+    preflight(),
+    failedNode("roots", `Loop-group node 'roots' failed at iteration ${earlier.length + 1}: 'steps'`),
+    earlier.length > 0 ? report("picked", earlier.at(-1), `#${earlier.at(-1)} moved on`, earlier) : report("none", null, "the run took no root; its log says why"),
+    loopPick("picked", issue),
+    failedNode("roots.steps", `Loop-group node 'steps' failed at iteration 1: '${stage}'`),
+    failedNode(`roots.steps.${stage}`, `Node '${stage}' failed: provider reported transient: API Error: Can't reach the API server`),
+    failedNode("roots.close", "Bash node 'close' failed [exit 2]: closure snapshot failed: closure snapshot read failed"),
+  ]);
+
+// What the daily review lists for each failed run among `runs`: its issue
+// and why nobody would resume it, as collect writes them into the digest.
+// Every run's binding still exists.
+function reviewed(t, runs) {
+  const triggersDir = scratch(t, "review-triggers-");
+  for (const [id, workflow] of [["b-refine", "pbi-refine-queue"], ["b-build", "pbi-build-queue"], ["b-merge", "pbi-merge-queue"]]) {
+    writeFileSync(join(triggersDir, `${id}.json`), JSON.stringify({ binding: { bindingId: id, launch: { workflowName: workflow } } }));
+  }
+  const archon = fakeRun([
+    ["archon workflow runs --all --json --verbose --open", ok({ runs: runs.filter(({ status }) => status === "failed") })],
+    ["archon workflow runs --all --json --verbose", ok({ runs })],
+    ["archon workflow list --json", ok({ workflows: ["pbi-refine-queue", "pbi-build-queue", "pbi-merge-queue"].map((name) => ({ name })) })],
+    ["archon project list --json", ok({ projects: [{ id: "p-or", kind: "repo", key: "o/r", default_cwd: "/nowhere" }] })],
+    ["gh api repos/o/r/issues/", ok({ state: "open", title: "t" })],
+  ]);
+  const now = Date.parse("2026-12-03T17:10:00Z");
+  const digest = gather({ run: archon.fn, git: runGit, triggersDir, packDir: scratch(t, "review-pack-"), now, hours: 24, self: "self" });
+  return { ...digest, limit: 10, entry: (failed) => digest.open.find(({ id }) => id === failed.id) };
+}
+const replacedBy = (later) => ({ kind: "superseded", reason: `a later run on the same work completed (${later.id})` });
+
+test("E1: a later idle run replaces a run that failed before its pick, so the review may cancel it", (t) => {
+  const failed = queueRun("pbi-merge-queue", "b-merge", "2026-12-03T07:18:00Z", "failed", [
+    failedNode("preflight", "gh: HTTP 502 Bad Gateway"),
+    report("none", null, "the run took no root; its log says why"),
+  ]);
+  // A run that failed before any step started shows no nodes at all.
+  const bare = queueRun("pbi-merge-queue", "b-merge", "2026-12-03T07:20:00Z", "failed", []);
+  const alsoFailed = queueRun("pbi-merge-queue", "b-merge", "2026-12-03T07:33:00Z", "failed", [failedNode("preflight", "gh: HTTP 504")]);
+  const idle = idleRun("pbi-merge-queue", "b-merge", "2026-12-03T07:48:00Z", "merge");
+  const nextIdle = idleRun("pbi-merge-queue", "b-merge", "2026-12-03T08:18:00Z", "merge");
+  // Another binding's idle run is not a run of this schedule.
+  const otherSchedule = idleRun("pbi-merge-queue", "b-other", "2026-12-03T07:40:00Z", "merge");
+
+  const digest = reviewed(t, [failed, bare, alsoFailed, otherSchedule, idle, nextIdle]);
+
+  assert.deepEqual([digest.entry(failed).issue, digest.entry(failed).stale], [null, replacedBy(idle)]);
+  assert.deepEqual(digest.entry(bare).stale, replacedBy(idle));
+  assert.deepEqual(digest.entry(alsoFailed).stale, replacedBy(idle));
+  // apply checks the reason again before it cancels the run.
+  const archon = fakeRun([
+    [`archon workflow get ${failed.id} --json`, ok({ status: "failed", working_path: null, metadata: {} })],
+    [`archon workflow abandon ${failed.id} --json`, ok({ ok: true, status: "cancelled" })],
+  ]);
+  const applied = applyDecisions({ run: archon.fn, git: runGit, triggersDir: scratch(t), digest, decisions: decisionsOf([{ kind: "abandon", run: failed.id, reason: "r" }]) });
+  assert.deepEqual(
+    applied.applied.map(({ stale }) => stale),
+    [replacedBy(idle).reason],
+  );
+  assert.ok(archon.calls.includes(`archon workflow abandon ${failed.id} --json`));
+});
+
+test("E2: a later run that worked on an issue also replaces a run that failed while it picked", (t) => {
+  const failed = queueRun("pbi-refine-queue", "b-refine", "2026-12-03T01:19:00Z", "failed", [
+    preflight(),
+    failedNode("roots", "Loop-group node 'roots' failed at iteration 1: 'pick'"),
+    report("none", null, "the run chose no root; its log says why"),
+    failedNode("roots.pick", "Bash node 'pick' failed [exit 2]: pbi.mjs: archon workflow status failed:"),
+    node("roots.close", { outputPreview: '{"discoveries":0,"parked":false,"issue":null,"reason":"the run chose no root; its log says why","released":"","again":false,"steps":[]}' }),
+  ]);
+  const worked = workedRun("pbi-refine-queue", "b-refine", "2026-12-03T01:49:00Z", 7, "refine");
+
+  const digest = reviewed(t, [failed, worked]);
+
+  assert.deepEqual([digest.entry(failed).issue, digest.entry(failed).stale], [null, replacedBy(worked)]);
+});
+
+test("E3: a refine run that failed after its pick shows its issue, and only a later run that worked that issue replaces it", (t) => {
+  const failed = failedOnRoot("pbi-refine-queue", "b-refine", "2026-12-03T10:12:00Z", 6, "root__refine");
+  const idle = idleRun("pbi-refine-queue", "b-refine", "2026-12-03T10:42:00Z", "refine");
+  const otherIssue = workedRun("pbi-refine-queue", "b-refine", "2026-12-03T11:12:00Z", 7, "refine");
+  const sameIssue = workedRun("pbi-refine-queue", "b-refine", "2026-12-03T11:42:00Z", 6, "refine");
+
+  const before = reviewed(t, [failed, idle, otherIssue]);
+  const after = reviewed(t, [failed, idle, otherIssue, sameIssue]);
+
+  assert.deepEqual([before.entry(failed).issue, before.entry(failed).stale], [6, null]);
+  assert.deepEqual(after.entry(failed).stale, replacedBy(sameIssue));
+});
+
+test("E4: a build run that failed after its pick shows its issue, and a later idle build run does not replace it", (t) => {
+  const failed = failedOnRoot("pbi-build-queue", "b-build", "2026-12-03T12:00:00Z", 12, "root__start");
+  // A run that moved #11 on first still failed on #12, its last pick.
+  const secondRoot = failedOnRoot("pbi-build-queue", "b-build", "2026-12-03T12:10:00Z", 12, "root__start", [11]);
+  const idle = idleRun("pbi-build-queue", "b-build", "2026-12-03T12:30:00Z", "build");
+
+  const digest = reviewed(t, [failed, secondRoot, idle]);
+
+  assert.deepEqual([digest.entry(failed).issue, digest.entry(failed).stale], [12, null]);
+  assert.deepEqual([digest.entry(secondRoot).issue, digest.entry(secondRoot).stale], [12, null]);
+});
+
 test("a queue's report of a pick the API budget refused counts as a budget skip", () => {
   const low = "GitHub's API budget is low (the REST budget has 12 of 5000 left until 15:00 UTC)";
   const skipped = run({

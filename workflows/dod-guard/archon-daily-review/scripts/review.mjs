@@ -114,11 +114,30 @@ export function failureOf(run) {
   return node ? { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600) } : { node: null, error: "" };
 }
 
-// The issue a run worked on: its input, or the first issue a top-level node
-// reported (a queue's pick, or the last root a queue run took).
+// A queue that takes roots in a loop shows its pick inside the loop, as
+// "roots.pick".
+// ASSUMPTION: Archon shows a loop's child with its last pass only, as the
+// runs of 2026-12-03 showed it, so this pick is the root the run held last.
+const loopPickOf = (run) => (run.nodes ?? []).find(({ nodeId }) => depth(nodeId) === 2 && String(nodeId).endsWith(".pick"));
+
+// The root a queue run's last pick took, or null when it took none. A run
+// that failed on that root before its close recorded it names the root
+// nowhere else: its loop shows no output, and report names only the roots
+// their closes recorded.
+function lastPickOf(run) {
+  const shown = String(loopPickOf(run)?.outputPreview ?? "");
+  const issue = Number(/"issue":\s*(\d+)/u.exec(shown)?.[1]);
+  return /"state":\s*"picked"/u.test(shown) && positive(issue) ? issue : null;
+}
+
+// The issue a run worked on: its input, the root a queue run's last pick
+// took, or the first issue a top-level node reported (a queue's pick, or the
+// last root a queue run took).
 export function issueOf(run) {
   const input = Number(run.metadata?.inputs?.issue);
   if (positive(input)) return input;
+  const picked = lastPickOf(run);
+  if (picked) return picked;
   for (const { outputPreview } of topNodes(run)) {
     const found = Number(/"issue":(\d+)/u.exec(String(outputPreview ?? ""))?.[1]);
     if (positive(found)) return found;
@@ -267,13 +286,21 @@ const workedLines = (run) => {
   return issues.filter((issue) => issue !== stopped).map((issue) => issueLine(run, issue));
 };
 
-// The first later run on the same line that did its work, or null. A failed
-// run with one is not the run anyone would resume.
+// The first later run that replaces this one, or null. A failed run with one
+// is not the run anyone would resume. A run on an issue is replaced only by a
+// later run on its line that did its work. A run a binding started that holds
+// no issue failed before its pick, so it holds no work, and the binding's
+// next completed run repeated that pick: idle, busy, held or worked, it
+// replaces the run.
 export function supersededBy(run, runs) {
   const line = lineOf(run);
   const started = Date.parse(run.started_at);
+  const binding = issueOf(run) ? null : bindingOf(run);
+  const replaces = binding
+    ? (other) => other.status === "completed" && bindingOf(other) === binding
+    : (other) => workedLines(other).includes(line);
   const later = runs
-    .filter((other) => Date.parse(other.started_at) > started && workedLines(other).includes(line))
+    .filter((other) => Date.parse(other.started_at) > started && replaces(other))
     .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   return later[0]?.id ?? null;
 }
