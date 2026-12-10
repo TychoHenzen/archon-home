@@ -27,6 +27,7 @@ import {
   shapeProblems,
   text,
 } from "./decisions.mjs";
+import { isTransient } from "./transient.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -69,17 +70,6 @@ const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
 const MARKER = /<!--\s*[\w-]+/u;
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
-// Failures that say nothing about the work: the model provider or the network
-// dropped the run. A park caused by one is released for another try.
-// ASSUMPTION: these phrases are how Archon 0.14 and its Claude provider word
-// such a failure. One worded otherwise is not released; the session reports it.
-const TRANSIENT = [
-  /provider stream ended/iu,
-  /rate.?limit/iu,
-  /overloaded/iu,
-  /ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/u,
-  /\bHTTP 50[234]\b|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Timeout)\b/iu,
-];
 
 const files = {
   digest: (dir) => join(dir, "digest.json"),
@@ -555,7 +545,9 @@ function unmet(run, when, comments, parkComment, digest) {
     const { error, startedAt } = failedRunOf(digest, when.run);
     const parkedAt = comments.find(({ id }) => id === parkComment)?.created_at ?? "";
     if (!(Date.parse(parkedAt) >= Date.parse(startedAt))) return `the park came before run ${when.run}, so that run did not cause it`;
-    return TRANSIENT.some((pattern) => pattern.test(error)) ? null : `run ${when.run} did not fail for a provider or network reason`;
+    return isTransient(error)
+      ? null
+      : `run ${when.run} did not fail for a provider or network reason`;
   }
   if (when.type === "merged" || when.type === "closed") {
     const endpoint = when.type === "merged" ? "pulls" : "issues";
