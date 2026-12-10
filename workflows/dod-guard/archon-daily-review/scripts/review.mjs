@@ -16,6 +16,7 @@ import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } fr
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
+import { READS_FILE, readTally } from "../../archon-shared/scripts/gh-tally.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 
@@ -198,9 +199,47 @@ function heaviestNodes(runs, top = 5) {
     }));
 }
 
+// The lines a run's scripts left in its reads file (gh-tally.mjs), under its
+// artifacts folder, or null when it left none.
+export function readsOf(run) {
+  return run.output_root ? readTally(join(run.output_root, "artifacts", "runs", run.id, READS_FILE)) : null;
+}
+
+const hourOf = (at) => `${new Date(at).toISOString().slice(0, 13)}:00Z`;
+
+// The GitHub requests `runs` made, as their scripts counted them
+// (gh-tally.mjs): `day` over the window and `busiestHour` in its busiest
+// UTC clock hour, the one starting at `hour`, both of the requests GitHub
+// charges to the hourly budget of 5000. `free` counts the ones it does not
+// charge (a 304 Not Modified answer and the rate_limit read), and
+// `unrecorded` the runs that left no reads file, such as runs from before
+// runs counted their reads. `read` gives a run's lines (readsOf).
+export function githubReads(runs, read = readsOf) {
+  const hours = new Map();
+  const total = { day: 0, busiestHour: 0, hour: null, free: 0, unrecorded: 0 };
+  for (const run of runs) {
+    const lines = read(run);
+    if (lines === null) {
+      total.unrecorded += 1;
+      continue;
+    }
+    for (const { at, charged, free } of lines) {
+      total.day += charged;
+      total.free += free;
+      hours.set(hourOf(at), (hours.get(hourOf(at)) ?? 0) + charged);
+    }
+  }
+  for (const [hour, charged] of [...hours].sort(([a], [b]) => a.localeCompare(b))) {
+    if (charged > total.busiestHour) {
+      Object.assign(total, { busiestHour: charged, hour });
+    }
+  }
+  return total;
+}
+
 // One row per workflow and binding: how often it fired, how often it found
-// nothing to do, and where its time went.
-export function workflowStats(runs) {
+// nothing to do, where its time went, and the GitHub reads it made.
+export function workflowStats(runs, read = readsOf) {
   const groups = new Map();
   for (const run of runs) {
     const key = `${run.workflow_name}|${bindingOf(run) ?? ""}`;
@@ -230,6 +269,7 @@ export function workflowStats(runs) {
         worked: count("completed") - idle,
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
+        githubReads: githubReads(group, read),
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
         costUsd: dollars(costUsd),
@@ -475,7 +515,7 @@ export const runRepository = (projects, bindings) => (run) =>
 
 // --- collect ---
 
-export function gather({ run, git, triggersDir, packDir, now, hours, self }) {
+export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf }) {
   const since = now - hours * HOUR_MS;
   const listing = (extra, limit) => archonJson(run, ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)]).runs;
   const newest = listing([], RUN_LIMIT);
@@ -500,7 +540,9 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self }) {
     },
     writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
     bindings,
-    workflows: workflowStats(recent),
+    workflows: workflowStats(recent, read),
+    // Every fire a trigger binding started, the queues' included.
+    githubReads: githubReads(recent.filter((r) => bindingOf(r) !== null), read),
     failures,
     failureGroups: failureGroups([...failures, ...open]),
     open,

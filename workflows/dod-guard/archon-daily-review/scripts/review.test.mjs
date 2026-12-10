@@ -9,10 +9,12 @@ import {
   failureGroups,
   failureOf,
   gather,
+  githubReads,
   issueOf,
   issuesOf,
   parksOn,
   projectRepositories,
+  readsOf,
   reportOf,
   runRepository,
   shapeProblems,
@@ -507,4 +509,68 @@ test("gather builds the digest from Archon's runs, the bindings and the parked i
   assert.equal(digest.failureGroups[0].runs.length, 1);
   assert.equal(digest.bindings[0].repository, "o/r");
   assert.deepEqual(digest.parks[0].references, [{ number: 4, kind: "pull request", state: "closed", merged: true, title: "four" }]);
+});
+
+test("each binding's row gives the GitHub reads its fires made over the day and in its busiest hour", () => {
+  const fire = (at, binding = "b-refine") => run({ workflow: "pbi-refine-queue", binding, at });
+  const quiet = fire("2026-11-24T09:00:00Z");
+  const busy = fire("2026-11-24T10:00:00Z");
+  const later = fire("2026-11-24T10:30:00Z");
+  const before = fire("2026-11-24T08:00:00Z");
+  const other = fire("2026-11-24T10:10:00Z", "b-merge");
+  const lines = new Map([
+    [quiet.id, [{ at: "2026-11-24T09:00:05Z", charged: 2, free: 1 }]],
+    [busy.id, [
+      { at: "2026-11-24T10:00:05Z", charged: 3, free: 209 },
+      { at: "2026-11-24T10:20:00Z", charged: 40, free: 0 },
+    ]],
+    [later.id, [{ at: "2026-11-24T10:30:05Z", charged: 2, free: 1 }]],
+    [other.id, [{ at: "2026-11-24T10:10:05Z", charged: 2, free: 1 }]],
+  ]);
+  const read = (r) => lines.get(r.id) ?? null;
+
+  const rows = workflowStats([quiet, busy, later, before, other], read);
+  const refine = rows.find(({ binding }) => binding === "b-refine");
+
+  assert.deepEqual(refine.githubReads, { day: 47, busiestHour: 45, hour: "2026-11-24T10:00Z", free: 211, unrecorded: 1 });
+  assert.deepEqual(githubReads([quiet, busy, later, other], read), { day: 49, busiestHour: 47, hour: "2026-11-24T10:00Z", free: 212, unrecorded: 0 });
+  assert.deepEqual(githubReads([], read), { day: 0, busiestHour: 0, hour: null, free: 0, unrecorded: 0 });
+});
+
+test("a run's reads are the lines its scripts left in its artifacts folder", (t) => {
+  const root = scratch(t, "review-reads-");
+  const fired = { ...run(), output_root: root };
+  assert.equal(readsOf(fired), null);
+  assert.equal(readsOf(run()), null);
+  mkdirSync(join(root, "artifacts", "runs", fired.id), { recursive: true });
+  writeFileSync(
+    join(root, "artifacts", "runs", fired.id, "github-reads.jsonl"),
+    '{"at":"2026-11-24T10:00:05Z","script":"pbi.mjs","command":"pick","charged":2,"free":1}\n',
+  );
+  assert.deepEqual(readsOf(fired), [{ at: "2026-11-24T10:00:05Z", charged: 2, free: 1 }]);
+});
+
+test("the digest gives the GitHub reads of every fire a binding started, in the window's busiest hour", (t) => {
+  const checkout = initRepo(t, "review-checkout-");
+  git(checkout, ["remote", "add", "origin", "https://github.com/o/r.git"]);
+  const pack = initRepo(t, "review-pack-");
+  const triggersDir = scratch(t, "review-triggers-");
+  const now = Date.parse("2026-11-25T00:00:00Z");
+  const build = run({ at: "2026-11-24T12:00:00Z" });
+  const merge = run({ workflow: "pbi-merge-queue", binding: "b-merge", at: "2026-11-24T12:20:00Z" });
+  const byHand = run({ workflow: "quick-pbi", binding: null, at: "2026-11-24T12:30:00Z" });
+  const self = run({ workflow: "daily-review", status: "running", at: "2026-11-24T23:59:00Z" });
+  const gh = fakeRun([
+    ["archon workflow runs --all --json --verbose --open", ok({ runs: [] })],
+    ["archon workflow runs --all --json --verbose", ok({ runs: [self, byHand, merge, build] })],
+    ["archon workflow list --json", ok({ workflows: [] })],
+    ["archon project list --json", ok({ projects: [] })],
+  ]);
+  const lines = { [build.id]: 3, [merge.id]: 2, [byHand.id]: 900 };
+  const read = (r) => (r.id in lines ? [{ at: r.started_at, charged: lines[r.id], free: 0 }] : null);
+
+  const digest = gather({ run: gh.fn, git: runGit, triggersDir, packDir: pack, now, hours: 24, self: self.id, read });
+
+  assert.deepEqual(digest.githubReads, { day: 5, busiestHour: 5, hour: "2026-11-24T12:00Z", free: 0, unrecorded: 0 });
+  assert.equal(digest.workflows.find(({ workflow }) => workflow === "quick-pbi").githubReads.day, 900);
 });
