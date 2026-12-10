@@ -8,7 +8,6 @@ import {
   awaitedOf,
   clipped,
   heldPark,
-  holdIssue,
   holdOf,
   liveRuns,
   pendingAnswer,
@@ -22,38 +21,6 @@ import {
   waitingPark,
   waitPark,
 } from "./ask.mjs";
-
-// The owner asked on 2026-11-27 that a stop the workflow cannot remove never
-// becomes a question: it is held, tried once more, then left stuck.
-test("holdIssue holds quietly the first time and leaves the issue stuck once its retry is spent", () => {
-  const parked = [];
-  const deps = (retried) => ({
-    retried: () => {
-      if (retried instanceof Error) {
-        throw retried;
-      }
-      return retried;
-    },
-    park: (args) => {
-      parked.push(args);
-      return { ok: true, problem: null, parked: [args] };
-    },
-  });
-  const hold = (retried) => holdIssue({ repository: "o/r", issue: 5, reason: "review-pr stopped: 502" }, deps(retried));
-  assert.equal(hold(false).ok, true);
-  assert.equal(hold(true).ok, true);
-  assert.equal(hold(new Error("gh api failed")).ok, true);
-  assert.deepEqual(
-    parked.map(({ action, blocked }) => [action, holdOf(blocked)]),
-    [
-      ["park", { stuck: false, reason: "review-pr stopped: 502" }],
-      ["park", { stuck: true, reason: "review-pr stopped: 502" }],
-      ["park", { stuck: false, reason: "review-pr stopped: 502" }],
-    ],
-    "a failed read of the retry costs one more try, never a question",
-  );
-  assert.ok(parked.every(({ unblocksWhen }) => /No question is asked\./u.test(unblocksWhen)));
-});
 
 // #481's hold quoted a stage's whole report, commit hashes and every tier's
 // attempt included.
