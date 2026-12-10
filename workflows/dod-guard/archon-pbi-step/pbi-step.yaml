@@ -973,12 +973,22 @@ nodes:
   # question included, so only what the resolver cannot settle reaches the
   # owner. `reroutes_left` is how many more times this run may send the root
   # back, which the resolver must know to ask instead of a refused reroute.
+  #
+  # The step reaches node through a file, never its command line: Windows
+  # refuses a command line over 32,767 characters, and a stage that stops
+  # with a long report passes that. printf is bash's own, so it starts no
+  # process, and Archon hands bash this script on stdin. The output is
+  # assigned before printf reads it, so a large one that Archon spills to a
+  # file is not word-split. settle leaves its own record in pbi/settled.json,
+  # which act reads.
   - id: settle
     depends_on: [step]
     bash: |
       set -euo pipefail
+      joined=$step.output
+      printf '%s' "$joined" > "$ARTIFACTS_DIR/pbi/step.json"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" settle --queue=$INPUTS.queue \
-        --step=$step.output --history="$ARTIFACTS_DIR/pbi/history.json" \
+        --step="$ARTIFACTS_DIR/pbi/step.json" --history="$ARTIFACTS_DIR/pbi/history.json" \
         --repository=$INPUTS.repository --repo="$(pwd)"
     output_format:
       type: object
@@ -1049,7 +1059,8 @@ nodes:
   # route, a wait on an open issue holds the root without a question, a hold
   # parks it quietly for the next run, and only the resolver's own ask puts a
   # question to the owner. A resolve that failed left no answer file, so the
-  # root is held.
+  # root is held. The stop is read from pbi/settled.json, which settle wrote,
+  # because it is too long for a Windows command line.
   #
   # one_success, never all_done: Archon runs a workflow layer by layer and
   # checks the trigger rule before `when`. Once settle has run, act runs
@@ -1063,8 +1074,7 @@ nodes:
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" act --queue=$INPUTS.queue \
-        --repository=$INPUTS.repository --dir="$ARTIFACTS_DIR/pbi" \
-        --settled=$settle.output --repo="$(pwd)"
+        --repository=$INPUTS.repository --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)"
     output_format:
       type: object
       properties:

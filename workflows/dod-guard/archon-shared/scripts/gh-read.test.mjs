@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ghCalls, isGhRead, isNotFound, retryingGhReads, retryingReads } from "./gh-read.mjs";
+import { ghCalls, isGhRead, isNotFound, retryingGhReads, retryingReads, serverFailure } from "./gh-read.mjs";
 
 const PAUSES = [2000, 8000];
 const ANSWER = { status: 0, stdout: "TychoHenzen/dod-guard\n", stderr: "" };
@@ -159,4 +159,16 @@ test("ghCalls returns a retried read's stdout, and throws the caller's words wit
   assert.equal(gone.calls.length, 1);
   assert.equal(isNotFound(thrown(missing)), false);
   assert.equal(isNotFound(new Error("HTTP 404")), false);
+});
+
+test("only a 502, 503 or 504 on stderr counts as GitHub's server failing", () => {
+  const failed = (stderr, stdout = "") => ({ status: 1, stdout, stderr });
+
+  assert.equal(serverFailure(failed("gh: Server Error (HTTP 502)\n")), "502");
+  assert.equal(serverFailure(failed("HTTP 503: Service Unavailable\n")), "503");
+  assert.equal(serverFailure(failed("HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)\n")), "504");
+  assert.equal(serverFailure(failed("gh: Server Error (HTTP 500)\n")), "");
+  assert.equal(serverFailure(failed("HTTP 403: Resource not accessible by personal access token\n")), "");
+  assert.equal(serverFailure(failed(TLS_TIMEOUT.stderr)), "");
+  assert.equal(serverFailure(failed("", '{"title":"gh: Server Error (HTTP 502)"}\n')), "");
 });
