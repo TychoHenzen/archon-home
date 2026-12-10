@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
-import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { countRequests } from "../../archon-shared/scripts/gh-tally.mjs";
 import { readEpics } from "./epic.mjs";
 
@@ -54,14 +53,9 @@ const pendingClosures = (taken) => {
   return plan.closes.length + plan.statusRepairs.length;
 };
 
-// Throws BudgetShort when GitHub's API budget is too low (gh-budget.mjs).
-export const snapshot = (options) => withinBudget(() => takeSnapshot(options));
-
-export const takeSnapshot = (options) => fullSnapshot(options).read;
-
-// The snapshot as takeSnapshot reads it, and `pending`, the closes and Status
-// repairs its closure plan still holds when `plan` is set: a snapshot pick
-// saves for the merge queue must say whether it has closes to apply.
+// The snapshot as queue.mjs snapshot reads it, and `pending`, the closes and
+// Status repairs its closure plan still holds when `plan` is set: a snapshot
+// pick saves for the merge queue must say whether it has closes to apply.
 export function fullSnapshot(options) {
   const taken = join(options.dir, "snapshot.json");
   const pending = closedSnapshot(options, taken);
@@ -70,10 +64,9 @@ export function fullSnapshot(options) {
   return { read, pending: planned ? pendingClosures(taken) : pending };
 }
 
-// The merge queue alone applies the closure plan: it closes delivered issues
-// and sets them Done, even ones merged by hand, so only one queue ever writes
-// it. Others leave it alone, as does a run told not to write (`apply`
-// false). Returns 0 when the plan held nothing to apply, else null.
+// Takes the snapshot. The merge queue alone applies the closure plan, unless
+// told not to write (`apply` false), and takes the snapshot again after.
+// Returns 0 when the plan held nothing to apply, else null.
 function closedSnapshot({ queue, repository, apply = true }, taken) {
   const args = ["snapshot", `--repository=${repository}`, `--output=${taken}`];
   countedSnapshot(args);

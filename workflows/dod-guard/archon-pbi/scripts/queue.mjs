@@ -1,6 +1,6 @@
-// What a queue reads before it decides: the Project snapshot
-// (snapshot.mjs), the classifier's groups, each In Progress root's merge
-// readiness, and whether another run of the same queue is working.
+// What a queue reads before it decides: the Project snapshot dod-guard's
+// closure script takes, the classifier's groups, each In Progress root's
+// merge readiness, and whether another run of the same queue is working.
 // route.mjs decides from what this returns.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup } from "./epic.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
-import { takeSnapshot } from "./snapshot.mjs";
+import { fullSnapshot } from "./snapshot.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { PROFILES } from "./tdd.mjs";
 
@@ -23,6 +23,17 @@ const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { structuredMarkers } = await importDodGuard("skills", "complete-pr", "scripts", "lib", "ordinary-evidence.mjs");
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+
+// The merge queue alone applies the closure plan: it closes delivered issues
+// and sets them Done, even ones merged by hand, so only one queue ever writes
+// it. The other queues read the same snapshot and leave it alone, and so does
+// a run told not to write (`apply` false). It throws BudgetShort when GitHub's
+// API budget is too low to take it (gh-budget.mjs).
+export function snapshot(options) {
+  return withinBudget(() => takeSnapshot(options));
+}
+
+const takeSnapshot = (options) => fullSnapshot(options).read;
 
 const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${number}-`);
 

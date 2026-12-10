@@ -833,9 +833,9 @@ through a shared queue block, and why review-pr's own steps sit in
 `pbi-step`. A block's commands live in its own `commands/` folder, because
 Archon resolves a command from the folder of the workflow that uses it, and a
 folder may hold only one workflow file. The scripts the queues share live in
-`archon-pbi/scripts/`: `route.mjs` decides, `pick-queue.mjs`, `snapshot.mjs`,
-`ready.mjs` and `handoff.mjs` read GitHub, `queue.mjs` classifies what they
-read, `discoveries.mjs` writes and reads the discoveries comment, and
+`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs`, `pick-queue.mjs`,
+`snapshot.mjs`, `ready.mjs` and `handoff.mjs` read GitHub, `discoveries.mjs`
+writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call.
 
 `ledger.mjs` is no queue's step. It answers, for one repository, whether

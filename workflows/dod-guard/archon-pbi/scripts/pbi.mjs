@@ -29,16 +29,8 @@ import { idleAlert } from "./idle.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { pickQueue } from "./pick-queue.mjs";
-import {
-  busyWith,
-  classify,
-  heldElsewhere,
-  historyOf,
-  liveRuns,
-  readQueue,
-} from "./queue.mjs";
+import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
-import { snapshot } from "./snapshot.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import {
   builtSpec,
@@ -369,7 +361,7 @@ function warnIdle(tick) {
 }
 
 // The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
-// (snapshot.mjs takeSnapshot's annotated.json), so an idle tick takes one
+// (queue.mjs takeSnapshot's annotated.json), so an idle tick takes one
 // snapshot, not two. A pick that found nothing in the repository's saved
 // snapshot, with GitHub showing no change since, copies that one there
 // (pick-queue.mjs pickQueue), so such a tick takes none. The build queue's
