@@ -28,7 +28,7 @@ import { readHandoff } from "./handoff.mjs";
 import { idleAlert } from "./idle.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
-import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
+import { busyWith, classify, heldElsewhere, historyOf, liveRuns, pickQueue, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import {
@@ -238,19 +238,21 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
 // on GitHub, so the merge queue does not apply the closure plan either.
 // `earlier` lists the roots this run already took (rootsTaken). A machine
 // with too little memory available (`memoryMb`, memory.mjs) is busy as well,
-// before any read starts: the next tick picks.
+// before any read starts: the next tick picks. The read itself is
+// queue.mjs pickQueue's, which reads the whole Project only when GitHub
+// changed since the repository's last snapshot or the queue has work.
 function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, earlier, memoryMb }) {
   const busy = busyReason(workflow) || memoryShortfall(memoryMb);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }
   const preview = pickOnly === "true";
+  const held = heldElsewhere(process.cwd());
+  const decide = ({ classified, verdicts }) =>
+    pickFrom(queue, { classified, verdicts, held, preview, todoLimit, mergeLimit, earlier });
   // A tick GitHub's API budget cannot pay for is busy too: the next one picks.
   return unlessShort(
-    () => {
-      const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview, flow });
-      return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit, mergeLimit, earlier });
-    },
+    () => pickQueue({ queue, repository, dir, apply: !preview, flow, decide }),
     (reason) => ({ state: "busy", issue: null, reason }),
   );
 }
@@ -337,8 +339,9 @@ function pickCommand(options) {
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked: { ...picked, earlier }, cwd: process.cwd() });
   }
-  // `waiting` is for idle.mjs, which reads it from pick.json.
-  const { waiting: _waiting, ...shown } = picked;
+  // `waiting` is for idle.mjs, which reads it from pick.json, and
+  // `unchangedSince` names the saved snapshot a fire that found nothing read.
+  const { waiting: _waiting, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -358,8 +361,11 @@ function warnIdle(tick) {
 
 // The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
 // (queue.mjs takeSnapshot's annotated.json), so an idle tick takes one
-// snapshot, not two. The build queue's pick writes nothing on GitHub, so its
-// snapshot is as true for the sweep as one taken now. Pick saves none when
+// snapshot, not two. A pick that found nothing in the repository's saved
+// snapshot, with GitHub showing no change since, copies that one there
+// (queue.mjs pickQueue), so such a tick takes none. The build queue's pick
+// writes nothing on GitHub, so its snapshot is as true for the sweep as one
+// taken now. Pick saves none when
 // the budget was short or it failed before its read ended, and then reask
 // takes its own under `dir`. `take` is the tests' seam.
 // ASSUMPTION: a file that does not parse is one a step's route is writing
