@@ -2,13 +2,13 @@
 // command reads the files and flags its node passes, decides through
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
-import { isNotFound, retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
+import { isNotFound } from "../../archon-shared/scripts/gh-read.mjs";
 import { availableMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
@@ -30,6 +30,7 @@ import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
+import { pushProblem, repositoryOf } from "./repository.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import {
   builtSpec,
@@ -69,79 +70,6 @@ export function guardProblem(plugins) {
     return "claude plugin list shows no quality-guard@ entry; review-pr cannot scan";
   }
   return guard.enabled ? "" : `quality-guard is disabled; run: claude plugin enable ${guard.id}`;
-}
-
-const firstLineOf = (result) =>
-  result.stderr?.trim().split("\n")[0] || result.error?.message || `exit ${result.status}`;
-const remotesOf = (repo) => run("git", ["remote"], repo).split("\n").filter(Boolean);
-
-// gh names the repository from the checkout's remotes. With no remote there is
-// nowhere to deliver to; with one that gh cannot read, the GitHub token the run
-// uses lacks access, and Archon hands its runs the GH_TOKEN from its .env.
-export function repositoryProblem({ repo, remotes, said }) {
-  if (remotes.length === 0) {
-    return (
-      `${repo} has no git remote, so it is not a checkout of a GitHub repository; ` +
-      "start the run from a checkout of the repository the work belongs to"
-    );
-  }
-  return (
-    `gh cannot read the repository behind ${repo}'s remote (gh repo view: ${said}); ` +
-    "the GitHub token this run uses, GH_TOKEN when it is set, needs access to that repository"
-  );
-}
-
-function repositoryOf(repo) {
-  const args = ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"];
-  const view = retryingReads(spawnSync)("gh", args, { cwd: repo, encoding: "utf8" });
-  if (view.status === 0) {
-    return view.stdout.trim();
-  }
-  throw new Error(repositoryProblem({ repo, remotes: remotesOf(repo), said: firstLineOf(view) }));
-}
-
-// The lines by which a remote refuses the token: HTTP 401 or 403, or GitHub's
-// own words for a refusal.
-const REFUSALS = [
-  /\bHTTP(?:\/[\d.]+)?\s+40[13]\b/u,
-  /returned error:\s*40[13]\b/u,
-  /Permission to \S.* denied/u,
-  /Authentication failed/iu,
-];
-
-// Why a failed trial push failed, in git's own words. git prints its warnings
-// first, such as the one for an unreadable ~/.gitconfig, so the quote is its
-// first line that is not a warning. Only a refusal by the remote blames the
-// token. Any other failure still stops the run, because the run's later pushes
-// would fail the same way.
-export function pushFailure(remote, probe) {
-  const lines = String(probe.stderr ?? "")
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const said = lines.find((line) => !line.startsWith("warning:")) ?? lines[0] ?? probe.error?.message;
-  const failed = `cannot push to ${remote} (git push --dry-run: ${said ?? `exit ${probe.status}`})`;
-  if (lines.some((line) => REFUSALS.some((refusal) => refusal.test(line)))) {
-    return `the GitHub token this run uses ${failed}; give that token write access to the repository's contents`;
-  }
-  return (
-    `this run ${failed}; git's output shows no refusal of the token, ` +
-    "so the failure came from git on this machine or the network, not from the token's access"
-  );
-}
-
-// A token that can read but not push lets a run interview, file and implement,
-// and then fail at its first push. A dry-run push asks the remote for write
-// access and changes nothing there. `env` is the tests' seam.
-export function pushProblem(repo, { env = process.env } = {}) {
-  const remotes = remotesOf(repo);
-  const remote = remotes.includes("origin") ? "origin" : remotes[0];
-  const probe = spawnSync("git", ["push", "--dry-run", "--quiet", remote, "HEAD:refs/heads/archon-preflight-probe"], {
-    cwd: repo,
-    encoding: "utf8",
-    env: { ...env, GIT_TERMINAL_PROMPT: "0" },
-  });
-  return probe.status === 0 ? "" : pushFailure(remote, probe);
 }
 
 // A step switches branches and keeps whatever it leaves uncommitted, so a run

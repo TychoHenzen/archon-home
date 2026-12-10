@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
+import { serverFailed, serverFailure } from "../../archon-shared/scripts/gh-read.mjs";
 import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
@@ -24,8 +25,26 @@ const { structuredMarkers } = await importDodGuard("skills", "complete-pr", "scr
 const CLOSURE = dodGuardPath("skills", "complete-pr", "scripts", "closure.mjs");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
-function closure(args) {
-  return execFileSync(process.execPath, [CLOSURE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+// closure.mjs writes to stderr only when it fails, and then one line that
+// names the failed read, such as "closure snapshot failed: closure snapshot
+// read failed: graphql repository.projectsV2: gh: HTTP 504". Its snapshot
+// asks each read again after a 502, 503 or 504 (dod-guard's
+// snapshot-retry.mjs), so a snapshot that still fails with one gave up on
+// GitHub's server, and the error says so with that line. Every other failure
+// throws execFileSync's own error, which carries the same line. The other
+// commands read the saved snapshot or write, so their failures are left
+// alone. `run` is the tests' seam.
+export function closure(args, run = execFileSync) {
+  try {
+    return run(process.execPath, [CLOSURE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    const status = args[0] === "snapshot" ? serverFailure(error) : "";
+    if (!status) {
+      throw error;
+    }
+    const said = String(error.stderr).trim().split("\n")[0];
+    throw new Error(serverFailed(status, "the closure snapshot read the Project", said), { cause: error });
+  }
 }
 
 // The closure's own report goes to the run's log, not to the node's output.
