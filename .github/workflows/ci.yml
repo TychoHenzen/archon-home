@@ -34,6 +34,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # The scripts read dod-guard's code from the one path that
+      # archon-shared/scripts/dod-guard.mjs names, so CI puts dod-guard there.
+      - name: Clone dod-guard where the scripts look for it
+        working-directory: ${{ github.workspace }}
+        run: >-
+          git clone --depth 1 https://github.com/TychoHenzen/dod-guard.git
+          C:/Users/siriu/mcp-servers/dod-guard
       # The glob is quoted so that node expands it, the form the README gives.
+      # The runner's own temp folder is spelled C:\Users\RUNNER~1\..., and git
+      # answers with the long spelling, so the worktree tests could not match
+      # the two. runner.temp has only one spelling.
       - name: Run the workflow script tests
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: node --test "archon-*/scripts/*.test.mjs"
