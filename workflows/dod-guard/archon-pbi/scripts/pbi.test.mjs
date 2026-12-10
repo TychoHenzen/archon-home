@@ -687,6 +687,30 @@ test("report says so when the run closed no root", (t) => {
   assert.deepEqual([idle.state, idle.issue, idle.reason], ["idle", null, "idle: no root waits"]);
 });
 
+test("report drops the Project snapshots of a run that found nothing to do, and every other run keeps them", (t) => {
+  const snapshots = ["snapshot.json", "annotated.json", join("reask", "snapshot.json"), join("reask", "annotated.json")];
+  const files = [...snapshots, "pick.json"];
+  const leftAfter = (prefix, roots) => {
+    const dir = scratch(t, prefix);
+    mkdirSync(join(dir, "reask"));
+    for (const file of files) {
+      writeFileSync(join(dir, file), "{}");
+    }
+    if (roots) {
+      writeFileSync(join(dir, "roots.json"), JSON.stringify(roots));
+    }
+    const result = pbi(["report", `--dir=${dir}`], dir);
+    assert.equal(result.status, 0, result.stderr);
+    return files.filter((file) => existsSync(join(dir, file)));
+  };
+  const closed = (state, issue = null) => ({ state, issue, reason: `${state}: x` });
+  assert.deepEqual(leftAfter("pbi-report-idle-", [closed("idle")]), ["pick.json"]);
+  assert.deepEqual(leftAfter("pbi-report-busy-", [closed("busy"), closed("idle")]), ["pick.json"]);
+  assert.deepEqual(leftAfter("pbi-report-took-", [closed("picked", 5), closed("idle")]), files);
+  assert.deepEqual(leftAfter("pbi-report-preview-", [closed("preview", 7)]), files);
+  assert.deepEqual(leftAfter("pbi-report-unclosed-", null), files);
+});
+
 test("setAside moves a root's posted discoveries once, so the next root starts with none", (t) => {
   const dir = scratch(t, "pbi-aside-");
   const folder = join(dir, "discoveries");
