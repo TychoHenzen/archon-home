@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
+import { CHECK_HISTORY, gitAnswer, isCheckError, judgeRepeats, readHistory, writeHistory } from "./checks.mjs";
 
 const FAILED = /^\s*Failed: (\S+) (\(|\u2014 )(.*)$/u;
 const SUBMODULES =
@@ -112,17 +113,19 @@ function inside(parent, child) {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-// Each removal Archon could not make, sorted four ways: git's refusal for
+// Each removal Archon could not make, sorted five ways: git's refusal for
 // submodules, which this can make safe; Archon's own refusal of a worktree
 // with uncommitted changes, a skip like any other; a folder with no .git
 // entry, which is what a removal that stopped halfway leaves and no worktree
-// any more, so an orphan to report; and the rest, failures. An orphan folder
-// stays on disk: its files may be work no commit holds, and with no .git
-// nothing here can tell.
+// any more, so an orphan to report; a check that failed before Archon tried
+// the removal, so a worktree not checked (checks.mjs); and the rest,
+// failures. An orphan folder stays on disk: its files may be work no commit
+// holds, and with no .git nothing here can tell.
 function sortFailures(failures) {
   const refused = [];
   const skipped = [];
   const orphans = [];
+  const unchecked = [];
   const failed = [];
   for (const { branch, error } of failures) {
     const match = SUBMODULES.exec(error);
@@ -133,11 +136,13 @@ function sortFailures(failures) {
       skipped.push({ branch, reason: "has uncommitted changes" });
     } else if (orphan) {
       orphans.push({ branch, path: orphan[1].trim(), reason: "the folder has no .git entry, so it is no worktree any more" });
+    } else if (isCheckError(error.trim())) {
+      unchecked.push({ branch, error: error.trim() });
     } else {
       failed.push({ branch, error: error.trim() });
     }
   }
-  return { refused, skipped, orphans, failed };
+  return { refused, skipped, orphans, unchecked, failed };
 }
 
 // Collects stderr entries that start on a line `start` matches; an error's
@@ -199,6 +204,7 @@ export function readMergedPass({ status, stdout, stderr }) {
     cleaned,
     skipped: [...skipped, ...sorted.skipped],
     refused: sorted.refused,
+    unchecked: sorted.unchecked,
     orphans: sorted.orphans,
     failed: sorted.failed,
   };
@@ -251,6 +257,7 @@ export function readStalePass({ status, stdout, stderr }) {
     cleaned,
     skipped: [...skipped, ...sorted.skipped],
     refused: sorted.refused,
+    unchecked: sorted.unchecked,
     orphans: sorted.orphans,
     failed: [...sorted.failed, ...containers.map(({ branch, error }) => ({ branch, error: error.trim() }))],
   };
@@ -362,11 +369,21 @@ export const PASSES = {
   },
 };
 
-const emptyReport = () => ({ cleaned: [], deinitialized: [], kept: [], skipped: [], orphans: [], failed: [] });
+const emptyReport = () => ({
+  cleaned: [],
+  deinitialized: [],
+  kept: [],
+  skipped: [],
+  unchecked: [],
+  orphans: [],
+  failed: [],
+});
 
 // Each pass runs even when the other could not, and a pass that stops reports
-// why under its own failed.
-export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArchon, git = runGit }) {
+// why under its own failed. With a history file, a check error the previous
+// run saved for the same branch fails this run, and this run saves its own
+// check errors there for the next (checks.mjs).
+export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArchon, git = runGit, history = null }) {
   const report = {};
   for (const [name, pass] of Object.entries(PASSES)) {
     try {
@@ -375,7 +392,10 @@ export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArc
       report[name] = { ...emptyReport(), failed: [{ branch: null, error: error.message }] };
     }
   }
-  return report;
+  if (!history) return report;
+  const judged = judgeRepeats(report, readHistory(history));
+  writeHistory(history, judged.seen);
+  return judged.report;
 }
 
 // One of Archon's cleanups, with each worktree git refused for its submodules
@@ -401,7 +421,7 @@ export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) 
     }
   }
   if (deinitialized.length === 0) {
-    return finish(first, first, { deinitialized, kept, failed });
+    return finish(first, first, { deinitialized, kept, failed }, git);
   }
   let last;
   try {
@@ -410,14 +430,19 @@ export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) 
     // The worktrees already emptied stay listed: Archon removes them on its
     // next pass, as nothing in them is initialized any more.
     failed.push({ branch: null, error: error.message });
-    return { cleaned: first.cleaned, deinitialized, kept, skipped: first.skipped, orphans: first.orphans, failed };
+    const { cleaned, skipped, orphans } = first;
+    return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, first), orphans, failed };
   }
-  return finish(first, last, { deinitialized, kept, failed });
+  return finish(first, last, { deinitialized, kept, failed }, git);
 }
+
+// Each worktree Archon could not check, with git's answer now to the read
+// that failed.
+const answered = (git, pass) => pass.unchecked.map((entry) => ({ ...entry, git: gitAnswer(git, entry.error) }));
 
 // The sweep's report from its first pass and its last: a worktree still
 // refused or failed at the end is a failure unless this kept it on purpose.
-function finish(first, last, { deinitialized, kept, failed }) {
+function finish(first, last, { deinitialized, kept, failed }, git) {
   const keptBranches = new Set(kept.map((entry) => entry.branch));
   const failedBranches = new Set(failed.map((entry) => entry.branch));
   for (const entry of [...last.failed, ...last.refused]) {
@@ -426,11 +451,13 @@ function finish(first, last, { deinitialized, kept, failed }) {
     }
   }
   const cleaned = [...new Set([...first.cleaned, ...(last === first ? [] : last.cleaned)])];
-  return { cleaned, deinitialized, kept, skipped: last.skipped, orphans: last.orphans, failed };
+  const { skipped, orphans } = last;
+  return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, last), orphans, failed };
 }
 
 // The run fails for a failed entry in either pass and for nothing else: a
-// worktree kept or skipped, or an orphan folder, is reported and passes.
+// worktree kept, skipped or not checked, or an orphan folder, is reported and
+// passes. A check error the previous run also reported is a failed entry.
 export const exitCode = (report) => (Object.values(report).some((pass) => pass.failed.length > 0) ? 1 : 0);
 
 // The workflow's nodes each leave their report in one folder, which the last
@@ -457,6 +484,7 @@ runCli({
       const report = cleanup({
         includeClosed: flagOption(args["include-closed"] ?? "false", "include_closed"),
         staleDays: countOption(args["stale-days"] ?? String(STALE_DAYS), "stale-days"),
+        history: CHECK_HISTORY,
       });
       if (args.dir) saveReport(args.dir, REPORTS.worktrees, report);
       return { out: JSON.stringify(report, null, 2), code: exitCode(report) };
