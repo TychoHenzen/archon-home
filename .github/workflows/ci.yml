@@ -1,0 +1,39 @@
+# CI - runs the workflow script tests on every pull request and on main.
+#
+# dod-guard's complete-pr merges a pull request only after a run of this file
+# passes on the pull request's newest commit and main's required check passes.
+# The required check on main is the `test` job below, so renaming that job
+# means changing main's branch protection too.
+#
+# complete-pr starts a run itself (workflow_dispatch) when a head has none.
+
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    # The queues run these scripts on Windows, so the tests run there too.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: workflows/dod-guard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The glob is quoted so that node expands it, the form the README gives.
+      - name: Run the workflow script tests
+        run: node --test "archon-*/scripts/*.test.mjs"
