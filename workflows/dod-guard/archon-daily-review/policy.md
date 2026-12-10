@@ -28,7 +28,8 @@ as it is" without a reason, and "it was already like that" is never one.
 - Mark one cancelled (`abandon`) only when the digest's `stale` says why
   nobody would resume it and its `worktree.keep` is null. A later run that
   finished the work, a closed issue, a deleted binding or a removed workflow
-  is that reason.
+  is that reason. For a run its binding started that failed before it picked
+  an issue, any later completed run of the binding finished the work.
 - Leave every other one. When it waits on a defect this review files, say
   so in a finding, so the owner can resume it once the fix lands.
 

@@ -1012,7 +1012,11 @@ most `limit` (10 by default) of them write:
   with two parks is left alone, since unparking deletes both.
 - **abandon** marks a failed run cancelled when a later run finished its
   work, its issue closed, its binding was deleted or its workflow is gone,
-  and its worktree loses nothing by the worktree cleanup's checks.
+  and its worktree loses nothing by the worktree cleanup's checks. A run its
+  binding started that failed before it picked an issue holds no work, so
+  any later completed run of that binding finished it, even one that found
+  nothing to do. A queue run that failed after its pick is listed with the
+  issue it picked, and only a later run that worked that issue finishes it.
 - **file** opens a Backlog issue for a workflow or repository defect, on a
   repository a binding serves or this pack's own. A key it filed before is
   never filed again.
