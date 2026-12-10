@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { heldPark, retryNote, stuckPark, unaskedPark, waitingPark, waitPark } from "./ask.mjs";
+import { adviceBody, heldPark, retryNote, stuckPark, unaskedPark, waitingPark, waitPark } from "./ask.mjs";
 import { BUDGET_MS, planOfPark, reaskPlan, releaseNote, sweep } from "./reask.mjs";
 
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
@@ -54,6 +54,16 @@ test("every open parked root with no live question is planned by who wrote its p
   ]);
 });
 
+test("a quiet hold's retry takes the whole reason from the comment posted beside its park", () => {
+  const whole = `review-pr stopped: ${"the check timed out ".repeat(30)}`.trim();
+  const advice = (id, reason) => ({ id, body: adviceBody(reason), author_association: "OWNER" });
+  const comments = [advice(9, "an earlier hold's"), parkComment(10, heldPark(whole)), advice(11, whole)];
+  assert.deepEqual(plan([issue(7, comments)]), [{ number: 7, parkId: 10, act: "retry", reason: whole, adviceId: 11 }]);
+  assert.equal(plan([issue(7, comments.slice(0, 2))])[0].adviceId, undefined, "an older comment is another hold's");
+  const waiting = [parkComment(10, waitingPark("Which limit applies?")), advice(11, whole)];
+  assert.deepEqual(plan([issue(8, waiting)]), [{ number: 8, parkId: 10, act: "ask", question: "Which limit applies?" }]);
+});
+
 test("a root whose question waits in Archon, that is not parked, or that is closed is left alone", () => {
   const parked = [parkComment(10, waitingPark("Which limit applies?"))];
   assert.deepEqual(plan([issue(1, parked)], [1]), []);
@@ -71,7 +81,7 @@ test("the note on a released issue says why it came off hold and keeps what the 
   assert.match(body, /The hold said: next-ticket left uncommitted paths\n\nIt was to come off when: keep or revert it\n$/u);
 });
 
-const fakes = (answers, { unparkFails = [], noteFails = [], open = [], clock = { at: 0 } } = {}) => {
+const fakes = (answers, { unparkFails = [], noteFails = [], dropFails = [], open = [], clock = { at: 0 } } = {}) => {
   const calls = [];
   return {
     calls,
@@ -102,6 +112,13 @@ const fakes = (answers, { unparkFails = [], noteFails = [], open = [], clock = {
         assert.ok(body === releaseNote(held) || body === retryNote("it stopped"), body);
         calls.push(["note", number]);
         if (noteFails.includes(number)) {
+          throw new Error("gh api failed:\nHTTP 502");
+        }
+      },
+      drop: (repository, id) => {
+        assert.equal(repository, "o/r");
+        calls.push(["drop", id]);
+        if (dropFails.includes(id)) {
           throw new Error("gh api failed:\nHTTP 502");
         }
       },
@@ -222,6 +239,31 @@ test("a quiet hold comes off once with a note, and a stuck one stays, with nothi
     ["note", 7],
     ["unpark", 9],
     ["note", 9],
+  ]);
+});
+
+test("a retry note that carries the whole reason removes the comment that kept it, and keeps it when the note fails", () => {
+  const steps = [7, 8, 9].map((number) => ({ number, parkId: 10, act: "retry", reason: "it stopped", adviceId: number * 10 }));
+  const { calls, deps } = fakes({}, { noteFails: [8], dropFails: [90] });
+  assert.deepEqual(
+    swept(steps, deps),
+    report({
+      retried: [7, 8, 9],
+      problems: [
+        "#8: released, but the note saying so was not posted: gh api failed: HTTP 502",
+        "#9: released, but the comment with the hold's whole reason stayed: gh api failed: HTTP 502",
+      ],
+    }),
+  );
+  assert.deepEqual(calls, [
+    ["unpark", 7],
+    ["note", 7],
+    ["drop", 70],
+    ["unpark", 8],
+    ["note", 8],
+    ["unpark", 9],
+    ["note", 9],
+    ["drop", 90],
   ]);
 });
 

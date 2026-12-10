@@ -21,10 +21,25 @@
 //
 // A quiet hold (ask.mjs holdIssue) comes off once, with a note, so the next
 // run tries the root again. A root held after that is stuck: the sweep
-// leaves its hold alone and reports it, and still asks no one.
+// leaves its hold alone and reports it, and still asks no one. The note
+// carries the hold's whole reason, which is what the resolver said the next
+// run should try: the hold comment quotes only its start, and holdIssue
+// posts all of it beside the hold.
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { UNASKED, WAITING, awaitedOf, holdOf, issueOpen, postComment, putQuestion, readAnswer, retryNote } from "./ask.mjs";
+import {
+  UNASKED,
+  WAITING,
+  adviceAfter,
+  awaitedOf,
+  deleteComment,
+  holdOf,
+  issueOpen,
+  postComment,
+  putQuestion,
+  readAnswer,
+  retryNote,
+} from "./ask.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -54,7 +69,9 @@ export function planOfPark({ blocked, unblocksWhen }) {
 // park's comment id and what to do with it. `groups` are classify's, `issues`
 // the snapshot's, and `asking` the issue numbers a live pbi-ask run asks
 // about. A root whose question waits in Archon is left alone whoever wrote
-// its park: the owner's answer releases it.
+// its park: the owner's answer releases it. A quiet hold's retry takes the
+// whole reason from the comment holdIssue posted beside the park, when there
+// is one, with that comment's id as `adviceId`.
 export function reaskPlan({ groups, issues, asking }) {
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
   const plan = [];
@@ -62,10 +79,15 @@ export function reaskPlan({ groups, issues, asking }) {
     const issue = byNumber.get(number);
     const park = parkedRecords(issue?.comments).at(-1);
     if (issue?.state === "open" && park && !asking.has(number)) {
-      plan.push({ number, parkId: park.commentId, ...planOfPark(park) });
+      plan.push(withAdvice({ number, parkId: park.commentId, ...planOfPark(park) }, issue.comments));
     }
   }
   return plan;
+}
+
+function withAdvice(step, comments) {
+  const advice = step.act === "retry" ? adviceAfter(comments, step.parkId) : null;
+  return advice ? { ...step, reason: advice.reason, adviceId: advice.id } : step;
 }
 
 // The comment a released issue gets, so its history still says why it was
@@ -81,12 +103,34 @@ export function releaseNote({ blocked, unblocksWhen }) {
   ].join("\n\n") + "\n";
 }
 
-const DEPS = { answer: readAnswer, put: putQuestion, park: parkIssue, isOpen: issueOpen, note: postComment, now: Date.now };
+const DEPS = {
+  answer: readAnswer,
+  put: putQuestion,
+  park: parkIssue,
+  isOpen: issueOpen,
+  note: postComment,
+  drop: deleteComment,
+  now: Date.now,
+};
 
 function unpark(deps, repository, number) {
   const released = deps.park({ action: "unpark", repository, issue: number });
   if (!released.ok) {
     throw new Error(released.problem ?? "the park is still on the issue");
+  }
+}
+
+// The retry note now carries the whole reason, so the comment that kept it
+// beside the hold goes, as the hold comment did. Returns the problem, or "".
+function dropAdvice(deps, repository, id) {
+  if (!id) {
+    return "";
+  }
+  try {
+    deps.drop(repository, id);
+    return "";
+  } catch (error) {
+    return `released, but the comment with the hold's whole reason stayed: ${oneLine(error.message)}`;
   }
 }
 
@@ -101,12 +145,13 @@ function sweepOne(step, { repository, cwd }, deps) {
     unpark(deps, repository, number);
     try {
       deps.note(repository, number, retryNote(step.reason));
-      return { key: "retried" };
     } catch (error) {
       // ASSUMPTION: without the note the next hold reads as a first one, so
-      // the root gets one more retry, never a question.
+      // the root gets one more retry, never a question. The comment with the
+      // whole reason stays, so the next run still reads all of it.
       return { key: "retried", problem: `released, but the note saying so was not posted: ${oneLine(error.message)}` };
     }
+    return { key: "retried", problem: dropAdvice(deps, repository, step.adviceId) };
   }
   if (step.act === "wait") {
     if (deps.isOpen(repository, step.on)) {
