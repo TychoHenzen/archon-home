@@ -358,6 +358,77 @@ test("a transient unpark needs a failed run on the same issue that the provider 
   assert.throws(() => applyDecisions({ run: gh.fn, git: runGit, park, digest: elsewhere, decisions }), /same issue/u);
 });
 
+// What apply does with a transient unpark of issue 9's park, which came after
+// run OPEN_ID started, when that run failed with `error`.
+function transientUnpark(error) {
+  const failure = { id: OPEN_ID, workflow: "pbi-build-queue", issue: 9, startedAt: "2026-11-19T00:00:00.000Z", node: "steps.root__build", error };
+  const gh = fakeRun([commentsRoute([parkComment])]);
+  const park = () => ({ ok: true, problem: null });
+  return applyDecisions({ run: gh.fn, git: runGit, park, digest: digestOf({ failures: [failure] }), decisions: decisionsOf([unpark({ type: "transient", run: OPEN_ID })]) });
+}
+
+function assertReleased(error) {
+  const done = transientUnpark(error);
+  assert.deepEqual(done.refused, []);
+  assert.equal(done.applied.length, 1);
+}
+
+test("a transient unpark releases a park after Archon itself reported the run's failure as transient", () => {
+  assertReleased("Node 'verify-round__verify' failed: provider reported transient: API Error: Can't reach the API server (ENOTFOUND)");
+});
+
+test("a transient unpark releases a park after a TLS handshake timeout", () => {
+  assertReleased('closure snapshot read failed: Get "https://api.github.com/repos/o/r/issues/1301/comments?per_page=100": net/http: TLS handshake timeout');
+});
+
+test("a transient unpark releases a park after gh could not connect to api.github.com", () => {
+  assertReleased(
+    "pbi.mjs: gh cannot read the repository behind the run's remote (gh repo view: error connecting to api.github.com); the GitHub token this run uses, GH_TOKEN when it is set, needs access to that repository",
+  );
+});
+
+test("a transient unpark releases a park after Archon could not read the default branch through git ls-remote", () => {
+  assertReleased(
+    "Cannot read the base branch for this run's definitions: Cannot detect default branch for C:\\repo: Command failed: git -C C:\\repo ls-remote --symref --quiet -- origin HEAD refs/heads/*. Pass --base, set worktree.baseBranch in .archon/config.yaml, or set the codebase default_branch field.",
+  );
+});
+
+test("a transient unpark still releases every wording it released before", () => {
+  const dropped = [
+    "Provider plugin claude protocol failed (invalid_message): provider stream ended before settled",
+    "API Error: 429 rate_limit_error",
+    "API Error: 529 overloaded_error",
+    "read ECONNRESET",
+    "connect ETIMEDOUT 140.82.121.6:443",
+    "getaddrinfo EAI_AGAIN api.github.com",
+    "socket hang up",
+    "HTTP 502: Bad Gateway",
+    "gh: 503 Service Unavailable",
+    "HTTP 504 from api.github.com",
+  ];
+  for (const error of dropped) assert.deepEqual(transientUnpark(error).refused, [], error);
+});
+
+test("a transient unpark refuses a run that failed for a reason other than a dropped connection", () => {
+  const ls = "Cannot detect default branch for C:\\repo: Command failed: git -C C:\\repo ls-remote --symref --quiet -- origin HEAD refs/heads/*";
+  const kept = [
+    "gh: HTTP 403: Resource not accessible by personal access token (https://api.github.com/repos/o/r/issues/9/comments)",
+    "gh: Bad credentials (HTTP 401)",
+    "gh: Not Found (HTTP 404)",
+    "required check test failed on the pull request's head",
+    "1 test failed: review.test.mjs a transient unpark",
+    "fatal: pathspec 'a.cs.uid' did not match any files",
+    // A missing local branch names no git ls-remote.
+    "Cannot detect default branch for C:\\repo: no main or master branch",
+    // git reached the remote, and the remote or this machine's setup refused.
+    `${ls}\nfatal: '../clean-origin.git' does not appear to be a git repository\nfatal: Could not read from remote repository.`,
+    `${ls}\nremote: Repository not found.\nfatal: repository 'https://github.com/o/r.git/' not found`,
+    `${ls}\nfatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403`,
+    `${ls}\nfatal: Authentication failed for 'https://github.com/o/r.git/'`,
+  ];
+  for (const error of kept) assert.match(transientUnpark(error).refused[0]?.reason ?? "", /provider or network/u, error);
+});
+
 function worktreeRepo(t) {
   const repo = initRepo(t, "review-");
   writeFileSync(join(repo, "a.txt"), "a\n");
