@@ -1,6 +1,5 @@
-# One Backlog root: refine-backlog-item runs once and moves it to Todo, so
-# close lets the run pick the next root. The simulator runs one pass of each
-# loop, so the run here takes only this one.
+# One Backlog root: refine-backlog-item runs once and moves it to Todo, and
+# the run ends with it. The queue's next run takes the next root.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
@@ -8,5 +7,5 @@ root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids:
 root__refine: { outcome: advanced, blocked: "", unblocks_when: "", summary: moved to Todo }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 moved to the build queue", roots: [5] }

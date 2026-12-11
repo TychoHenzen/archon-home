@@ -1,9 +1,8 @@
 # The spec flow on a Backlog feature that refine-spec links behind milestone
 # 2, which nobody has refined yet. refine-spec stops once the link is in,
 # and the gate step leaves the root in Backlog without asking the owner
-# anything. The blocker then holds the root, so the run lets it go and could
-# take another, and the refine queue takes it again once milestone 2 is next
-# to build.
+# anything. The blocker then holds the root, so the run lets it go and ends,
+# and the refine queue takes it again once milestone 2 is next to build.
 preflight: { repository: o/r }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
@@ -12,5 +11,5 @@ root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary:
 root__gate: { state: waits, blocked: "", problem: "", waits_for: "#4" }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is blocked by o/r#4", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is blocked by o/r#4", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is blocked by o/r#4", roots: [5] }

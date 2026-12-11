@@ -8,5 +8,5 @@ root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids:
 root__refine: { outcome: closed, blocked: "", unblocks_when: "", summary: "closed as done: src/cli.ts:40 parses --retries" }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is complete", roots: [5] }

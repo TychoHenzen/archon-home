@@ -9,12 +9,10 @@ import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../
 import {
   actCommand,
   changedPaths,
-  freshBase,
   guardProblem,
   inPlaceProblem,
   pickFrom,
   provePicked,
-  rootsTaken,
   routeOf,
   setAside,
   sweepSnapshot,
@@ -514,7 +512,6 @@ test("close lets the delivery branch go and leaves a run that stopped on its own
     issue: 5,
     reason: "#5 is complete",
     released: "codex/5-x",
-    again: false,
     steps: [],
   };
   assert.deepEqual(JSON.parse(result.stdout), closed);
@@ -536,7 +533,6 @@ test("close still reports the run when its branch will not let go, and fails so 
     reason: "#5 is complete",
     problem: undefined,
     released: "",
-    again: false,
     steps: [],
   });
   assert.match(report.problem, /^the delivery branch stayed checked out here: /u);
@@ -551,7 +547,6 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
     issue: null,
     reason: "the run chose no root; its log says why",
     released: "",
-    again: false,
     steps: [],
   };
   assert.deepEqual(none, unchosen);
@@ -566,77 +561,32 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
 
 const step = (issue, outcome) => ({ issue, owner: "refine", outcome, blocked: "", unblocks_when: "", summary: "" });
 
-test("close lets the run take another root once the last one left the queue, and report lists every root", (t) => {
-  const repo = initRepo(t, "pbi-close-again-repo-");
-  const dir = scratch(t, "pbi-close-again-");
-  writeFileSync(join(dir, "history.json"), JSON.stringify([step(5, "blocked"), step(6, "advanced")]));
-  const closeOn = (issue, route) => {
-    writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "picked", issue, reason: "Backlog" }));
-    writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue, ...route }));
-    const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo);
+// E1, E2 and E3: a run takes one root and ends once that root leaves its
+// queue. close says nothing about taking another, and report lists the root
+// as the only one the run took.
+test("close settles the run's one root, and report lists it as the only root the run took", (t) => {
+  const left = [
+    ["build", "#10 moved to the merge queue", "merge"],
+    ["merge", "#10 is complete", "done"],
+    ["refine", "#10 moved to the build queue", "build"],
+  ];
+  for (const [queue, reason, at] of left) {
+    const dir = scratch(t, `pbi-close-one-${queue}-`);
+    writeFileSync(join(dir, "history.json"), JSON.stringify([step(10, "advanced")]));
+    writeFileSync(join(dir, "pick.json"), picked({ queue, state: "picked", issue: 10, reason: "Todo" }));
+    writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 10, reason, at }));
+    const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], initRepo(t, `pbi-close-one-${queue}-repo-`));
     assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
-  };
-  assert.deepEqual(rootsTaken(dir), []);
-  const held = closeOn(5, { reason: "#5 is held: issue #5 is parked: q", at: "held" });
-  assert.deepEqual([held.again, held.steps], [true, [step(5, "blocked")]]);
-  const moved = closeOn(6, { reason: "#6 moved to the build queue", at: "build" });
-  assert.deepEqual([moved.again, moved.steps], [true, [step(6, "advanced")]]);
-  assert.equal(closeOn(6, { reason: "#6 is complete", at: "done" }).again, true);
-  // A root whose route stopped with it still in this queue (GitHub's API
-  // budget ran low) would be the next pick's root again, so the run ends.
-  assert.equal(closeOn(6, { reason: "GitHub's API budget is low; #6 stays", at: "refine" }).again, false);
-  // A route.json from before routes said where has no `at`, and never repeats.
-  const old = closeOn(6, { reason: "#6 is held: issue #6 is parked: q" });
-  assert.equal(old.again, false);
-  // A pick that then finds nothing does not hide the last root the run took.
-  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "idle", issue: null, reason: "no root waits" }));
-  assert.equal(pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo).status, 0);
-  assert.deepEqual(rootsTaken(dir), [5, 6]);
-  // The last close on #6 replaced the earlier one, and the list holds issue
-  // numbers only, so daily-review reads no other root's reason as the run's.
-  assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), {
-    state: "picked",
-    issue: 6,
-    reason: "#6 is held: issue #6 is parked: q",
-    roots: [5, 6],
-  });
-});
-
-test("close never lets a run go on from a root whose close failed", (t) => {
-  const dir = scratch(t, "pbi-close-again-stuck-");
-  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "picked", issue: 5, reason: "Backlog" }));
-  writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is held", at: "held" }));
-  const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], dir);
-  assert.equal(result.status, 1);
-  assert.equal(JSON.parse(result.stdout).again, false);
-});
-
-// An origin whose default branch moved on while the run worked its last root,
-// and the run's checkout left detached at that root's tip, as close leaves it.
-test("freshBase starts the run's next root at origin's default branch as it is now, and refuses a dirty checkout", (t) => {
-  const origin = scratch(t, "pbi-base-origin-");
-  git(origin, ["init", "-q", "--bare", "--initial-branch=main"]);
-  const other = initRepo(t, "pbi-base-other-");
-  writeFileSync(join(other, "a.txt"), "a\n");
-  commitAll(other);
-  git(other, ["push", "-q", origin, "HEAD:refs/heads/main"]);
-  const repo = initRepo(t, "pbi-base-run-");
-  git(repo, ["remote", "add", "origin", origin]);
-  git(repo, ["fetch", "-q", "origin"]);
-  git(repo, ["switch", "-q", "-c", "codex/5-x", "origin/main"]);
-  writeFileSync(join(repo, "b.txt"), "b\n");
-  commitAll(repo, "root 5");
-  git(repo, ["switch", "-q", "--detach"]);
-  writeFileSync(join(other, "c.txt"), "c\n");
-  commitAll(other, "merged elsewhere");
-  git(other, ["push", "-q", origin, "HEAD:refs/heads/main"]);
-  writeFileSync(join(repo, "b.txt"), "left over\n");
-  assert.throws(() => freshBase(repo), /^Error: checkout is not clean after the run's last root; a step would take these paths for its own: b\.txt$/u);
-  git(repo, ["checkout", "--", "b.txt"]);
-  assert.equal(freshBase(repo), "main");
-  assert.deepEqual([git(repo, ["rev-parse", "HEAD"]), git(repo, ["branch", "--show-current"])], [git(other, ["rev-parse", "HEAD"]), ""]);
-  assert.equal(existsSync(join(repo, "b.txt")), false);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      discoveries: 0,
+      parked: false,
+      issue: 10,
+      reason,
+      released: "",
+      steps: [step(10, "advanced")],
+    });
+    assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), { state: "picked", issue: 10, reason, roots: [10] }, queue);
+  }
 });
 
 test("report says so when the run closed no root", (t) => {
@@ -874,17 +824,15 @@ test("close leaves a root the usage limit stopped unparked and its discoveries t
   assert.match(closed.reason, /; the run's discoveries post when the resumed run closes$/u);
 });
 
-test("pick clears the last root's pick and route, and refuses to run outside an Archon run", (t) => {
+test("pick refuses to run outside an Archon run", (t) => {
   const cwd = scratch(t, "pbi-pick-");
-  writeFileSync(join(cwd, "pick.json"), picked({ state: "picked", issue: 5, reason: "Backlog" }));
-  writeFileSync(join(cwd, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is held", at: "held" }));
   const env = { ...process.env };
   delete env.WORKFLOW_ID;
   const args = [PBI, "pick", "--queue=build", "--workflow=pbi-build-queue", "--repository=o/r", "--merge-limit=3", `--dir=${cwd}`];
   const outside = spawnSync(process.execPath, args, { cwd, encoding: "utf8", env });
   assert.equal(outside.status, 2);
   assert.match(outside.stderr, /WORKFLOW_ID is not set/u);
-  assert.deepEqual([existsSync(join(cwd, "pick.json")), existsSync(join(cwd, "route.json"))], [false, false]);
+  assert.equal(existsSync(join(cwd, "pick.json")), false);
   const unknown = spawnSync(process.execPath, [PBI, "pick", "--queue=ship"], { cwd, encoding: "utf8", env });
   assert.match(unknown.stderr, /unknown queue ship/u);
 });
@@ -935,19 +883,22 @@ test("pickFrom starts no Todo root while merge_limit roots wait for the merge qu
   assert.deepEqual(pickFrom("build", { ...merging, mergeLimit: 2 }), { state: "picked", issue: 1, reason: "Todo" });
 });
 
-// A root this run already took and that came back (#3 left refinement held
-// and an answer sent it back) waits for the next run, whose step history
-// starts empty. Another root still goes first.
-test("pickFrom passes over the roots this run already took, and says so when only those are left", () => {
-  const refine = pickFrom("refine", { ...gateRead(false, 3), earlier: [3] });
-  assert.deepEqual(refine, {
-    state: "idle",
-    issue: null,
-    reason: "#3 came back to the refine queue after this run took it, so the queue's next run takes it",
+// E1, E2 and E3: the run that took #10 ended once #10 left its queue, and the
+// queue's next run reads the Project afresh. #10 now waits in the next queue
+// or is done, so that run takes #11.
+test("the next run of each queue takes #11 once #10 left that queue", () => {
+  const after = (groups, ready = []) => ({
+    classified: { groups, missingEvidence: [] },
+    verdicts: new Map(ready.map((issue) => [issue, { ready: true, reason: `#${issue}'s pull request is open` }])),
+    held: new Map(),
+    preview: false,
   });
-  const twoBacklog = { ...gateQueue, groups: [...gateQueue.groups, gateGroup(5, "eligible", "Backlog")] };
-  const next = pickFrom("refine", { ...gateRead(false, 3), classified: twoBacklog, earlier: [3] });
-  assert.deepEqual(next, { state: "picked", issue: 5, reason: "Backlog" });
+  const built = after([gateGroup(10, "in-progress", "In Progress"), gateGroup(11, "eligible", "Todo")], [10]);
+  assert.deepEqual(pickFrom("build", { ...built, mergeLimit: 3 }), { state: "picked", issue: 11, reason: "Todo" });
+  const merged = after([gateGroup(10, "complete", "Done"), gateGroup(11, "in-progress", "In Progress")], [11]);
+  assert.deepEqual(pickFrom("merge", merged), { state: "picked", issue: 11, reason: "#11's pull request is open" });
+  const refined = after([gateGroup(10, "eligible", "Todo"), gateGroup(11, "eligible", "Backlog")]);
+  assert.deepEqual(pickFrom("refine", { ...refined, todoLimit: 8 }), { state: "picked", issue: 11, reason: "Backlog" });
 });
 
 test("pick wants --todo-limit from the refine queue alone and --merge-limit from the build queue alone", (t) => {

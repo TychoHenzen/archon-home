@@ -54,23 +54,11 @@ test("a run that took a root and then failed still started work, so it ends the 
   assert.equal(heldBackSince([tick(30, HELD), tick(60, HELD, { status: "cancelled" }), tick(90, HELD)], QUEUE, read), at(90));
 });
 
-// A run takes roots until a pick finds none, so the pick.json it leaves is
-// its last pick. The 200-minute run below worked #4 until its pick at 70
-// minutes ago held work back, so the row starts at that pick, and the runs
-// before it worked or held back before that work.
-test("a run that took roots before its last pick held work back starts the row at that pick", () => {
-  const after = { ...HELD, at: at(70), earlier: [4] };
-  const runs = [tick(30, { ...HELD, at: at(25) }), tick(200, after), tick(230, HELD)];
-  assert.equal(heldBackSince(runs, QUEUE, read), at(70));
-  // A pick.json from before picks were timed counts from the run's start.
+// The row starts at the oldest holding run's pick, and a pick.json from before
+// picks were timed counts from the run's start.
+test("the row starts at the pick of the oldest run that held work back", () => {
   assert.equal(heldBackSince([tick(30, HELD), tick(60, HELD)], QUEUE, read), at(60));
   assert.equal(heldBackSince([tick(30, { ...HELD, at: at(20) })], QUEUE, read), at(20));
-});
-
-test("a pick that held work back right after roots its own run took starts no alert", () => {
-  const long = deps([tick(30, HELD), tick(60, HELD), tick(90, HELD), tick(120, HELD), tick(150, HELD)]);
-  assert.equal(idleAlert({ ...TICK, picked: { ...HELD, earlier: [4] } }, long), "");
-  assert.deepEqual(long.started, []);
 });
 
 test("the owner has the alert while one waits to be seen, or once one started after the hold began", () => {
