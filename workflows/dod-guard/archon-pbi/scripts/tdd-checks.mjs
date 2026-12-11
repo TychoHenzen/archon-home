@@ -216,12 +216,92 @@ export function frameVerdict({ changed, rendered, id, repository, summary }) {
 
 const under = (path, roots) => roots.some((root) => path.startsWith(root));
 
+// The paths under any of `roots`, and the rest.
+export const pathsUnder = (paths, roots) => paths.filter((path) => under(path, roots));
+export const pathsOutside = (paths, roots) => paths.filter((path) => !under(path, roots));
+
+// Text as a quote is matched against it: a blockquote's `>` markers dropped,
+// typographic quote marks made plain, every run of whitespace one space, and
+// the case ignored, since a quote often starts mid-sentence.
+const plain = (text) =>
+  String(text ?? "")
+    .replace(/^[ \t]*>[ \t]?/gmu, "")
+    .replace(/[\u201c\u201d]/gu, '"')
+    .replace(/[\u2018\u2019]/gu, "'")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLowerCase();
+
+// ASSUMPTION: three words is the shortest quote that says what changes, such
+// as "adds a galley"; one or two words, such as "galley", turn up in almost
+// any issue and say nothing about a saved file.
+const FEWEST_WORDS = 3;
+
+// The tester's `rerecord`: the words of the issue that call for a saved
+// expected-output file to change, such as a generated ship that a test
+// compares with a committed file (owner, 2026-12-11, archon-home #90). Only
+// the issue's own words allow the build to record such a file again, so
+// they must be in `body`, the issue's text. Returns { words }, the quote
+// with its quote marks dropped, or "" when the tester named none, or
+// { wrong } when the issue does not hold them.
+export function rerecordVerdict({ body, words, issue }) {
+  const quote = String(words ?? "")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .replace(/^["'\u201c\u2018]+|["'\u201d\u2019]+$/gu, "")
+    .trim();
+  if (!quote) {
+    return { words: "" };
+  }
+  if (quote.split(" ").length < FEWEST_WORDS) {
+    return {
+      wrong: wrong(
+        `\`rerecord\` quotes only "${quote}". Quote at least ${FEWEST_WORDS} words of #${issue}: the phrase that says what changes in the saved output.`,
+      ),
+    };
+  }
+  if (!plain(body).includes(plain(quote))) {
+    return {
+      wrong: wrong(
+        `\`rerecord\` quotes words that #${issue} does not hold: "${oneLine(quote, 300)}". Copy the issue's own words exactly, or leave \`rerecord\` empty when the issue does not call for a saved file to change.`,
+      ),
+    };
+  }
+  return { words: quote };
+}
+
+// The implementer's change failed a gate, and recording the saved files
+// again from the new code changed `recorded`, and `stray` outside them.
+// The recorded files stay only when the tester named `words` of the issue
+// that call for the change; otherwise the change is thrown away, as any
+// change that breaks a saved file's comparison is. `failed` is what the gate
+// said before the record.
+export function recordedVerdict({ recorded, stray, words, issue, failed }) {
+  if (stray.length > 0) {
+    return wrong(`recording the saved files again also changed paths outside them: ${stray.slice(0, 5).join(", ")}. The gate saw: ${failed}`);
+  }
+  if (!words) {
+    const files = recorded.slice(0, 5).join(", ");
+    return wrong(
+      `your change alters what ${files} holds, saved output that the tests compare the code with, and the tester named no words of #${issue} that call for that, so the build did not record it again. ` +
+        `If #${issue} does not ask for that output to change, fix the change. If it does, hand the case back, quote those words of the issue, and the tester names them. The gate saw: ${failed}`,
+    );
+  }
+  return null;
+}
+
+// The paragraph the commit that carries the recorded files opens with, so
+// the pull request's reviewer reads who wrote them and why.
+export function recordedNote({ recorded, words, issue }) {
+  return `Recorded again by the build from the new code: ${recorded.join(", ")}.\n#${issue} calls for this change: "${words}"`;
+}
+
 // Godot writes these beside a new script or asset on import; the gates make
 // them, so any role may carry them.
 export const isSidecar = (path) => /\.(uid|import)$/u.test(path);
 
 // The tester's changes outside the test folders.
-export const outsideTests = (changed, roots) => changed.filter((path) => !under(path, roots));
+export const outsideTests = pathsOutside;
 
 // The implementer's or the refactorer's changes inside them. The
 // implementer may make none; the refactorer's are judged by

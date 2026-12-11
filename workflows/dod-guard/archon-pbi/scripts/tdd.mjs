@@ -60,6 +60,19 @@ export const PROFILES = {
   "TychoHenzen/write-off": {
     // What the tester may change, and the implementer and refactorer may not.
     tests: ["UnitTests/", "Game/Smoke/"],
+    // Saved expected-output files, inside the test folders: what a test
+    // compares the code's output with, such as the ship seed 1234 generates.
+    // No session can write one for code that does not exist yet, so when the
+    // gates fail, the build records them again from the new code with
+    // `record`, and keeps what changed only when the tester named the words
+    // of the issue that call for it (owner, 2026-12-11, archon-home #90).
+    saved: ["UnitTests/Generation/Snapshots/"],
+    // ASSUMPTION: write-off's own command that writes every saved file again
+    // from the code and exits 0. write-off has none yet (2026-12-11), so
+    // until it adds this one, a change to a saved file stops the build as it
+    // did before, and when the tester named the issue's words for the
+    // change, the implementer's brief quotes the command's error.
+    record: ["node", ["tools/snapshots/record.mjs"]],
     format: ["dotnet", ["format", "WriteOff.sln", "--exclude", "addons/"]],
     compile: ["dotnet", ["build", "WriteOff.sln", "-c", "Release", "-nologo", "-v:q"]],
     unit: ["dotnet", UNIT],
@@ -114,7 +127,16 @@ export function newState({ issue, repository, branch, base, examples, done, cycl
     repository,
     branch,
     base,
-    examples: examples.map(({ id, name }) => ({ id, name, done: done.has(id) || atCap(id), cycles: cycles[id] ?? 0, blocked: "" })),
+    // `rerecord` holds the words of the issue the tester named as calling
+    // for a saved expected-output file to change while the example is built.
+    examples: examples.map(({ id, name }) => ({
+      id,
+      name,
+      done: done.has(id) || atCap(id),
+      cycles: cycles[id] ?? 0,
+      blocked: "",
+      rerecord: "",
+    })),
     turn: turnOf("test"),
     red: null,
     log: [],
@@ -237,8 +259,10 @@ export function closeCapped(state, writer) {
 // covered, frame, wrong or blocked; the implementer's green, built (on a
 // frame turn), handback, wrong or blocked; the refactorer's kept, unchanged
 // or wrong. `sha` is the commit a red, green, built, covered or kept turn
-// made.
-export function recordTurn(state, { outcome, detail, sha = "" }) {
+// made. `rerecord` is the words of the issue a red or frame turn named as
+// calling for a saved expected-output file to change; they hold for the rest
+// of the example, and a later turn that names others replaces them.
+export function recordTurn(state, { outcome, detail, sha = "", rerecord = "" }) {
   const example = current(state);
   const { role, tries, tester } = state.turn;
   const where = `${example.id} (${example.name}) of #${state.issue}`;
@@ -246,16 +270,17 @@ export function recordTurn(state, { outcome, detail, sha = "" }) {
   const next = { ...state, log, pending: null };
   const block = (blocked) => withExample({ ...next, red: null }, example.id, { blocked: clip(blocked, 900) });
   const spent = (all, who) => `The ${who} for ${where} failed ${all.length} tries in a row. The last: ${clip(all.at(-1), 400)}`;
+  const named = rerecord ? { rerecord } : {};
   switch (`${role}:${outcome}`) {
     case "test:red":
-      return { ...next, turn: turnOf("implement", [], tries), red: { sha, detail } };
+      return withExample({ ...next, turn: turnOf("implement", [], tries), red: { sha, detail } }, example.id, named);
     case "test:covered":
       return withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true });
     // No test can show the rest of the example, so the implementer builds it
     // on a turn the tester's reason goes with. A wrong try keeps that reason,
     // and a handback drops it with the rest of the turn.
     case "test:frame":
-      return { ...next, turn: { ...turnOf("implement", [], tries), frame: detail }, red: null };
+      return withExample({ ...next, turn: { ...turnOf("implement", [], tries), frame: detail }, red: null }, example.id, named);
     case "implement:green":
       return withExample({ ...next, turn: turnOf("refactor"), red: null }, example.id, { cycles: example.cycles + 1 });
     // The built commit closes the example. No refactor follows, because no
@@ -349,6 +374,18 @@ function limitLine(example) {
   return ` ${example.id} gets at most ${MAX_CYCLES} passing cases, and this is case ${number} of ${MAX_CYCLES}.${last}`;
 }
 
+// The implementer is told whether the tester named words of the issue that
+// let the build record a saved expected-output file again from its code.
+function rerecordLine(state, example) {
+  if (!example.rerecord) {
+    return "";
+  }
+  return (
+    ` The tester named these words of #${state.issue} as calling for saved expected output to change on ${example.id}: "${example.rerecord}".` +
+    " When your change alters what a saved file holds, leave the file alone: the build records it again from your code and commits it with your change."
+  );
+}
+
 const TASK = {
   test: (state, example) =>
     (example.cycles === 0
@@ -356,12 +393,14 @@ const TASK = {
       : `Add the one next failing test case for ${example.id}, or declare ${example.id} covered when its ${example.cycles} passing case(s) already pin everything the example says.`) +
     ` When only a rendered frame of the game can show what is left of ${example.id}, declare \`frame\` instead.` +
     ` When an existing test expects what #${state.issue} changes or removes, rewrite or remove it on this turn and say so in \`retired\`.` +
+    ` When ${example.id} changes what a saved expected-output file holds, such as a generated ship a test compares with a committed file, quote in \`rerecord\` the words of #${state.issue} that call for that change.` +
     limitLine(example),
   implement: (state, example) =>
-    state.turn.frame
+    (state.turn.frame
       ? `The tester found that only a rendered frame of the game can show what is left of ${example.id}, so no test pins it. The tester said: ${state.turn.frame} ` +
         `Build that in production code, so a player in the game sees it. After the build, the render check renders the game before and after your change, and a reviewer judges from those frames whether they show ${example.id}.`
-      : `Make the tester's failing test pass with the least code. The test is in commit ${state.red.sha.slice(0, 8)} (\`git show ${state.red.sha}\`). The check saw: ${state.red.detail}`,
+      : `Make the tester's failing test pass with the least code. The test is in commit ${state.red.sha.slice(0, 8)} (\`git show ${state.red.sha}\`). The check saw: ${state.red.detail}`) +
+    rerecordLine(state, example),
   refactor: (state) =>
     "The implementer just made a test pass. Read the code and the tests this branch has changed so far " +
     `(\`git diff origin/${state.base}...HEAD\`), find the worst smell in them, and remove that smell with one refactoring. ` +
