@@ -9,11 +9,23 @@ these rules win. On everything else the skill wins.
 
 ## Paths
 
-The dod-guard plugin root is `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. Where a skill names `<plugin-root>`,
-`${CLAUDE_PLUGIN_ROOT}`, or "the plugin root", use `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. A skill's
-`<skill-dir>` is `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/<skill>`, and its standards are under
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/standards/`. Use the Claude Code variant of a step wherever a skill
-has one for each client.
+The dod-guard plugin root is the folder your brief names as the dod-guard
+plugin root for this run. A pbi queue run reads its own copy of dod-guard,
+as GitHub's master had it when the run started, so the folder differs from
+run to run. Follow dod-guard's skills, agents and standards, and run its
+scripts, from that folder and no other copy. When the repository you work on
+is dod-guard itself, its checkout is the code you change, not the plugin you
+follow. A brief that names no such folder means `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. Below,
+`<plugin-root>` stands for that folder. Where a skill names `<plugin-root>`,
+`${CLAUDE_PLUGIN_ROOT}`, or "the plugin root", use it. A skill's
+`<skill-dir>` is `<plugin-root>/skills/<skill>`, and its standards are under
+`<plugin-root>/standards/`. Use the Claude Code variant of a step wherever a
+skill has one for each client.
+
+In a pbi queue run, leave the owner's own dod-guard checkout at
+`C:/Users/siriu/mcp-servers/dod-guard` alone: never edit, commit, switch
+branches or stash there, even where a dod-guard standard says to fix a skill
+in that checkout. Record a dod-guard defect as a discovery instead.
 
 ## No subagents
 
@@ -219,9 +231,9 @@ repository's workflow. Rewrite any line that reader could not act on.
 
 Write everything you post to GitHub short from the start; never write it long
 and cut it. Follow "Short text" in
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/standards/github-request-discipline.md`:
+`<plugin-root>/standards/github-request-discipline.md`:
 save each text to a file and run
-`node C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/lib/github-text-check.mjs --kind=<kind> --file=<path>`
+`node <plugin-root>/lib/github-text-check.mjs --kind=<kind> --file=<path>`
 before you post it, and post only on exit 0. The caps are 3000 characters for
 a comment, 8000 for a refined issue body, 6000 for one step plan, 4000 for a
 pull request body, 8000 for a review body, and 2000 for an inline review

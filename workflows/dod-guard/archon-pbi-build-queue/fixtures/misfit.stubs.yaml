@@ -1,7 +1,7 @@
 # assess chooses complete-pr for a root the build queue holds: fit turns it
 # into a blocked step, so no stage runs. The resolver cannot read the review
 # threads, so the root is held quietly for the next run and nobody is asked.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "#7 has unresolved review threads: GH-11" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: assess, issue: 5, reason: '#7 has unresolved review threads: GH-11' }

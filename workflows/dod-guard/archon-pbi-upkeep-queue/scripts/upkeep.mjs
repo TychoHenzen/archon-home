@@ -27,6 +27,7 @@ import {
   replyLine,
 } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 
 export const LABEL = "pbi-upkeep";
 // The Project Status inBacklog sets and the refine queue takes issues from.
@@ -332,10 +333,12 @@ export function applyUpkeep(run, { repository, alerts, limit, runId, scratch, do
 // The repository, checked the way every pbi queue checks it, without push
 // access: this queue writes only issues and comments. The linked Project and
 // the alerts are read here, so a repository the run cannot file for stops
-// first. The problem is also written to preflight.json for report.
+// first. The problem is also written to preflight.json for report. The run
+// must hold a dod-guard pin, which its preflight takes first.
 function preflightCommand({ dir }) {
   mkdirSync(dir, { recursive: true });
   try {
+    pinnedRoot();
     const repository = checkoutReady({ push: false });
     linkedProject(runProcess, repository);
     readAlerts(runProcess, repository);

@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
-import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { isNotFound } from "../../archon-shared/scripts/gh-read.mjs";
 import { availableMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
@@ -117,6 +117,15 @@ export function preflight({ dir, queue }) {
   const repository = checkoutReady();
   mkdirSync(join(dir, "pbi"), { recursive: true });
   return { repository };
+}
+
+// The queues' preflight node: the checks above, after the node's pin step,
+// and `dod_guard`, the dod-guard export that step took for this run, which
+// every session of the run reads. quick-pbi, which the owner starts by hand,
+// runs preflight alone and reads the owner's checkout.
+function queuePreflight(args) {
+  const dodGuard = pinnedRoot();
+  return { ...preflight(args), dod_guard: dodGuard };
 }
 
 const pluginListing = (repo) => run("claude", ["plugin", "list", "--json"], repo);
@@ -948,7 +957,7 @@ runCli({
   url: import.meta.url,
   name: "pbi.mjs",
   commands: {
-    preflight: (args) => JSON.stringify(preflight(args)),
+    preflight: (args) => JSON.stringify(queuePreflight(args)),
     pick: pickCommand,
     reask: reaskCommand,
     route: routeCommand,

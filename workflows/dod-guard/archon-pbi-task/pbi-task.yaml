@@ -6,6 +6,11 @@ description: |
   pbi-step, not a workflow to run on its own.
 
 inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
   dir:
     description: The task-state folder pbi.mjs tasks wrote for this issue.
   branch:
@@ -45,6 +50,7 @@ nodes:
     allowed_tools: &task-tools [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with: &task-with
+      dod_guard: "$INPUTS.dod_guard"
       plan: "$next.output.plan"
       task: "$next.output.task"
       agent: "$next.output.agent"

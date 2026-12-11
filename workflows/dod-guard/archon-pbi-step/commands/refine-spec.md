@@ -3,6 +3,10 @@
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`.
 
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
+
 Issue: #$INPUTS.issue in $INPUTS.repository
 
 Direction for this step (empty means none; follow it as the stage rules'
@@ -60,7 +64,7 @@ design the owner moved away from.
 Before you write the body, list the repository's other open issues:
 
 ```
-node "$PACK_DIR/archon-pbi/scripts/others.mjs" list --dir="$ARTIFACTS_DIR/pbi" --issue=$INPUTS.issue
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/others.mjs" list --dir="$ARTIFACTS_DIR/pbi" --issue=$INPUTS.issue
 ```
 
 The command above reads the snapshot that the route step took just before
@@ -101,7 +105,7 @@ first, and no route otherwise.
 
 1. It asks for the same change. Close this issue as a duplicate, as the
    "Close instead of refining" section of
-   `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`
+   `$INPUTS.dod_guard/skills/refine-backlog-item/SKILL.md`
    says.
 2. It is newer and replaces this issue's design: it asks for different
    behavior from the same thing, or it removes or reworks what this issue
@@ -183,7 +187,7 @@ the way #62 was split into #94 to #98 on 2026-12-04:
    "Refine requests, labels, closing" says, with an effort below 13. Then put
    the new issue on the Project in Backlog, as the "Created issues" paragraph
    of
-   `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`
+   `$INPUTS.dod_guard/skills/refine-backlog-item/SKILL.md`
    says.
 3. When a slice needs another slice's work first, link its issue as blocked
    by that slice's issue, the way "Other open issues" links a blocker.
@@ -360,7 +364,7 @@ Recommended: `<option-id>` (<low, medium or high> confidence), <why, in one sent
 - One acceptance line per example, in the same order, then the `Keeps:` and
   `Measured:` lines.
 - Write the body to a UTF-8 file, check it with
-  `node C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/lib/github-text-check.mjs --kind=issueBody --file=<path>`,
+  `node $INPUTS.dod_guard/lib/github-text-check.mjs --kind=issueBody --file=<path>`,
   apply it with `gh issue edit $INPUTS.issue --repo $INPUTS.repository --body-file <path>`,
   and read the body back.
 
@@ -535,7 +539,7 @@ direction says.
 ## Refine requests, labels, closing
 
 - Follow the "Refine requests" section of
-  `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/refine-backlog-item/SKILL.md`:
+  `$INPUTS.dod_guard/skills/refine-backlog-item/SKILL.md`:
   list the refine requests on the issue, treat the reason given for each as
   direction, and clear the ones you listed once you have read the body back
   and it says what you wrote.

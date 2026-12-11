@@ -35,6 +35,7 @@ import {
   replyLine,
 } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
+import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 
@@ -81,11 +82,14 @@ export function openHousekeeping(run, repository) {
 // The repository, checked the way every pbi queue checks it, without push
 // access: this queue writes only issues and comments. The linked Project is
 // read here so a repository without one stops before the deciding session.
+// `dod_guard` is the dod-guard export the pin step took for this run, which
+// the deciding session reads.
 function preflightCommand({ dir }) {
+  const dodGuard = pinnedRoot();
   const repository = checkoutReady({ push: false });
   linkedProject(runProcess, repository);
   mkdirSync(dir, { recursive: true });
-  return JSON.stringify({ repository });
+  return JSON.stringify({ repository, dod_guard: dodGuard });
 }
 
 // The undecided records on every labelled issue, oldest issue first. An issue

@@ -83,14 +83,22 @@ nodes:
   # goal-sdlc "Tool availability" for a queue that edits only issues: a
   # token that can read the repository, a worktree of the run's own and a
   # clean checkout, because settle keeps whatever a step leaves.
+  # It first pins the run to dod-guard's master on GitHub as it is now
+  # (dod-guard-copy.mjs): every script and session of the run reads that
+  # export, so a merged dod-guard fix needs no manual pull, and a run keeps
+  # its export to its end. A queue copy that cannot be brought to master, or
+  # a GitHub that cannot be read, stops the run here, before any session.
   - id: preflight
     bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=refine
     output_format:
       type: object
       properties:
         repository: { type: string }
-      required: [repository]
+        dod_guard: { type: string }
+      required: [repository, dod_guard]
 
   # One root per iteration: pick it, run its steps, close it. A root that
   # left this queue (refined into Todo, closed as not planned, or held on
@@ -148,6 +156,7 @@ nodes:
               - id: root
                 include: pbi-step
                 with:
+                  dod_guard: "$preflight.output.dod_guard"
                   repository: "$preflight.output.repository"
                   queue: refine
                   issue: "$pick.output.issue"
