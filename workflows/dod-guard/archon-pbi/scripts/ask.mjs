@@ -340,7 +340,8 @@ const DEPS = {
 // The project's live runs, read from Archon.
 export const liveRunsIn = (folder, deps = DEPS) => liveRuns(deps.runs(folder), deps.recent(folder));
 
-// ASSUMPTION: pbi-ask's first node only hands the question on, so a minute is
+// ASSUMPTION: pbi-ask's first node only pins dod-guard, a fetch the queue
+// that started it has just made, and hands the question on, so a minute is
 // ample for a run Archon accepted to pause at its wait. Archon cancelled the
 // questions it refused about ten seconds after they started.
 const CONFIRM_MS = 60_000;

@@ -1,7 +1,7 @@
 # assess chooses complete-pr for a root the build queue holds. The resolver
 # reads the open review thread, finds the finding still unfixed, and sends
 # the root back to the review fix with that direction, so nobody is asked.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "#7 has unresolved review threads: GH-11" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: assess, issue: 5, reason: '#7 has unresolved review threads: GH-11' }

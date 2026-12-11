@@ -2,12 +2,40 @@
 
 This folder is an Archon workflow pack (`archon-plugin.json`). It holds only the
 workflows. dod-guard is a separate repository, and these workflows read its
-skills, agent instructions, standards and scripts from its checkout at
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. Command prompts name
-that path directly, and scripts get it from `archon-shared/scripts/dod-guard.mjs`.
-If dod-guard moves, change both.
+skills, agent instructions, standards and scripts from a copy of it.
 
-The workflows run whatever branch that checkout has out. Keep it on `master`.
+The pbi queues (refine, build, merge, discovery and upkeep) read a copy that
+only they update. Each run's preflight first runs
+`archon-shared/scripts/dod-guard-copy.mjs pin`, which fetches dod-guard's
+master from GitHub into the clone at `~/.archon/dod-guard/clone`,
+fast-forwards it, and pins the run to an export of that commit under
+`~/.archon/dod-guard/commits/`. Every script of the run reads that export
+through `archon-shared/scripts/dod-guard.mjs`, and every session through the
+`dod_guard` input its brief names, until the run ends. So a dod-guard fix
+reaches the next run once it merges, with no manual pull, and a run that is
+already going keeps what it started with. An export that no run has started
+on for two weeks is removed. The `pbi-ask` and `pbi-queue-alert` runs a queue
+starts pin themselves the same way, in every node that loads dod-guard, and a
+question that waited longer than its export was kept takes master as it is
+when the answer comes.
+
+The pin stops the run before any session when GitHub cannot be read, or when
+the clone holds work that a fast-forward would lose: a commit that GitHub's
+master lacks, another branch, or uncommitted changes. The message names the
+clone, how many commits it is behind, and the one command that updates it,
+`git -C "<clone>" checkout -f -B master origin/master`, which discards that
+work. The queues never read or move your own checkout at
+`C:/Users/siriu/mcp-servers/dod-guard`. They used to read it, and on
+2026-12-06 CardCleaner issue 549 was parked on a review-script bug that
+dod-guard had fixed four hours earlier, because nothing had pulled the
+checkout.
+
+Everything else still reads your checkout at
+`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`: the workflows you
+start by hand and the script tests. Their command prompts name that path directly, and
+`dod-guard.mjs` falls back to it for a run with no pin, so if dod-guard moves,
+change both. Those runs use whatever branch the checkout has out, so keep it
+on `master`.
 
 Each workflow is the Archon form of the dod-guard skill of the same name. The
 skill stays the one source of the method. Archon supplies fresh read-only
@@ -62,7 +90,8 @@ or refuses it, the ticket still goes to a complete-pr session.
 
 A run starts with `preflight`, then runs `pick`, the `steps` loop and
 `close` once for each root it takes, and ends with `report`. `preflight`
-checks the repository, the run's own worktree and a clean checkout. `pick`
+pins the run to dod-guard's master (see the top of this file), then checks the
+repository, the run's own worktree and a clean checkout. `pick`
 takes one root, or says why it takes none. Once the build or merge queue has picked a root, `pick` also checks
 push access and quality-guard, and fails the run when either is missing. A
 run that picks nothing skips both checks: the push-access check is a network
@@ -871,12 +900,37 @@ The folder is no longer a worktree, so it does not fail the run. The script
 leaves it for a person to remove, because the script cannot tell whether its
 files are work that no commit holds.
 
+Archon checks a worktree before it removes it: the merged cleanup asks git and
+GitHub whether the branch merged, and a pass lists the project's worktrees.
+Archon's merged cleanup checks every registered project, whichever checkout
+the binding starts in, and such a check can fail for a moment and work again
+on the next run. A worktree whose check failed is not removed. The report
+lists it under `unchecked` with Archon's error (one that starts with
+`merge check failed:`, or a failed `git worktree list`), and the run still
+completes. Archon keeps only the git command of the read that failed and
+drops git's message, so the script asks git the same question again, either
+whether the branch exists or the repository's worktree list, and the entry's
+`git` field holds git's answer: the message git printed, or that the read
+succeeds now. When Archon's error names no such read, as with
+`merge check failed: Git integration check failed`, the `git` field says so.
+
+Each run saves its check errors to `~/.archon/worktree-cleanup/check-errors.json`,
+whichever project's timer starts it. When the next run gets the same error for
+the same branch, the check did not clear by itself, so that run lists the
+branch under `failed` with a `note` that the previous run reported the same
+error, and the run fails. A different error for that branch, or one after a
+run that did not report it, counts as a first error again. When the run
+cannot save that file, it lists the error under `failed` in the `merged` part
+with no branch and fails, because the next run would compare against an older
+file. The report of what both cleanups did is still saved.
+
 The report has one part per cleanup, `merged` and `stale`. The run fails only
-when a removal fails for some other reason, or when the script cannot read
-Archon's output. When one of the script's own git calls cannot open
-`~/.gitconfig` because Archon is rewriting the file, the script retries the
-call after half a second, up to three attempts in all. The run fails only when
-all three attempts fail.
+when a removal fails for some other reason, when a check error repeats, when
+the script cannot save its check errors, or when the script cannot read
+Archon's output. When one of the script's own git
+calls cannot open `~/.gitconfig` because Archon is rewriting the file, the
+script retries the call after half a second, up to three attempts in all. The
+run fails only when all three attempts fail.
 
 To see whether one worktree would go, without changing anything:
 

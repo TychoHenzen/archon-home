@@ -7,6 +7,11 @@ description: |
   to run on its own.
 
 inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
   dir:
     description: The turn-state folder tdd-cli.mjs start wrote for this issue.
   issue:
@@ -54,6 +59,7 @@ nodes:
     allowed_tools: &tools [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with: &turn
+      dod_guard: "$INPUTS.dod_guard"
       brief: "$next.output.brief"
     output_format:
       type: object

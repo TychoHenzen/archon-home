@@ -1,6 +1,6 @@
 # review-pr path: an In Progress root with its draft pull request through review-pr's judge and
 # merge rounds.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "#7 has no review-pr review" }
 root__route: { action: assess, issue: 5, reason: '#7 has no review-pr review' }
 root__assess-read: { by: script, owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr }

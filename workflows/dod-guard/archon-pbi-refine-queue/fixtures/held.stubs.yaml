@@ -2,7 +2,7 @@
 # clear, so the root is held quietly for the next run and nobody is asked.
 # close says again, and the run would pick the next root; the simulator runs
 # one pass of each loop, so the fixture shows the first root only.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
 root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }

@@ -1,9 +1,13 @@
 # Judge one review lens
 
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Then read the
-agent definition `review-pr-$INPUTS.lens` in `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/` (its `.md`
+agent definition `review-pr-$INPUTS.lens` in `$INPUTS.dod_guard/agents/` (its `.md`
 file) and follow it: you are that lens reviewer. Read "### Judge" in
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/review-pr/SKILL.md` for the result shape and its rules.
+`$INPUTS.dod_guard/skills/review-pr/SKILL.md` for the result shape and its rules.
+
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
 
 The shared brief is `$INPUTS.brief`. Your lens brief is `$INPUTS.lens_brief`.
 It lists the slots assigned to your lens, with each question's id, its text
