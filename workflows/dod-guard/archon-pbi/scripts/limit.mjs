@@ -40,12 +40,43 @@ export function limitStop(log) {
   return stop;
 }
 
+// The step that failed since the run last started or resumed, with Archon's
+// error for it, or null when none did. A loop fails right after the node
+// inside it that failed, so the step is the last failed node that is no
+// loop. On 2026-12-11 write-off #141 was held with "a step of the build
+// queue's run failed ... Archon's log of that run says why", and the owner
+// could not tell from the hold that a check had timed out after 20 minutes.
+export function failedStep(log) {
+  let step = null;
+  for (const event of log.split(/\r?\n/u).map(eventOf)) {
+    if (ATTEMPT.has(event?.type)) {
+      step = null;
+      continue;
+    }
+    if (event?.type === "node_error" && event.execution?.node?.kind !== "loop_group") {
+      const error = String(event.error ?? event.execution?.lifecycle?.error ?? "").trim();
+      step = { node: String(event.step ?? ""), error };
+    }
+  }
+  return step;
+}
+
 // Archon gives every bash node LOG_DIR and WORKFLOW_ID, and writes the run's
 // log to <LOG_DIR>/<WORKFLOW_ID>.jsonl. Outside a run there is no log.
-export function runLimitStop(env = process.env) {
+function runLog(env) {
   const { LOG_DIR: dir, WORKFLOW_ID: id } = env;
   const path = dir && id ? join(dir, `${id}.jsonl`) : "";
-  return path && existsSync(path) ? limitStop(readFileSync(path, "utf8")) : null;
+  return path && existsSync(path) ? readFileSync(path, "utf8") : null;
+}
+
+export function runLimitStop(env = process.env) {
+  const log = runLog(env);
+  return log === null ? null : limitStop(log);
+}
+
+export function runFailedStep(env = process.env) {
+  const log = runLog(env);
+  return log === null ? null : failedStep(log);
 }
 
 export function waitReason({ node, until }) {

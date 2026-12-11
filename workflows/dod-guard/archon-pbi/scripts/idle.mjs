@@ -89,15 +89,21 @@ export function alerted(runs, { repository, queue }, since) {
 }
 
 // What the owner reads in Archon. `reason` is the pick's, which names the
-// root or the gate that holds the work back.
-export function alertText({ repository, queue, waiting, since, now, reason }) {
+// root or the gate that holds the work back, and `holder` is the first root
+// in flight (route.mjs pickRoot), absent on a pick saved before picks named
+// it. The text is three paragraphs, because the console shows a message's
+// first paragraph as its headline and folds the rest: as one paragraph, the
+// headline of write-off's alert on 2026-12-11 ended before why #141 waited.
+export function alertText({ repository, queue, waiting, since, now, reason, holder }) {
   const hours = Math.floor((now - Date.parse(since)) / HOUR);
-  return (
-    `The ${queue} queue of ${repository} has started no new issue for ${hours} hours, ` +
-    `while ${waiting} Todo issues are ready for it. Every run in that time said: ${reason} ` +
+  const who = holder ? `, because #${holder} has a half-built branch and is stopped` : "";
+  return [
+    `The ${queue} queue of ${repository} has started no new issue for ${hours} hours${who}. ` +
+      `${waiting} Todo issues are ready for it.`,
+    `Every run in that time said: ${reason}`,
     "The queue releases nothing on its own. Mark this as seen once you have looked; " +
-    "it comes back after a few hours if the queue is still held."
-  );
+      "it comes back after a few hours if the queue is still held.",
+  ].join("\n\n");
 }
 
 const DEPS = { main: mainCheckout, runs: statusRuns, recent: recentRuns, read: pickOf, start: startRun, now: Date.now };
@@ -128,7 +134,8 @@ export function idleAlert({ queue, workflow, repository, picked, cwd }, deps = D
   if (alerted(runs, { repository, queue }, since)) {
     return "";
   }
-  const message = alertText({ repository, queue, waiting: picked.waiting, since, now, reason: picked.reason });
+  const { waiting, reason, holder } = picked;
+  const message = alertText({ repository, queue, waiting, since, now, reason, holder });
   deps.start(ALERT_WORKFLOW, [`repository=${repository}`, `queue=${queue}`, `message=${message}`], folder);
   return message;
 }
