@@ -23,10 +23,9 @@ description: |
   action, asks the owner through a separate pbi-ask run. The queue run itself
   never pauses.
 
-  A root that left the queue, merged or held, lets the run pick the next
-  one, up to four roots per run, so the next pull request does not wait for
-  the trigger's next fire. Any other end stops the run, and its result lists
-  every root it took.
+  A run takes one root and then ends, so every pull request is reviewed
+  and merged by a run of its own. The trigger's next fire takes the next
+  root.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
   draft pull requests should be reviewed and merged unattended, usually from a timer
@@ -78,23 +77,18 @@ nodes:
         dod_guard: { type: string }
       required: [repository, dod_guard]
 
-  # One root per iteration: pick it, run its steps, close it. A root that
-  # left this queue (merged and complete, or held) lets the run pick again at
-  # once, so the next pull request starts without waiting for the trigger's
-  # next fire, and each pick after the first starts from the default branch
-  # as origin has it then. Every other end (idle, busy, a preview, a root
-  # still in this queue, a failed step, a provider limit, a close problem)
-  # stops the run. The root's nodes sit in this loop rather than in an
-  # included block: Archon allows three levels of include, and pbi-step's
-  # review rounds already use all three.
-  # ASSUMPTION: four roots keep a run to about one to five hours, since a
-  # merge took 17 to 133 minutes a root in the week to 2026-12-07 and an
-  # ordinary ticket merges by script in minutes. A longer run would keep
-  # working on a pack frozen at its start for most of a day.
+  # The run's one root: pick it, run its steps, close it.
+  # One root a run (owner, 2026-12-11): a run that took one root after
+  # another, up to three or four, ran for 32 hours on write-off's build queue
+  # with the pack it loaded at its start, and the owner wants each issue
+  # worked on by a run of its own. The trigger's next fire takes the next
+  # root. The loop stays because the root's nodes need a block of their own
+  # and Archon allows three levels of include, which pbi-step's review
+  # rounds already use.
   - id: roots
     depends_on: [preflight]
     loop_group:
-      max_iterations: 4
+      max_iterations: 1
       on_exhausted: complete
       fresh_context: true
       until_bash: 'again=$close.output.again; test "$again" != true'

@@ -35,11 +35,8 @@ description: |
   Archon. The next refinement follows the answer. A root still waiting for
   refinement after its pass is held and asked about the same way.
 
-  A root that left the queue, refined, closed or held, lets the run pick the
-  next one, up to four roots per run, so the next root does not wait for the
-  trigger's next fire and a run of issues that need the owner does not cost
-  a fire each. Any other end stops the run, and its result lists every root
-  it took.
+  A run takes one root and then ends, so every issue is refined by a run of
+  its own. The trigger's next fire takes the next root.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
   Backlog should be refined unattended, usually from a timer binding.
@@ -100,23 +97,18 @@ nodes:
         dod_guard: { type: string }
       required: [repository, dod_guard]
 
-  # One root per iteration: pick it, run its steps, close it. A root that
-  # left this queue (refined into Todo, closed as not planned, or held on
-  # the owner's questions) lets the run pick again at once, so the next root
-  # starts without waiting for the trigger's next fire, and each pick after
-  # the first starts from the default branch as origin has it then. Every
-  # other end (idle, busy, a preview, a root still in this queue, a failed
-  # step, a provider limit, a close problem) stops the run. The root's nodes
-  # sit in this loop rather than in an included block: Archon allows three
-  # levels of include, and pbi-step's review rounds already use all three.
-  # ASSUMPTION: four roots keep a run to about one to two hours, since a
-  # refine run took 16 to 32 minutes in the week to 2026-12-07, a held root
-  # 5 to 15 and a full refinement up to an hour. The ledger's three hours
-  # without a commit count from each root's pick, so they set no cap here.
+  # The run's one root: pick it, run its steps, close it.
+  # One root a run (owner, 2026-12-11): a run that took one root after
+  # another, up to three or four, ran for 32 hours on write-off's build queue
+  # with the pack it loaded at its start, and the owner wants each issue
+  # worked on by a run of its own. The trigger's next fire takes the next
+  # root. The loop stays because the root's nodes need a block of their own
+  # and Archon allows three levels of include, which pbi-step's review
+  # rounds already use.
   - id: roots
     depends_on: [preflight]
     loop_group:
-      max_iterations: 4
+      max_iterations: 1
       on_exhausted: complete
       fresh_context: true
       until_bash: 'again=$close.output.again; test "$again" != true'
