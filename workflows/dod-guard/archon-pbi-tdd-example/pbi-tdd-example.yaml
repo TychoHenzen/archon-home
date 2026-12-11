@@ -18,6 +18,12 @@ inputs:
     description: The spec issue's number.
   repository:
     description: owner/name of the issue's repository.
+  note:
+    default: ""
+    description: >-
+      The step's direction (pbi-step's pick note): an answer from the owner,
+      the follow-up the resolver left beside a hold, or a send-back's
+      direction. Empty when the step has none.
 
 model: medium
 
@@ -61,6 +67,7 @@ nodes:
     with: &turn
       dod_guard: "$INPUTS.dod_guard"
       brief: "$next.output.brief"
+      note: "$INPUTS.note"
     output_format:
       type: object
       properties:

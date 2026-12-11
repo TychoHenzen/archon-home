@@ -81,10 +81,13 @@ nodes:
         # Whether the root's pull request has its one review-pr review; fit
         # then refuses a second.
         reviewed: { type: boolean }
-        # The owner's pending answer to a question the workflow asked, which
-        # the stage follows, and the id of the comment that holds it.
+        # The owner's pending answer to a question the workflow asked, then
+        # the follow-up the resolver left beside a hold that waited for
+        # another issue (follow-up.mjs), which the stage follows, and the ids
+        # of the comments that hold them. settle marks both used.
         note: { type: string }
         answer: { type: integer }
+        follow_up: { type: integer }
         # The stage a reroute chose, which the scripted assess follows; empty
         # when the step has no reroute.
         chose: { type: string }
@@ -93,15 +96,16 @@ nodes:
   # The In Progress rows of goal-sdlc's Owners table need the issue, its
   # handoff, the pull request and its review read together. A script applies
   # assess.md's rules to that read (assess.mjs). Only what the rules cannot
-  # settle on it goes to the assess session: the owner's pending answer, a
-  # failed read, two branches or pull requests, or a mergeability GitHub has
-  # not worked out yet.
+  # settle on it goes to the assess session: the owner's pending answer or
+  # the resolver's pending follow-up, which a review or a merge would never
+  # read, a failed read, two branches or pull requests, or a mergeability
+  # GitHub has not worked out yet.
   - id: assess-read
     depends_on: [route]
     when: "$route.output.action == 'assess'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository         --issue=$route.output.issue --build=$route.output.build         --answer=$route.output.answer --chose=$route.output.chose
+      node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository         --issue=$route.output.issue --build=$route.output.build         --answer=$route.output.answer --follow-up=$route.output.follow_up --chose=$route.output.chose
     output_format:
       type: object
       properties:
@@ -185,7 +189,7 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, ...routed };
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, ...routed };
       console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
     with:
       routed: "$route.output"
@@ -205,6 +209,7 @@ nodes:
         unblocks_when: { type: string }
         note: { type: string }
         answer: { type: integer }
+        follow_up: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
   # Stages on an existing pull request work on its head branch. A switch
@@ -445,6 +450,8 @@ nodes:
   # One round is one turn. A cycle is three turns (red, green, refactor),
   # plus the tries a check throws away, and tdd.mjs closes an example after
   # MAX_CYCLES (3) cycles, so the cap only stops a build that never converges.
+  # Every turn gets the step's direction, since tdd-start is a script and the
+  # turns are the first sessions that can follow it.
   - id: examples
     depends_on: [tdd-start]
     when: "$tdd-start.output.outcome == 'ready'"
@@ -460,6 +467,7 @@ nodes:
             dir: "$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue"
             issue: "$pick.output.issue"
             repository: "$INPUTS.repository"
+            note: "$pick.output.note"
 
   # Runs however the loop ended, so a last turn that crashed is counted and
   # its leftovers cleared before settle could keep them. Its condition reads
@@ -1081,7 +1089,8 @@ nodes:
       printf '%s' $resolve.output > "$ARTIFACTS_DIR/pbi/resolved.json"
 
   # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
-  # route, a wait on an open issue holds the root without a question, a hold
+  # route, a wait on an open issue holds the root without a question and
+  # keeps the resolver's follow-up beside the hold (follow-up.mjs), a hold
   # parks it quietly for the next run, and only the resolver's own ask puts a
   # question to the owner. A resolve that failed left no answer file, so the
   # root is held. The stop is read from pbi/settled.json, which settle wrote,

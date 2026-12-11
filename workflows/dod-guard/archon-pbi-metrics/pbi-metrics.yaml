@@ -1,0 +1,72 @@
+name: pbi-metrics
+description: |
+  Record what the pbi queues delivered in this repository as metrics, under
+  the names the bundled sdlc pack uses, so `archon metrics` and the console's
+  Metrics page show them on the cards and rows that pack declares: per
+  delivery pull request sdlc.prs_opened, sdlc.prs_merged, sdlc.prs_abandoned
+  and sdlc.pr_merge_rate, and per issue sdlc.issues_built and
+  sdlc.issues_merged.
+
+  A delivery pull request is one from a codex/<issue>- branch in the
+  repository itself, the branch next-ticket opens for a PBI, whether a queue
+  run or a session a person started opened it. An issue is built when its
+  first delivery pull request opened and merged when one of them merged. A
+  pull request closed without merging is abandoned, whoever closed it.
+
+  Each record names the refine, build and merge queue runs that picked its
+  issue and that Archon still holds, so the Metrics page's known cost is
+  theirs. Archon deletes runs after the install's retention days, so a record
+  about older work names fewer runs or none, and its cost reads low.
+
+  The queues keep no record of their own: every run reads the pull requests
+  from GitHub again and records the whole window, and a re-run replaces the
+  earlier records. A record lives as long as the run that returned it, so run
+  this more often than the retention days, for example once a day.
+
+  Use when: a timer binding starts it once a day in a repository the pbi
+  queues deliver to, or an operator wants the current counts.
+  NOT for: the tests a pull request added (pbi-metrics-test-value), or a
+  repository that delivers with the bundled sdlc pack (archon-metrics-prs).
+
+  Run with: archon workflow run pbi-metrics
+  Record a shorter window: --input since=7d
+
+inputs:
+  since:
+    default: "90d"
+    description: >-
+      An ISO date or time, or a number of days back from now such as 7d. The
+      run records the delivery pull requests opened, merged or closed, and the
+      issues built or merged, at or after it. 90 days is the longest window
+      the console shows.
+
+# It reads GitHub and Archon's run listing, not a checkout, so it runs beside
+# any other run on the same checkout.
+worktree:
+  enabled: false
+mutates_checkout: false
+
+# It records metrics about many issues and is a step of none.
+observes: true
+
+returns: record
+
+nodes:
+  # Twice Archon's default of five minutes: the verbose listing of a busy
+  # project's runs takes about a minute on its own.
+  - id: record
+    timeout: 600000
+    mutates_checkout: false
+    bash: |
+      node "$PACK_DIR/archon-pbi-metrics/scripts/metrics.mjs" record --since="${INPUTS_SINCE:-90d}"
+    output_format:
+      type: object
+      properties:
+        metrics: { type: array }
+        repository: { type: string }
+        since: { type: string }
+        pull_requests: { type: integer }
+        issues: { type: integer }
+        attributed: { type: integer }
+        runs_complete: { type: boolean }
+      required: [metrics, repository, since, pull_requests, issues, attributed, runs_complete]

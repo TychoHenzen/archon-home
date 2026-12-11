@@ -8,26 +8,26 @@ import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
-import { isNotFound } from "../../archon-shared/scripts/gh-read.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
   askedIssues,
   askOwner,
-  holdUntil,
+  headed,
   issueOpen,
+  issueTitle,
   liveRunsIn,
   mainCheckout,
-  markUsed,
   postAnswer,
-  readAnswer,
 } from "./ask.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
+import { holdWithFollowUp } from "./follow-up.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
+import { followed, noteOf, pendingFor, readPending } from "./pending.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
 import { pushProblem, repositoryOf } from "./repository.mjs";
@@ -322,11 +322,6 @@ function reaskCommand({ workflow, repository, dir, picked, "pick-only": pickOnly
   }
 }
 
-// The routes that run a stage on the root. Only they carry the owner's
-// pending answer, so a route that stops leaves it for the queue that takes
-// the root next.
-const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
-
 // What routeRoot calls to read the root's handoff verdict. A read that fails
 // leaves the route as it was and goes to the run's log.
 function handoffReader(repository, issue, { branches }) {
@@ -339,20 +334,27 @@ function handoffReader(repository, issue, { branches }) {
   };
 }
 
+// What the step's later nodes read about the root besides its route:
+// whether its pull request has its one review, and its flow and build.
+function routeFacts({ classified, verdicts }, number, read) {
+  const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
+  return {
+    reviewed: verdicts.get(number)?.reviewed === true,
+    flow: group?.flow ?? read,
+    build: group?.build ?? "plan",
+  };
+}
+
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
 // When GitHub's API budget is too low to read the Project, the route stops
 // with the root still in this queue, so close leaves it unparked and the
-// queue's next run carries on with it.
-// The read of the owner's pending answer comes seconds after the snapshot
-// read the same issue. When GitHub answers it 404, the issue was deleted or
-// transferred in between, or GitHub was wrong for a moment (write-off's
-// refine queue failed on one in the week before 2026-12-07). Either way this run cannot work
-// the root, so the route stops with the root still in this queue, as it does
-// for a low budget: close leaves it unparked and the next run reads it again.
-// Any other failed read still fails the step. `queueOf` and `answerOf` are
-// the tests' seams.
-export function routeOf({ queue, repository, dir, issue, history, flow = "plan" }, { queueOf = readQueue, answerOf = readAnswer } = {}) {
+// queue's next run carries on with it. A route that runs a stage carries
+// the directions waiting on the root (pending.mjs), and stops when their
+// read finds the issue gone. `queueOf` and `pendingOf` are the tests' seams.
+export function routeOf(options, seams = {}) {
+  const { queue, repository, dir, issue, history, flow = "plan" } = options;
+  const { queueOf = readQueue, pendingOf = readPending } = seams;
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
@@ -365,25 +367,19 @@ export function routeOf({ queue, repository, dir, issue, history, flow = "plan" 
   const pending = pendingReroute(reroutes, number);
   const handoff = handoffReader(repository, number, classified);
   const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending, handoff);
-  let answer = null;
-  try {
-    answer = STAGE_ACTIONS.has(routed.action) ? answerOf(repository, number) : null;
-  } catch (error) {
-    if (!isNotFound(error)) {
-      throw error;
-    }
-    return stopped(`GitHub answered 404 for #${number}'s comments just after the snapshot read the issue (${oneLine(error.message)}), so this run leaves it and the next run reads it again`);
+  const readIt = () => pendingOf(repository, number);
+  const directions = pendingFor(routed.action, number, readIt);
+  if (directions.stop) {
+    return stopped(directions.stop);
   }
   // A route that stops leaves the reroute unfollowed; the run ends anyway.
   if (pending && routed.action !== "stop") {
     pending.followed = true;
     writeJson(join(dir, REROUTE_FILE), reroutes);
   }
-  const note = [answer?.note, routed.note].filter(Boolean).join(" ");
-  const reviewed = verdicts.get(number)?.reviewed === true;
-  const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
-  const build = group?.build ?? "plan";
-  return { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build, chose: routed.chose ?? "" };
+  const facts = routeFacts(queued, number, read);
+  const chose = routed.chose ?? "";
+  return { ...routed, ...noteOf(directions, routed.note), ...facts, chose };
 }
 
 function routeCommand(options) {
@@ -661,7 +657,7 @@ function settleCommand({ step: stepFile, queue, history, repository, repo }) {
   const past = historyOf(history);
   const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
-  const used = followed(repository, joined.pick.answer);
+  const used = followed(repository, joined.pick);
   if (!decision.park) {
     return print({ problem: used });
   }
@@ -708,13 +704,14 @@ function moveRoot({ repository, issue, to, reason, dir }) {
 // only the resolver's own ask puts a question to the owner. A resolver that
 // failed left no answer file, and the root is held. The stop is the record
 // settle left in SETTLED_FILE. `parks` stands in for ask.mjs's GitHub calls
-// in a test; Archon's act node passes none.
+// in a test, its `isOpen` for the read of whether a wait's issue is open;
+// Archon's act node passes none.
 export function actCommand({ queue, repository, dir, repo }, parks) {
   const stop = readJson(join(dir, SETTLED_FILE));
   const reroutes = reroutesOf(dir);
   const answer = join(dir, RESOLVED_FILE);
   const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
-  const isOpen = (ref) => issueOpen(repository, ref);
+  const isOpen = (ref) => (parks?.isOpen ?? issueOpen)(repository, ref);
   const takes = (to) => takesIssues(runProcess, to);
   const decided = { queue, repository, issue: stop.issue, decision: stop, resolved, reroutes, isOpen, takesIssues: takes };
   const chosen = resolution(decided);
@@ -724,7 +721,7 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
     return { out: JSON.stringify({ ...acted, rerouted: true, owner: chosen.reroute.owner }), code: 0 };
   }
   if (chosen.wait) {
-    const held = holdUntil({ repository, issue: stop.issue, ...chosen.wait }, parks);
+    const held = holdWithFollowUp({ ...decided, ...chosen.wait }, parks);
     const out = { ...acted, parked: held.ok, waits_on: chosen.wait.on, problem: held.problem ?? "" };
     return { out: JSON.stringify(out), code: held.ok ? 0 : 1 };
   }
@@ -744,33 +741,26 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
   return { out: JSON.stringify(out), code: asked.parked ? 0 : 1 };
 }
 
-// The owner's answer this step's stage read is used once the step is
-// recorded, so no later step follows it again. Returns the problem, or "".
-function followed(repository, id) {
-  if (!id) {
-    return "";
-  }
-  try {
-    markUsed(repository, id);
-    return "";
-  } catch (error) {
-    return `the owner's answer stays marked pending, so the next step reads it again: ${error.message.trim()}`;
-  }
-}
-
 // pbi-ask's first node. The wait nodes read node outputs, and a top-level
 // input reaches only the environment. A spec question (questions.mjs) saves
 // the issue's questions as they read now, for the loop that asks them one at
 // a time.
+// `shown` is what the owner reads for a single question: the question under
+// the issue's title and a link to it (ask.mjs headed). `text` stays the
+// question alone, which the answer comment quotes.
 function questionCommand({ repository, issue, question, dir }) {
   const text = String(question ?? "").trim();
   if (!text) {
     throw new Error(`pbi-ask for #${issue} was started without a question`);
   }
   if (!isSpecQuestion(text)) {
-    return JSON.stringify({ kind: "question", text, count: 0 });
+    const shown = headed({ repository, issue, title: issueTitle(repository, issue), question: text });
+    return JSON.stringify({ kind: "question", text, shown, count: 0 });
   }
-  return JSON.stringify(questionsShown({ repository, issue: issueOf(issue), question: text, dir }));
+  // The loop shows each spec question under a heading of its own
+  // (questions.mjs nextQuestion), so nothing is added to this text.
+  const asked = questionsShown({ repository, issue: issueOf(issue), question: text, dir });
+  return JSON.stringify({ ...asked, shown: asked.text });
 }
 
 // pbi-step's gate node, after refine-spec advanced a root. It never fails:

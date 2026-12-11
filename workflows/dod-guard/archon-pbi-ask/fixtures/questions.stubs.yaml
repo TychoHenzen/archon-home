@@ -1,7 +1,7 @@
 # A spec question: the owner taps the recommended option for the question
 # shown, every answer goes on the issue in one comment for refine-spec, and
 # the park comes off. A dry run makes one pass of the loop, the one that asks.
-question: { kind: questions, text: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 1 }
+question: { kind: questions, text: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", shown: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 1 }
 next:
   state: ask
   text: "r #5 \"Totals\", question 1 of 1:\n\nShould the box show the total or the count?"
