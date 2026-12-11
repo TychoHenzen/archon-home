@@ -250,8 +250,15 @@ also worked out what the root's next step must do then, such as merging main
 into the branch, the workflow posts that follow-up in a comment of its own
 beside the hold (`follow-up.mjs`). The first step that works on the root after
 the hold comes off, by `reask` or by hand, gets it as its direction once,
-after any answer from the owner. The direction says it was written before the
-awaited issue closed, and tells the step to check it against GitHub first.
+after any answer from the owner (`pending.mjs`). The direction says it was
+written before the awaited issue closed, and tells the step to check it
+against GitHub first.
+On an In Progress root a pending follow-up, like an owner's answer, sends the
+choice of the next stage to the assess session, since a scripted pick could
+start a review or a merge that never reads a direction, and every turn of a
+test-first build gets the direction. When the awaited issue is already closed
+by the time the workflow places the hold, it holds the root quietly instead,
+and the hold's reason ends with the follow-up, which the retry quotes whole.
 Moving a root asks no one either. When every file the fix changes is in another repository under
 the same owner (a plugin or tool the repository uses), `move.mjs` files the
 issue there with a link back, notes the move on the root, and closes the root
