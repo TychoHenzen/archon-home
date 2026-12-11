@@ -90,7 +90,7 @@ test("failureOf names the deepest failed node and issueOf reads the input or a p
     status: "failed",
     nodes: [node("steps", { state: "failed", error: "child failed" }), node("steps.root__act", { state: "failed", error: "settle did not run" })],
   });
-  assert.deepEqual(failureOf(failed), { node: "steps.root__act", error: "settle did not run" });
+  assert.deepEqual(failureOf(failed), { node: "steps.root__act", error: "settle did not run", nodeStarted: true });
   assert.equal(issueOf(run({ inputs: { issue: "480" } })), 480);
   assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"picked","issue":484}' })] })), 484);
   assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] })), null);

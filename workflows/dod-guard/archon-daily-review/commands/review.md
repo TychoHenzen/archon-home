@@ -35,8 +35,13 @@ before this session:
   entry holds the rest. Read the loop's YAML to work out which of its nodes
   account for that cost.
 - `failures`: every run in the window that failed, with its failed node and
-  error. `failureGroups` groups the runs that failed at the same node with
-  the same error, drawn from both `failures` and `open`.
+  error. A run with no failed node has `node: null` and the error Archon
+  recorded on the run. `nodeStarted` tells the two such kinds apart:
+  `false` means Archon failed the run while preparing it, before any node
+  started, and `true` means Archon failed it after its nodes ran, as when
+  its executor exited without finalizing it. `failureGroups` groups the
+  runs that failed at the same node, "before any node" or "after its nodes
+  started", with the same error, drawn from both `failures` and `open`.
 - `open`: failed runs nothing has picked up, from any time. `stale` says why
   nobody would resume one, or is null. `worktree.keep` says why its worktree
   must stay, or is null.

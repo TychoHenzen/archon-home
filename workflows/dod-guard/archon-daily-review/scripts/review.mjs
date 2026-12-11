@@ -85,11 +85,25 @@ const minutes = (ms) => Math.round(ms / 6000) / 10;
 // --- Runs ---
 
 // The deepest failed node names the cause: a parent node fails because a
-// node inside it did.
+// node inside it did. A run with no failed node has its own error name the
+// cause. Archon fails such a run either while it is still preparing it,
+// before any node started (a base branch it could not read), or after its
+// nodes ran (an executor that exited without finalizing the run), so
+// nodeStarted says which.
+// ASSUMPTION: the listing's metadata.error is the run record's error, the
+// text `archon workflow get` shows as terminal_record.error. In Archon 0.18
+// every failed run carries it, those with no failed node too, so collect
+// needs no second read per run.
+// ASSUMPTION: a node past pending, skipped ones too, means Archon was
+// already running the run's nodes. A run failed while being prepared lists
+// no nodes at all in Archon 0.18.
 export function failureOf(run) {
-  const failed = (run.nodes ?? []).filter(({ state }) => state === "failed");
+  const nodes = run.nodes ?? [];
+  const nodeStarted = nodes.some(({ state }) => state !== "pending");
+  const failed = nodes.filter(({ state }) => state === "failed");
   const node = failed.reduce((best, next) => (best && depth(best.nodeId) >= depth(next.nodeId) ? best : next), null);
-  return node ? { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600) } : { node: null, error: "" };
+  if (node) return { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600), nodeStarted };
+  return { node: null, error: clip(run.metadata?.error, 600), nodeStarted };
 }
 
 function median(values) {
@@ -211,12 +225,18 @@ export function staleOf(run, { runs, bindings, installed, issueState }) {
 }
 
 // Failures that share a node and an error, numbers and ids aside, so a
-// workflow bug that failed many runs shows as one line.
+// workflow bug that failed many runs shows as one line. A run with no failed
+// node shares "before any node" or "after its nodes started" in place of a
+// node, by whether any of its nodes started.
+const placeOf = ({ node, nodeStarted }) => {
+  if (node) return node.split(".").at(-1);
+  return nodeStarted ? "after its nodes started" : "before any node";
+};
+
 export function failureGroups(entries) {
   const groups = new Map();
   for (const entry of entries) {
-    if (!entry.node) continue;
-    const leaf = entry.node.split(".").at(-1);
+    const leaf = placeOf(entry);
     const first = entry.error.split("\n")[0].replace(/[0-9a-f]{7,}|\d+/gu, "#").slice(0, 120);
     const signature = `${entry.workflow} ${leaf}: ${first}`;
     const group = groups.get(signature) ?? { signature, runs: [], example: entry.error };
