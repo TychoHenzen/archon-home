@@ -573,6 +573,20 @@ ordinary path. The test-first build runs these steps:
      2026-12-07 the refactorer could not touch a test, so it had to skip
      any rename that the tests call.
 
+   Every command a check runs, the formatter, each CI gate and the
+   tester's build and test runs, has a time limit of its own
+   (`GATE_LIMIT_MS` in `archon-pbi/scripts/tdd.mjs`, 30 minutes). A command
+   that runs past it is stopped, and the turn is wrong with a reason that
+   names the command, says it ran out of time and after how long, and shows
+   the last lines of its output, so the role's next try is told why. The
+   check node's own limit in `pbi-tdd-example.yaml` is 2 hours 15 minutes,
+   above four commands at their limits, so Archon never ends a check that is
+   still within them. Before 2026-12-11 the node had 20 minutes for all of a
+   turn's gates together. On a busy machine the gates of write-off #141's E7
+   took longer, Archon failed the run, and the next run threw the turn's
+   work away as a failed try. That happened twice, after turns of 61 and 29
+   minutes, and the issue was parked.
+
    The tester and the implementer each get three tries per turn in their
    own session, and each try is told why the last one was thrown away. A
    test handed back counts as one of the tester's tries. A role that runs
