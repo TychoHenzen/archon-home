@@ -1,7 +1,7 @@
 // The script nodes of the spec path's build (tdd.mjs says what it is). Each
 // command runs git, gh, dotnet or Godot in the run's checkout, hands the
-// results to tdd.mjs and tdd-checks.mjs to judge, and prints JSON for its
-// node's output_format.
+// results to tdd.mjs, tdd-checks.mjs, tdd-record.mjs and tdd-rerecord.mjs to
+// judge, and prints JSON for its node's output_format.
 //
 // Every check leaves the checkout clean: a turn that passes is committed, and
 // one that fails is thrown away. Settle would otherwise commit and push the
@@ -39,16 +39,18 @@ import {
   linesRemoved,
   oneLine,
   outsideTests,
+  redVerdict,
+  refactoredTestsVerdict,
+  tail,
+  testCounts,
+} from "./tdd-checks.mjs";
+import {
   pathsOutside,
   pathsUnder,
   recordedNote,
   recordedVerdict,
-  redVerdict,
-  refactoredTestsVerdict,
-  rerecordVerdict,
-  tail,
-  testCounts,
-} from "./tdd-checks.mjs";
+} from "./tdd-record.mjs";
+import { rerecordVerdict } from "./tdd-rerecord.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -292,18 +294,20 @@ function frameCheck({ dir, repo, repository, state, turn, said }) {
 // still fails, or { recorded, note } for the commit. A record that changed
 // no saved file leaves the gate's failure as it was. A record that failed
 // is news only when the tester named words, so the build meant to keep it.
-function recordAgain({ repo, profile, state, turn, changed, failed }) {
+function recordAgain({ repo, profile, state, turn, failed }) {
   if (!profile.record || !profile.saved) {
     return { failed };
   }
   const words = state.examples.find(({ id }) => id === turn.id).rerecord ?? "";
+  // Read after the gates, which format first and so may rewrite files the
+  // implementer never touched: only what the record itself changes is its.
+  const before = new Set(changedPaths(repo));
   const result = exec(repo, profile.record);
   if (!result.ok) {
     const [program, args] = profile.record;
     const why = `The build could not record the saved files again from the new code, because ${program} ${args.join(" ")} failed: ${tail(result.output, 600)}`;
     return { failed: words ? `${failed}\n${why}` : failed };
   }
-  const before = new Set(changed);
   const fresh = changedPaths(repo).filter((path) => !before.has(path));
   const recorded = pathsUnder(fresh, profile.saved);
   if (recorded.length === 0) {
@@ -339,7 +343,7 @@ function implemented({ repo, profile, state, turn }, message, verdict) {
     );
   }
   const failed = gatesFail(repo, profile);
-  const record = failed ? recordAgain({ repo, profile, state, turn, changed, failed }) : {};
+  const record = failed ? recordAgain({ repo, profile, state, turn, failed }) : {};
   if (record.failed) {
     return wrong(record.failed);
   }

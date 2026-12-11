@@ -1,24 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  caseCount,
-  caseVerdict,
-  failingSmoke,
-  failures,
-  frameVerdict,
-  insideTests,
-  linesRemoved,
-  oneLine,
-  outsideTests,
-  pathsOutside,
-  pathsUnder,
-  recordedNote,
-  recordedVerdict,
-  redVerdict,
-  refactoredTestsVerdict,
-  rerecordVerdict,
-  testCounts,
-} from "./tdd-checks.mjs";
+import { caseCount, caseVerdict, failingSmoke, failures, frameVerdict, insideTests, linesRemoved, oneLine, outsideTests, redVerdict, refactoredTestsVerdict, testCounts } from "./tdd-checks.mjs";
 
 const diff = (...lines) => ["diff --git a/UnitTests/BoxTests.cs b/UnitTests/BoxTests.cs", "--- a/UnitTests/BoxTests.cs", "+++ b/UnitTests/BoxTests.cs", "@@ -1,0 +2,3 @@", ...lines].join("\n");
 
@@ -141,39 +123,3 @@ test("oneLine flattens a session's words and clips them for a commit subject", (
   assert.equal(oneLine("x".repeat(80), 10), "xxxxxxx...");
   assert.equal(oneLine(undefined), "");
 });
-
-// The issue's words that call for a saved expected-output file to change
-// (archon-home #90). write-off #138's Request is a blockquote, and a quote
-// may start mid-sentence or carry the issue's typographic quote marks.
-test("rerecordVerdict takes the issue's own words, in at least three words, and nothing else", () => {
-  const body = "## Request\n\n> Layer 4 furnishes rooms from hand-built room kits\n> (galley, bunks).\n\n- [ ] Keeps: the same seed gives the \u201csame\u201d ship";
-  const verdict = (words) => rerecordVerdict({ body, words, issue: 138 });
-  assert.deepEqual(verdict(""), { words: "" });
-  assert.deepEqual(verdict(undefined), { words: "" });
-  assert.deepEqual(verdict('  "furnishes rooms from hand-built room kits (galley,  bunks)."  '), {
-    words: "furnishes rooms from hand-built room kits (galley, bunks).",
-  });
-  assert.deepEqual(verdict('The same seed gives the "same" ship'), { words: 'The same seed gives the "same" ship' });
-  assert.match(verdict("room kits").wrong.detail, /^`rerecord` quotes only "room kits"\. Quote at least 3 words of #138/u);
-  assert.match(verdict("adds a galley and a mess").wrong.detail, /^`rerecord` quotes words that #138 does not hold: "adds a galley and a mess"\./u);
-});
-
-test("recordedVerdict keeps recorded files only with the issue's words, and nothing recorded outside the saved folders", () => {
-  const saved = "UnitTests/Generation/Snapshots/seed-1234.json";
-  const verdict = (words, stray = []) =>
-    recordedVerdict({ recorded: [saved], stray, words, issue: 138, failed: "dotnet test failed: Define_Seed1234" });
-  assert.equal(verdict("its galley holds a galley kit"), null);
-  assert.match(
-    verdict("").detail,
-    /^your change alters what UnitTests\/Generation\/Snapshots\/seed-1234\.json holds, .* the tester named no words of #138 .* The gate saw: dotnet test failed: Define_Seed1234$/u,
-  );
-  assert.match(verdict("its galley holds a galley kit", ["Core/Log.txt"]).detail, /^recording the saved files again also changed paths outside them: Core\/Log\.txt\./u);
-  assert.equal(
-    recordedNote({ recorded: [saved], words: "its galley holds a galley kit", issue: 138 }),
-    `Recorded again by the build from the new code: ${saved}.\n#138 calls for this change: "its galley holds a galley kit"`,
-  );
-  const paths = ["UnitTests/Generation/Snapshots/a.json", "Core/a.cs"];
-  assert.deepEqual(pathsUnder(paths, ["UnitTests/Generation/Snapshots/"]), ["UnitTests/Generation/Snapshots/a.json"]);
-  assert.deepEqual(pathsOutside(paths, ["UnitTests/Generation/Snapshots/"]), ["Core/a.cs"]);
-});
-

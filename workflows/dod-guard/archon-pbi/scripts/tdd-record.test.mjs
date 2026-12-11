@@ -186,3 +186,26 @@ test("a frame turn's words let the built change record the saved ship, and its c
   assert.match(message, new RegExp(`\\n\\nRecorded again by the build from the new code: ${SAVED}\\.\\n#138 calls for this change: "${WORDS}"\\n\\nNo test can show E4`, "u"));
   assert.equal(git(run.repo, ["log", "-1", "--format=%(trailers:key=Example,valueonly)", `origin/${BRANCH}`]), "E4");
 });
+
+// What `dotnet format` does in the gates: it rewrites a file the implementer
+// never touched, here the tester's committed case.
+const REFORMAT = [
+  'const fs = require("node:fs");',
+  `const path = "${CASE}";`,
+  'const text = fs.readFileSync(path, "utf8");',
+  'fs.writeFileSync(path, `${text.trimEnd()}\n\n`);',
+].join(" ");
+
+test("a file the format gate rewrites does not count as changed by the record", (t) => {
+  const run = build(t);
+  red(run, WORDS);
+  next(run);
+  put(run.repo, GENERATOR, generator(["galley-kit"]));
+  const formatting = { ...PROFILE, format: ["node", ["-e", REFORMAT]] };
+  const verdict = check(run, { outcome: "done" }, formatting);
+  assert.equal(verdict.outcome, "green", verdict.detail);
+  const head = `origin/${BRANCH}`;
+  const files = git(run.repo, ["show", "--name-only", "--format=", head]);
+  assert.deepEqual(files.split("\n").sort(), [GENERATOR, CASE, SAVED]);
+  assert.equal(git(run.repo, ["status", "--porcelain"]), "");
+});

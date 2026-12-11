@@ -75,7 +75,9 @@ console.log(\`\${failed ? "Failed!" : "Passed!"}  - Failed: \${failed}, Passed: 
 process.exit(failed ? 1 : 0);
 `;
 
-// write-off's own record command, as the profile names it.
+// The command the profile names in `record`. write-off has no such tool yet
+// (2026-12-11), so this stand-in repository supplies one: the tests show what
+// the build does once write-off has one, not that write-off does.
 const RECORDER = `import { writeFileSync } from "node:fs";
 import { generate } from "../../Core/Generation/ShipGenerator.mjs";
 
@@ -104,7 +106,8 @@ const NOTHING = ["node", ["-e", ""]];
 const RUN = ["node", ["tools/test.mjs"]];
 
 // write-off's profile with its dotnet and Godot commands swapped for the
-// runner. Its test folders, saved folders and record command are its own.
+// runner. Its test folders, saved folders and the name of its record command
+// are the profile's own.
 export const PROFILE = {
   ...PROFILES["TychoHenzen/write-off"],
   format: NOTHING,
