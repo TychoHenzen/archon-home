@@ -192,10 +192,14 @@ pull request closes, and no stage of this queue can remove it sooner: the
 work builds on a change that is not merged yet, or another issue must land
 first. Name that issue or pull request in `waits_on`. The workflow holds
 #$INPUTS.issue on GitHub without asking anyone and puts it back in its queue
-once that one closes. Never wait on #$INPUTS.issue itself, on an issue that is
-already closed, or on a person. When the stop needs both something only the
-owner has and another issue to close, choose `ask`, and say in the question
-that the issue also waits.
+once that one closes. When you found what the issue's next step must do once
+that one closes, such as merging main into the branch, write it in `note`.
+The workflow keeps it on the issue in a comment of its own, and the first
+step that works on the issue after the hold comes off gets it as its
+direction, told to check it against GitHub first. Never wait on
+#$INPUTS.issue itself, on an issue that is already closed, or on a person.
+When the stop needs both something only the owner has and another issue to
+close, choose `ask`, and say in the question that the issue also waits.
 
 Choose `move` when every file the fix changes is in another repository under
 the same owner as `$INPUTS.repository` (a plugin, a tool or a fork the
@@ -210,8 +214,8 @@ repository needs afterwards, so the filed issue carries it.
 
 When this run may send the issue back 0 more times, choose `wait`, `move` or
 `hold`: the workflow refuses any further reroute in this run. If you found a
-direction that would work, put it in `reason`, so the next run's resolver
-reads it.
+direction that would work, put it in `note` for a `wait`, so the next run's
+first step on the issue gets it, and in `reason` for a `move` or a `hold`.
 
 ## Declare
 
@@ -220,7 +224,9 @@ reads it.
   above. Empty otherwise.
 - `note`: for `reroute`, the direction the stage follows, in one paragraph:
   what is wrong, the evidence, exactly what to change, and how the stage can
-  tell it is done. Name files and tests by path and name. Empty otherwise.
+  tell it is done. Name files and tests by path and name. For `wait`, the
+  follow-up for the first step after the hold comes off, written the same
+  way, or empty when that step needs none. Empty otherwise.
 - `waits_on`: for `wait`, the one issue or pull request to wait for, written
   `#123` in `$INPUTS.repository` or `owner/name#123` in another repository,
   and nothing else. Empty otherwise.
@@ -246,7 +252,8 @@ reads it.
 - `reason`: one sentence on what you found and why you chose this. It goes
   to the run's log and to the resolver of any later stop on this issue in
   this run, not to the owner. For `wait`, it also goes on the issue's hold
-  comment, so say there what the issue waits for in plain words. For `move`,
+  comment, so say there only what the issue waits for, in plain words, and
+  put what to do afterwards in `note`. For `move`,
   it goes on both issues, so say in plain words why the fix belongs in the
   other repository. For `hold`, it goes on the hold comment: say in plain
   words what stopped and what the next run should try.
