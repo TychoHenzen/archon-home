@@ -54,6 +54,19 @@ test("workflowStats counts the ticks low memory cost apart from the ones a low b
   assert.equal(row.budgetSkips, 0);
 });
 
+test("workflowStats counts the ticks a pick that ran out of time cost apart from the other busy ones", () => {
+  const late =
+    "The pick ran out of time: it reached its 8-minute limit at 22:38 UTC before it finished reading the Project, " +
+    "so this tick picks nothing and the next tick picks again";
+  const atPick = run({ nodes: [node("pick", { outputPreview: `{"state":"busy","issue":null,"reason":"${late}"}` })] });
+  const reported = run({ nodes: [node("report", { outputPreview: `{"state":"busy","issue":null,"reason":"busy: ${late}","roots":[]}` })] });
+  const otherBusy = run({ nodes: [node("pick", { outputPreview: '{"state":"busy","issue":null,"reason":"pbi-build-queue is already running (r1)"}' })] });
+
+  const [row] = workflowStats([atPick, reported, otherBusy]);
+
+  assert.deepEqual([row.slowSkips, row.budgetSkips, row.memorySkips, row.idle, row.failed], [2, 0, 0, 3, 0]);
+});
+
 test("workflowStats counts idle fires apart from fires that worked and names the costliest and slowest leaf nodes", () => {
   const idle = () => run({ workflow: "pbi-merge-queue", binding: "b-merge", nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] });
   const worked = run({
