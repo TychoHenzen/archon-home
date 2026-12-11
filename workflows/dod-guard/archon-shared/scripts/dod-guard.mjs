@@ -4,8 +4,9 @@
 //
 // A pbi queue run reads the export of GitHub's master that its preflight
 // pinned (dod-guard-copy.mjs), so a merged dod-guard fix reaches the next run
-// with no manual pull, and the run keeps that export to its end. Every other
-// run, the workflows the owner starts by hand, and the tests read the owner's
+// with no manual pull, and the run keeps that export to its end. The
+// pbi-ask and pbi-queue-alert runs a queue starts pin themselves the same
+// way. The workflows the owner starts by hand and the tests read the owner's
 // own checkout, which the command prompts of those workflows name as a
 // literal path, so change both together.
 import { join } from "node:path";

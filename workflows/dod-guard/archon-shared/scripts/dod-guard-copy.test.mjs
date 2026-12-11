@@ -4,11 +4,25 @@
 // updates it, and the owner's own checkout is never touched.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { PIN_FILE, pinRun, placesOf, pruneExports, readPin, withLock } from "./dod-guard-copy.mjs";
+import {
+  PIN_FILE,
+  pinRun,
+  placesOf,
+  pruneExports,
+  readPin,
+  readPinProblem,
+} from "./dod-guard-copy.mjs";
 import { commitAll, git, initRepo, scratch } from "./testing.mjs";
 
 const COPY_SCRIPT = fileURLToPath(new URL("./dod-guard-copy.mjs", import.meta.url));
@@ -36,6 +50,15 @@ function setup(t) {
 }
 
 const fixIn = (root) => readFileSync(join(root, "lib", "fix.mjs"), "utf8");
+
+// Commits a file only the queue copy has, and returns that commit.
+function commitInCopy(clone) {
+  git(clone, ["config", "user.name", "t"]);
+  git(clone, ["config", "user.email", "t@example.invalid"]);
+  writeFileSync(join(clone, "local.txt"), "mine\n");
+  commitAll(clone, "a commit only the copy has");
+  return git(clone, ["rev-parse", "HEAD"]);
+}
 
 // What a script of the run whose folder is `dir` resolves: dod-guard.mjs's
 // root and the version of lib/fix.mjs it imports from there, read in a fresh
@@ -81,11 +104,7 @@ test("Keeps: a run that is already going reads what it started with after a late
 test("E2: a copy holding a commit GitHub's master lacks stops the run, says how to update it, and keeps the commit", (t) => {
   const { github, home, clone } = setup(t);
   pinRun({ dir: scratch(t, "run-a-"), home, url: github });
-  git(clone, ["config", "user.name", "t"]);
-  git(clone, ["config", "user.email", "t@example.invalid"]);
-  writeFileSync(join(clone, "local.txt"), "mine\n");
-  commitAll(clone, "a commit only the copy has");
-  const kept = git(clone, ["rev-parse", "HEAD"]);
+  const kept = commitInCopy(clone);
   for (let n = 2; n <= 9; n += 1) {
     merge(github, n);
   }
@@ -108,6 +127,7 @@ test("E2: a copy holding a commit GitHub's master lacks stops the run, says how 
   const ran = spawnSync("git", ["-C", clone, "checkout", "-f", "-B", "master", "origin/master"], { encoding: "utf8" });
   assert.equal(ran.status, 0, ran.stderr);
   assert.match(fixIn(pinRun({ dir, home, url: github }).root), /version = 9/u);
+  assert.equal(readPinProblem(dir), "", "the pin that worked cleared it");
 });
 
 test("E2: a copy on another branch or with uncommitted changes stops the run and keeps both", (t) => {
@@ -135,6 +155,8 @@ test("a run that cannot read GitHub stops and quotes git's reason, leaving the c
   );
   assert.equal(git(clone, ["rev-parse", "HEAD"]), before.commit);
   assert.equal(readPin(dir), null);
+  const problem = readPinProblem(dir);
+  assert.match(problem, /^dod-guard's master on GitHub could not be read/u);
   const fresh = scratch(t, "queue-dod-guard-");
   assert.throws(() => pinRun({ dir, home: fresh, url: join(github, "gone") }), /could not be read.*git said: /u);
   assert.equal(existsSync(placesOf(fresh).clone), false, "a failed first clone leaves no copy behind");
@@ -211,17 +233,57 @@ test("pruneExports removes exports no run started on for two weeks and stale lef
   }
 });
 
-test("withLock takes over a lock a dead run left, and stops a run that waited too long", (t) => {
-  const lock = join(scratch(t, "lock-"), "update.lock");
-  mkdirSync(lock);
-  const old = new Date(Date.now() - 20 * 60_000);
-  utimesSync(lock, old, old);
-  assert.equal(
-    withLock(lock, () => "ran"),
-    "ran",
+test("E2: a fast-forward git refuses stops the run and keeps the copy", (t) => {
+  const { github, home, clone } = setup(t);
+  const first = pinRun({ dir: scratch(t, "run-a-"), home, url: github });
+  writeFileSync(join(github, "new.txt"), "master's\n");
+  merge(github, 2);
+  writeFileSync(join(clone, "new.txt"), "the copy's own\n");
+  const dir = scratch(t, "run-b-");
+  assert.throws(
+    () => pinRun({ dir, home, url: github }),
+    /1 commit behind .*git refused the fast-forward: .*To update it/u,
   );
-  assert.equal(existsSync(lock), false);
-  mkdirSync(lock);
-  assert.throws(() => withLock(lock, () => "ran", { waitMs: 0 }), /another queue run has held .*update\.lock/u);
-  assert.equal(existsSync(lock), true, "the other run's lock stays");
+  assert.equal(git(clone, ["rev-parse", "HEAD"]), first.commit);
+  const kept = readFileSync(join(clone, "new.txt"), "utf8");
+  assert.equal(kept, "the copy's own\n");
+  assert.equal(readPin(dir), null);
+});
+
+test("E2: a folder in the copy's place that is no clone stops the run", (t) => {
+  const { github, home, clone } = setup(t);
+  mkdirSync(clone, { recursive: true });
+  writeFileSync(join(clone, "notes.txt"), "mine\n");
+  const dir = scratch(t, "run-");
+  assert.throws(
+    () => pinRun({ dir, home, url: github }),
+    /copy at .+ is not a git clone, .*: rm -rf "/u,
+  );
+  assert.equal(readFileSync(join(clone, "notes.txt"), "utf8"), "mine\n");
+  assert.equal(readPin(dir), null);
+});
+
+test("E2: a copy ahead of master but not behind it stops the run", (t) => {
+  const { github, home, clone } = setup(t);
+  pinRun({ dir: scratch(t, "run-a-"), home, url: github });
+  const kept = commitInCopy(clone);
+  assert.throws(
+    () => pinRun({ dir: scratch(t, "run-b-"), home, url: github }),
+    /is not behind .* but does not match it, .*holds 1 commit/u,
+  );
+  assert.equal(git(clone, ["rev-parse", "HEAD"]), kept);
+});
+
+test("a master with no dod-guard plugin to export stops the run", (t) => {
+  const { github, home } = setup(t);
+  git(github, ["rm", "-r", "-q", "plugins"]);
+  commitAll(github, "drop the plugin");
+  const dir = scratch(t, "run-");
+  assert.throws(
+    () => pinRun({ dir, home, url: github }),
+    /^Error: exporting dod-guard [0-9a-f]{40} from .+ failed: ./u,
+  );
+  assert.equal(readPin(dir), null);
+  const left = readdirSync(placesOf(home).commits);
+  assert.deepEqual(left, [], "no export and no half-made one");
 });

@@ -28,6 +28,7 @@ import {
 } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
+import { readPinProblem } from "../../archon-shared/scripts/dod-guard-copy.mjs";
 
 export const LABEL = "pbi-upkeep";
 // The Project Status inBacklog sets and the refine queue takes issues from.
@@ -417,14 +418,21 @@ function fileCommand({ repository, dir }) {
   return JSON.stringify(writesOf(done));
 }
 
+// Why the preflight stopped, or "": its own check's problem, or the pin's
+// when the pin before it failed, so that the check never ran.
+function preflightProblem(dir) {
+  const checked = readIfAny(preflightPath(dir));
+  const run = process.env.ARTIFACTS_DIR;
+  return checked?.problem ?? (run ? readPinProblem(run) : "");
+}
+
 // What the run did, from the files the other nodes wrote: a failed node
 // leaves no output a later node may read, but its files stay.
 function reportCommand({ dir }) {
-  const checked = readIfAny(preflightPath(dir));
   const collected = readIfAny(collectedPath(dir));
   const applied = readIfAny(appliedPath(dir));
   const state = collected?.state ?? "failed";
-  let reason = collected?.reason ?? (checked?.problem || "collect did not finish; the run's log says why");
+  let reason = collected?.reason ?? (preflightProblem(dir) || "collect did not finish; the run's log says why");
   if (state === "ready" && !applied?.finished) {
     reason = `${reason}; file did not finish, and the next run picks up what is left`;
   }

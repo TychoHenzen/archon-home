@@ -13,6 +13,7 @@
 //   clone/                          a clone on master, moved only by fast-forward
 //   commits/<sha12>/plugins/dod-guard   one export per master commit a run took
 //   update.lock/                    held while one run updates the clone
+//   update.lock.break/              held while one run breaks a stale lock
 //
 // This module imports nothing that reads dod-guard, because it runs before the
 // run has a pin: dod-guard.mjs reads the pin it writes.
@@ -21,6 +22,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "./cli.mjs";
+import { withLock } from "./copy-lock.mjs";
 
 // ASSUMPTION: Archon's home is ~/.archon on this machine, as the other
 // scripts that read it assume (prune.mjs, review.mjs). Its .gitignore keeps
@@ -29,14 +31,10 @@ export const QUEUE_DOD_GUARD = join(homedir(), ".archon", "dod-guard").replaceAl
 export const GITHUB_DOD_GUARD = "https://github.com/TychoHenzen/dod-guard.git";
 // The file in a run's $ARTIFACTS_DIR that names what the run reads.
 export const PIN_FILE = "dod-guard.json";
+// The file beside it that says why the run has no pin. A node that runs
+// after a failed preflight, such as upkeep's report, reads it there.
+export const PIN_PROBLEM_FILE = "dod-guard-problem.json";
 const PLUGIN = "plugins/dod-guard";
-// ASSUMPTION: one update holds the lock for seconds (a fetch, a
-// fast-forward, a 5 MB export) and the first clone for about a minute, so a
-// lock older than ten minutes belongs to a run that died holding it, and a
-// run that waited three minutes is better stopped than left to its node's
-// five-minute timeout.
-const LOCK_WAIT_MS = 3 * 60_000;
-const LOCK_STALE_MS = 10 * 60_000;
 // ASSUMPTION: no run reads its export for longer than two weeks. A run that
 // a provider's weekly limit paused resumes within seven days, and Archon
 // removes an ended run's folder after three.
@@ -203,68 +201,23 @@ export function pruneExports({ commits, keep, now = Date.now() }) {
   return removed;
 }
 
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-// How long `lock` has been held, or 0 when the run that held it let go
-// between this run's two looks.
-function heldFor(lock, now) {
-  try {
-    return now() - statSync(lock).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-
-// Runs `work` while this process holds `lock`, a folder, because git refuses
-// two fetches or two fast-forwards in one clone at once, and the queues of
-// every repository start on the same timer.
-export function withLock(lock, work, { waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS, now = Date.now } = {}) {
-  const deadline = now() + waitMs;
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error) {
-      if (error.code !== "EEXIST") {
-        throw error;
-      }
-    }
-    const since = heldFor(lock, now);
-    if (since > staleMs) {
-      rmSync(lock, { recursive: true, force: true });
-    } else if (now() > deadline) {
-      throw new Error(
-        `another queue run has held ${lock} for ${Math.round(since / 1000)} seconds while it updates dod-guard's queue copy, ` +
-          "so this run stopped before any session; the next run tries again",
-      );
-    } else {
-      pause(1000);
-    }
-  }
-  try {
-    return work();
-  } finally {
-    rmSync(lock, { recursive: true, force: true });
-  }
-}
-
 export function readPin(dir) {
   const file = join(dir, PIN_FILE);
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
 }
 
-// Pins the run whose folder is `dir` to GitHub's master as it is now, and
-// returns the pin: { commit, root, copy, at }. A run that already has a pin
-// whose export is still there keeps it, so a preflight that Archon runs again
-// in the same run does not move the run to a newer dod-guard.
-export function pinRun({ dir, home = QUEUE_DOD_GUARD, url = GITHUB_DOD_GUARD, now = Date.now() }) {
-  const held = readPin(dir);
-  if (held && existsSync(held.root)) {
-    return held;
-  }
+// Why the run whose folder is `dir` has no pin, or "" when it has one or has
+// not tried to take one.
+export function readPinProblem(dir) {
+  const file = join(dir, PIN_PROBLEM_FILE);
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).problem : "";
+}
+
+// Brings the queue copy under `home` to master and exports that commit.
+function takePin({ home, url, now }) {
   const { clone, commits, lock } = placesOf(home);
   mkdirSync(commits, { recursive: true });
-  const pin = withLock(lock, () => {
+  return withLock(lock, () => {
     const commit = bringToMaster(clone, url);
     const root = exportCommit({ clone, commits, commit });
     const name = commit.slice(0, 12);
@@ -273,14 +226,38 @@ export function pinRun({ dir, home = QUEUE_DOD_GUARD, url = GITHUB_DOD_GUARD, no
     pruneExports({ commits, keep: name, now });
     return { commit, root, copy: clone, at: at.toISOString() };
   });
+}
+
+// Pins the run whose folder is `dir` to GitHub's master as it is now, and
+// returns the pin: { commit, root, copy, at }. A run that already has a pin
+// whose export is still there keeps it, so a preflight that Archon runs again
+// in the same run does not move the run to a newer dod-guard. A pin that
+// fails leaves its reason in PIN_PROBLEM_FILE.
+export function pinRun({ dir, home = QUEUE_DOD_GUARD, url = GITHUB_DOD_GUARD, now = Date.now() }) {
+  const held = readPin(dir);
+  if (held && existsSync(held.root)) {
+    return held;
+  }
   mkdirSync(dir, { recursive: true });
+  const problemFile = join(dir, PIN_PROBLEM_FILE);
+  rmSync(problemFile, { force: true });
+  let pin;
+  try {
+    pin = takePin({ home, url, now });
+  } catch (error) {
+    const problem = JSON.stringify({ problem: error.message });
+    writeFileSync(problemFile, `${problem}\n`);
+    throw error;
+  }
   writeFileSync(join(dir, PIN_FILE), `${JSON.stringify(pin, null, 2)}\n`);
   return pin;
 }
 
 // `pin --dir="$ARTIFACTS_DIR"`, the first command of every pbi queue's
-// preflight. It prints nothing on stdout, because the preflight's own script
-// prints the node's output after it. --home and --url are the tests' seams.
+// preflight, and of every node of pbi-ask and pbi-queue-alert, the runs a
+// queue starts, that loads dod-guard. It prints nothing on stdout,
+// because the preflight's own script prints the node's output after it.
+// --home and --url are the tests' seams.
 function pinCommand({ dir, home = QUEUE_DOD_GUARD, url = GITHUB_DOD_GUARD }) {
   if (!dir) {
     throw new Error("pin needs --dir, the run's $ARTIFACTS_DIR");

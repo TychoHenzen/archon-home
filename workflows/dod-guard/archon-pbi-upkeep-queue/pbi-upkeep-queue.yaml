@@ -52,7 +52,8 @@ nodes:
   # (dod-guard-copy.mjs): every script and session of the run reads that
   # export, so a merged dod-guard fix needs no manual pull, and a run keeps
   # its export to its end. A queue copy that cannot be brought to master, or
-  # a GitHub that cannot be read, stops the run here, before any session.
+  # a GitHub that cannot be read, stops the run here, before any session,
+  # and report gives the reason the pin left beside its pin file.
   - id: preflight
     bash: |
       set -euo pipefail

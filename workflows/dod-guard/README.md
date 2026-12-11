@@ -14,7 +14,10 @@ through `archon-shared/scripts/dod-guard.mjs`, and every session through the
 `dod_guard` input its brief names, until the run ends. So a dod-guard fix
 reaches the next run once it merges, with no manual pull, and a run that is
 already going keeps what it started with. An export that no run has started
-on for two weeks is removed.
+on for two weeks is removed. The `pbi-ask` and `pbi-queue-alert` runs a queue
+starts pin themselves the same way, in every node that loads dod-guard, and a
+question that waited longer than its export was kept takes master as it is
+when the answer comes.
 
 The pin stops the run before any session when GitHub cannot be read, or when
 the clone holds work that a fast-forward would lose: a commit that GitHub's
@@ -29,8 +32,7 @@ checkout.
 
 Everything else still reads your checkout at
 `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`: the workflows you
-start by hand, the `pbi-ask` and `pbi-queue-alert` runs a queue starts, and
-the script tests. Their command prompts name that path directly, and
+start by hand and the script tests. Their command prompts name that path directly, and
 `dod-guard.mjs` falls back to it for a run with no pin, so if dod-guard moves,
 change both. Those runs use whatever branch the checkout has out, so keep it
 on `master`.
