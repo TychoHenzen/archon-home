@@ -755,6 +755,69 @@ the `security_events` scope (`gh auth refresh -s security_events`), a
 fine-grained one Dependabot alerts read access. Preflight stops with GitHub's
 message when it cannot read them, rather than reading that as no alerts.
 
+### Metrics
+
+`pbi-metrics` records what the queues delivered as Archon metrics, so the
+console's Metrics page and `archon metrics` show them:
+
+```bash
+archon workflow run pbi-metrics
+archon metrics --since 7d
+```
+
+It uses the names the bundled sdlc pack records, which is why that pack's
+cards and row names show the pbi queues' numbers with nothing more to
+declare:
+
+| Metric | One record per | At |
+| --- | --- | --- |
+| `sdlc.prs_opened` | delivery pull request | its creation |
+| `sdlc.prs_merged` | merged delivery pull request | its merge |
+| `sdlc.prs_abandoned` | delivery pull request, 1 when it closed without merging and else 0 | its close, merge or creation |
+| `sdlc.pr_merge_rate` | merged or closed delivery pull request, 1 when merged | its merge or close |
+| `sdlc.issues_built` | issue with a delivery pull request | its first one's creation |
+| `sdlc.issues_merged` | issue with a merged delivery pull request | that merge |
+
+A delivery pull request is one from a `codex/<issue>-` branch in the
+repository itself. That counts a PBI a person delivered in a session of
+their own too, because neither GitHub nor Archon's run listing says which
+pull requests a queue opened once the runs are gone. A window counts a
+record by its time, so a pull request opened before the window and merged
+inside it counts as merged there and not as opened.
+
+The queues keep no record of their own, so every run reads the pull requests
+from GitHub again and records its whole window, 90 days unless `since` says
+otherwise. Archon keeps the latest record per metric and subject, and deletes
+a record with the run that returned it. So start `pbi-metrics` more often
+than the install's retention days, once a day for example.
+
+Each record names the refine, build and merge queue runs that picked its
+issue, read from each run's `pick` output in Archon's run listing, and the
+page's known cost is the cost of those runs. A run that Archon has deleted
+names nothing any more, so the cost of work older than the retention days
+reads low, and the cost per pull request is a floor.
+
+`pbi-metrics-test-value` records the two counts behind the "Useless tests"
+card, `sdlc.tests_added` and `sdlc.tests_unprotective`, for each delivery
+pull request merged since its `since` input:
+
+```bash
+archon workflow run pbi-metrics-test-value --input since=1d
+```
+
+It starts Archon's own `archon-metrics-test-value-judge` once per pull
+request, on the `large` tier, so the window sets the cost. The judge reads
+the pull request through the forge plugin and has no tools. Both counts name
+the judge as `test-value-judge:archon-<version>`. A pull request whose judge
+run failed has no record and is listed in the `emit` node's `skipped`. The
+sdlc pack's calibration workflow scores a judge named by a hash of its
+files, so it does not vouch for these counts, and the card says "not
+calibrated".
+
+The sdlc pack's other metrics are not recorded: review rounds, lead time,
+build rounds and questions per issue come from that pack's own work items,
+which the pbi queues do not keep.
+
 ### Timer bindings
 
 Each queue runs from its own binding in `~/.archon/triggers/`. Give each
@@ -800,7 +863,9 @@ own. `pbi-discovery-queue` takes the same shape with resource
 since it only decides what the other three found and its combined
 housekeeping issue collects a day's records at a time.
 `pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
-86400 seconds, once a day.
+86400 seconds, once a day. `pbi-metrics` takes resource
+`pbi:github.com/<owner>/<repo>:metrics`, 86400 seconds and no worktree
+isolation, since it reads GitHub and Archon and no checkout.
 
 ### The workflows
 
@@ -821,10 +886,12 @@ what one run of it does:
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |
+| `pbi-metrics` | one reading of the repository's delivery pull requests, recorded as metrics |
+| `pbi-metrics-test-value` | one judge run per delivery pull request merged in its window, recorded as test counts |
 | `pbi-queue-alert` | one alert that the build queue has held ready Todo roots back for hours, which waits until the owner has seen it |
 
-Only the three queues, `pbi-discovery-queue` and `pbi-upkeep-queue` are meant
-to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
+Only the three queues, `pbi-discovery-queue`, `pbi-upkeep-queue` and the two
+metrics workflows are meant to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
 because a paused queue run would hold its queue and every other issue would
 wait behind the question. Archon allows at most three levels of include, which is why each
 queue includes `pbi-step` itself rather than
@@ -872,6 +939,8 @@ archon workflow test pbi-discovery-queue
 archon workflow test pbi-upkeep-queue
 archon workflow test pbi-ask
 archon workflow test pbi-queue-alert
+archon workflow test pbi-metrics
+archon workflow test pbi-metrics-test-value
 ```
 
 ## worktree-cleanup
