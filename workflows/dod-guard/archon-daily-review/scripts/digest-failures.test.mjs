@@ -1,6 +1,7 @@
 // What the digest says about why each failed run failed: its deepest failed
-// node and that node's error, or, for a run Archon failed while it was still
-// preparing it, Archon's own error on the run, and the groups both kinds form.
+// node and that node's error, or, for a run with no failed node, Archon's own
+// error on the run and whether any of its nodes started, and the groups they
+// form.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -54,7 +55,7 @@ function digestFor(t, runs) {
   });
 }
 
-const reasonOf = ({ node, error }) => ({ node, error });
+const reasonOf = ({ node, error, nodeStarted }) => ({ node, error, nodeStarted });
 
 test(
   "E1: a run that failed before its first node is in the digest with" +
@@ -62,7 +63,7 @@ test(
   (t) => {
     const run = unstarted(FIRST, "2026-12-03T07:18:00Z", BASE_BRANCH);
     const digest = digestFor(t, [run]);
-    const expected = { node: null, error: BASE_BRANCH };
+    const expected = { node: null, error: BASE_BRANCH, nodeStarted: false };
     assert.deepEqual(reasonOf(digest.failures[0]), expected);
     assert.deepEqual(reasonOf(digest.open[0]), expected);
   },
@@ -76,7 +77,7 @@ test(
     assert.equal(long.length, 900);
     const run = unstarted(FIRST, "2026-12-03T07:18:00Z", long);
     const digest = digestFor(t, [run]);
-    const expected = { node: null, error: `${long.slice(0, 600)}...` };
+    const expected = { node: null, error: `${long.slice(0, 600)}...`, nodeStarted: false };
     assert.deepEqual(reasonOf(digest.failures[0]), expected);
   },
 );
@@ -113,7 +114,33 @@ test(
         failed("steps.root__act", "settle did not run"),
       ],
     };
-    const expected = { node: "steps.root__act", error: "settle did not run" };
+    const expected = { node: "steps.root__act", error: "settle did not run", nodeStarted: true };
     assert.deepEqual(failureOf(run), expected);
+  },
+);
+
+test(
+  "a run Archon failed after its nodes ran, with no failed node, is not" +
+    " grouped as failing before any node",
+  (t) => {
+    // Archon's backstop fails a run its executor left running.
+    const exited = "Workflow exited without finalizing \u2014 see logs";
+    const done = (nodeId) => ({ nodeId, state: "completed" });
+    const finished = {
+      ...unstarted(SECOND, "2026-12-03T07:48:00Z", exited),
+      metadata: { error: exited, stop_reason: { reason: "not_finalized" } },
+      nodes: [done("pick"), done("steps"), done("report")],
+    };
+    const queued = { ...unstarted(FIRST, "2026-12-03T07:18:00Z", exited), nodes: [{ nodeId: "pick", state: "pending" }] };
+    const digest = digestFor(t, [finished, queued]);
+    assert.deepEqual(reasonOf(digest.failures[0]), { node: null, error: exited, nodeStarted: true });
+    assert.deepEqual(reasonOf(digest.failures[1]), { node: null, error: exited, nodeStarted: false });
+    assert.deepEqual(
+      digest.failureGroups.map(({ signature, runs }) => [signature, runs]),
+      [
+        [`pbi-merge-queue after its nodes started: ${exited}`, [SECOND]],
+        [`pbi-merge-queue before any node: ${exited}`, [FIRST]],
+      ],
+    );
   },
 );
