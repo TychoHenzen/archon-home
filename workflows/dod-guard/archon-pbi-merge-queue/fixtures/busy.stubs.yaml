@@ -1,5 +1,5 @@
 # Another live run of this queue holds a root, so this run takes none.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: busy, issue: null, reason: "pbi-merge-queue is already running (run-1)" }
 close: { parked: false, issue: null, reason: "busy: pbi-merge-queue is already running (run-1)", problem: "", again: false, steps: [] }
 report: { state: busy, issue: null, reason: "busy: pbi-merge-queue is already running (run-1)", roots: [] }

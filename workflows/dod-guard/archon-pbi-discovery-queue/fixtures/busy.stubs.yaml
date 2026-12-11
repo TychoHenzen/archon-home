@@ -1,4 +1,4 @@
 # Another run of this queue is live, so this one decides nothing.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 collect: { state: busy, count: 0, reason: "pbi-discovery-queue is already running (run-9)" }
 report: { state: busy, reason: "pbi-discovery-queue is already running (run-9)", filed: [], tracked: [], dropped: [], summary: "" }

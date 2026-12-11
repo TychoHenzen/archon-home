@@ -6,6 +6,10 @@ Unless you already read them earlier in this conversation, read
 they differ, the role rules win. Your discoveries folder is
 `$ARTIFACTS_DIR/pbi/discoveries`.
 
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
+
 This turn's brief is `$INPUTS.brief`. Read it now. It is new: it says what
 the other two sessions did since your last turn and what this turn asks of
 you. Take that one step, then declare.

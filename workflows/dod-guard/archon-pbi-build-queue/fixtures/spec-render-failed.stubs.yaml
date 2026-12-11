@@ -1,7 +1,7 @@
 # The show session could not render: the look session never runs, and
 # render-finish still runs to remove the base's worktree and report the stop.
 # No draft pull request is opened.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built test first", build: tdd }

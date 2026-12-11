@@ -2,12 +2,40 @@
 
 This folder is an Archon workflow pack (`archon-plugin.json`). It holds only the
 workflows. dod-guard is a separate repository, and these workflows read its
-skills, agent instructions, standards and scripts from its checkout at
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. Command prompts name
-that path directly, and scripts get it from `archon-shared/scripts/dod-guard.mjs`.
-If dod-guard moves, change both.
+skills, agent instructions, standards and scripts from a copy of it.
 
-The workflows run whatever branch that checkout has out. Keep it on `master`.
+The pbi queues (refine, build, merge, discovery and upkeep) read a copy that
+only they update. Each run's preflight first runs
+`archon-shared/scripts/dod-guard-copy.mjs pin`, which fetches dod-guard's
+master from GitHub into the clone at `~/.archon/dod-guard/clone`,
+fast-forwards it, and pins the run to an export of that commit under
+`~/.archon/dod-guard/commits/`. Every script of the run reads that export
+through `archon-shared/scripts/dod-guard.mjs`, and every session through the
+`dod_guard` input its brief names, until the run ends. So a dod-guard fix
+reaches the next run once it merges, with no manual pull, and a run that is
+already going keeps what it started with. An export that no run has started
+on for two weeks is removed. The `pbi-ask` and `pbi-queue-alert` runs a queue
+starts pin themselves the same way, in every node that loads dod-guard, and a
+question that waited longer than its export was kept takes master as it is
+when the answer comes.
+
+The pin stops the run before any session when GitHub cannot be read, or when
+the clone holds work that a fast-forward would lose: a commit that GitHub's
+master lacks, another branch, or uncommitted changes. The message names the
+clone, how many commits it is behind, and the one command that updates it,
+`git -C "<clone>" checkout -f -B master origin/master`, which discards that
+work. The queues never read or move your own checkout at
+`C:/Users/siriu/mcp-servers/dod-guard`. They used to read it, and on
+2026-12-06 CardCleaner issue 549 was parked on a review-script bug that
+dod-guard had fixed four hours earlier, because nothing had pulled the
+checkout.
+
+Everything else still reads your checkout at
+`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`: the workflows you
+start by hand and the script tests. Their command prompts name that path directly, and
+`dod-guard.mjs` falls back to it for a run with no pin, so if dod-guard moves,
+change both. Those runs use whatever branch the checkout has out, so keep it
+on `master`.
 
 Each workflow is the Archon form of the dod-guard skill of the same name. The
 skill stays the one source of the method. Archon supplies fresh read-only
@@ -62,7 +90,8 @@ or refuses it, the ticket still goes to a complete-pr session.
 
 A run starts with `preflight`, then runs `pick`, the `steps` loop and
 `close` once for each root it takes, and ends with `report`. `preflight`
-checks the repository, the run's own worktree and a clean checkout. `pick`
+pins the run to dod-guard's master (see the top of this file), then checks the
+repository, the run's own worktree and a clean checkout. `pick`
 takes one root, or says why it takes none. Once the build or merge queue has picked a root, `pick` also checks
 push access and quality-guard, and fails the run when either is missing. A
 run that picks nothing skips both checks: the push-access check is a network

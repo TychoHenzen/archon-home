@@ -1,8 +1,12 @@
 # Plan the review questions
 
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Then read
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/read-standard.md` and follow it: you are the review planner.
-Read "### Plan" in `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/review-pr/SKILL.md` and follow it.
+`$INPUTS.dod_guard/agents/read-standard.md` and follow it: you are the review planner.
+Read "### Plan" in `$INPUTS.dod_guard/skills/review-pr/SKILL.md` and follow it.
+
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
 
 Your brief is the file `brief.json` in `$INPUTS.dir`. It names the pull
 request, its base and head, the slots file, the diff, the violations file, the

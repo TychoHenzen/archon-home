@@ -2,9 +2,13 @@
 
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/next-ticket/SKILL.md` and follow "Verify", "Evidence
+`$INPUTS.dod_guard/skills/next-ticket/SKILL.md` and follow "Verify", "Evidence
 records" and "Commit and push" for issue #$INPUTS.issue on branch
 `$INPUTS.branch`.
+
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
 
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note

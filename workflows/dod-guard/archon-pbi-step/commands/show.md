@@ -3,6 +3,10 @@
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`.
 
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
+
 Issue: #$INPUTS.issue in $INPUTS.repository. The build of its branch is
 finished and pushed, and the workflow has checked the branch out. The render
 check is there so that a reviewer can confirm a player would see the change
@@ -36,7 +40,7 @@ example, so that a separate reviewer can judge the frames afterwards.
    actions that put the game in the state the example describes, such as
    selecting an in-game tool.
 4. Render the shots with
-   `node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" capture --dir="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue" --shots="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/request.json"`.
+   `ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" capture --dir="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue" --shots="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/request.json"`.
    The command renders every shot from the base and from the branch. This
    takes about a minute and opens a game window. When it finishes, it lists
    each shot's two frames and whether they changed.
