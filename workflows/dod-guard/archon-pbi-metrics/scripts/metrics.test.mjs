@@ -128,6 +128,20 @@ test("a record names the queue runs that worked its issue, oldest first, and non
   assert.ok(of("https://github.com/o/r/pull/13").every((entry) => !("runs" in entry)));
 });
 
+test("a run that has ended is read from its report's roots, and one still going from its pick", () => {
+  const node = (nodeId, output) => ({ nodeId, output: JSON.stringify(output) });
+  const run = (id, nodes) => ({ id, workflow_name: "pbi-build-queue", started_at: "2026-12-02T00:00:00Z", nodes });
+  const picked = (issue) => ({ state: "picked", issue, reason: "Todo" });
+  const ended = run(RUN_A, [node("roots.pick", picked(9)), node("report", { state: "picked", issue: 9, reason: "moved", roots: [7, 8, 9] })]);
+  const going = run(RUN_B, [node("roots.pick", picked(7)), { nodeId: "report", state: "pending" }]);
+  const idle = run(RUN_C, [node("pick", { state: "idle", issue: null, reason: "none" }), node("report", { state: "idle", issue: null, reason: "none", roots: [] })]);
+  assert.deepEqual([...runsByIssue([ended, going, idle])], [
+    [7, [RUN_A, RUN_B]],
+    [8, [RUN_A]],
+    [9, [RUN_A]],
+  ]);
+});
+
 test("only a queue run that picked an issue counts, whatever else the listing holds", () => {
   const runs = runsByIssue([
     queueRun(RUN_A, "worktree-cleanup", 12, "2026-12-02T00:00:00Z"),
