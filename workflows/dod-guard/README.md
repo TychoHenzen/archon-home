@@ -566,6 +566,26 @@ ordinary path. The test-first build runs these steps:
      build with warnings as errors, every test with the coverage gate and
      the smoke run all pass, then commits it with the trailer `Cycle: E<n>`
      and pushes.
+   - Some tests compare the code's output with a saved expected-output
+     file, such as the ship that seed 1234 generates, which write-off keeps
+     in `UnitTests/Generation/Snapshots/seed-1234.json` (`saved` in the
+     profile). No session can write that file for code that does not exist
+     yet, so when the example changes what it holds, the tester quotes in
+     `rerecord` the words of the issue that call for the change, and the
+     script checks that the issue holds them. When a gate then fails on the
+     implementer's change, the script runs the repository's own record
+     command (`record` in the profile), which writes every saved file again
+     from the new code, and runs every gate again. It keeps the recorded
+     files only when the tester named such words for the example and every
+     gate passes, and then commits them with the implementer's change. That
+     commit names each recorded file and quotes the issue's words, so the
+     pull request shows the new file and its reviewer reads why it changed.
+     When no words were named, a change to a saved file still fails the
+     turn and is thrown away. Before 2026-12-11 no role could record such a
+     file, and write-off #138 was parked twice because adding a galley
+     changed seed 1234's ship. write-off has no record command yet, so
+     until it adds `tools/snapshots/record.mjs`, the record fails and the
+     turn is thrown away as before, with the command's error in the brief.
    - The refactorer then removes the worst smell in the branch's production
      code with one refactoring, moving toward a known design pattern only
      where the code already shows the smell that pattern removes, or it
