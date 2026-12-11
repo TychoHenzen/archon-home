@@ -27,6 +27,15 @@ import {
   shapeProblems,
   text,
 } from "./decisions.mjs";
+import {
+  bindingOf,
+  depth,
+  idleOf,
+  issueOf,
+  says,
+  topNodes,
+} from "./run-nodes.mjs";
+import { supersededBy } from "./supersede.mjs";
 import { isTransient } from "./transient.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
@@ -41,15 +50,6 @@ const RUN_LIMIT = 400;
 const OPEN_LIMIT = 200;
 const HOUR_MS = 3_600_000;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-// ASSUMPTION: a queue fire that found nothing to do says so as state idle or
-// busy in a top-level node's output, as every pbi queue's pick, collect or
-// report does in Archon 0.14. A workflow that reports it another way counts
-// as worked.
-const IDLE = /"state":"(?:idle|busy)"/u;
-// ASSUMPTION: a queue run that picked a root and stopped because it was held
-// (parked or blocked) reports "#<n> is held" as its reason. Such a run did no
-// work on the root, so it supersedes no earlier run.
-const HELD = /"reason":"#\d+ is held/u;
 // A tick a queue skipped for a low GitHub API budget reads as idle, or, when
 // the budget ran low mid-run, as a run that stopped. A binding that skips
 // often is short of budget, not of work, so those ticks are counted apart.
@@ -60,9 +60,6 @@ const SHORT_BUDGET = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_BUDGET}`, "u");
 // A tick a queue skipped because the machine was low on memory (memory.mjs)
 // reads the same way, and is counted apart for the same reason.
 const SHORT_MEMORY = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_MEMORY}`, "u");
-// The issue of every root a queue run took, as its report lists them.
-// report prints indented, so whitespace may sit around each number.
-const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
 // ASSUMPTION: every record a workflow leaves on an issue carries an HTML
 // comment marker, and a person's reply does not. Every comment on these
 // repositories is posted with the owner's token, so the author cannot tell
@@ -87,44 +84,26 @@ const minutes = (ms) => Math.round(ms / 6000) / 10;
 
 // --- Runs ---
 
-export const bindingOf = (run) => run.metadata?.resource_start?.bindingId ?? null;
-const topNodes = (run) => (run.nodes ?? []).filter(({ nodeId }) => !String(nodeId).includes("."));
-const depth = (nodeId) => String(nodeId).split(".").length;
-const says = (run, pattern) => topNodes(run).some(({ outputPreview }) => pattern.test(String(outputPreview ?? "")));
-
-export function idleOf(run) {
-  return run.status === "completed" && says(run, IDLE);
-}
-
 // The deepest failed node names the cause: a parent node fails because a
-// node inside it did.
+// node inside it did. A run with no failed node has its own error name the
+// cause. Archon fails such a run either while it is still preparing it,
+// before any node started (a base branch it could not read), or after its
+// nodes ran (an executor that exited without finalizing the run), so
+// nodeStarted says which.
+// ASSUMPTION: the listing's metadata.error is the run record's error, the
+// text `archon workflow get` shows as terminal_record.error. In Archon 0.18
+// every failed run carries it, those with no failed node too, so collect
+// needs no second read per run.
+// ASSUMPTION: a node past pending, skipped ones too, means Archon was
+// already running the run's nodes. A run failed while being prepared lists
+// no nodes at all in Archon 0.18.
 export function failureOf(run) {
-  const failed = (run.nodes ?? []).filter(({ state }) => state === "failed");
+  const nodes = run.nodes ?? [];
+  const nodeStarted = nodes.some(({ state }) => state !== "pending");
+  const failed = nodes.filter(({ state }) => state === "failed");
   const node = failed.reduce((best, next) => (best && depth(best.nodeId) >= depth(next.nodeId) ? best : next), null);
-  return node ? { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600) } : { node: null, error: "" };
-}
-
-// The issue a run worked on: its input, or the first issue a top-level node
-// reported (a queue's pick, or the last root a queue run took).
-export function issueOf(run) {
-  const input = Number(run.metadata?.inputs?.issue);
-  if (positive(input)) return input;
-  for (const { outputPreview } of topNodes(run)) {
-    const found = Number(/"issue":(\d+)/u.exec(String(outputPreview ?? ""))?.[1]);
-    if (positive(found)) return found;
-  }
-  return null;
-}
-
-// Every issue a run worked on: issueOf's, and each root a queue run that
-// takes several roots lists in its report.
-export function issuesOf(run) {
-  const issues = new Set([issueOf(run)].filter(positive));
-  for (const { outputPreview } of topNodes(run)) {
-    const listed = ROOTS.exec(String(outputPreview ?? ""))?.[1] ?? "";
-    listed.split(",").map(Number).filter(positive).forEach((issue) => issues.add(issue));
-  }
-  return [...issues];
+  if (node) return { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600), nodeStarted };
+  return { node: null, error: clip(run.metadata?.error, 600), nodeStarted };
 }
 
 function median(values) {
@@ -229,45 +208,6 @@ export function workflowStats(runs) {
     .sort((a, b) => b.costUsd - a.costUsd || b.totalMinutes - a.totalMinutes);
 }
 
-// Runs on the same line of work: the same workflow on the same issue of the
-// same project, or the same binding (or workflow) when a run has no issue.
-// codebase_id is the run's Archon project, so two repositories' issues of one
-// number are two lines. A queue run that took several roots is on each
-// root's line.
-const issueLine = (run, issue) => `${run.workflow_name}|${run.codebase_id ?? ""}|${issue}`;
-const lineOf = (run) => {
-  const issue = issueOf(run);
-  return issue ? issueLine(run, issue) : (bindingOf(run) ?? run.workflow_name);
-};
-// The lines a completed run did its work on: none for an idle fire, and none
-// for the root a pick stopped on at once because it was held. A queue run
-// that took several roots reports only its last one's reason, so a held
-// reason is about that root (issueOf), and the roots it took before it
-// still count.
-const workedLines = (run) => {
-  if (run.status !== "completed" || idleOf(run)) {
-    return [];
-  }
-  const issues = issuesOf(run);
-  const held = says(run, HELD);
-  if (issues.length === 0) {
-    return held ? [] : [lineOf(run)];
-  }
-  const stopped = held ? issueOf(run) : null;
-  return issues.filter((issue) => issue !== stopped).map((issue) => issueLine(run, issue));
-};
-
-// The first later run on the same line that did its work, or null. A failed
-// run with one is not the run anyone would resume.
-export function supersededBy(run, runs) {
-  const line = lineOf(run);
-  const started = Date.parse(run.started_at);
-  const later = runs
-    .filter((other) => Date.parse(other.started_at) > started && workedLines(other).includes(line))
-    .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
-  return later[0]?.id ?? null;
-}
-
 // Why nobody would resume this failed run, or null when someone might. Each
 // kind is a fact apply can check again before it abandons the run.
 export function staleOf(run, { runs, bindings, installed, issueState }) {
@@ -285,12 +225,18 @@ export function staleOf(run, { runs, bindings, installed, issueState }) {
 }
 
 // Failures that share a node and an error, numbers and ids aside, so a
-// workflow bug that failed many runs shows as one line.
+// workflow bug that failed many runs shows as one line. A run with no failed
+// node shares "before any node" or "after its nodes started" in place of a
+// node, by whether any of its nodes started.
+const placeOf = ({ node, nodeStarted }) => {
+  if (node) return node.split(".").at(-1);
+  return nodeStarted ? "after its nodes started" : "before any node";
+};
+
 export function failureGroups(entries) {
   const groups = new Map();
   for (const entry of entries) {
-    if (!entry.node) continue;
-    const leaf = entry.node.split(".").at(-1);
+    const leaf = placeOf(entry);
     const first = entry.error.split("\n")[0].replace(/[0-9a-f]{7,}|\d+/gu, "#").slice(0, 120);
     const signature = `${entry.workflow} ${leaf}: ${first}`;
     const group = groups.get(signature) ?? { signature, runs: [], example: entry.error };

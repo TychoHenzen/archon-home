@@ -9,8 +9,6 @@ import {
   failureGroups,
   failureOf,
   gather,
-  issueOf,
-  issuesOf,
   parksOn,
   projectRepositories,
   reportOf,
@@ -18,32 +16,12 @@ import {
   staleOf,
   workflowStats,
 } from "./review.mjs";
+import { issueOf, issuesOf } from "./run-nodes.mjs";
 import {
   commentsRoute, decisionsOf, digestOf, fakeRun, ok, OPEN_ID, PARK,
   parkComment, unpark,
 } from "./testing/fakes.mjs";
-
-let serial = 0;
-// Archon's run listing names a run's project by id only; it has no
-// codebase_name or repository field.
-function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-build", project = "p-or", at = "2026-11-24T10:00:00Z", minutes = 10, nodes = [], inputs = {} } = {}) {
-  serial += 1;
-  const id = `00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`;
-  const done = status === "completed" || status === "failed" ? new Date(Date.parse(at) + minutes * 60_000).toISOString() : null;
-  return {
-    id,
-    workflow_name: workflow,
-    status,
-    codebase_id: project,
-    started_at: at,
-    completed_at: done,
-    working_path: null,
-    metadata: { resource_start: binding ? { bindingId: binding } : undefined, inputs },
-    nodes,
-  };
-}
-
-const node = (nodeId, extra = {}) => ({ nodeId, state: "completed", durationMs: 1000, outputPreview: "", ...extra });
+import { node, run } from "./testing/runs.mjs";
 
 const spent = (usd) => ({ spend: { costUsd: { source: "provider", value: usd } }, node: { kind: "agent" } });
 
@@ -65,7 +43,7 @@ test("workflowStats counts the ticks a low GitHub budget cost, whether the pick 
 });
 
 test("workflowStats counts the ticks low memory cost apart from the ones a low budget cost", () => {
-  const short = "This machine is low on memory (612 MB available, below the 1024 MB a queue keeps free), so this tick waits for the next";
+  const short = "This machine is low on memory (612 MB left of RAM and page file together, below the 1024 MB a queue keeps free), so this tick waits for the next";
   const atPick = run({ nodes: [node("pick", { outputPreview: `{"state":"busy","issue":null,"reason":"${short}"}` })] });
   const reported = run({ nodes: [node("report", { outputPreview: `{"state":"busy","issue":null,"reason":"busy: ${short}","roots":[]}` })] });
   const otherBusy = run({ nodes: [node("pick", { outputPreview: '{"state":"busy","issue":null,"reason":"pbi-build-queue is already running (r1)"}' })] });
@@ -112,7 +90,7 @@ test("failureOf names the deepest failed node and issueOf reads the input or a p
     status: "failed",
     nodes: [node("steps", { state: "failed", error: "child failed" }), node("steps.root__act", { state: "failed", error: "settle did not run" })],
   });
-  assert.deepEqual(failureOf(failed), { node: "steps.root__act", error: "settle did not run" });
+  assert.deepEqual(failureOf(failed), { node: "steps.root__act", error: "settle did not run", nodeStarted: true });
   assert.equal(issueOf(run({ inputs: { issue: "480" } })), 480);
   assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"picked","issue":484}' })] })), 484);
   assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] })), null);
