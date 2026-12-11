@@ -6,10 +6,8 @@
 // Every check leaves the checkout clean: a turn that passes is committed, and
 // one that fails is thrown away. Settle would otherwise commit and push the
 // leftovers as unfinished work, untested.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import process from "node:process";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
@@ -41,23 +39,13 @@ import {
   outsideTests,
   redVerdict,
   refactoredTestsVerdict,
-  tail,
   testCounts,
 } from "./tdd-checks.mjs";
+import { exec, gatesFail, godot } from "./tdd-gates.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const statePath = (dir) => join(dir, "state.json");
-
-// One profile command, `[program, args]`, judged by its exit code alone.
-function exec(repo, [program, args]) {
-  const command = program === "node" ? process.execPath : program;
-  const result = spawnSync(command, args, { cwd: repo, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
-  const output = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}`;
-  return { ok: result.status === 0, output };
-}
-
-const godot = () => process.env.GODOT || undefined;
 
 function profileOf(repository) {
   const profile = Object.hasOwn(PROFILES, repository) ? PROFILES[repository] : null;
@@ -144,7 +132,7 @@ function settled(dir, repo) {
 
 // The next turn, and its brief in a file of its own, so the role's session
 // reads this turn's brief and never one it read before.
-function nextCommand({ dir, repo }) {
+export function nextCommand({ dir, repo }) {
   const state = settled(dir, repo);
   const next = nextTurn(state);
   let brief = "";
@@ -160,9 +148,9 @@ function nextCommand({ dir, repo }) {
 const wrong = (detail) => ({ outcome: "wrong", detail });
 const trait = (id) => new RegExp(`Trait\\(\\s*"Example"\\s*,\\s*"${id}"\\s*\\)`, "u");
 
-function run(repo, command) {
-  const result = exec(repo, command);
-  return { ...testCounts(result.output), output: result.output };
+function run(repo, command, limit) {
+  const result = exec(repo, command, limit);
+  return { ...testCounts(result.output), output: result.output, ranOut: result.ranOut };
 }
 
 // The tester's case turn: only the test folders changed, at most one case
@@ -197,16 +185,30 @@ function redCheck({ repo, profile, state, turn, said }) {
   // No formatting here: on a test that names a type the code lacks, the
   // formatter's style fixes drop the using that type needs, because they
   // cannot see a use for it. The green check formats once the code compiles.
-  const build = exec(repo, profile.compile);
+  // A command that outlives the profile's limit is stopped, and the turn is
+  // wrong with that command's last output, as a gate's hang is.
+  const build = exec(repo, profile.compile, profile.limit);
+  if (build.ranOut) {
+    return wrong(build.ranOut);
+  }
   const scene = scenes[0] ?? "";
   let all = null;
   let own = null;
   let smoke = null;
   if (build.ok) {
-    all = run(repo, profile.unit);
-    own = run(repo, profile.unitOf(turn.id));
+    all = run(repo, profile.unit, profile.limit);
+    if (all.ranOut) {
+      return wrong(all.ranOut);
+    }
+    own = run(repo, profile.unitOf(turn.id), profile.limit);
+    if (own.ranOut) {
+      return wrong(own.ranOut);
+    }
     if (smokeChanged) {
-      const result = exec(repo, profile.smoke(godot()));
+      const result = exec(repo, profile.smoke(godot()), profile.limit);
+      if (result.ranOut) {
+        return wrong(result.ranOut);
+      }
       smoke = { failing: failingSmoke(result.output), output: result.output };
     }
   }
@@ -243,17 +245,6 @@ function coveredCheck({ repo, state, turn }) {
   } catch (error) {
     return { outcome: "blocked", detail: `the workflow could not push the commit that closes ${turn.id}: ${error.message}` };
   }
-}
-
-// Formats, then runs CI's required jobs in order. Returns the first failure, or "".
-function gatesFail(repo, profile) {
-  for (const command of [profile.format, ...profile.gates(godot())]) {
-    const result = exec(repo, command);
-    if (!result.ok) {
-      return `${command[0]} ${command[1].slice(0, 2).join(" ")} failed: ${tail(result.output)}`;
-    }
-  }
-  return "";
 }
 
 // The tester's frame turn: nothing changed, and the repository has a render
@@ -388,7 +379,7 @@ function verdictOf({ repo, repository, profile, state, turn, said }) {
   return said.outcome === "frame" ? frameCheck(args) : redCheck(args);
 }
 
-function checkCommand({ dir, repo, repository, result }) {
+export function checkCommand({ dir, repo, repository, result }) {
   const state = readJson(statePath(dir));
   const turn = nextTurn(state);
   if (turn.state !== "run" || state.pending?.role !== turn.role || state.pending?.id !== turn.id) {

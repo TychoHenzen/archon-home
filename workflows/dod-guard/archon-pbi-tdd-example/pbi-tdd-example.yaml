@@ -132,13 +132,23 @@ nodes:
   # The script's verdict on the turn: what passes is committed, anything
   # else thrown away. A turn whose session failed never reaches this node;
   # the next turn's `next` counts it as a failed try. The implementer's and
-  # refactorer's checks run every CI gate, which took 82 seconds on a
-  # one-test write-off branch, and that time grows with the branch, so the
-  # node gets 20 minutes instead of Archon's default of five.
+  # refactorer's checks run the formatter and every CI gate one after
+  # another, and the tester's check runs a build, two test runs and the smoke
+  # run. The gates took 82 seconds on a one-test write-off branch, and that
+  # time grows with the branch. Each command has a limit of its own
+  # (GATE_LIMIT_MS in archon-pbi/scripts/tdd.mjs, 30 minutes), and one that
+  # hangs ends as a wrong turn with its last output. So this node's limit
+  # sits above four of them, 2 hours, plus a quarter hour for the git work
+  # around them, and Archon never ends a check that is still within its
+  # commands' limits.
+  # On 2026-12-11 the node had 20 minutes in all, and write-off #141's E7
+  # lost two implementer turns to it, because Archon then fails the run and
+  # the next run throws the turn's work away. tdd-gates.test.mjs holds this
+  # number above that sum.
   - id: check
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
-    timeout: 1200000
+    timeout: 8100000
     bash: |
       set -euo pipefail
       result=$attempt.output

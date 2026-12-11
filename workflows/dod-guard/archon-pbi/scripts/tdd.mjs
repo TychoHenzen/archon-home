@@ -56,8 +56,24 @@ const GODOT = "C:/Development/Godot_v4.7.1-stable_mono_win64/Godot_v4.7.1-stable
 
 const UNIT = ["test", "UnitTests/WriteOff.UnitTests.csproj", "-c", "Release", "--no-build", "-nologo"];
 
+// How long one command of a check (the formatter, a CI gate, or the tester's
+// build and test runs) may run before the check stops it and judges the turn
+// wrong, with the command's last output as the reason. On 2026-12-11 the
+// check node alone had 20 minutes for all of a turn's gates, and write-off
+// #141's E7 lost two implementer turns of 61 and 29 minutes to it, because
+// Archon failed the run and the next run threw the turn's work away as a
+// failed try. A command's own limit turns a hang into a judged try instead.
+// The check node's limit in pbi-tdd-example.yaml must stay above the most
+// commands one check runs times this (tdd-gates.test.mjs says so).
+// ASSUMPTION: 30 minutes is about three times the 10 minutes the implementer's
+// own unit-test run took on a busy machine, so it ends a hang without
+// cutting off a slow run.
+export const GATE_LIMIT_MS = 30 * 60 * 1000;
+
 export const PROFILES = {
   "TychoHenzen/write-off": {
+    // The most time one command of a check may take.
+    limit: GATE_LIMIT_MS,
     // What the tester may change, and the implementer and refactorer may not.
     tests: ["UnitTests/", "Game/Smoke/"],
     format: ["dotnet", ["format", "WriteOff.sln", "--exclude", "addons/"]],
