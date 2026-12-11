@@ -791,9 +791,10 @@ otherwise. Archon keeps the latest record per metric and subject, and deletes
 a record with the run that returned it. So start `pbi-metrics` more often
 than the install's retention days, once a day for example.
 
-Each record names the refine, build and merge queue runs that picked its
-issue, read from each run's `pick` output in Archon's run listing, and the
-page's known cost is the cost of those runs. A run that Archon has deleted
+Each record names the refine, build and merge queue runs that worked its
+issue, and the page's known cost is the cost of those runs. They are read
+from Archon's run listing: the `roots` in a run's report, or the issue its
+pick took while the run is still going. A run that Archon has deleted
 names nothing any more, so the cost of work older than the retention days
 reads low, and the cost per pull request is a floor.
 

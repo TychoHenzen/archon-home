@@ -38,7 +38,7 @@ const PULL_LIMIT = 1000;
 // retention days (the queues' timers start about 150 a day per repository).
 const RUN_LIMIT = 3000;
 const BIG = 1 << 30;
-// The queues whose runs work one issue each; a run's `pick` output names it.
+// The queues whose runs work issues; each run's outputs name them.
 const QUEUE_WORKFLOWS = new Set(["pbi-refine-queue", "pbi-build-queue", "pbi-merge-queue"]);
 // The node that judges, in archon-metrics-test-value-judge and in the
 // fan-out that launches it. Archon reads which model ran it.
@@ -93,14 +93,26 @@ export function issueOutcomes(pulls) {
   return mergedAt ? [built, count("sdlc.issues_merged", "issues", 1, mergedAt)] : [built];
 }
 
-function pickedIssue(run) {
-  const output = run.nodes?.find(({ nodeId }) => nodeId === "pick")?.output;
+function outputOf(run, ...nodeIds) {
+  const node = run.nodes?.find(({ nodeId, output }) => nodeIds.includes(nodeId) && output);
   try {
-    const pick = JSON.parse(output ?? "null");
-    return pick?.state === "picked" && Number.isInteger(pick.issue) ? pick.issue : null;
+    return JSON.parse(node?.output ?? "null");
   } catch {
     return null;
   }
+}
+
+// The issues a queue run worked. A run that has ended lists them as `roots`
+// in its report, which is what daily-review reads too. A run that is still
+// going has no report yet, so the issue its pick took stands in. A run
+// started before issue #85 took several roots and named its pick roots.pick.
+export function workedIssues(run) {
+  const roots = outputOf(run, "report")?.roots;
+  if (Array.isArray(roots)) {
+    return roots.filter(Number.isInteger);
+  }
+  const pick = outputOf(run, "pick", "roots.pick");
+  return pick?.state === "picked" && Number.isInteger(pick.issue) ? [pick.issue] : [];
 }
 
 // The queue runs that worked each issue, oldest first, from Archon's verbose
@@ -111,8 +123,7 @@ export function runsByIssue(runs) {
   const byIssue = new Map();
   const oldestFirst = [...runs].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   for (const run of oldestFirst) {
-    const issue = QUEUE_WORKFLOWS.has(run.workflow_name) ? pickedIssue(run) : null;
-    if (issue !== null) {
+    for (const issue of QUEUE_WORKFLOWS.has(run.workflow_name) ? workedIssues(run) : []) {
       byIssue.set(issue, [...(byIssue.get(issue) ?? []), run.id].slice(-MAX_RUNS));
     }
   }
