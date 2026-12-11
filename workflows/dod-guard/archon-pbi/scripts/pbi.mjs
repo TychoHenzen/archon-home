@@ -9,7 +9,7 @@ import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { isNotFound } from "../../archon-shared/scripts/gh-read.mjs";
-import { availableMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
+import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import {
   askedIssues,
@@ -200,7 +200,7 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
 // With --pick-only=true it says which root it would take and changes nothing
 // on GitHub, so the merge queue does not apply the closure plan either.
 // `earlier` lists the roots this run already took (rootsTaken). A machine
-// with too little memory available (`memoryMb`, memory.mjs) is busy as well,
+// with too little RAM and page file left (`memoryMb`, memory.mjs) is busy as well,
 // before any read starts: the next tick picks.
 function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, earlier, memoryMb }) {
   const busy = busyReason(workflow) || memoryShortfall(memoryMb);
@@ -267,8 +267,9 @@ export function freshBase(repo) {
 // root that left the queue and came back would read as stopping twice. That
 // root waits for the next run instead. pick.json keeps `earlier` and the
 // pick's time `at` for idle.mjs, which must not count work held back from
-// before the run's last pick. memory.json holds the memory available when
-// the pick started. It is written first, so the folder of a pick that then
+// before the run's last pick. memory.json holds the RAM and page file left
+// when the pick started (`headroomMb`, null when the machine did not say) and
+// the RAM available then (`availableMb`). It is written first, so the folder of a pick that then
 // timed out still says how short the machine was.
 function pickCommand(options) {
   const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
@@ -287,9 +288,9 @@ function pickCommand(options) {
   rmSync(join(dir, "pick.json"), { force: true });
   rmSync(join(dir, "route.json"), { force: true });
   const at = new Date().toISOString();
-  const memoryMb = availableMb();
+  const memoryMb = headroomMb();
   mkdirSync(dir, { recursive: true });
-  writeJson(join(dir, "memory.json"), { at, availableMb: memoryMb });
+  writeJson(join(dir, "memory.json"), { at, headroomMb: memoryMb, availableMb: availableMb() });
   const earlier = rootsTaken(dir);
   if (earlier.length > 0) {
     freshBase(process.cwd());
