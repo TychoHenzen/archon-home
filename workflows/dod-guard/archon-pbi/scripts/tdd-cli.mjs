@@ -148,8 +148,10 @@ export function nextCommand({ dir, repo }) {
 const wrong = (detail) => ({ outcome: "wrong", detail });
 const trait = (id) => new RegExp(`Trait\\(\\s*"Example"\\s*,\\s*"${id}"\\s*\\)`, "u");
 
-function run(repo, command, limit) {
-  const result = exec(repo, command, limit);
+// A test run's result with its counts read from the output. `run` is the
+// check's command runner (exec, unless a test replaced it).
+function counted(run, repo, command, limit) {
+  const result = run(repo, command, limit);
   return { ...testCounts(result.output), output: result.output, ranOut: result.ranOut };
 }
 
@@ -157,7 +159,7 @@ function run(repo, command, limit) {
 // more than before, a reason for every existing test line the turn changed,
 // and only cases the turn wrote fail. A red test is committed, never
 // pushed: it goes out with the change that makes it pass.
-function redCheck({ repo, profile, state, turn, said }) {
+function redCheck({ repo, profile, state, turn, said, run }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return wrong("the tester changed nothing.");
@@ -187,7 +189,7 @@ function redCheck({ repo, profile, state, turn, said }) {
   // cannot see a use for it. The green check formats once the code compiles.
   // A command that outlives the profile's limit is stopped, and the turn is
   // wrong with that command's last output, as a gate's hang is.
-  const build = exec(repo, profile.compile, profile.limit);
+  const build = run(repo, profile.compile, profile.limit);
   if (build.ranOut) {
     return wrong(build.ranOut);
   }
@@ -196,16 +198,16 @@ function redCheck({ repo, profile, state, turn, said }) {
   let own = null;
   let smoke = null;
   if (build.ok) {
-    all = run(repo, profile.unit, profile.limit);
+    all = counted(run, repo, profile.unit, profile.limit);
     if (all.ranOut) {
       return wrong(all.ranOut);
     }
-    own = run(repo, profile.unitOf(turn.id), profile.limit);
+    own = counted(run, repo, profile.unitOf(turn.id), profile.limit);
     if (own.ranOut) {
       return wrong(own.ranOut);
     }
     if (smokeChanged) {
-      const result = exec(repo, profile.smoke(godot()), profile.limit);
+      const result = run(repo, profile.smoke(godot()), profile.limit);
       if (result.ranOut) {
         return wrong(result.ranOut);
       }
@@ -257,7 +259,7 @@ function frameCheck({ repo, repository, turn, said }) {
 // The implementer's turn: the tests untouched, every gate green. Then the
 // change is committed with `message` ([subject, body]) and pushed, and the
 // turn ends in `verdict`.
-function implemented({ repo, profile, state }, message, verdict) {
+function implemented({ repo, profile, state, run }, message, verdict) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return wrong("the implementer changed nothing.");
@@ -268,7 +270,7 @@ function implemented({ repo, profile, state }, message, verdict) {
       `the implementer changed the tests, which only the tester may do: ${someOf(touched)}. When the issue makes an existing test wrong, hand the case back and name that test, and the tester rewrites or removes it.`,
     );
   }
-  const failed = gatesFail(repo, profile);
+  const failed = gatesFail(repo, profile, run);
   if (failed) {
     return wrong(failed);
   }
@@ -316,7 +318,7 @@ function sceneCount(repo, filter) {
 // or the change is thrown away and the green code stays. Judged from the
 // checkout, so a turn that declared "unchanged" but changed files is judged
 // the same.
-function refactorCheck({ repo, profile, state, said }) {
+function refactorCheck({ repo, profile, state, said, run }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return { outcome: "unchanged", detail: oneLine(said.summary, 400) || "the refactorer changed nothing." };
@@ -329,7 +331,7 @@ function refactorCheck({ repo, profile, state, said }) {
       return kept;
     }
   }
-  const failed = gatesFail(repo, profile);
+  const failed = gatesFail(repo, profile, run);
   if (failed) {
     return wrong(`the refactor broke a gate: ${failed}`);
   }
@@ -359,8 +361,8 @@ function declared(result) {
   return { outcome: "done", summary: "the session ended without declaring a result" };
 }
 
-function verdictOf({ repo, repository, profile, state, turn, said }) {
-  const args = { repo, repository, profile, state, turn, said };
+function verdictOf({ repo, repository, profile, state, turn, said, run }) {
+  const args = { repo, repository, profile, state, turn, said, run };
   if (turn.role === "refactor") {
     return refactorCheck(args);
   }
@@ -379,7 +381,9 @@ function verdictOf({ repo, repository, profile, state, turn, said }) {
   return said.outcome === "frame" ? frameCheck(args) : redCheck(args);
 }
 
-export function checkCommand({ dir, repo, repository, result }) {
+// `run` runs each command of the profile (exec, which stops a command at its
+// limit). A test replaces it to say how each command ends without running it.
+export function checkCommand({ dir, repo, repository, result, run = exec }) {
   const state = readJson(statePath(dir));
   const turn = nextTurn(state);
   if (turn.state !== "run" || state.pending?.role !== turn.role || state.pending?.id !== turn.id) {
@@ -389,7 +393,7 @@ export function checkCommand({ dir, repo, repository, result }) {
   // A commit the session made, though its rules forbid one, becomes a change
   // in the tree again, so the checks below see all of its work.
   git(repo, ["reset", "-q", state.pending.base]);
-  const verdict = verdictOf({ repo, repository, profile, state, turn, said: declared(result) });
+  const verdict = verdictOf({ repo, repository, profile, state, turn, said: declared(result), run });
   if (["wrong", "blocked", "handback"].includes(verdict.outcome)) {
     discard(repo, state.pending.base);
   }
