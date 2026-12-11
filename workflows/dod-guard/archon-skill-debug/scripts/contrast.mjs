@@ -81,7 +81,7 @@ function lessonProblems(lesson, rows) {
       problems.push(`the lesson has no ${part}: ${meaning}`);
     }
   }
-  const ids = new Set(rows.map((row) => row.id));
+  const ids = new Set(rows.map((row) => row?.id));
   for (const id of listOf(lesson.evidence)) {
     if (!ids.has(id)) {
       problems.push(`the lesson's evidence cites row ${JSON.stringify(id)}, which the comparison does not have`);

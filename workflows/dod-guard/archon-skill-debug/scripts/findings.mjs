@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { forbidden, git, NONE, readJson, writeJson } from "./common.mjs";
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
-const CITE = /run (\d+) steps? (\d+)(?:\s*-\s*(\d+))?/g;
+// Any case, so "Run 2 steps 9-9" is checked too; "rerun 1" is no cite.
+const CITE = /\brun (\d+) steps? (\d+)(?:\s*-\s*(\d+))?/gi;
 export const CAUSES = new Set([
   "missing step",
   "ambiguous wording",
