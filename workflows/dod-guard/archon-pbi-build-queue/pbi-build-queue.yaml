@@ -23,9 +23,8 @@ description: |
   also asks again each question the workflow asked that is no longer waiting
   in Archon, and releases every other hold that no question holds.
 
-  A root that left the queue lets the run pick the next one, up to three
-  roots per run, so the next root does not wait for the trigger's next fire.
-  Any other end stops the run, and its result lists every root it took.
+  A run takes one root and then ends, so every issue is worked on by a run
+  of its own. The trigger's next fire takes the next root.
 
   Each loop body is its own workflow: pbi-step is one step, pbi-task one
   step-plan task, and pbi-review-judge and -merge are review-pr's rounds.
@@ -90,24 +89,19 @@ nodes:
         dod_guard: { type: string }
       required: [repository, dod_guard]
 
-  # One root per iteration: pick it, sweep the parked issues, run its steps,
-  # close it. A root that left this queue (it has its draft pull request, is
-  # held, or is complete) lets the run pick again at once, so the next root
-  # starts without waiting for the trigger's next fire, and each pick after
-  # the first starts from the default branch as origin has it then. Every
-  # other end (idle, busy, a preview, a root still in this queue, a failed
-  # step, a provider limit, a close problem) stops the run. The root's nodes
-  # sit in this loop rather than in an included block: Archon allows three
-  # levels of include, and pbi-step's review rounds already use all three.
-  # ASSUMPTION: three roots keep a run to about three to six hours, since a
-  # build took 31 to 124 minutes a root in the week to 2026-12-07. A longer
-  # run would keep working on a pack frozen at its start for most of a day,
-  # and three already pays the wait for the next fire once every three
-  # roots instead of once a root.
+  # The run's one root: pick it, sweep the parked issues, run its steps,
+  # close it.
+  # One root a run (owner, 2026-12-11): a run that took one root after
+  # another, up to three or four, ran for 32 hours on write-off's build queue
+  # with the pack it loaded at its start, and the owner wants each issue
+  # worked on by a run of its own. The trigger's next fire takes the next
+  # root. The loop stays because the root's nodes need a block of their own
+  # and Archon allows three levels of include, which pbi-step's review
+  # rounds already use.
   - id: roots
     depends_on: [preflight]
     loop_group:
-      max_iterations: 3
+      max_iterations: 1
       on_exhausted: complete
       fresh_context: true
       until_bash: 'again=$close.output.again; test "$again" != true'
