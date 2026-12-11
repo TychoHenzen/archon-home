@@ -97,7 +97,12 @@ push access and quality-guard, and fails the run when either is missing. A
 run that picks nothing skips both checks: the push-access check is a network
 call, and the quality-guard check starts the Claude CLI. `pick` takes no
 root when another run of the same queue is live, when nothing is
-waiting, or when enough work already waits for the next queue. The refine
+waiting, or when enough work already waits for the next queue. It also
+takes none, and ends the tick busy, when it has not finished reading the
+Project within 8 minutes of its start: its reason gives the time in UTC,
+and the next tick picks again. Archon would otherwise stop the pick at 10
+minutes and fail the run, as it failed five runs on the busy evening of
+2026-12-09 (`archon-pbi/scripts/deadline.mjs`). The refine
 queue takes no root while enough refined roots wait for the build queue, and
 the build queue starts no Todo root while enough pull requests wait for the
 merge queue (see "How much work waits" below). The build queue resumes In
@@ -317,6 +322,10 @@ own only when `pick` left none:
 - Any other hold, one written before the resolver existed or by hand, is
   released back to its queue with a comment that quotes it. It never
   reaches the owner as a question.
+
+After a `pick` that ran out of time, `reask` skips the tick and reads
+nothing, since a read of its own would add load to a machine that slow. The
+next tick sweeps again.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
