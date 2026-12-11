@@ -572,10 +572,14 @@ test("close settles the run's one root, and report lists it as the only root the
   ];
   for (const [queue, reason, at] of left) {
     const dir = scratch(t, `pbi-close-one-${queue}-`);
-    writeFileSync(join(dir, "history.json"), JSON.stringify([step(10, "advanced")]));
-    writeFileSync(join(dir, "pick.json"), picked({ queue, state: "picked", issue: 10, reason: "Todo" }));
-    writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 10, reason, at }));
-    const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], initRepo(t, `pbi-close-one-${queue}-repo-`));
+    const put = (name, value) => writeFileSync(join(dir, name), value);
+    put("history.json", JSON.stringify([step(10, "advanced")]));
+    const taken = { queue, state: "picked", issue: 10, reason: "Todo" };
+    put("pick.json", picked(taken));
+    const stopped = { action: "stop", issue: 10, reason, at };
+    put("route.json", JSON.stringify(stopped));
+    const repo = initRepo(t, `pbi-close-one-${queue}-repo-`);
+    const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), {
       discoveries: 0,
@@ -585,7 +589,9 @@ test("close settles the run's one root, and report lists it as the only root the
       released: "",
       steps: [step(10, "advanced")],
     });
-    assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), { state: "picked", issue: 10, reason, roots: [10] }, queue);
+    const report = pbi(["report", `--dir=${dir}`], dir).stdout;
+    const only = { state: "picked", issue: 10, reason, roots: [10] };
+    assert.deepEqual(JSON.parse(report), only, queue);
   }
 });
 
@@ -887,18 +893,34 @@ test("pickFrom starts no Todo root while merge_limit roots wait for the merge qu
 // queue's next run reads the Project afresh. #10 now waits in the next queue
 // or is done, so that run takes #11.
 test("the next run of each queue takes #11 once #10 left that queue", () => {
+  const open = (issue) => [
+    issue,
+    { ready: true, reason: `#${issue}'s pull request is open` },
+  ];
   const after = (groups, ready = []) => ({
     classified: { groups, missingEvidence: [] },
-    verdicts: new Map(ready.map((issue) => [issue, { ready: true, reason: `#${issue}'s pull request is open` }])),
+    verdicts: new Map(ready.map(open)),
     held: new Map(),
     preview: false,
   });
-  const built = after([gateGroup(10, "in-progress", "In Progress"), gateGroup(11, "eligible", "Todo")], [10]);
-  assert.deepEqual(pickFrom("build", { ...built, mergeLimit: 3 }), { state: "picked", issue: 11, reason: "Todo" });
-  const merged = after([gateGroup(10, "complete", "Done"), gateGroup(11, "in-progress", "In Progress")], [11]);
-  assert.deepEqual(pickFrom("merge", merged), { state: "picked", issue: 11, reason: "#11's pull request is open" });
-  const refined = after([gateGroup(10, "eligible", "Todo"), gateGroup(11, "eligible", "Backlog")]);
-  assert.deepEqual(pickFrom("refine", { ...refined, todoLimit: 8 }), { state: "picked", issue: 11, reason: "Backlog" });
+  const taken = (reason) => ({ state: "picked", issue: 11, reason });
+  const moving = (issue) => gateGroup(issue, "in-progress", "In Progress");
+  const waiting = (issue, status) => gateGroup(issue, "eligible", status);
+  const built = after([moving(10), waiting(11, "Todo")], [10]);
+  assert.deepEqual(
+    pickFrom("build", { ...built, mergeLimit: 3 }),
+    taken("Todo"),
+  );
+  const merged = after([gateGroup(10, "complete", "Done"), moving(11)], [11]);
+  assert.deepEqual(
+    pickFrom("merge", merged),
+    taken("#11's pull request is open"),
+  );
+  const refined = after([waiting(10, "Todo"), waiting(11, "Backlog")]);
+  assert.deepEqual(
+    pickFrom("refine", { ...refined, todoLimit: 8 }),
+    taken("Backlog"),
+  );
 });
 
 test("pick wants --todo-limit from the refine queue alone and --merge-limit from the build queue alone", (t) => {

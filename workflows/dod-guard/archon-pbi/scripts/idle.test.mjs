@@ -61,6 +61,17 @@ test("the row starts at the pick of the oldest run that held work back", () => {
   assert.equal(heldBackSince([tick(30, { ...HELD, at: at(20) })], QUEUE, read), at(20));
 });
 
+// A run started before #85 took roots until a pick found none, and stays in
+// Archon's recent runs for hours after #85 merges. The 200-minute run below
+// worked #4 until its last pick, 70 minutes ago, held work back, so the row
+// starts at that pick, and the runs before it do not count.
+test("a pre-#85 run that held work back after its roots starts the row", () => {
+  const after = { ...HELD, at: at(70), earlier: [4] };
+  const latest = tick(30, { ...HELD, at: at(25) });
+  const runs = [latest, tick(200, after), tick(230, HELD)];
+  assert.equal(heldBackSince(runs, QUEUE, read), at(70));
+});
+
 test("the owner has the alert while one waits to be seen, or once one started after the hold began", () => {
   const alert = (status, minutesAgo, inputs = { repository: REPO, queue: "build" }) => ({
     id: `alert-${minutesAgo}`,

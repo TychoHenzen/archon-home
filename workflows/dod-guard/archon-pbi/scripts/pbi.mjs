@@ -225,10 +225,11 @@ function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLi
 // A picked root whose run cannot push or review (provePicked) fails the node
 // before pick.json is written, so close reports a run that chose no root and
 // holds nothing, as it did when preflight made those checks.
-// pick.json keeps the pick's time `at` for idle.mjs. memory.json holds the RAM and page file left
-// when the pick started (`headroomMb`, null when the machine did not say) and
-// the RAM available then (`availableMb`). It is written first, so the folder of a pick that then
-// timed out still says how short the machine was.
+// pick.json keeps the pick's time `at` for idle.mjs. memory.json holds the
+// RAM and page file left when the pick started (`headroomMb`, null when the
+// machine did not say) and the RAM available then (`availableMb`). It is
+// written first, so the folder of a pick that then timed out still says how
+// short the machine was.
 function pickCommand(options) {
   const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
   ownersOf(queue);
@@ -442,8 +443,11 @@ function letGo(repo) {
 // takes it starts fresh instead of picking it up mid-way, and nobody is
 // asked. A route that stopped leaves the root as it is: it left this queue,
 // or it is still here because GitHub's API budget ran low or GitHub lost the
-// issue for a moment, and the next run takes it then.
-function settleRoot({ queue, repository, dir, past, number, limit, max }) {
+// issue for a moment, and the next run takes it then. `queueOf` and `parks`
+// are the tests' seams for the Project read and holdIssue's GitHub calls;
+// close passes neither.
+export function settleRoot(root, { queueOf = readQueue, parks } = {}) {
+  const { queue, repository, dir, past, number, limit, max } = root;
   const last = join(dir, "route.json");
   if (existsSync(last) && readJson(last).action === "stop") {
     return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
@@ -455,7 +459,8 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   // A root this run could not read again for want of API budget is left
   // unparked, as a provider limit leaves it, for the next run to take.
   const unread = (reason) => ({ fields: { parked: false, issue: number, reason: `${reason}; the root stays unparked` }, code: 0 });
-  const queued = unlessShort(() => readQueue({ queue, repository, dir, only: number }), unread);
+  const read = () => queueOf({ queue, repository, dir, only: number });
+  const queued = unlessShort(read, unread);
   if (queued.fields) {
     return queued;
   }
@@ -465,7 +470,8 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
-  const held = holdIssue({ repository, issue: number, reason: `${decision.blocked} Archon's log of that run says why.` });
+  const why = `${decision.blocked} Archon's log of that run says why.`;
+  const held = holdIssue({ repository, issue: number, reason: why }, parks);
   const fields = { parked: held.ok, issue: number, reason: decision.blocked, problem: held.problem ?? "" };
   return { fields, code: held.ok ? 0 : 1 };
 }

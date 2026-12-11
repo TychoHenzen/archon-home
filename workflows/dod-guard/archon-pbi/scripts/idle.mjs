@@ -66,6 +66,12 @@ export function heldBackSince(runs, workflow, read = pickOf) {
       break;
     }
     since = pick.at ?? run.started_at;
+    // A run started before #85 took roots until a pick found none, so its
+    // pick.json is its last pick. One that held work back after roots it
+    // took (`earlier`) worked until that pick, and the row starts there.
+    if (pick.earlier?.length > 0) {
+      break;
+    }
   }
   return since;
 }
