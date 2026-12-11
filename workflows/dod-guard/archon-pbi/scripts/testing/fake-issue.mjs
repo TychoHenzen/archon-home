@@ -1,16 +1,19 @@
-// One GitHub issue, faked for the quiet hold's tests: its comments, oldest
-// first, in the shape the snapshot keeps them, the questions put to the
-// owner, and gh's reads and writes on them as the scripts' seams take them.
+// One GitHub issue, faked for the hold tests: its comments, oldest first, in
+// the shape the snapshot keeps them, the questions put to the owner, and gh's
+// reads and writes on them as the scripts' seams take them.
 
 import { importDodGuard } from "../../../archon-shared/scripts/dod-guard.mjs";
 
 const RECORDS = ["lib", "parked-record.mjs"];
 const { parkedRecords, renderParkedRecord } = await importDodGuard(...RECORDS);
 
+// The login the workflow writes as, which every comment posted here carries.
+export const LOGIN = "pbi-bot";
+
 export const parksOn = (hub) => parkedRecords(hub.comments);
 
 export function post(hub, body) {
-  hub.comments.push({ id: hub.next, body, author_association: "OWNER" });
+  hub.comments.push({ id: hub.next, body, login: LOGIN, author_association: "OWNER" });
   hub.next += 1;
 }
 
@@ -34,8 +37,30 @@ function park(hub, { action, blocked, unblocksWhen }) {
   return { ok: true, problem: null, parked: parksOn(hub) };
 }
 
+// gh as ask.mjs calls it on the issue: the workflow's login, the comment
+// list as issueComments reads it, and one comment read or edited by id.
+function gh(hub, args) {
+  if (args[1] === "user") {
+    return `${LOGIN}\n`;
+  }
+  const path = args.find((arg) => arg.startsWith("repos/")) ?? "";
+  if (path.endsWith("/comments?per_page=100")) {
+    return hub.comments.map((comment) => JSON.stringify(comment)).join("\n");
+  }
+  const id = Number(/\/issues\/comments\/(\d+)$/u.exec(path)?.[1]);
+  const comment = hub.comments.find((candidate) => candidate.id === id);
+  if (!comment) {
+    throw new Error(`gh api failed: HTTP 404, no comment ${id}`);
+  }
+  if (args.includes("PATCH")) {
+    comment.body = args.at(-1).slice("body=".length);
+  }
+  return JSON.stringify(comment);
+}
+
 export function fakeIssue() {
   const hub = { comments: [], asked: [], next: 100 };
+  hub.gh = (args) => gh(hub, args);
   hub.deps = {
     comments: () => [...hub.comments],
     park: (args) => park(hub, args),

@@ -139,7 +139,7 @@ export function holdReason(decision) {
 // `decision` is settle's output for the stop ({issue, step, blocked,
 // unblocks_when, question}); `resolved` is the resolve node's answer or null.
 // Returns {reroute} to keep for the next route, {wait} with the issue to hold
-// the root for, {move} with the repository to file it in, {hold} with the
+// the root for and any follow-up, {move} with the repository to file it in, {hold} with the
 // reason to hold it quietly for the next run, or {ask} with the question for
 // the owner. Only the resolver's own `ask` with a question asks: an answer
 // the code cannot use is a hold. `problem` says why the resolver's answer was
@@ -160,9 +160,16 @@ export function resolution({ queue, repository, issue, decision, resolved, rerou
     return { hold: { reason: oneLine(resolved.reason) || holdReason(decision) }, problem: "" };
   }
   // A wait is no reroute, so a root this run may not send back can still wait.
+  // Its reason says what the root waits for, and its note, when it has one,
+  // is the follow-up for the first step after the hold (follow-up.mjs).
   if (resolved.act === "wait") {
     const { on, problem } = waitOf({ repository, issue, resolved, isOpen });
-    return on ? { wait: { on, reason: oneLine(resolved.reason, `it waits for ${on}`) }, problem: "" } : hold(problem);
+    if (!on) {
+      return hold(problem);
+    }
+    const followUp = oneLine(resolved.note);
+    const reason = oneLine(resolved.reason, `it waits for ${on}`);
+    return { wait: { on, reason, ...(followUp ? { followUp } : {}) }, problem: "" };
   }
   // A move is no reroute either. The owner settled every move in advance, so
   // it is never put to them as a question.

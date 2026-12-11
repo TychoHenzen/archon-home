@@ -964,11 +964,12 @@ test("pick wants --todo-limit from the refine queue alone and --merge-limit from
 });
 
 // Root 3 waits in Backlog, so the refine queue's route sends it to refinement
-// and reads the owner's pending answer for that stage.
+// and reads the owner's pending answer for that stage. It has no follow-up.
 const routeIn = (t, answerOf) => {
   const dir = scratch(t, "pbi-route-");
   const args = { queue: "refine", repository: "o/r", dir, issue: "3", history: join(dir, "history.json") };
-  return routeOf(args, { queueOf: () => ({ classified: gateQueue, verdicts: new Map() }), answerOf });
+  const pendingOf = (repository, issue) => ({ answer: answerOf(repository, issue), followUp: null });
+  return routeOf(args, { queueOf: () => ({ classified: gateQueue, verdicts: new Map() }), pendingOf });
 };
 const ghFailure = (stderr) => Object.assign(new Error(`gh api --paginate repos/o/r/issues/3/comments?per_page=100 failed: ${stderr}`), { stderr });
 
