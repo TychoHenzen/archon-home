@@ -6,10 +6,11 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
+import { ghLimits, withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { serverFailed, serverFailure } from "../../archon-shared/scripts/gh-read.mjs";
 import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
+import { inTime, OutOfTime, timeoutFor } from "./deadline.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup, readEpics } from "./epic.mjs";
 import { ghPulls, readiness } from "./ready.mjs";
@@ -33,11 +34,17 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 // GitHub's server, and the error says so with that line. Every other failure
 // throws execFileSync's own error, which carries the same line. The other
 // commands read the saved snapshot or write, so their failures are left
-// alone. `run` is the tests' seam.
-export function closure(args, run = execFileSync) {
+// alone. A pick passes its `deadline` (deadline.mjs): no command starts after
+// it, and one still running then is stopped and throws OutOfTime. `run` is
+// the tests' seam.
+export function closure(args, run = execFileSync, deadline = null) {
+  const timeout = timeoutFor(deadline);
   try {
-    return run(process.execPath, [CLOSURE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return run(process.execPath, [CLOSURE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout });
   } catch (error) {
+    if (deadline !== null && error?.code === "ETIMEDOUT") {
+      throw new OutOfTime(deadline, { cause: error });
+    }
     const status = args[0] === "snapshot" ? serverFailure(error) : "";
     if (!status) {
       throw error;
@@ -48,8 +55,8 @@ export function closure(args, run = execFileSync) {
 }
 
 // The closure's own report goes to the run's log, not to the node's output.
-function logged(args) {
-  process.stderr.write(closure(args));
+function logged(args, run, deadline) {
+  process.stderr.write(closure(args, run, deadline));
 }
 
 // The merge queue alone applies the closure plan: it closes delivered issues
@@ -61,21 +68,30 @@ export function snapshot(options) {
   return withinBudget(() => takeSnapshot(options));
 }
 
-function takeSnapshot({ queue, repository, dir, apply = true }) {
+// What a queue reads GitHub through: closure()'s runner for the closure
+// commands, the API budget, the open epics, and an In Progress root's pull
+// requests. The tests stand in for GitHub with reads of their own.
+const GITHUB = { run: execFileSync, limits: ghLimits, epics: readEpics, pulls: ghPulls };
+
+// A pick's `deadline` bounds every read here, and a merge queue pick that runs
+// out of time after its apply keeps what the apply did: the next tick reads
+// GitHub again before it acts.
+function takeSnapshot({ queue, repository, dir, apply = true, deadline = null }, { run, epics } = GITHUB) {
   const taken = join(dir, "snapshot.json");
-  logged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
+  logged(["snapshot", `--repository=${repository}`, `--output=${taken}`], run, deadline);
   if (queue === "merge" && apply) {
-    const { closes, statusRepairs } = JSON.parse(closure(["plan", `--snapshot=${taken}`]));
+    const { closes, statusRepairs } = JSON.parse(closure(["plan", `--snapshot=${taken}`], run, deadline));
     if (closes.length + statusRepairs.length > 0) {
-      logged(["apply", `--snapshot=${taken}`]);
-      logged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
+      logged(["apply", `--snapshot=${taken}`], run, deadline);
+      logged(["snapshot", `--repository=${repository}`, `--output=${taken}`], run, deadline);
     }
   }
   const annotated = join(dir, "annotated.json");
-  logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`]);
+  logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`], run, deadline);
   // The open epics go into the saved snapshot, so every later reader of it
   // (others.mjs, the ledger, the route step) classifies them the same way.
-  const read = { ...readJson(annotated), epics: readEpics(repository) };
+  inTime(deadline);
+  const read = { ...readJson(annotated), epics: epics(repository) };
   writeFileSync(annotated, `${JSON.stringify(read, null, 2)}\n`);
   return read;
 }
@@ -306,11 +322,23 @@ export function readinessOf(classified, readPulls, only = null) {
   return verdicts;
 }
 
-export function readQueue({ queue, repository, dir, only = null, apply = true, flow = "plan" }) {
-  return withinBudget(() => {
-    const classified = classify(takeSnapshot({ queue, repository, dir, apply }), { flow, repository });
-    return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
-  });
+// A pick passes its `deadline` (deadline.mjs), and the read throws OutOfTime
+// once it passes; no read of a pull request starts after it either. `reads`
+// replaces any of GITHUB's in a test.
+export function readQueue({ queue, repository, dir, only = null, apply = true, flow = "plan", deadline = null }, reads = {}) {
+  const github = { ...GITHUB, ...reads };
+  return withinBudget(
+    () => {
+      const classified = classify(takeSnapshot({ queue, repository, dir, apply, deadline }, github), { flow, repository });
+      const pulls = github.pulls(repository);
+      const timed = (branch) => {
+        inTime(deadline);
+        return pulls(branch);
+      };
+      return { classified, verdicts: readinessOf(classified, timed, only) };
+    },
+    { limits: github.limits },
+  );
 }
 
 export const LIVE = new Set(["running", "pending", "paused"]);

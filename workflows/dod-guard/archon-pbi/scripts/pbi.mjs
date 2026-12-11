@@ -22,6 +22,7 @@ import {
   postAnswer,
   readAnswer,
 } from "./ask.mjs";
+import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { holdIssue } from "./hold.mjs";
@@ -202,20 +203,31 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
 // `earlier` lists the roots this run already took (rootsTaken). A machine
 // with too little RAM and page file left (`memoryMb`, memory.mjs) is busy as well,
 // before any read starts: the next tick picks.
-function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, earlier, memoryMb }) {
+function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, earlier, memoryMb, deadline }) {
   const busy = busyReason(workflow) || memoryShortfall(memoryMb);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }
   const preview = pickOnly === "true";
-  // A tick GitHub's API budget cannot pay for is busy too: the next one picks.
-  return unlessShort(
-    () => {
-      const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview, flow });
-      return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit, mergeLimit, earlier });
-    },
-    (reason) => ({ state: "busy", issue: null, reason }),
-  );
+  return pickRead({ queue, repository, dir, preview, todoLimit, mergeLimit, flow, earlier, deadline });
+}
+
+// The pick's read of the Project, and the root it takes from it. A tick
+// GitHub's API budget cannot pay for is busy, and so is one whose read runs
+// past the pick's own limit, `deadline` (deadline.mjs): the next tick picks.
+// `ranOut` says when that limit passed, and reask then skips the tick too.
+// `read` and `held` are the tests' seams.
+export function pickRead(
+  { queue, repository, dir, preview, todoLimit, mergeLimit, flow, earlier, deadline },
+  { read = readQueue, held = heldElsewhere } = {},
+) {
+  const busy = (reason) => ({ state: "busy", issue: null, reason });
+  const late = (error) => ({ ...busy(error.message), ranOut: new Date(error.deadline).toISOString() });
+  const picked = () => {
+    const { classified, verdicts } = read({ queue, repository, dir, apply: !preview, flow, deadline });
+    return pickFrom(queue, { classified, verdicts, held: held(process.cwd()), preview, todoLimit, mergeLimit, earlier });
+  };
+  return unlessLate(() => unlessShort(picked, busy), late);
 }
 
 // The roots this run already took, oldest first, from the roots.json its
@@ -271,6 +283,8 @@ export function freshBase(repo) {
 // when the pick started (`headroomMb`, null when the machine did not say) and
 // the RAM available then (`availableMb`). It is written first, so the folder of a pick that then
 // timed out still says how short the machine was.
+// The pick's own limit (deadline.mjs) counts from the start of this process,
+// as close as it can get to the start of the node, whose timeout Archon counts.
 function pickCommand(options) {
   const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
   ownersOf(queue);
@@ -295,14 +309,15 @@ function pickCommand(options) {
   if (earlier.length > 0) {
     freshBase(process.cwd());
   }
-  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow), earlier, memoryMb });
+  const deadline = performance.timeOrigin + PICK_MS;
+  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow), earlier, memoryMb, deadline });
   provePicked(picked, { queue, registry });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at, earlier });
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked: { ...picked, earlier }, cwd: process.cwd() });
   }
-  // `waiting` is for idle.mjs, which reads it from pick.json.
-  const { waiting: _waiting, ...shown } = picked;
+  // `waiting` is for idle.mjs and `ranOut` for reask, which read them from pick.json.
+  const { waiting: _waiting, ranOut: _ranOut, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -325,7 +340,8 @@ function warnIdle(tick) {
 // snapshot, not two. The build queue's pick writes nothing on GitHub, so its
 // snapshot is as true for the sweep as one taken now. Pick saves none when
 // the budget was short or it failed before its read ended, and then reask
-// takes its own under `dir`. `take` is the tests' seam.
+// takes its own under `dir`; a pick that ran out of time never gets here
+// (lateSweep). `take` is the tests' seam.
 // ASSUMPTION: a file that does not parse is one a step's route is writing
 // again at that moment, since the steps start beside reask and save their
 // snapshots to the same path, so it counts as missing.
@@ -341,31 +357,47 @@ export function sweepSnapshot({ picked, repository, dir }, { take = snapshot } =
   return take({ queue: "build", repository, dir, apply: false });
 }
 
+// Why reask skips a tick whose pick ran out of time (pickRead's `ranOut`),
+// or "". That pick saved no whole snapshot, and a read of the Project of
+// reask's own would add load to the machine that made the pick run out. The
+// next tick sweeps again. `chosen` is the pick.json that pick wrote.
+export function lateSweep(chosen) {
+  if (!chosen || !existsSync(chosen)) {
+    return "";
+  }
+  const { ranOut, reason } = readJson(chosen);
+  return ranOut ? `${reason}; the sweep skips this tick too, rather than read the Project on a machine this slow` : "";
+}
+
 // The build queue's sweep of parks whose question reaches nobody (reask.mjs).
 // It runs after pick and reads pick's snapshot (sweepSnapshot), and leaves
-// the sweep to a live run of the queue, as pick leaves it the root. Nothing
-// goes wrong for the run when the sweep does: the problem is in its report,
-// and the next run sweeps again.
-function reaskCommand({ workflow, repository, dir, picked, "pick-only": pickOnly = "false" }) {
+// the sweep to a live run of the queue, as pick leaves it the root. It skips
+// a tick whose pick ran out of time (lateSweep). Nothing goes wrong for the
+// run when the sweep does: the problem is in its report, and the next run
+// sweeps again. `busy` and `take` are the tests' seams.
+export function reaskOf(
+  { workflow, repository, dir, picked, chosen, "pick-only": pickOnly = "false" },
+  { busy = busyReason, take = snapshot } = {},
+) {
   const deadline = Date.now() + BUDGET_MS;
   const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" };
   try {
-    report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : busyReason(workflow);
+    report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : lateSweep(chosen) || busy(workflow);
     if (report.skipped) {
-      return JSON.stringify(report);
+      return report;
     }
-    const taken = sweepSnapshot({ picked, repository, dir });
+    const taken = sweepSnapshot({ picked, repository, dir }, { take });
     const cwd = process.cwd();
     const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
     const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
-    return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
+    return { ...report, ...sweep({ plan, repository, cwd, deadline }) };
   } catch (error) {
     if (isBudgetShort(error)) {
       report.skipped = error.message;
     } else {
       report.problems.push(`the sweep stopped: ${error.message.trim()}`);
     }
-    return JSON.stringify(report);
+    return report;
   }
 }
 
@@ -960,7 +992,7 @@ runCli({
   commands: {
     preflight: (args) => JSON.stringify(queuePreflight(args)),
     pick: pickCommand,
-    reask: reaskCommand,
+    reask: (args) => JSON.stringify(reaskOf(args)),
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,

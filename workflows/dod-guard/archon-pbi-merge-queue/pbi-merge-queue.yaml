@@ -109,6 +109,9 @@ nodes:
           # Twice Archon's default of five minutes: this pick can take two
           # snapshots of about 200 gh calls each, with a closure apply
           # between them.
+          # The pick stops reading at its own limit of 8 minutes and ends the
+          # tick busy, so it has 2 left to report before this one (deadline.mjs).
+          # A pick that runs out after the apply keeps what it applied.
           timeout: 600000
           bash: |
             node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=merge --workflow=pbi-merge-queue \

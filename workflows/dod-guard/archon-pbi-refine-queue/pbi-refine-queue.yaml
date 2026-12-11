@@ -127,6 +127,8 @@ nodes:
         # variables.
         - id: pick
           # Twice Archon's default of five minutes: the snapshot makes about 200 gh calls in a row.
+          # The pick stops reading at its own limit of 8 minutes and ends the
+          # tick busy, so it has 2 left to report before this one (deadline.mjs).
           timeout: 600000
           bash: |
             node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
