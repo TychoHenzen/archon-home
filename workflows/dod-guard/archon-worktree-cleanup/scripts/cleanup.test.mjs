@@ -224,7 +224,7 @@ test("an age pass whose blocks, failures and summary disagree, or that has no su
     stdout: "No stale worktree environments found.\n\nCleanup complete: 0 cleaned, 0 skipped, 0 failed\n",
     stderr: "",
   });
-  assert.deepEqual(none, { cleaned: [], skipped: [], refused: [], orphans: [], failed: [] });
+  assert.deepEqual(none, { cleaned: [], skipped: [], refused: [], unchecked: [], orphans: [], failed: [] });
 });
 
 test("a clean merged worktree with clean submodules can go", (t) => {
@@ -345,7 +345,15 @@ test("cleanup runs the merged pass and then the age pass, and one that cannot be
   assert.deepEqual(calls, ["isolation cleanup --merged", "isolation cleanup 21"]);
   assert.equal(report.merged.failed.length, 1);
   assert.match(report.merged.failed[0].error, /no summary/u);
-  assert.deepEqual(report.stale, { cleaned: [], deinitialized: [], kept: [], skipped: [], orphans: [], failed: [] });
+  assert.deepEqual(report.stale, {
+    cleaned: [],
+    deinitialized: [],
+    kept: [],
+    skipped: [],
+    unchecked: [],
+    orphans: [],
+    failed: [],
+  });
 });
 
 test("the git environment adds core.longpaths after the config entries already set", () => {
@@ -413,7 +421,8 @@ test("with nothing to deinitialize, Archon runs once and its own failures stay f
   };
   const report = sweep(PASSES.merged, { includeClosed: false }, { archon, git: runGit });
   assert.deepEqual(calls, ["isolation cleanup --merged"]);
-  assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down)" }]);
+  // The last ")" closes Archon's `Failed: <branch> (<error>)`, so it is not kept.
+  assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down" }]);
 });
 
 const NOTHING_STALE = {
