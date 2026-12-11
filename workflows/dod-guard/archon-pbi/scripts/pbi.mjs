@@ -10,7 +10,7 @@ import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guar
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { askOwner, issueOpen, postAnswer } from "./ask.mjs";
+import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
 import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { holdWithFollowUp } from "./follow-up.mjs";
@@ -718,15 +718,22 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
 // input reaches only the environment. A spec question (questions.mjs) saves
 // the issue's questions as they read now, for the loop that asks them one at
 // a time.
+// `shown` is what the owner reads for a single question: the question under
+// the issue's title and a link to it (ask.mjs headed). `text` stays the
+// question alone, which the answer comment quotes.
 function questionCommand({ repository, issue, question, dir }) {
   const text = String(question ?? "").trim();
   if (!text) {
     throw new Error(`pbi-ask for #${issue} was started without a question`);
   }
   if (!isSpecQuestion(text)) {
-    return JSON.stringify({ kind: "question", text, count: 0 });
+    const shown = headed({ repository, issue, title: issueTitle(repository, issue), question: text });
+    return JSON.stringify({ kind: "question", text, shown, count: 0 });
   }
-  return JSON.stringify(questionsShown({ repository, issue: issueOf(issue), question: text, dir }));
+  // The loop shows each spec question under a heading of its own
+  // (questions.mjs nextQuestion), so nothing is added to this text.
+  const asked = questionsShown({ repository, issue: issueOf(issue), question: text, dir });
+  return JSON.stringify({ ...asked, shown: asked.text });
 }
 
 // pbi-step's gate node, after refine-spec advanced a root. It never fails:

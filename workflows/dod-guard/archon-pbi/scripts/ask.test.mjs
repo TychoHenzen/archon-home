@@ -7,8 +7,10 @@ import {
   askOwner,
   awaitedOf,
   clipped,
+  headed,
   heldPark,
   holdOf,
+  issueTitle,
   liveRuns,
   pendingAnswer,
   readAnswer,
@@ -310,4 +312,22 @@ test("a write through the same gh is tried once, whatever it failed on", () => {
   assert.throws(() => gh(post), /gh api --method POST failed: net\/http: TLS handshake timeout/u);
   assert.equal(calls.length, 1);
   assert.deepEqual(waits, []);
+});
+
+test("the owner reads a question under its issue's title and a link to the issue", () => {
+  const shown = headed({ repository: "o/r", issue: 5, title: "Totals", question: "Keep it?\n\n(a) Yes.\n(b) No." });
+  assert.equal(shown, 'r #5 "Totals"\nhttps://github.com/o/r/issues/5\n\nKeep it?\n\n(a) Yes.\n(b) No.');
+});
+
+test("a question whose issue title could not be read is still shown, with the link", () => {
+  const { gh } = scriptedGh({ status: 1, stdout: "", stderr: "HTTP 404: Not Found\n" });
+  const title = issueTitle("o/r", 5, gh);
+  assert.equal(title, "");
+  assert.equal(headed({ repository: "o/r", issue: 5, title, question: "Keep it?" }), "r #5\nhttps://github.com/o/r/issues/5\n\nKeep it?");
+});
+
+test("issueTitle reads the title on one line", () => {
+  const { calls, gh } = scriptedGh({ status: 0, stdout: "Totals\n", stderr: "" });
+  assert.equal(issueTitle("o/r", 5, gh), "Totals");
+  assert.deepEqual(calls[0], ["api", "repos/o/r/issues/5", "--jq", ".title"]);
 });

@@ -83,7 +83,7 @@ export function caseCount(diff) {
   return { added, removed, hidden };
 }
 
-const wrong = (detail) => ({ outcome: "wrong", detail });
+export const wrong = (detail) => ({ outcome: "wrong", detail });
 const red = (detail) => ({ outcome: "red", detail });
 
 // The lines a `git diff --numstat` of the test folders says the turn took
@@ -214,7 +214,7 @@ export function frameVerdict({ changed, rendered, id, repository, summary }) {
   return { outcome: "frame", detail: oneLine(summary, 900) || `only a rendered frame of the game can show ${id}` };
 }
 
-const under = (path, roots) => roots.some((root) => path.startsWith(root));
+export const under = (path, roots) => roots.some((r) => path.startsWith(r));
 
 // Godot writes these beside a new script or asset on import; the gates make
 // them, so any role may carry them.
