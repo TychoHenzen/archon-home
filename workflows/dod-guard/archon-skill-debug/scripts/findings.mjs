@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { forbidden, git, NONE, readJson, writeJson } from "./common.mjs";
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
-const CITE = /run (\d+) steps? (\d+)(?:\s*-\s*(\d+))?/g;
+// Any case, so "Run 2 steps 9-9" is checked too; "rerun 1" is no cite.
+const CITE = /\brun (\d+) steps? (\d+)(?:\s*-\s*(\d+))?/gi;
 export const CAUSES = new Set([
   "missing step",
   "ambiguous wording",
@@ -16,19 +17,21 @@ export const CAUSES = new Set([
   "lost late",
 ]);
 
-function citeProblem(evidence, traces) {
-  const cites = [...String(evidence).matchAll(CITE)];
+// Every "run <k> steps <a>-<b>" in the text names a pulled run and steps it
+// has. The problem names its subject: a finding's evidence, or a row.
+export function citeProblem(evidence, traces, subject = "evidence") {
+  const cites = [...String(evidence ?? "").matchAll(CITE)];
   if (cites.length === 0) {
-    return 'evidence cites no "run <k> steps <a>-<b>"';
+    return `${subject} cites no "run <k> steps <a>-<b>"`;
   }
   for (const [, k, from, to] of cites) {
     const trace = traces.find((entry) => entry.k === Number(k));
     const last = Number(to ?? from);
     if (!trace) {
-      return `evidence cites run ${k}, which was not pulled`;
+      return `${subject} cites run ${k}, which was not pulled`;
     }
     if (Number(from) < 1 || last > trace.steps || last < Number(from)) {
-      return `evidence cites steps ${from}-${last} of run ${k}, which has ${trace.steps}`;
+      return `${subject} cites steps ${from}-${last} of run ${k}, which has ${trace.steps}`;
     }
   }
   return null;

@@ -1218,6 +1218,31 @@ archon workflow run skill-debug --branch fix/skill-debug-<name> --input skill=<n
 After every session that edits, a script compares what it changed with the
 plan or the approval, and an edit outside them is undone.
 
+skill-debug's contrastive mode changes nothing and has no dod-guard skill
+behind it. It compares two past runs of one stage of a workflow, named by
+the node id Archon records:
+
+```bash
+archon workflow run skill-debug --input stage=refine-spec
+```
+
+A script reads archon.db read-only and takes the newest clean run (it
+declared advanced and the stage never ran again on its issue) and the newest
+rework run (the stage ran again on the same issue afterwards), with each
+one's model, cost, tokens and turns. It pulls both transcripts as numbered
+traces and starts no run. A stage that lacks either kind stops there, and the
+message names the missing kind. A read-only session writes one row per
+component that differed, saying what changed, what was observed, where in
+which run, and a verdict of helped, hurt, no observed effect or confounded,
+plus at most one lesson with a cue, a change and its component, the rows
+behind it and a confidence. A script rejects the whole comparison for a row
+or lesson that breaks this format, and names each problem. It writes no
+lesson whose rows are all confounded. The report is the run's output and
+`contrast.md` in its artifacts. A lesson is never turned into an edit; the
+maintainer makes any change by hand. `archon workflow test skill-debug`
+dry-runs the scoring mode and shows that without a stage no node of the
+contrastive mode runs.
+
 ## skill-migrate
 
 ```bash

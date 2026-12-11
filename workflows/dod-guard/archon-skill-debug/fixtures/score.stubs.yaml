@@ -1,0 +1,19 @@
+# --input skill=demo, no stage: the scoring mode runs as before. The session
+# scores the skill's runs against its SKILL.md, the maintainer accepts a
+# finding on the form, and its edit lands in a draft pull request. No node of
+# the contrastive mode runs, so none has a stub here.
+preflight: "0123456789abcdef0123456789abcdef01234567"
+target: plugins/p/skills/demo/SKILL.md
+gather: "3"
+diagnose: Wrote the standard, two findings and report.md.
+list:
+  options:
+    - { id: f1, label: Skips the dry run, does: "escape hatch: edit plugins/p/skills/demo/SKILL.md" }
+    - { id: none, label: Accept nothing, does: end the run with no edit }
+  count: "1"
+  message: Pick the findings to apply; each becomes one edit and one commit.
+ask: { decisions: [f1], text: "" }
+approve: { count: "1" }
+finding: Replaced "unless the change is trivial" with "always".
+report: "## Skill debug: demo"
+pr: https://github.com/o/r/pull/1
