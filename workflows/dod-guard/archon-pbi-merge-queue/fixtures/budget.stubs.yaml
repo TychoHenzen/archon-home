@@ -5,5 +5,5 @@ preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "#7 is reviewed and has no unresolved review thread" }
 root__route: { action: stop, issue: 5, at: merge, reason: "GitHub's API budget is low (the REST budget has 120 of 5000 left until 15:00 UTC), below the 500 a queue keeps in reserve, so this tick waits for the next" }
 root__pick: { owner: stop, issue: 5, pull_request: 0, branch: "", finding_ids: "", note: "", answer: 0, reason: "GitHub's API budget is low" }
-close: { parked: false, issue: 5, reason: "GitHub's API budget is low (the REST budget has 120 of 5000 left until 15:00 UTC), below the 500 a queue keeps in reserve, so this tick waits for the next", problem: "", again: false, steps: [] }
+close: { parked: false, issue: 5, reason: "GitHub's API budget is low (the REST budget has 120 of 5000 left until 15:00 UTC), below the 500 a queue keeps in reserve, so this tick waits for the next", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "GitHub's API budget is low (the REST budget has 120 of 5000 left until 15:00 UTC), below the 500 a queue keeps in reserve, so this tick waits for the next", roots: [5] }

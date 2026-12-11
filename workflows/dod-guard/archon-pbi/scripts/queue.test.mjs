@@ -244,6 +244,32 @@ test("a parked root with its own branch is in flight, and the build queue starts
   assert.deepEqual([resumed.groups[0].kind, resumed.groups[0].inFlight, pickRoot("build", resumed, new Map()).issue], ["in-progress", "", 5]);
 });
 
+test("a root in flight whose newest park asks the owner is marked asking, and one Todo root starts beside it", () => {
+  const branches = [{ name: "codex/5-boxes", openPullRequest: false }];
+  const park = (id, record) => ({ id, body: renderParkedRecord(record), author_association: "OWNER" });
+  const asked = waitingPark("Which colour should the boxes be?");
+  const taken = (comments) => ({
+    ...snapshot,
+    items: [item(5, "In Progress"), item(6, "Todo")],
+    issues: [
+      { ...issue(5), body: REFINED_BODY, comments },
+      { ...issue(6), body: REFINED_BODY },
+    ],
+    branches,
+  });
+  const asking = classify(taken([park(70, { blocked: asked.blocked, unblocksWhen: asked.unblocks_when })]));
+  assert.deepEqual([asking.groups[0].inFlight, asking.groups[0].asking, asking.groups[1].asking], ["codex/5-boxes", true, false]);
+  assert.equal(pickRoot("build", asking, new Map()).issue, 6);
+
+  const onIssue = classify(taken([park(70, { blocked: "Which colour should the boxes be?", unblocksWhen: UNASKED })]));
+  assert.equal(onIssue.groups[0].asking, true);
+
+  // A hold that asks no one keeps every Todo root waiting, as before.
+  const other = classify(taken([park(70, { blocked: "Spec questions for #5", unblocksWhen: "the owner answers" })]));
+  assert.equal(other.groups[0].asking, false);
+  assert.equal(pickRoot("build", other, new Map()).issue, null);
+});
+
 // dod-guard #1317 and #1318 on 2026-12-06: each was closed by hand after
 // another issue's pull request delivered it, and its own branch stayed pushed.
 test("a closed root with its own branch left behind is not in flight, and the build queue starts the next Todo root", () => {

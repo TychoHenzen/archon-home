@@ -23,8 +23,8 @@ export const REROUTES = 2;
 // The stages a stop is never sent back from in the same run. A review-pr
 // review is one pass by the owner's rule: sending a stopped review back runs
 // a second whole review, over an hour, while the queue waits on one pull
-// request. The root is held instead, so the run moves on to its next root,
-// and reask releases the hold once for a later run.
+// request. The root is held instead, so the run ends, and reask releases the
+// hold once for a later run.
 const ONE_PASS = Object.freeze(["review-pr"]);
 
 // How many more times this run may send `issue` back after `owner`, the

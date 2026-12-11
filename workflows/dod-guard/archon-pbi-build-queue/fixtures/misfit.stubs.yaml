@@ -14,5 +14,5 @@ root__settle: { decision: resolve, parked: false, issue: 5, stage: blocked, bloc
 root__resolve: { act: hold, owner: "", note: "", waits_on: "", moves_to: "", question: "", reason: "GitHub returned 502 on every read of pull request #7's review threads." }
 root__keep-resolve: ok
 root__act: { rerouted: false, owner: "", parked: true, asked: false, waits_on: "", moved_to: "", problem: "" }
-close: { parked: false, issue: 5, reason: "#5 is held: parked", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is held: parked", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is held: parked", roots: [5] }
