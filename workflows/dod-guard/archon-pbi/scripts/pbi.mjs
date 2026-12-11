@@ -26,7 +26,7 @@ import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
-import { runLimitStop, waitReason } from "./limit.mjs";
+import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
@@ -466,11 +466,12 @@ export function settleRoot(root, { queueOf = readQueue, parks } = {}) {
   }
   const { classified, verdicts } = queued;
   const fresh = routeRoot(queue, classified, verdicts, past, number, null, handoffReader(repository, number, classified));
-  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max);
+  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, runFailedStep());
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
-  const why = `${decision.blocked} Archon's log of that run says why.`;
+  // A hold that names the failed step and its error needs no pointer to the log.
+  const why = decision.named ? decision.blocked : `${decision.blocked} Archon's log of that run says why.`;
   const held = holdIssue({ repository, issue: number, reason: why }, parks);
   const fields = { parked: held.ok, issue: number, reason: decision.blocked, problem: held.problem ?? "" };
   return { fields, code: held.ok ? 0 : 1 };

@@ -270,7 +270,12 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
   // The merge gate alone sets none: it opens when the merge queue merges a
   // root, which takes hours on an ordinary day.
   const behind = queue === "build" && withheld !== "" && heldByFlight(groups);
-  return behind ? { ...idle, waiting: mine.filter((group) => group.status === "Todo").length } : idle;
+  if (!behind) {
+    return idle;
+  }
+  // `holder` is the first root in flight, which the alert names up front.
+  const [holder] = inFlightRoots(groups);
+  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holder: holder.rootIssueNumber };
 }
 
 // The roots waiting for the refine and build queues to start them. `build`
@@ -644,12 +649,26 @@ export function settle(step, history, kept = null) {
 // could not finish it, and the next run would start the same way. `last` is
 // the fresh route after the loop; `steps` counts the finished steps and `max`
 // is the queue's step limit. A failed step records nothing, so fewer finished
-// steps than the limit means the run ended on a failure.
-export function capped(queue, last, steps, max) {
+// steps than the limit means the run ended on a failure. `failed` is that
+// step and Archon's error for it (limit.mjs failedStep), or null when the
+// run's log names none; the hold then says the step and the error first,
+// and `named` tells close that the hold needs no pointer to the log.
+export function capped(queue, last, steps, max, failed = null) {
   if (last.action === "stop") {
     return { park: false };
   }
   const waits = `the issue still waits for ${stageName(last.action)}${last.reason ? ` (${last.reason})` : ""}.`;
+  if (steps < max && failed?.node) {
+    const error = failed.error || "Archon recorded no error for it";
+    return {
+      park: true,
+      named: true,
+      blocked:
+        `Step ${failed.node} of the ${queue} queue's run failed on #${last.issue}: ${error}. ` +
+        `The run had finished ${steps} steps, and ${waits}`,
+      unblocks_when: `Someone fixes what made ${failed.node} fail.`,
+    };
+  }
   if (steps < max) {
     return {
       park: true,

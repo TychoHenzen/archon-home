@@ -7,7 +7,7 @@ import { ALERT_AFTER_MS, ALERT_WORKFLOW, alerted, alertText, heldBackSince, idle
 const REPO = "o/r";
 const QUEUE = "pbi-build-queue";
 const REASON = "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is closed without a verified merged delivery";
-const HELD = { state: "idle", issue: null, reason: REASON, waiting: 9 };
+const HELD = { state: "idle", issue: null, reason: REASON, waiting: 9, holder: 5 };
 const NOTHING = { state: "idle", issue: null, reason: "no root waits for the build queue" };
 const NOW = Date.parse("2026-12-07T08:00:00.000Z");
 const at = (minutesAgo) => new Date(NOW - minutesAgo * 60 * 1000).toISOString();
@@ -113,7 +113,8 @@ test("a tick that held ready work back for two hours starts one alert in the mai
   const message = idleAlert(TICK, stub);
   assert.equal(
     message,
-    `The build queue of o/r has started no new issue for 2 hours, while 9 Todo issues are ready for it. Every run in that time said: ${REASON} ` +
+    "The build queue of o/r has started no new issue for 2 hours, because #5 has a half-built branch and is stopped. 9 Todo issues are ready for it.\n\n" +
+      `Every run in that time said: ${REASON}\n\n` +
       "The queue releases nothing on its own. Mark this as seen once you have looked; it comes back after a few hours if the queue is still held.",
   );
   assert.deepEqual(stub.started, [
@@ -141,7 +142,13 @@ test("no alert starts for a short hold, a tick that held nothing back, or an ale
 
 test("the alert says how long, how many and why", () => {
   const text = alertText({ repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because." });
-  assert.match(text, /^The build queue of o\/r has started no new issue for 15 hours, while 3 Todo issues are ready for it\. Every run in that time said: Because\. /u);
+  // The console shows the first paragraph as the headline, so the reason and the closing lines are paragraphs of their own.
+  const [headline, why, closing] = text.split("\n\n");
+  assert.equal(headline, "The build queue of o/r has started no new issue for 15 hours. 3 Todo issues are ready for it.");
+  assert.equal(why, "Every run in that time said: Because.");
+  assert.match(closing, /^The queue releases nothing on its own\. /u);
+  const named = alertText({ repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because.", holder: 7 });
+  assert.match(named, /^The build queue of o\/r has started no new issue for 15 hours, because #7 has a half-built branch and is stopped\. 3 Todo issues are ready for it\.\n\n/u);
 });
 
 test("the text command hands pbi-queue-alert its message, and fails without one", () => {
