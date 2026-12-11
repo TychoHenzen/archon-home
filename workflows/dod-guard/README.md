@@ -890,11 +890,15 @@ whichever project's timer starts it. When the next run gets the same error for
 the same branch, the check did not clear by itself, so that run lists the
 branch under `failed` with a `note` that the previous run reported the same
 error, and the run fails. A different error for that branch, or one after a
-run that did not report it, counts as a first error again.
+run that did not report it, counts as a first error again. When the run
+cannot save that file, it lists the error under `failed` in the `merged` part
+with no branch and fails, because the next run would compare against an older
+file. The report of what both cleanups did is still saved.
 
 The report has one part per cleanup, `merged` and `stale`. The run fails only
-when a removal fails for some other reason, when a check error repeats, or
-when the script cannot read Archon's output. When one of the script's own git
+when a removal fails for some other reason, when a check error repeats, when
+the script cannot save its check errors, or when the script cannot read
+Archon's output. When one of the script's own git
 calls cannot open `~/.gitconfig` because Archon is rewriting the file, the
 script retries the call after half a second, up to three attempts in all. The
 run fails only when all three attempts fail.

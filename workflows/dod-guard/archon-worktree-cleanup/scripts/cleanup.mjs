@@ -382,7 +382,9 @@ const emptyReport = () => ({
 // Each pass runs even when the other could not, and a pass that stops reports
 // why under its own failed. With a history file, a check error the previous
 // run saved for the same branch fails this run, and this run saves its own
-// check errors there for the next (checks.mjs).
+// check errors there for the next (checks.mjs). A save that fails fails the
+// run too, since the next run would judge repeats against an older file, but
+// the report of what both passes did is still returned.
 export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArchon, git = runGit, history = null }) {
   const report = {};
   for (const [name, pass] of Object.entries(PASSES)) {
@@ -394,7 +396,16 @@ export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArc
   }
   if (!history) return report;
   const judged = judgeRepeats(report, readHistory(history));
-  writeHistory(history, judged.seen);
+  try {
+    writeHistory(history, judged.seen);
+  } catch (error) {
+    // ASSUMPTION: the merged part carries the failure, so the report keeps
+    // one part per cleanup; the history file serves both passes alike.
+    judged.report.merged.failed.push({
+      branch: null,
+      error: `could not save this run's check errors to ${history} for the next run: ${error.message}`,
+    });
+  }
   return judged.report;
 }
 

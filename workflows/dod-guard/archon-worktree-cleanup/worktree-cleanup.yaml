@@ -79,8 +79,9 @@ returns: report
 
 nodes:
   # Fails only on what it could not do: a removal that failed for another
-  # reason, a check error the previous run also reported for that branch, or
-  # Archon output it cannot read. A worktree kept for a reason is not a
+  # reason, a check error the previous run also reported for that branch, a
+  # check error file it cannot save (its report is still saved), or Archon
+  # output it cannot read. A worktree kept for a reason is not a
   # failure; it is listed under kept. A worktree Archon could not check is
   # listed under unchecked, and fails the run only on a repeat.
   - id: cleanup

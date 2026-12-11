@@ -77,6 +77,7 @@ test("an unchecked worktree's entry shows git's own answer to the read Archon's 
     [present]: showRef(present),
     "archon/task-missing": showRef("archon/task-missing"),
     "archon/task-pbi-build-queue-0ef8f474": `Command failed: git -C ${gone} worktree list --porcelain -z`,
+    "archon/task-listed": `Command failed: git -C ${repo} worktree list --porcelain -z`,
     "archon/task-integration": "merge check failed: Git integration check failed",
   };
 
@@ -95,6 +96,7 @@ test("an unchecked worktree's entry shows git's own answer to the read Archon's 
     entries["archon/task-pbi-build-queue-0ef8f474"].git,
     /worktree list --porcelain exited with code 128: fatal: cannot change to '.*write-off'/u,
   );
+  assert.equal(entries["archon/task-listed"].git, `git lists the worktrees of ${repo} now`);
   assert.equal(entries["archon/task-integration"].git, NO_READ);
   assert.equal(exitCode(report), 0);
 });
@@ -125,6 +127,33 @@ test("the same check error for the same branch on the next run fails that run, a
   assert.equal(exitCode(changed), 0);
   assert.equal(exitCode(run({})), 0);
   assert.equal(exitCode(run({ [branch]: other })), 0);
+});
+
+test("a check error file that cannot be saved fails the run, and the report still lists what both passes did", (t) => {
+  // A file where the history's folder should be, so the save cannot make it.
+  const blocker = join(scratch(t, "wt-history-blocked-"), "worktree-cleanup");
+  writeFileSync(blocker, "not a folder\n");
+  const history = join(blocker, "check-errors.json");
+  const branch = "archon/task-pbi-build-queue-0ef8f474";
+  const integration = "merge check failed: Git integration check failed";
+
+  const report = cleanup({
+    includeClosed: false,
+    archon: mergedArchon({ [branch]: integration }, ["archon/task-done"]),
+    git: runGit,
+    history,
+  });
+
+  assert.deepEqual(report.merged.cleaned, ["archon/task-done"]);
+  assert.deepEqual(report.merged.unchecked, [{ branch, error: integration, git: NO_READ }]);
+  assert.equal(report.merged.failed.length, 1);
+  assert.equal(report.merged.failed[0].branch, null);
+  assert.ok(
+    report.merged.failed[0].error.startsWith(`could not save this run's check errors to ${history} for the next run: `),
+    report.merged.failed[0].error,
+  );
+  assert.deepEqual(report.stale.failed, []);
+  assert.equal(exitCode(report), 1);
 });
 
 test("an age pass that could not list a project's worktrees lists the worktree as not checked", () => {
