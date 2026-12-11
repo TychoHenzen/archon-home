@@ -1,0 +1,87 @@
+name: pbi-metrics-test-value
+description: |
+  Judge the tests in each delivery pull request merged since a date, and
+  record per pull request how many tests it added or changed
+  (sdlc.tests_added) and how many of them protect nothing on their own merits
+  (sdlc.tests_unprotective), the two counts behind the console's "Useless
+  tests" card.
+
+  The judge is Archon's own archon-metrics-test-value-judge, one run per pull
+  request on the large tier, so the window sets the cost. It reads the pull
+  request through the forge plugin (pr.files and repo.file) and has no tools.
+  Both counts name that judge by Archon's version. A pull request whose judge
+  run failed has no record and is listed in the `emit` node's `skipped`.
+
+  Which pull requests count, and which runs each record names, are
+  pbi-metrics' rules. A re-run replaces the earlier records, and a record
+  lives as long as the run that returned it.
+
+  Use when: an operator wants to see whether the queues' pull requests carry
+  tests that protect nothing, or a timer binding starts it.
+  NOT for: reviewing an open pull request's tests (review-pr), or the pull
+  request and issue counts (pbi-metrics).
+
+  Run with: archon workflow run pbi-metrics-test-value --input since=1d
+
+inputs:
+  # Not `required: true`: Archon then refuses the fixtures' dry runs, which
+  # cannot supply an input. The prs node refuses a run without it instead.
+  since:
+    default: ""
+    description: >-
+      Needed; the run refuses without it. An ISO date or time, or a number of
+      days back from now such as 7d. Delivery pull requests merged at or after
+      it are judged, one judge run each, so the window sets the cost.
+
+# It reads GitHub, Archon's run listing and the forge, not a checkout.
+worktree:
+  enabled: false
+mutates_checkout: false
+
+# It records metrics about many pull requests and is a step of none.
+observes: true
+
+returns: emit
+
+nodes:
+  - id: prs
+    timeout: 600000
+    mutates_checkout: false
+    bash: |
+      node "$PACK_DIR/archon-pbi-metrics/scripts/metrics.mjs" merged --since="${INPUTS_SINCE:-}"
+    output_format:
+      type: object
+      properties:
+        prs: { type: array }
+        urls: { type: array, items: { type: string } }
+      required: [prs, urls]
+
+  - id: judge
+    workflow: archon-metrics-test-value-judge
+    depends_on: [prs]
+    fan_out:
+      items: $prs.output.urls
+      as: pr
+      max_parallel: 3
+
+  # The lists reach the script as files: every verdict carries a sentence per
+  # test, and a busy window's verdicts are longer than Windows lets one
+  # command line be. printf is the shell's own, so no such limit applies.
+  - id: emit
+    depends_on: [prs, judge]
+    mutates_checkout: false
+    bash: |
+      set -euo pipefail
+      mkdir -p "$ARTIFACTS_DIR/test-value"
+      merged=$prs.output.prs
+      judged=$judge.output
+      printf '%s' "$merged" > "$ARTIFACTS_DIR/test-value/prs.json"
+      printf '%s' "$judged" > "$ARTIFACTS_DIR/test-value/verdicts.json"
+      node "$PACK_DIR/archon-pbi-metrics/scripts/metrics.mjs" test-value \
+        --prs="$ARTIFACTS_DIR/test-value/prs.json" --verdicts="$ARTIFACTS_DIR/test-value/verdicts.json"
+    output_format:
+      type: object
+      properties:
+        metrics: { type: array }
+        skipped: { type: array }
+      required: [metrics, skipped]
