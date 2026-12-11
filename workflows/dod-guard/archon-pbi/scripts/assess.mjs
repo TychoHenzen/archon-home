@@ -54,6 +54,8 @@ const ISSUE = /^[1-9]\d*$/u;
 // past these reads the session reads it again rather than the script guess.
 const MERGEABLE_READS = 4;
 const MERGEABLE_WAIT_MS = 3000;
+// The inputs that name a comment whose text directs the step (pending.mjs).
+const DIRECTED_BY = ["answer", "follow-up"];
 
 const short = (sha) => String(sha).slice(0, 7);
 
@@ -357,11 +359,13 @@ export function assess(inputs, gh, wait) {
   if (!(REPOSITORY.test(repository) && ISSUE.test(String(issue)) && BUILDS.has(build))) {
     throw new Error(`assess needs owner/name, an issue number and a build of plan, tdd or plain; got ${repository} ${issue} ${build}`);
   }
-  // The owner's answer is free text that directs this step, which only the
-  // session can follow, so nothing is read for it.
-  const answer = Number(inputs.answer ?? 0) || 0;
-  if (answer > 0) {
-    return undecided(`the owner's answer (comment ${answer}) directs this step`);
+  // The owner's answer and the resolver's follow-up are free text that
+  // directs this step, which only the session can follow, so nothing is read
+  // for them: a scripted pick could start a review or a merge, which never
+  // reads a direction.
+  const key = DIRECTED_BY.find((name) => Number(inputs[name] ?? 0) > 0);
+  if (key) {
+    return undecided(`the ${key} in comment ${inputs[key]} directs this step`);
   }
   const chose = inputs.chose ?? "";
   try {

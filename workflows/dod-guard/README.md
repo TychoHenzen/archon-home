@@ -238,8 +238,21 @@ step follows. It holds the root until one other open issue or pull request
 closes. It moves the root to another of the owner's repositories. Or it writes
 a question for the owner. When the resolver holds a root to wait for another
 issue, it asks no one: the hold comment names that issue, and the build
-queue's `reask` releases the root once the issue closes. Moving a root asks no
-one either. When every file the fix changes is in another repository under
+queue's `reask` releases the root once the issue closes. When the resolver
+also worked out what the root's next step must do then, such as merging main
+into the branch, the workflow posts that follow-up in a comment of its own
+beside the hold (`follow-up.mjs`). The first step that works on the root after
+the hold comes off, by `reask` or by hand, gets it as its direction once,
+after any answer from the owner (`pending.mjs`). The direction says it was
+written before the awaited issue closed, and tells the step to check it
+against GitHub first.
+On an In Progress root a pending follow-up, like an owner's answer, sends the
+choice of the next stage to the assess session, since a scripted pick could
+start a review or a merge that never reads a direction, and every turn of a
+test-first build gets the direction. When the awaited issue is already closed
+by the time the workflow places the hold, it holds the root quietly instead,
+and the hold's reason ends with the follow-up, which the retry quotes whole.
+Moving a root asks no one either. When every file the fix changes is in another repository under
 the same owner (a plugin or tool the repository uses), `move.mjs` files the
 issue there with a link back, notes the move on the root, and closes the root
 as not planned and Done. The owner ruled on 2026-11-26 that such an issue is
