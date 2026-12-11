@@ -9,8 +9,6 @@ import {
   failureGroups,
   failureOf,
   gather,
-  issueOf,
-  issuesOf,
   parksOn,
   projectRepositories,
   reportOf,
@@ -18,32 +16,12 @@ import {
   staleOf,
   workflowStats,
 } from "./review.mjs";
+import { issueOf, issuesOf } from "./run-nodes.mjs";
 import {
   commentsRoute, decisionsOf, digestOf, fakeRun, ok, OPEN_ID, PARK,
   parkComment, unpark,
 } from "./testing/fakes.mjs";
-
-let serial = 0;
-// Archon's run listing names a run's project by id only; it has no
-// codebase_name or repository field.
-function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-build", project = "p-or", at = "2026-11-24T10:00:00Z", minutes = 10, nodes = [], inputs = {} } = {}) {
-  serial += 1;
-  const id = `00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`;
-  const done = status === "completed" || status === "failed" ? new Date(Date.parse(at) + minutes * 60_000).toISOString() : null;
-  return {
-    id,
-    workflow_name: workflow,
-    status,
-    codebase_id: project,
-    started_at: at,
-    completed_at: done,
-    working_path: null,
-    metadata: { resource_start: binding ? { bindingId: binding } : undefined, inputs },
-    nodes,
-  };
-}
-
-const node = (nodeId, extra = {}) => ({ nodeId, state: "completed", durationMs: 1000, outputPreview: "", ...extra });
+import { node, run } from "./testing/runs.mjs";
 
 const spent = (usd) => ({ spend: { costUsd: { source: "provider", value: usd } }, node: { kind: "agent" } });
 

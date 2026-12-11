@@ -19,7 +19,15 @@ as it is" without a reason, and "it was already like that" is never one.
     queues' own discovery records usually do, so look first.
   - **transient**: the model provider or the network dropped the run. No
     issue; it counts toward the provider reliability finding when it
-    happened more than once.
+    happened more than once. An error worded any of these ways is one:
+    Archon's "provider reported transient", whatever follows it; a
+    provider stream that ended; a rate limit; "overloaded"; ECONNRESET,
+    ETIMEDOUT, EAI_AGAIN or "socket hang up"; an HTTP 502, 503 or 504; a
+    "TLS handshake timeout"; gh's "error connecting to api.github.com"; and
+    Archon's "Cannot detect default branch" from `git ls-remote`, unless git
+    adds that the repository was not found, the login failed, or the remote
+    is not a repository. A 401, 403 or 404, a token without access, a failed
+    check, a test failure or a script error is never transient.
   - **operator**: a credential, a path or a setting on this machine. A
     finding for the owner, with the exact change.
 
@@ -28,7 +36,8 @@ as it is" without a reason, and "it was already like that" is never one.
 - Mark one cancelled (`abandon`) only when the digest's `stale` says why
   nobody would resume it and its `worktree.keep` is null. A later run that
   finished the work, a closed issue, a deleted binding or a removed workflow
-  is that reason.
+  is that reason. For a run its binding started that failed before it picked
+  an issue, any later completed run of the binding finished the work.
 - Leave every other one. When it waits on a defect this review files, say
   so in a finding, so the owner can resume it once the fix lands.
 
@@ -45,7 +54,7 @@ For every park, say in one sentence why it is parked, then decide:
     answer to every question the park asks. Read the whole reply. A partial
     answer or a new question is not one;
   - `transient`: the run that parked it failed for a provider or network
-    reason and nothing else in the park is open.
+    reason, as "Failures" words it, and nothing else in the park is open.
   A park that waits on two things needs both gone. A park with more than
   one parked comment on its issue is left for the owner.
 - **Ask the owner** (`owner`) when the park waits on a decision. Write the
