@@ -157,7 +157,22 @@ export function waitedFor(groups) {
   return (group) => (group.members ?? [group.rootIssueNumber]).some((number) => awaited.has(number));
 }
 
-// While any root is in flight, the build queue starts no Todo root, so new
+// Whether the roots in flight hold the build queue's Todo roots back. One
+// root in flight that waits for the owner's answer holds nothing back
+// (queue.mjs classify `asking`): only the owner ends that wait, and on
+// 2026-12-09 and 2026-12-10 write-off's build queue stood idle for five and
+// six hours behind one question while refined Todo roots waited (owner,
+// 2026-12-11). The root started beside it is In Progress, which the queue
+// resumes before any Todo root, and once it waits too there are two roots
+// in flight and no third starts. So at most two branches are half built,
+// not the four of 2026-12-01 to 2026-12-03.
+export function heldByFlight(groups) {
+  const flights = inFlightRoots(groups);
+  return flights.length > 1 || flights.some((group) => group.asking !== true);
+}
+
+// While roots in flight hold Todo roots back (heldByFlight), the build queue
+// starts no Todo root, so new
 // work never buries half-built work; In Progress roots still resume, and so
 // does a Todo root held only by its own branch, which has no status of its
 // own. A Todo root that a root in flight waits for still starts: otherwise
@@ -179,8 +194,8 @@ export function startable(queue, groups, gated = false) {
   if (queue !== "build") {
     return () => true;
   }
-  const inFlight = inFlightRoots(groups).length > 0;
-  return (group) => group.status !== "Todo" || (!gated && (!inFlight || waited(group)));
+  const held = heldByFlight(groups);
+  return (group) => group.status !== "Todo" || (!gated && (!held || waited(group)));
 }
 
 // Why the build queue's Todo roots wait: the first root in flight, its
@@ -207,7 +222,7 @@ function withheldReason(mine, groups, mergeWait) {
   if (!mine.some((group) => group.status === "Todo")) {
     return "";
   }
-  const inFlight = inFlightRoots(groups).length > 0 ? inFlightReason(groups) : "";
+  const inFlight = heldByFlight(groups) ? inFlightReason(groups) : "";
   return [inFlight, mergeWait].filter(Boolean).join(" ");
 }
 
@@ -254,7 +269,7 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
   // in flight, so idle.mjs can tell such a tick from one with nothing to do.
   // The merge gate alone sets none: it opens when the merge queue merges a
   // root, which takes hours on an ordinary day.
-  const behind = queue === "build" && withheld !== "" && inFlightRoots(groups).length > 0;
+  const behind = queue === "build" && withheld !== "" && heldByFlight(groups);
   return behind ? { ...idle, waiting: mine.filter((group) => group.status === "Todo").length } : idle;
 }
 

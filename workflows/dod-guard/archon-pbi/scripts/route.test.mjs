@@ -133,6 +133,24 @@ test("the build queue starts no Todo root while another root is in flight, and n
   assert.equal(pickRoot("refine", queue([group(3, "eligible", "Backlog"), unfinished]), verdicts()).issue, 3);
 });
 
+// write-off on 2026-12-09 and 2026-12-10: the build queue stood idle for five
+// and six hours behind one root that waited for the owner's answer.
+test("the build queue starts one Todo root beside a root in flight that waits for the owner's answer, and no third", () => {
+  const todo = group(1, "eligible", "Todo");
+  const asking = (issue) =>
+    group(issue, "hold", null, { inFlight: `codex/${issue}-x`, asking: true, reasons: [`issue #${issue} is parked: a question`] });
+  assert.equal(pickRoot("build", queue([todo, asking(4)]), verdicts()).issue, 1);
+
+  const two = pickRoot("build", queue([todo, asking(4), asking(5)]), verdicts());
+  assert.deepEqual([two.issue, two.waiting], [null, 1]);
+  assert.match(two.reason, /^Todo roots wait while #4 is in flight on codex\/4-x with no pull request \(#5 too\)\. /u);
+
+  // A root in flight for any other reason still holds every Todo root back.
+  const held = group(9, "hold", null, { inFlight: "codex/9-x", reasons: ["codex/9-x has no pull request"] });
+  assert.equal(pickRoot("build", queue([todo, held]), verdicts()).issue, null);
+  assert.equal(pickRoot("build", queue([todo, asking(4), held]), verdicts()).issue, null);
+});
+
 // CardCleaner on 2026-12-05: 18 draft pull requests waited for the merge
 // queue while the build queue went on starting Todo roots.
 test("mergeGate shuts at merge_limit roots waiting for the merge queue, counting no held or unready root", () => {

@@ -110,9 +110,15 @@ back for that reason, the pick reason names the root in flight, its branch
 and why that root waits. The queue still starts a Todo root that the root in
 flight waits on, either as an open blocker or as the issue its parked
 question waits for, because holding that Todo root back too would leave both
-roots waiting forever. Before 2026-12-04 a parked root did not count as in
-flight, because dod-guard's classifier reads the park before it reads the
-branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
+roots waiting forever. A root in flight that waits for the owner's answer to
+a question holds no Todo root back, because only the owner can end that
+wait. On 2026-12-09 and 2026-12-10 the write-off build queue stood idle for
+five and six hours behind one such question. The queue now starts one Todo
+root beside a root that waits for an answer. If that second root comes to
+wait as well, two roots are in flight and no third starts, so at most two
+branches are ever half built. Before 2026-12-04 a parked root did not count
+as in flight, because dod-guard's classifier checked whether a root was
+parked before it checked for a pushed branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
 were each left half built while the queue started the next Todo root.
 
 A closed root is never in flight, whatever branches it left behind, because

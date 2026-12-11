@@ -8,7 +8,8 @@ description: |
 
   pick takes the In Progress root furthest along, then a Todo root, in
   Project order; no Todo root starts while another root has an unfinished
-  branch, or while merge_limit roots or more wait for pbi-merge-queue, and a
+  branch, unless that root alone waits for the owner's answer to a question,
+  or while merge_limit roots or more wait for pbi-merge-queue, and a
   Todo root with work already on its own branch is resumed like an In
   Progress one. Each step runs one owner as a fresh session on its model-routing
   tier: next-ticket (one session per step plan, climbing tiers on repeated
