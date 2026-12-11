@@ -1,5 +1,5 @@
 # --input pick_only=true: pick names the root it would take, and no step runs.
 preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: preview, issue: 5, reason: "the root merge would take" }
-close: { parked: false, issue: 5, reason: "preview: the root merge would take", problem: "", again: false, steps: [] }
+close: { parked: false, issue: 5, reason: "preview: the root merge would take", problem: "", steps: [] }
 report: { state: preview, issue: 5, reason: "preview: the root merge would take", roots: [] }

@@ -1,7 +1,6 @@
 # A Backlog root whose refinement stopped on something the resolver cannot
 # clear, so the root is held quietly for the next run and nobody is asked.
-# close says again, and the run would pick the next root; the simulator runs
-# one pass of each loop, so the fixture shows the first root only.
+# The run then ends, and the queue's next run takes the next root.
 preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
@@ -12,5 +11,5 @@ root__settle: { decision: resolve, parked: false, issue: 5, stage: refine, block
 root__resolve: { act: hold, owner: "", note: "", waits_on: "", moves_to: "", question: "", reason: "GitHub returned 502 on every read of #5's sub-issues." }
 root__keep-resolve: ok
 root__act: { rerouted: false, owner: "", parked: true, asked: false, waits_on: "", moved_to: "", problem: "" }
-close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: the workflow held it for the next run", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is parked: the workflow held it for the next run", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is parked: the workflow held it for the next run", roots: [5] }

@@ -12,18 +12,29 @@
 //                                                        the next; exit 0 once none is left
 //   report  --dir                                        write and print the pull request body
 //
+// The contrastive mode reads a stage's past runs from archon.db instead, and
+// ends in a report:
+//
+//   pair     --dir --stage=<node id> [--db=<archon.db>]  pull the newest clean and rework run's traces
+//   contrast --dir                                       validate contrast.json; write and print the report
+//
 // Exit 2 on any error.
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { contrast } from "./contrast.mjs";
 import { advance, approve } from "./edits.mjs";
 import { options } from "./findings.mjs";
 import { gather, target } from "./gather.mjs";
+import { pair } from "./pair.mjs";
 import { report } from "./report.mjs";
 
 export { bareName, NONE } from "./common.mjs";
+export { CONFIDENCES, contrast, VERDICTS } from "./contrast.mjs";
 export { advance, approve } from "./edits.mjs";
 export { CAUSES, options } from "./findings.mjs";
 export { gather, indexRows, target } from "./gather.mjs";
+export { pair } from "./pair.mjs";
 export { report } from "./report.mjs";
+export { classify, stageRuns } from "./stage-runs.mjs";
 
 runCli({
   url: import.meta.url,
@@ -36,5 +47,7 @@ runCli({
     approve: (args) => JSON.stringify(approve(args)),
     advance: (args) => ({ out: "", code: advance(args) ? 0 : 1 }),
     report: (args) => report(args).trimEnd(),
+    pair: (args) => pair(args),
+    contrast: (args) => contrast(args).trimEnd(),
   },
 });

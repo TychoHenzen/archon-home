@@ -1,0 +1,11 @@
+# A step whose route failed, which the missing root__route stub stands for:
+# every node of the step after it is skipped, so the only failures are the
+# route and the steps loop that holds it. close and report still run, and the
+# run ends with the one root it took.
+fixture:
+  expect: failed
+  fail-node: [root__route, steps]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 5, reason: "#7 is reviewed and has no unresolved review thread" }
+close: { parked: false, issue: 5, reason: "#5: the step failed", problem: "", steps: [] }
+report: { state: picked, issue: 5, reason: "#5: the step failed", roots: [5] }

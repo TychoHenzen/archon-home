@@ -1,0 +1,19 @@
+# E2: #10 and #11 wait for the merge queue with their draft pull requests.
+# This run takes #10, merges its pull request #20 by script, and then ends
+# without taking #11. Its result lists #10 as the only issue it took.
+# next-issue.stubs.yaml is the queue's next run.
+fixture:
+  reached: [pick, steps, close, report]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 10, reason: "#20 is reviewed and has no unresolved review thread" }
+root__route: { action: assess, issue: 10, reason: '#20 is reviewed and has no unresolved review thread' }
+root__assess-read: { by: script, owner: complete-pr, pull_request: 20, branch: codex/10-x, finding_ids: "", reason: needs complete-pr }
+root__assess: { owner: complete-pr, pull_request: 20, branch: codex/10-x, finding_ids: "", reason: needs complete-pr }
+root__fit: { owner: complete-pr, pull_request: 20, branch: codex/10-x, finding_ids: "", reason: needs complete-pr }
+root__pick: { owner: complete-pr, issue: 10, pull_request: 20, branch: codex/10-x, finding_ids: "", reason: needs complete-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
+root__checkout: abc123
+root__merge: { route: merged, outcome: advanced, blocked: "", unblocks_when: "", summary: "complete-pr merged #20 as abc1234." }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 10, reason: "#10 is complete", problem: "", steps: [] }
+report: { state: picked, issue: 10, reason: "#10 is complete", roots: [10] }

@@ -4,5 +4,5 @@
 preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: idle, issue: null, reason: "no root waits for the build queue" }
 reask: { asked: [9], unparked: [11], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
-close: { parked: false, issue: null, reason: "idle: no root waits for the build queue", problem: "", again: false, steps: [] }
+close: { parked: false, issue: null, reason: "idle: no root waits for the build queue", problem: "", steps: [] }
 report: { state: idle, issue: null, reason: "idle: no root waits for the build queue", roots: [] }

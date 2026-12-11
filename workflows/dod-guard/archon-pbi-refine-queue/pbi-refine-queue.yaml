@@ -35,11 +35,9 @@ description: |
   Archon. The next refinement follows the answer. A root still waiting for
   refinement after its pass is held and asked about the same way.
 
-  A root that left the queue, refined, closed or held, lets the run pick the
-  next one, up to four roots per run, so the next root does not wait for the
-  trigger's next fire and a run of issues that need the owner does not cost
-  a fire each. Any other end stops the run, and its result lists every root
-  it took.
+  A run takes one root and then ends, and its result lists that root. The
+  trigger's next fire takes the next root, so every root starts in a fresh
+  run with the pack and dod-guard's code as they are at that moment.
 
   Use when: a repository uses dod-guard's GitHub Project workflow and its
   Backlog should be refined unattended, usually from a timer binding.
@@ -100,105 +98,86 @@ nodes:
         dod_guard: { type: string }
       required: [repository, dod_guard]
 
-  # One root per iteration: pick it, run its steps, close it. A root that
-  # left this queue (refined into Todo, closed as not planned, or held on
-  # the owner's questions) lets the run pick again at once, so the next root
-  # starts without waiting for the trigger's next fire, and each pick after
-  # the first starts from the default branch as origin has it then. Every
-  # other end (idle, busy, a preview, a root still in this queue, a failed
-  # step, a provider limit, a close problem) stops the run. The root's nodes
-  # sit in this loop rather than in an included block: Archon allows three
-  # levels of include, and pbi-step's review rounds already use all three.
-  # ASSUMPTION: four roots keep a run to about one to two hours, since a
-  # refine run took 16 to 32 minutes in the week to 2026-12-07, a held root
-  # 5 to 15 and a full refinement up to an hour. The ledger's three hours
-  # without a commit count from each root's pick, so they set no cap here.
-  - id: roots
+  # The one root this run holds, or why it holds none: another live run of
+  # this queue, todo_limit ready Todo roots or more, or no root waiting for
+  # it. A run's own inputs reach bash only as INPUTS_* variables. pick,
+  # steps and close run once: the owner's rule is that a queue run works on
+  # one issue, so the next root waits for the trigger's next fire and starts
+  # with the pack as it is then. The root's nodes sit here rather than in an
+  # included block: Archon allows three levels of include, and pbi-step's
+  # review rounds already use all three.
+  - id: pick
     depends_on: [preflight]
+    # Twice Archon's default of five minutes: the snapshot makes about 200 gh calls in a row.
+    # The pick stops reading at its own limit of 8 minutes and ends the
+    # tick busy, so it has 2 left to report before this one (deadline.mjs).
+    timeout: 600000
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
+        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --pick-only="${INPUTS_PICK_ONLY:-false}" --todo-limit="${INPUTS_TODO_LIMIT:-8}" \
+        --flow="${INPUTS_FLOW:-plan}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, picked, preview] }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+      required: [state, issue, reason]
+
+  # One iteration is one owner on the held root. pbi-step returns its
+  # route, and "stop" (the root moved on, is held, or is complete) ends
+  # the loop.
+  - id: steps
+    depends_on: [pick]
+    when: "$pick.output.state == 'picked'"
     loop_group:
-      max_iterations: 4
+      max_iterations: 3
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'again=$close.output.again; test "$again" != true'
+      until_bash: 'action=$root.output.action; test "$action" = stop'
       nodes:
-        # The root this iteration holds, or why it holds none: another live
-        # run of this queue, todo_limit ready Todo roots or more, or no root
-        # waiting for it. A run's own inputs reach bash only as INPUTS_*
-        # variables.
-        - id: pick
-          # Twice Archon's default of five minutes: the snapshot makes about 200 gh calls in a row.
-          # The pick stops reading at its own limit of 8 minutes and ends the
-          # tick busy, so it has 2 left to report before this one (deadline.mjs).
-          timeout: 600000
-          bash: |
-            node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
-              --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
-              --pick-only="${INPUTS_PICK_ONLY:-false}" --todo-limit="${INPUTS_TODO_LIMIT:-8}" \
-              --flow="${INPUTS_FLOW:-plan}"
-          output_format:
-            type: object
-            properties:
-              state: { type: string, enum: [busy, idle, picked, preview] }
-              issue: { type: [integer, 'null'] }
-              reason: { type: string }
-            required: [state, issue, reason]
+        - id: root
+          include: pbi-step
+          with:
+            dod_guard: "$preflight.output.dod_guard"
+            repository: "$preflight.output.repository"
+            queue: refine
+            issue: "$pick.output.issue"
+            flow: "$INPUTS.flow"
 
-        # One iteration is one owner on the held root. pbi-step returns its
-        # route, and "stop" (the root moved on, is held, or is complete) ends
-        # the loop.
-        - id: steps
-          depends_on: [pick]
-          when: "$pick.output.state == 'picked'"
-          loop_group:
-            max_iterations: 3
-            on_exhausted: complete
-            fresh_context: true
-            until_bash: 'action=$root.output.action; test "$action" = stop'
-            nodes:
-              - id: root
-                include: pbi-step
-                with:
-                  dod_guard: "$preflight.output.dod_guard"
-                  repository: "$preflight.output.repository"
-                  queue: refine
-                  issue: "$pick.output.issue"
-                  flow: "$INPUTS.flow"
+  # Reads pick.json and the step history, not pick's output: Archon
+  # refuses a reference to a failed node's output. A root the steps
+  # left still waiting for this queue is parked, so the next run does
+  # not repeat it. --max-steps must match the steps loop's
+  # max_iterations: fewer finished steps means one failed. one_success
+  # runs it once preflight passed, whatever pick and steps did, and skips
+  # it when preflight failed, since no root was taken.
+  - id: close
+    depends_on: [preflight, pick, steps]
+    trigger_rule: one_success
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi" --max-steps=3
+    output_format:
+      type: object
+      properties:
+        parked: { type: boolean }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+        problem: { type: string }
+        discoveries: { type: integer }
+        released: { type: string }
+        steps: { type: array }
+      required: [parked, issue, reason, steps]
 
-        # Reads pick.json and the step history, not pick's output: Archon
-        # refuses a reference to a failed node's output. A root the steps
-        # left still waiting for this queue is parked, so the next run does
-        # not repeat it. --max-steps must match the steps loop's
-        # max_iterations: fewer finished steps means one failed. `again`
-        # says whether the run takes another root. close leaves the pick's
-        # state out of its output: this loop shows the last close at the top
-        # level, where daily-review would read an idle pick after a root
-        # the run took as a fire that found nothing.
-        - id: close
-          depends_on: [pick, steps]
-          trigger_rule: all_done
-          bash: |
-            node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi" --max-steps=3
-          output_format:
-            type: object
-            properties:
-              parked: { type: boolean }
-              issue: { type: [integer, 'null'] }
-              reason: { type: string }
-              problem: { type: string }
-              discoveries: { type: integer }
-              released: { type: string }
-              again: { type: boolean }
-              steps: { type: array }
-            required: [parked, issue, reason, again, steps]
-
-  # The run's verdict: the last root it took, or why it took none, and the
-  # issue of every root it took, read from roots.json because Archon
-  # withholds the loop's output once the loop failed. daily-review reads
-  # state, issue and a held reason from every top-level output, so the list
-  # holds issue numbers and repeats no other root's reason. A run that found
-  # nothing to do also deletes its Project snapshots here (pbi.mjs dropIdle).
+  # The run's verdict: the root it took, or why it took none, and that
+  # root's issue as the list of roots, read from roots.json because Archon
+  # withholds a failed close's output. daily-review reads state, issue and a
+  # held reason from every top-level output, and the roots list for the root
+  # the run worked on. A run that found nothing to do also deletes its
+  # Project snapshots here (pbi.mjs dropIdle).
   - id: report
-    depends_on: [preflight, roots]
+    depends_on: [preflight, close]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" report --dir="$ARTIFACTS_DIR/pbi"

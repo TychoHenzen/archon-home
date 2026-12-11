@@ -201,9 +201,12 @@ export function readAnswer(repository, issue, run = gh) {
   return pendingAnswer(issueComments(repository, issue, run), login);
 }
 
-export function markUsed(repository, id) {
-  const { body } = JSON.parse(gh(["api", `repos/${repository}/issues/comments/${id}`]));
-  gh(["api", "--method", "PATCH", `repos/${repository}/issues/comments/${id}`, "-f", `body=${usedBody(body)}`]);
+// Marks the comment `id` used, with `used` turning its body's pending marker
+// into a used one: usedBody for an answer, follow-up.mjs usedFollowUp for a
+// follow-up. `run` is gh as askGh makes it; tests pass their own.
+export function markUsed(repository, id, used = usedBody, run = gh) {
+  const { body } = JSON.parse(run(["api", `repos/${repository}/issues/comments/${id}`]));
+  run(["api", "--method", "PATCH", `repos/${repository}/issues/comments/${id}`, "-f", `body=${used(body)}`]);
 }
 
 export function postComment(repository, issue, body) {

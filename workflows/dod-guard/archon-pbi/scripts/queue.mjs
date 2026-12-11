@@ -198,6 +198,15 @@ function inFlightBranch({ rootIssueNumber, kind }, branches, closed) {
   return own ? String(own.name) : "";
 }
 
+// Whether the root's newest park is a question for the owner, asked through
+// Archon or on the issue itself (reask.mjs planOfPark). Only the owner's
+// answer ends such a wait, so the build queue starts one more Todo root
+// beside it (route.mjs heldByFlight).
+function asksOwner(root) {
+  const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
+  return park !== undefined && planOfPark(park).act === "ask";
+}
+
 const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 
 // The issues of this repository that a root in flight waits for: its open
@@ -255,7 +264,8 @@ function aheadOf(group, members, line, freed, summarize) {
 
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
 // marks a Todo root that nothing but its own unfinished branch holds,
-// `inFlight` names the branch of a root in flight, or is "", and `awaits`
+// `inFlight` names the branch of a root in flight, or is "", `asking`
+// says whether a root in flight waits for the owner's answer, and `awaits`
 // lists the issues a root in flight waits for (route.mjs). `members` lists
 // the group's issues, its root first. `ahead` says why the refine queue may
 // take a held Backlog root (aheadOf), or is "".
@@ -299,6 +309,7 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
         ...group,
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
         inFlight,
+        asking: inFlight !== "" && asksOwner(root),
         awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
         members,
         ahead: aheadOf(group, members, line, freed, summarize),

@@ -87,7 +87,7 @@ function github({ state = project(), slow = [], closes = [] } = {}) {
 // A pick of `queue` through the real read, readQueue, against `reads`.
 const pickOf = (queue, dir, reads, deadline, preview = false) =>
   pickRead(
-    { queue, repository: REPO, dir, preview, todoLimit: 8, mergeLimit: 3, flow: "plan", earlier: [], deadline },
+    { queue, repository: REPO, dir, preview, todoLimit: 8, mergeLimit: 3, flow: "plan", deadline },
     { read: (options) => readQueue(options, reads), held: () => new Map() },
   );
 
@@ -95,7 +95,7 @@ test("the pick's limit is 8 minutes, and leaves it 2 to report before every queu
   assert.equal(PICK_MS, 8 * 60_000);
   for (const queue of ["refine", "build", "merge"]) {
     const yaml = readFileSync(join(PACK, `archon-pbi-${queue}-queue/pbi-${queue}-queue.yaml`), "utf8");
-    const node = /- id: pick\r?\n(?:\s*#.*\r?\n)*\s*timeout: (\d+)/u.exec(yaml);
+    const node = /- id: pick\r?\n(?:\s*(?:#.*|depends_on: .*)\r?\n)*\s*timeout: (\d+)/u.exec(yaml);
     assert.ok(node, `the ${queue} queue's pick node sets a timeout`);
     assert.ok(Number(node[1]) - PICK_MS >= 2 * 60_000, `the ${queue} queue's pick node times out at ${node[1]} ms`);
   }
@@ -138,12 +138,12 @@ for (const queue of ["refine", "build", "merge"]) {
     assert.deepEqual(ran, ["snapshot"]);
 
     // What pick writes to pick.json for close, which then ends the run as a
-    // tick that took no root, and report says why.
-    writeFileSync(join(dir, "pick.json"), JSON.stringify({ queue, repository: REPO, ...late, at: new Date(started).toISOString(), earlier: [] }));
+    // tick that took no root and parks nothing, and report says why.
+    writeFileSync(join(dir, "pick.json"), JSON.stringify({ queue, repository: REPO, ...late, at: new Date(started).toISOString() }));
     const closed = pbi(["close", `--dir=${dir}`, "--max-steps=20"], dir);
     assert.equal(closed.status, 0, closed.stderr);
-    assert.deepEqual(JSON.parse(closed.stdout).reason, `busy: ${lateReason(deadline)}`);
-    assert.equal(JSON.parse(closed.stdout).again, false);
+    const reason = `busy: ${lateReason(deadline)}`;
+    assert.deepEqual(JSON.parse(closed.stdout), { discoveries: 0, parked: false, issue: null, reason, released: "", steps: [] });
     const reported = pbi(["report", `--dir=${dir}`], dir);
     assert.equal(reported.status, 0, reported.stderr);
     assert.deepEqual(JSON.parse(reported.stdout), { state: "busy", issue: null, reason: `busy: ${lateReason(deadline)}`, roots: [] });
@@ -187,7 +187,7 @@ test("E2: the sweep after a pick that ran out of time skips with its reason and 
   const deadline = Date.now() + 500;
   const late = pickOf("build", dir, github({ slow: ["snapshot"] }).reads, deadline);
   const chosen = join(dir, "pick.json");
-  writeFileSync(chosen, JSON.stringify({ queue: "build", repository: REPO, ...late, at: new Date().toISOString(), earlier: [] }));
+  writeFileSync(chosen, JSON.stringify({ queue: "build", repository: REPO, ...late, at: new Date().toISOString() }));
   const options = { workflow: "pbi-build-queue", repository: REPO, dir: join(dir, "reask"), picked: join(dir, "annotated.json"), chosen };
 
   const report = reaskOf(options, { busy: never("Archon's live runs"), take: never("the Project") });
