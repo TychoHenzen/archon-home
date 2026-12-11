@@ -262,7 +262,10 @@ too. The resolver answers it by taking the stage's recommended choice:
 whether to rerun a flaky check, which fix to make, how to correct a plan,
 where a file lives. The owner is asked only for a permission, an account, a
 secret, money, or an action the workflow may not take, and then the resolver
-writes the question in plain words, one paragraph per part. Everything else
+writes the question as a message to someone who has not looked at the issue
+in weeks: the decision first, then what the issue is for, where the work
+stands, the choices and a recommendation, with no length limit. You read it
+in Archon under the issue's title and a link to the issue. Everything else
 that stops a root is a quiet hold, never a question: a cause the resolver
 cannot find, a third reroute in one run (the limit is two), a resolver answer
 the code cannot use, a resolver session that failed, a run that ends still
