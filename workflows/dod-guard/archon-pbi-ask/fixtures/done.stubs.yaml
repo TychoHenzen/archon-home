@@ -1,7 +1,7 @@
 # The loop pass after the owner's last answer: it keeps that answer and
 # asks nothing, so the wait is skipped and the loop ends. Every answer then
 # goes on the issue in one comment, and the park comes off.
-question: { kind: questions, text: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 1 }
+question: { kind: questions, text: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", shown: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 1 }
 next:
   state: done
   text: "All 1 questions on #5 are answered."
