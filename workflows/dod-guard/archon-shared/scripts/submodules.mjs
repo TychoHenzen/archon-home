@@ -14,6 +14,9 @@ const git = (repo, args) => execFileSync("git", args, { cwd: repo, encoding: "ut
 // `git submodule` is a shell script on Windows, so a call that finds nothing to
 // do still takes seconds there, and many more on a busy machine. Both
 // functions below skip it when there is no such file.
+// ASSUMPTION: `git submodule update` reads each submodule's path and URL from
+// `.gitmodules`, so with no such file in the working tree it has nothing to
+// update, and `foreach` has no submodule to visit.
 const hasSubmodules = (repo) => existsSync(join(repo, ".gitmodules"));
 
 // Both leave alone a submodule the checkout never initialized: a project
