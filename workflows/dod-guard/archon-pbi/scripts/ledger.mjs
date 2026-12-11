@@ -72,14 +72,15 @@ function clip(text) {
 // (`steps.root__finish`, prefixed with its loop group).
 const nodeOf = (step) => String(step ?? "").split(".").at(-1);
 
-// The queue's own pick node, which starts each root a run takes. pbi-step's
+// The queue's own pick node, which starts the root a run takes. pbi-step's
 // pick runs inside the steps loop as `root__pick`, so it never matches.
 const ROOT_START = "pick";
 
 // What a running run's log says its current step is doing. `rows` are the
 // events of Archon's run log (its transcript_path), oldest first. `rootSince`
 // is when the run's latest pick started, so the root it works now dates
-// from then: a queue run takes roots until a pick finds none.
+// from then. A queue run takes one root (#85); one started before that took
+// roots until a pick found none, each from its own pick.
 export function progressOf(rows) {
   const steps = new Map();
   let lastAt = null;
@@ -124,8 +125,9 @@ export function progressOf(rows) {
 // progressOf's reading of its log; `tree` is its worktree's last commit time
 // and count of uncommitted paths, or null when the worktree cannot be read;
 // `startedAt` is when the run started. The no-commit clock runs from the
-// later of the run's start and its latest pick, since a run that takes
-// several roots starts each one afresh, and the refine queue never commits.
+// later of the run's start and its latest pick, since a run started before
+// queue runs took one root (#85) started each of its roots afresh, and the
+// refine queue never commits.
 export function stallOf(progress, tree, now, startedAt = null) {
   const where = progress.step ? `its step ${progress.step}` : "it";
   const silent = hoursSince(progress.lastAt, now);

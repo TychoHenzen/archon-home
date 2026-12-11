@@ -123,29 +123,16 @@ next. The loop stops once the root has moved to another queue, is held, or
 is complete. `close` reports the root and posts the discoveries its stages
 recorded.
 
-Each queue repeats pick, steps and close for as long as every root it takes
-leaves the queue, up to four roots a run for the refine and merge queues and
-three for the build queue. A root has left once it moved on to the next
-queue, is complete, or is held, for instance waiting on the owner's answer.
-So the next root starts at once instead of waiting up to half an hour for
-the trigger's next fire, and a row of issues that need the owner does not
-cost a fire each. Any other end stops the run: nothing waiting, another live
-run, enough work ready for the next queue, a root still waiting for this
-queue, a failed step, a provider limit, or a problem in close. The timer
-stays the only way a queue finds work that arrived while it had none. The
-cap keeps one run from holding its queue, and the pack it loaded when it
-started, for most of a day: in the week to 7 December 2026 a build took 31
-to 124 minutes a root, a merge 17 to 133 and a refinement 16 to 32.
-
-Each pick after a run's first starts from a clean checkout at the default
-branch as origin has it then, because `close` leaves the worktree at the last
-root's tip, and fails the run when that checkout is not clean. It also
-passes over every root the run already took. The run's step history counts
-what happened "in this run", such as a second stop on the same plan, so a
-root that left the queue and came back would read as stopping twice; it
-waits for the queue's next run instead. The run's last node, `report`, is
-its result: the last root it took, or why it took none, and the issue of
-every root it took.
+Each queue run works on one root: it picks, runs the root's steps, closes it
+and ends. The trigger's next fire takes the next root, so every root starts
+in a fresh run with the pack and dod-guard's code as they are at that
+moment. Before issue #85 a run went on to the next root whenever the last
+one left its queue, up to four roots a run for the refine and merge
+queues and three for the build queue. Such runs lasted up to 32 hours on
+code they had loaded at their start, so a fix merged meanwhile never reached
+the roots they took later. The run's last node, `report`, is its result: the
+root it took, or why it took none, and that root's issue as the list of
+roots.
 
 Archon keeps a run's worktree after the run ends, and git checks a branch out
 in only one worktree at a time. So `close` detaches its worktree from the
@@ -645,7 +632,7 @@ effect. The review sessions record nothing, because review-pr reports what
 they find as findings. `close` posts the root's records as one `## Discoveries`
 comment on the root, with a list a person can read and the records as JSON,
 and labels the root `pbi-discoveries`. Posted records move to
-`pbi/discoveries-<n>`, so a queue run's next root starts with none.
+`pbi/discoveries-<n>`, so a `close` that Archon runs again does not read them as new.
 
 `pbi-discovery-queue` decides them:
 
@@ -776,8 +763,8 @@ what one run of it does:
 
 | Workflow | One run of it is |
 | --- | --- |
-| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then up to four roots, each picked, stepped and closed, then report |
-| `pbi-build-queue` | preflight, then up to three roots, each picked, swept for parked issues, stepped and closed, then report |
+| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task on its ladder's tier |
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
@@ -807,16 +794,18 @@ queue run it reads the run's log and worktree: a step that has logged nothing
 for half an hour or has run for three hours, or a run whose current root has
 gone three hours with no commit in its worktree, makes the run stalled, and
 the ledger says what the step was waiting on. The current root dates from
-the run's latest pick, since a run takes roots until a pick finds none. It writes nothing. BeeHAIve's
+the run's latest pick: a run takes one root, and one started before issue #85 took roots until a pick found none. It writes nothing. BeeHAIve's
 Pipeline page shows it:
 
 ```bash
 node archon-pbi/scripts/ledger.mjs read --repository=TychoHenzen/CardCleaner
 ```
 
-Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its
+Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, a
+failed preflight and a failed step, a run that ends after its one root
+(`one-issue`) and the next run taking the next root (`next-issue`), and its
 own steps: a refinement, a refinement that closed its root, and one that left
-its root held, each of which lets the run go on to the next root; next-ticket and an owner the
+its root held; next-ticket and an owner the
 build queue never runs; a render gate that passes a build, one that holds a
 build back, and one whose capture failed; review-pr, and complete-pr by script and by session;
 for the
