@@ -4,7 +4,7 @@
 # took. next-issue.stubs.yaml is the queue's next run.
 fixture:
   reached: [pick, steps, close, report]
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 10, reason: "Backlog" }
 root__route: { action: refine, issue: 10, reason: Backlog }
 root__pick: { owner: refine, issue: 10, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }

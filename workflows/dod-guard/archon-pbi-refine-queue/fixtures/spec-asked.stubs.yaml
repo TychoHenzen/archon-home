@@ -1,7 +1,7 @@
 # The spec flow on a Backlog feature: refine-spec writes its examples and
 # two questions for the owner, and the gate step puts the questions to the
 # owner through pbi-ask and parks the root, so the run lets it go and ends.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
 root__pick: { owner: refine, issue: 5, flow: spec, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }

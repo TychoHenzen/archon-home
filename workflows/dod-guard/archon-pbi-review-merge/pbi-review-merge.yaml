@@ -6,6 +6,11 @@ description: |
   it. A building block of pbi-step, not a workflow to run on its own.
 
 inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
   dir:
     description: The review folder review.mjs prep made for this pull request.
 
@@ -40,6 +45,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       dir: "$INPUTS.dir"
       failures: "$merge-plan.output.failures"
     output_format:

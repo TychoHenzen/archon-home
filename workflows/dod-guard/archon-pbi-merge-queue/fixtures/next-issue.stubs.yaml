@@ -3,7 +3,7 @@
 # afresh, with the pack and dod-guard's code as they are then, and takes #11.
 fixture:
   reached: [pick, steps, close, report]
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 11, reason: "#21 is reviewed and has no unresolved review thread" }
 root__route: { action: assess, issue: 11, reason: '#21 is reviewed and has no unresolved review thread' }
 root__assess-read: { by: script, owner: complete-pr, pull_request: 21, branch: codex/11-x, finding_ids: "", reason: needs complete-pr }

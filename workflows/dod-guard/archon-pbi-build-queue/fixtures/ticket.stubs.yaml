@@ -1,5 +1,5 @@
 # next-ticket path: start, one pbi-task on the medium tier, finish.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: next-ticket, issue: 5, reason: Todo }

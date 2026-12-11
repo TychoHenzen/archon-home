@@ -1,7 +1,7 @@
 # A Backlog root whose refinement stopped on something the resolver cannot
 # clear, so the root is held quietly for the next run and nobody is asked.
 # The run then ends, and the queue's next run takes the next root.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
 root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }

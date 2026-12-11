@@ -3,13 +3,17 @@
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. You write
 nothing: you read GitHub and the checkout and declare which owner runs next.
 
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
+
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
 
 The root is issue #$INPUTS.issue in `$INPUTS.repository`, and its Project
 Status is In Progress. Read the Owners table in
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/goal-sdlc/SKILL.md`, and Loop step 4 there. Read the handoff
-and checkpoint records in `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/standards/project-workflow.md`.
+`$INPUTS.dod_guard/skills/goal-sdlc/SKILL.md`, and Loop step 4 there. Read the handoff
+and checkpoint records in `$INPUTS.dod_guard/standards/project-workflow.md`.
 
 Read the state with `gh`: the issue and its comments (the newest
 `## Implementation handoff` by the authenticated login, and its

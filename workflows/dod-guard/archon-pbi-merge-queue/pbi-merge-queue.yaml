@@ -60,14 +60,22 @@ model: small
 nodes:
   # goal-sdlc "Tool availability", the part every tick pays for: a repository
   # the token can read, a worktree of the run's own and a clean checkout.
+  # It first pins the run to dod-guard's master on GitHub as it is now
+  # (dod-guard-copy.mjs): every script and session of the run reads that
+  # export, so a merged dod-guard fix needs no manual pull, and a run keeps
+  # its export to its end. A queue copy that cannot be brought to master, or
+  # a GitHub that cannot be read, stops the run here, before any session.
   - id: preflight
     bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=merge
     output_format:
       type: object
       properties:
         repository: { type: string }
-      required: [repository]
+        dod_guard: { type: string }
+      required: [repository, dod_guard]
 
   # The one root this run holds, or why it holds none: another live run of
   # this queue, or no root waiting for it. A run's own inputs reach bash
@@ -113,6 +121,7 @@ nodes:
         - id: root
           include: pbi-step
           with:
+            dod_guard: "$preflight.output.dod_guard"
             repository: "$preflight.output.repository"
             queue: merge
             issue: "$pick.output.issue"

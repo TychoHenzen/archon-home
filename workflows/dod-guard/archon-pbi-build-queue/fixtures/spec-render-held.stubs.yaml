@@ -1,7 +1,7 @@
 # The render gate holds a feature back: the build pushed its branch, but no
 # rendered frame shows its example, so no draft pull request is opened and
 # the resolver reads the stop.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built by the plain build", build: plain }

@@ -2,8 +2,12 @@
 
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
-the agent definition `$INPUTS.agent` in `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/` (its `.md` file)
+the agent definition `$INPUTS.agent` in `$INPUTS.dod_guard/agents/` (its `.md` file)
 and follow it: you are that worker, and this brief is its stage brief.
+
+The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
+master on GitHub as it was when the run started. Read every dod-guard
+skill, agent, standard and script from there.
 
 Follow the step plan in `$INPUTS.plan`, task `$INPUTS.task`, on branch
 `$INPUTS.branch`. Run every validation command in the plan and keep its final

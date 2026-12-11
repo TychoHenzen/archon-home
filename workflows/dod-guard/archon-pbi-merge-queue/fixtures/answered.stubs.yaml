@@ -1,7 +1,7 @@
 # The owner answered a question about the root, so the scripted assess leaves
 # the choice to the assess session, which follows the answer, and the assess
 # node passes the session's choice on.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "#7 is reviewed and has no unresolved review thread" }
 root__route: { action: assess, issue: 5, reason: '#7 is reviewed and has no unresolved review thread', note: 'Merge it; GH-11 is a false alarm.', answer: 4242, chose: '' }
 root__assess-read: { by: session, owner: blocked, pull_request: 0, branch: "", finding_ids: "", reason: "the owner's answer (comment 4242) directs this step" }

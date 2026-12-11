@@ -69,14 +69,22 @@ nodes:
   # filed discovery goes to. No push: this queue writes only issues. A filing
   # in dod-guard's or archon-home's repository reads that one's Project in
   # apply, before the first write.
+  # It first pins the run to dod-guard's master on GitHub as it is now
+  # (dod-guard-copy.mjs): every script and session of the run reads that
+  # export, so a merged dod-guard fix needs no manual pull, and a run keeps
+  # its export to its end. A queue copy that cannot be brought to master, or
+  # a GitHub that cannot be read, stops the run here, before any session.
   - id: preflight
     bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" preflight --dir="$ARTIFACTS_DIR/discovery"
     output_format:
       type: object
       properties:
         repository: { type: string }
-      required: [repository]
+        dod_guard: { type: string }
+      required: [repository, dod_guard]
 
   # The records this run decides, or why there are none: another live run of
   # this queue, waiting_limit roots or more already waiting for the refine
@@ -102,7 +110,7 @@ nodes:
   # One fresh session reads the queue and the policy and writes
   # decisions.json. It writes nothing on GitHub.
   - id: decide
-    depends_on: [collect]
+    depends_on: [preflight, collect]
     when: "$collect.output.state == 'ready'"
     command: decide
     # Every AI node here waits out a provider outage of about seven minutes:
@@ -118,6 +126,8 @@ nodes:
     mutates_checkout: false
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
+    with:
+      dod_guard: "$preflight.output.dod_guard"
     output_format:
       type: object
       properties:

@@ -1,4 +1,4 @@
 # --input pick_only=true: collect names the records and the run stops.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 collect: { state: preview, count: 2, reason: "would decide 2 of the 2 waiting: 12/100/0, 15/200/0" }
 report: { state: preview, reason: "would decide 2 of the 2 waiting: 12/100/0, 15/200/0", filed: [], tracked: [], dropped: [], summary: "" }

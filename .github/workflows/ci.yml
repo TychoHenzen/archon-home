@@ -34,8 +34,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # The scripts read dod-guard's code from the one path that
-      # archon-shared/scripts/dod-guard.mjs names, so CI puts dod-guard there.
+      # Outside a pinned queue run, the scripts read dod-guard's code from the
+      # owner's checkout that archon-shared/scripts/dod-guard.mjs names, so CI
+      # puts dod-guard there.
       - name: Clone dod-guard where the scripts look for it
         working-directory: ${{ github.workspace }}
         run: >-

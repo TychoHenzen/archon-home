@@ -29,6 +29,11 @@ description: |
   (archon-pbi/scripts/spec.mjs).
 
 inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
   repository:
     description: The owner/name of the repository whose linked Project the queue works through.
   queue:
@@ -128,6 +133,7 @@ nodes:
     # keeps the plan build even with a spec marker, so assess must not read
     # the marker.
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$route.output.issue"
       repository: "$INPUTS.repository"
       note: "$route.output.note"
@@ -238,6 +244,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       reason: "$pick.output.reason"
       note: "$pick.output.note"
@@ -269,6 +276,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       repository: "$INPUTS.repository"
       reason: "$pick.output.reason"
@@ -321,6 +329,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       note: "$pick.output.note"
     output_format:
@@ -366,6 +375,7 @@ nodes:
         - id: task
           include: pbi-task
           with:
+            dod_guard: "$INPUTS.dod_guard"
             dir: "$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue"
             branch: "$start.output.branch"
 
@@ -392,6 +402,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       branch: "$start.output.branch"
       tasks: "$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue/state.json"
@@ -445,6 +456,7 @@ nodes:
         - id: example
           include: pbi-tdd-example
           with:
+            dod_guard: "$INPUTS.dod_guard"
             dir: "$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue"
             issue: "$pick.output.issue"
             repository: "$INPUTS.repository"
@@ -526,6 +538,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       repository: "$INPUTS.repository"
       branch: "$plain-start.output.branch"
@@ -598,6 +611,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       repository: "$INPUTS.repository"
     output_format: &stage
@@ -623,6 +637,7 @@ nodes:
     mutates_checkout: false
     allowed_tools: [Read, Glob]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
     output_format:
       type: object
@@ -709,6 +724,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       note: "$pick.output.note"
     output_format: *stage
@@ -724,6 +740,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       note: "$pick.output.note"
     output_format: *stage
@@ -738,6 +755,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
       finding_ids: "$pick.output.finding_ids"
       note: "$pick.output.note"
@@ -783,6 +801,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
       note: "$pick.output.note"
     output_format: *stage
@@ -797,6 +816,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
       note: "$pick.output.note"
     output_format: *stage
@@ -811,6 +831,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       pull_request: "$pick.output.pull_request"
       note: "$pick.output.note"
@@ -850,6 +871,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       dir: "$review-prep.output.dir"
     output_format:
       type: object
@@ -876,6 +898,7 @@ nodes:
         - id: judge-round
           include: pbi-review-judge
           with:
+            dod_guard: "$INPUTS.dod_guard"
             dir: "$review-prep.output.dir"
 
   # Merge and build, one pbi-review-merge per round: one correction
@@ -891,6 +914,7 @@ nodes:
         - id: merge-round
           include: pbi-review-merge
           with:
+            dod_guard: "$INPUTS.dod_guard"
             dir: "$review-prep.output.dir"
 
   # Runs however the rounds ended, with tdd-state's guard: it is skipped
@@ -1024,6 +1048,7 @@ nodes:
     allowed_tools: [Read, Grep, Glob, Bash]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$settle.output.issue"
       repository: "$INPUTS.repository"
       queue: "$INPUTS.queue"
