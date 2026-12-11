@@ -158,29 +158,15 @@ next. The loop stops once the root has moved to another queue, is held, or
 is complete. `close` reports the root and posts the discoveries its stages
 recorded.
 
-Each queue repeats pick, steps and close for as long as every root it takes
-leaves the queue, up to four roots a run for the refine and merge queues and
-three for the build queue. A root has left once it moved on to the next
-queue, is complete, or is held, for instance waiting on the owner's answer.
-So the next root starts at once instead of waiting up to half an hour for
-the trigger's next fire, and a row of issues that need the owner does not
-cost a fire each. Any other end stops the run: nothing waiting, another live
-run, enough work ready for the next queue, a root still waiting for this
-queue, a failed step, a provider limit, or a problem in close. The timer
-stays the only way a queue finds work that arrived while it had none. The
-cap keeps one run from holding its queue, and the pack it loaded when it
-started, for most of a day: in the week to 7 December 2026 a build took 31
-to 124 minutes a root, a merge 17 to 133 and a refinement 16 to 32.
-
-Each pick after a run's first starts from a clean checkout at the default
-branch as origin has it then, because `close` leaves the worktree at the last
-root's tip, and fails the run when that checkout is not clean. It also
-passes over every root the run already took. The run's step history counts
-what happened "in this run", such as a second stop on the same plan, so a
-root that left the queue and came back would read as stopping twice; it
-waits for the queue's next run instead. The run's last node, `report`, is
-its result: the last root it took, or why it took none, and the issue of
-every root it took.
+A run of a queue takes one root: it picks the root, runs its steps, closes
+it and ends. The trigger's next fire takes the next root, so every issue is
+worked on by a run of its own, with the pack as it is when that run starts.
+Until 2026-12-11 a run went on to the next root whenever its root left the
+queue, up to four roots for the refine and merge queues and three for the
+build queue. One build run on the write-off repository then ran for 32
+hours on the pack it had loaded at its start, and the owner decided that a
+run takes one root. The run's last node, `report`, is its result: the root
+it took, or why it took none.
 
 Archon keeps a run's worktree after the run ends, and git checks a branch out
 in only one worktree at a time. So `close` detaches its worktree from the
@@ -811,8 +797,8 @@ what one run of it does:
 
 | Workflow | One run of it is |
 | --- | --- |
-| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then up to four roots, each picked, stepped and closed, then report |
-| `pbi-build-queue` | preflight, then up to three roots, each picked, swept for parked issues, stepped and closed, then report |
+| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root, picked, stepped and closed, then report |
+| `pbi-build-queue` | preflight, then one root, picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task on its ladder's tier |
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
