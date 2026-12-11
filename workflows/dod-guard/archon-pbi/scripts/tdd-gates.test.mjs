@@ -1,31 +1,33 @@
 // The spec build's check gives every command a time limit of its own, so a
 // check whose gates take longer than the old 20 minutes in all still ends in
 // a verdict, and a gate that hangs ends as a failed try with its output.
+//
+// Only one test below runs a real process: the one that shows exec stops a
+// command at its limit. The tests of a whole check (checkCommand) are in
+// tdd-cli.test.mjs, and hand it a runner that answers at once, so none of them
+// waits on a clock or on how long node takes to start on a busy machine.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { examplesFrom } from "./spec.mjs";
-import { checkCommand, nextCommand } from "./tdd-cli.mjs";
+import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { exec, gatesFail, spanOf } from "./tdd-gates.mjs";
-import { GATE_LIMIT_MS, newState, nextTurn, PROFILES, recordTurn } from "./tdd.mjs";
+import { GATE_LIMIT_MS, PROFILES } from "./tdd.mjs";
 
 const WRITE_OFF = PROFILES["TychoHenzen/write-off"];
-const FAKE = "test/slow-gates";
-const BRANCH = "codex/5-boxes";
 const GATE = fileURLToPath(new URL("./testing/slow-gate.mjs", import.meta.url));
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const OLD_NODE_LIMIT_MS = 20 * 60 * 1000;
 const MINUTE = 60 * 1000;
-// The limit of the tests that stop a hang: long enough that a gate which
-// should pass starts and finishes inside it on a machine too busy to start
-// node in under a few seconds, while the hung gate waits a minute.
-const SHORT = 12_000;
-
-// ---------------------------------------------------------------- the limits
+// The limit of the hung command in the exec test: far longer than node takes
+// to start and print "started" on a machine under load, and the shortest wait
+// that keeps the whole file under two minutes.
+const HANG_LIMIT_MS = MINUTE;
+// The limit of the quick command in the exec test, which does not test the
+// limit: it only has to outlast the command on a busy machine.
+const QUICK_LIMIT_MS = 5 * MINUTE;
 
 // What each of write-off's commands takes on a busy machine, in minutes
 // (the issue's example: 8, 14 and 3 for the three gates). The fake `run`
@@ -91,130 +93,16 @@ test("a limit reads as minutes, or as seconds under a minute", () => {
   assert.deepEqual([GATE_LIMIT_MS, 60_000, 2000, 1000].map(spanOf), ["30 minutes", "1 minute", "2 seconds", "1 second"]);
 });
 
+// The one test that runs real processes. The hung command never exits on its
+// own, since it waits an hour against a limit of a minute, so only the limit
+// ends it.
 test("exec stops a command at its limit and keeps what it printed, and refuses to run with no limit", (t) => {
   const repo = scratch(t, "tdd-exec-");
-  const hang = ["node", [GATE, "unit-tests", "60000"]];
-  const stopped = exec(repo, hang, SHORT);
+  const hang = ["node", [GATE, "unit-tests", String(60 * MINUTE)]];
+  const stopped = exec(repo, hang, HANG_LIMIT_MS);
   assert.equal(stopped.ok, false);
-  assert.match(stopped.ranOut, /^node \S+slow-gate\.mjs unit-tests ran out of time after 12 seconds and was stopped\. Its last output: unit-tests started$/u);
-  const quick = exec(repo, ["node", [GATE, "unit-tests", "0"]], 20_000);
+  assert.match(stopped.ranOut, /^node .*slow-gate\.mjs unit-tests ran out of time after 1 minute and was stopped\. Its last output: unit-tests started$/u);
+  const quick = exec(repo, ["node", [GATE, "unit-tests", "0"]], QUICK_LIMIT_MS);
   assert.deepEqual([quick.ok, quick.ranOut, quick.output.trim()], [true, "", "unit-tests started\nunit-tests finished"]);
   assert.throws(() => exec(repo, hang, undefined), /needs a time limit above 0/u);
-});
-
-// ------------------------------------------------------ the whole check
-
-const body = `<!-- archon:spec kind=feature -->\n\n## Request\n\nBoxes.\n\n## Examples\n\n### E1: one box\n\n- Observe: one box shows\n\n## Acceptance criteria\n\n- [ ] E1: one box\n`;
-const TEST_FILE = 'class BoxTests\n{\n    [Fact]\n    [Trait("Example", "E1")]\n    public void ShowsOneBox() {}\n}\n';
-
-// A profile whose commands are slow-gate runs. `plan` gives a command's wait
-// in milliseconds and its exit code; the rest finish at once and pass.
-function fakeProfile(limit, plan = {}) {
-  const at = (name) => ["node", [GATE, name, ...(plan[name] ?? [0, 0]).map(String)]];
-  return {
-    limit,
-    tests: ["UnitTests/", "Game/Smoke/"],
-    format: at("format"),
-    compile: at("compile"),
-    unit: at("unit-tests"),
-    unitOf: () => at("example-tests"),
-    smoke: () => at("smoke"),
-    gates: () => [at("build"), at("unit-tests"), at("smoke")],
-  };
-}
-
-// A checkout on a branch with a bare origin and a state folder at the turn
-// of `role`, with that turn begun, as the node `next` leaves it.
-function turnOf(t, role, profile) {
-  PROFILES[FAKE] = profile;
-  t.after(() => {
-    delete PROFILES[FAKE];
-  });
-  const origin = scratch(t, "tdd-origin-");
-  git(origin, ["init", "-q", "--bare"]);
-  const repo = initRepo(t, "tdd-gates-");
-  writeFileSync(join(repo, "README.md"), "boxes\n");
-  commitAll(repo);
-  git(repo, ["switch", "-q", "-c", BRANCH]);
-  git(repo, ["remote", "add", "origin", origin]);
-  git(repo, ["push", "-q", "-u", "origin", BRANCH]);
-  const dir = scratch(t, "tdd-state-");
-  mkdirSync(join(dir, "turns"));
-  let state = newState({ issue: 5, repository: FAKE, branch: BRANCH, base: "main", examples: examplesFrom(body), done: new Set() });
-  const verdicts = { implement: ["red"], refactor: ["red", "green"] }[role] ?? [];
-  for (const outcome of verdicts) {
-    state = recordTurn(state, { outcome, detail: `${outcome} detail`, sha: "aaaa1111" });
-  }
-  writeFileSync(join(dir, "state.json"), JSON.stringify(state));
-  const next = nextCommand({ dir, repo });
-  assert.deepEqual([JSON.parse(next).state, JSON.parse(next).role], ["run", role]);
-  return { repo, origin, dir, base: git(repo, ["rev-parse", "HEAD"]) };
-}
-
-const verdictOf = (run, said) => JSON.parse(checkCommand({ dir: run.dir, repo: run.repo, repository: FAKE, result: JSON.stringify(said) }));
-const saved = (run) => JSON.parse(readFileSync(join(run.dir, "state.json"), "utf8"));
-const changeCode = (run) => {
-  mkdirSync(join(run.repo, "Core"), { recursive: true });
-  writeFileSync(join(run.repo, "Core", "Box.cs"), "class Box {}\n");
-};
-const IMPLEMENTED = { outcome: "done", summary: "made the case pass" };
-const REFACTORED = { outcome: "refactored", smell: "a long method", refactoring: "Extract Method", summary: "split it" };
-
-// The check's side of E1: once every gate has passed, whatever the time they
-// took in all, the check commits the turn, pushes it and records the verdict.
-// No test can wait 25 minutes, so the first two tests cover the length: that
-// gates of 8, 14 and 3 minutes each fit their limit, and that the check node's
-// own limit outlasts all the commands at theirs.
-test("E1: an implementer's check with every gate passing records green, commits and pushes", (t) => {
-  const run = turnOf(t, "implement", fakeProfile(60_000));
-  changeCode(run);
-  const verdict = verdictOf(run, IMPLEMENTED);
-  assert.deepEqual([verdict.outcome, verdict.detail], ["green", "the case passes with every gate green"]);
-  assert.notEqual(git(run.repo, ["rev-parse", "HEAD"]), run.base, "the turn is committed");
-  assert.equal(git(run.origin, ["rev-parse", BRANCH]), git(run.repo, ["rev-parse", "HEAD"]), "the turn's commit is pushed");
-  assert.equal(nextTurn(saved(run)).role, "refactor");
-});
-
-test("E2: an implementer's gate that hangs is stopped, and the turn is wrong with the gate, the time and its output", (t) => {
-  const run = turnOf(t, "implement", fakeProfile(SHORT, { "unit-tests": [60000, 0] }));
-  changeCode(run);
-  const verdict = verdictOf(run, IMPLEMENTED);
-  assert.equal(verdict.outcome, "wrong");
-  assert.match(verdict.detail, /^node \S+slow-gate\.mjs unit-tests ran out of time after 12 seconds and was stopped\. Its last output: unit-tests started$/u);
-  const after = saved(run);
-  assert.deepEqual([after.pending, after.turn.tries.length, nextTurn(after).role], [null, 1, "implement"], "one failed try, and the implementer goes again");
-  assert.match(after.turn.tries[0], /unit-tests ran out of time/u);
-  assert.equal(git(run.repo, ["rev-parse", "HEAD"]), run.base);
-  assert.equal(git(run.repo, ["status", "--porcelain"]), "", "the turn's change is thrown away");
-});
-
-test("E2: a refactorer's gate that hangs is stopped on the same limit, and the refactor is thrown away", (t) => {
-  const run = turnOf(t, "refactor", fakeProfile(SHORT, { build: [60000, 0] }));
-  changeCode(run);
-  const verdict = verdictOf(run, REFACTORED);
-  assert.equal(verdict.outcome, "wrong");
-  assert.match(verdict.detail, /^the refactor broke a gate: node \S+slow-gate\.mjs build ran out of time after 12 seconds and was stopped\. Its last output: build started$/u);
-  assert.equal(git(run.repo, ["status", "--porcelain"]), "");
-});
-
-test("E2: a tester's build that hangs is stopped on the same limit, and the test is thrown away", (t) => {
-  const run = turnOf(t, "test", fakeProfile(SHORT, { compile: [60000, 0] }));
-  mkdirSync(join(run.repo, "UnitTests"));
-  writeFileSync(join(run.repo, "UnitTests", "BoxTests.cs"), TEST_FILE);
-  const verdict = verdictOf(run, { outcome: "done", summary: "added a case", retired: "" });
-  assert.equal(verdict.outcome, "wrong");
-  assert.match(verdict.detail, /^node \S+slow-gate\.mjs compile ran out of time after 12 seconds and was stopped\. Its last output: compile started$/u);
-  assert.equal(git(run.repo, ["status", "--porcelain"]), "");
-});
-
-test("Keeps: a gate that fails is still judged wrong with its output, and the implementer tries again", (t) => {
-  const run = turnOf(t, "implement", fakeProfile(20_000, { "unit-tests": [0, 1] }));
-  changeCode(run);
-  const verdict = verdictOf(run, IMPLEMENTED);
-  assert.equal(verdict.outcome, "wrong");
-  assert.match(verdict.detail, /^node \S+slow-gate\.mjs unit-tests failed: unit-tests started\s+unit-tests finished$/u);
-  assert.doesNotMatch(verdict.detail, /ran out of time/u);
-  const after = saved(run);
-  assert.deepEqual([after.turn.tries.length, nextTurn(after).role], [1, "implement"]);
-  assert.equal(git(run.repo, ["rev-parse", "HEAD"]), run.base);
 });
