@@ -22,9 +22,11 @@ const clock = (ms) => new Date(ms).toISOString().slice(11, 16);
 
 export class OutOfTime extends Error {
   constructor(deadline, options) {
+    const limit = `${PICK_MS / MINUTE_MS}-minute limit`;
     super(
-      `${OUT_OF_TIME}: it reached its ${PICK_MS / MINUTE_MS}-minute limit at ${clock(deadline)} UTC ` +
-        "before it finished reading the Project, so this tick picks nothing and the next tick picks again",
+      `${OUT_OF_TIME}: it reached its ${limit} at ${clock(deadline)} UTC ` +
+        "before it finished reading the Project, so this tick picks " +
+        "nothing and the next tick picks again",
       options,
     );
     this.name = "OutOfTime";
@@ -50,6 +52,13 @@ export function inTime(deadline, now = Date.now()) {
 export function timeoutFor(deadline, now = Date.now()) {
   inTime(deadline, now);
   return deadline === null ? 0 : Math.ceil(deadline - now);
+}
+
+// The OutOfTime to throw for a child process that timeoutFor's timeout
+// stopped, or null when `error` is any other failure.
+export function stoppedLate(error, deadline) {
+  const late = deadline !== null && error?.code === "ETIMEDOUT";
+  return late ? new OutOfTime(deadline, { cause: error }) : null;
 }
 
 // Runs `work`, and gives back `deferred(error)` instead of throwing when it ran

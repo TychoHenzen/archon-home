@@ -18,10 +18,10 @@ import {
   specKind,
   specQuestion,
 } from "./spec.mjs";
+import { item, REPO } from "./testing/fake-project.mjs";
 
 const { renderRefineRequest } = await importDodGuard("lib", "refine-request-record.mjs");
 
-const REPO = "o/r";
 const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12\n- Source: > the total is shown (`docs/design.md:4`)\n- Why: players count";
 const spec = (kind, examples = EXAMPLES) =>
   `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nShow the total.\n\n${examples}\n\n## Acceptance criteria\n\n- [ ] E1: 12 shows\n`;
@@ -35,17 +35,6 @@ const QUESTION = [
 ].join("\n");
 const asking = (body) => body.replace("## Acceptance criteria", `## Questions for the owner\n\n${QUESTION}\n\n## Acceptance criteria`);
 
-const item = (number, status) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: null },
-    { name: "Linked pull requests", value: [] },
-  ],
-});
 const issue = (number, body, comments = []) => ({
   number,
   repository: REPO,
