@@ -2,5 +2,5 @@
 preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: busy, issue: null, reason: "pbi-build-queue is already running (run-1)" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "pbi-build-queue is already running (run-1)" }
-close: { parked: false, issue: null, reason: "busy: pbi-build-queue is already running (run-1)", problem: "", again: false, steps: [] }
+close: { parked: false, issue: null, reason: "busy: pbi-build-queue is already running (run-1)", problem: "", steps: [] }
 report: { state: busy, issue: null, reason: "busy: pbi-build-queue is already running (run-1)", roots: [] }

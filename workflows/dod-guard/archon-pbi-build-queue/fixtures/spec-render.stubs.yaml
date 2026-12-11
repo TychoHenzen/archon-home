@@ -17,5 +17,5 @@ root__render-finish: { outcome: ready, blocked: "", unblocks_when: "", summary: 
 root__build-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 moved to the merge queue", roots: [5] }

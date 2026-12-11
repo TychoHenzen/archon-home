@@ -158,15 +158,16 @@ next. The loop stops once the root has moved to another queue, is held, or
 is complete. `close` reports the root and posts the discoveries its stages
 recorded.
 
-A run of a queue takes one root: it picks the root, runs its steps, closes
-it and ends. The trigger's next fire takes the next root, so every issue is
-worked on by a run of its own, with the pack as it is when that run starts.
-Until 2026-12-11 a run went on to the next root whenever its root left the
-queue, up to four roots for the refine and merge queues and three for the
-build queue. One build run on the write-off repository then ran for 32
-hours on the pack it had loaded at its start, and the owner decided that a
-run takes one root. The run's last node, `report`, is its result: the root
-it took, or why it took none.
+Each queue run works on one root: it picks, runs the root's steps, closes it
+and ends. The trigger's next fire takes the next root, so every root starts
+in a fresh run with the pack and dod-guard's code as they are at that
+moment. Before issue #85 a run went on to the next root whenever the last
+one left its queue, up to four roots a run for the refine and merge
+queues and three for the build queue. Such runs lasted up to 32 hours on
+code they had loaded at their start, so a fix merged meanwhile never reached
+the roots they took later. The run's last node, `report`, is its result: the
+root it took, or why it took none, and that root's issue as the list of
+roots.
 
 Archon keeps a run's worktree after the run ends, and git checks a branch out
 in only one worktree at a time. So `close` detaches its worktree from the
@@ -666,7 +667,7 @@ effect. The review sessions record nothing, because review-pr reports what
 they find as findings. `close` posts the root's records as one `## Discoveries`
 comment on the root, with a list a person can read and the records as JSON,
 and labels the root `pbi-discoveries`. Posted records move to
-`pbi/discoveries-<n>`, so a queue run's next root starts with none.
+`pbi/discoveries-<n>`, so a `close` that Archon runs again does not read them as new.
 
 `pbi-discovery-queue` decides them:
 
@@ -797,8 +798,8 @@ what one run of it does:
 
 | Workflow | One run of it is |
 | --- | --- |
-| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root, picked, stepped and closed, then report |
-| `pbi-build-queue` | preflight, then one root, picked, swept for parked issues, stepped and closed, then report |
+| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task on its ladder's tier |
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
@@ -828,16 +829,18 @@ queue run it reads the run's log and worktree: a step that has logged nothing
 for half an hour or has run for three hours, or a run whose current root has
 gone three hours with no commit in its worktree, makes the run stalled, and
 the ledger says what the step was waiting on. The current root dates from
-the run's latest pick, since a run takes roots until a pick finds none. It writes nothing. BeeHAIve's
+the run's latest pick: a run takes one root, and one started before issue #85 took roots until a pick found none. It writes nothing. BeeHAIve's
 Pipeline page shows it:
 
 ```bash
 node archon-pbi/scripts/ledger.mjs read --repository=TychoHenzen/CardCleaner
 ```
 
-Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, and its
+Each queue's `fixtures/` dry-run its idle, busy and pick-only paths, a
+failed preflight and a failed step, a run that ends after its one root
+(`one-issue`) and the next run taking the next root (`next-issue`), and its
 own steps: a refinement, a refinement that closed its root, and one that left
-its root held, each of which lets the run go on to the next root; next-ticket and an owner the
+its root held; next-ticket and an owner the
 build queue never runs; a render gate that passes a build, one that holds a
 build back, and one whose capture failed; review-pr, and complete-pr by script and by session;
 for the

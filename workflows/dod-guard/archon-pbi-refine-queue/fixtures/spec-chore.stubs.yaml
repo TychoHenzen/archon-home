@@ -10,5 +10,5 @@ root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary:
 root__gate: { state: ready, blocked: "", problem: "" }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 moved to the build queue", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 moved to the build queue", roots: [5] }

@@ -1,0 +1,7 @@
+# A preflight that failed, which the missing preflight stub stands for: the
+# run took no root, so pick, the steps and close are all skipped rather than
+# failed, and report says the run took none.
+fixture:
+  expect: failed
+  fail-node: [preflight]
+report: { state: none, issue: null, reason: "the run took no root; its log says why", roots: [] }
