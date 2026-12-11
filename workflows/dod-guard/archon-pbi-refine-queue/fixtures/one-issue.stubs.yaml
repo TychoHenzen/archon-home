@@ -1,0 +1,15 @@
+# E3: two Backlog issues, #10 and #11, wait for the refine queue. This run
+# takes #10, refines it into a Todo spec, which moves it to the build queue,
+# and then ends without taking #11. Its result lists #10 as the only issue it
+# took. next-issue.stubs.yaml is the queue's next run.
+fixture:
+  reached: [pick, steps, close, report]
+preflight: { repository: o/r }
+pick: { state: picked, issue: 10, reason: "Backlog" }
+root__route: { action: refine, issue: 10, reason: Backlog }
+root__pick: { owner: refine, issue: 10, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
+root__refine: { outcome: advanced, blocked: "", unblocks_when: "", summary: moved to Todo }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 10, reason: "#10 moved to the build queue", problem: "", steps: [] }
+report: { state: picked, issue: 10, reason: "#10 moved to the build queue", roots: [10] }
