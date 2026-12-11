@@ -43,7 +43,7 @@ test("workflowStats counts the ticks a low GitHub budget cost, whether the pick 
 });
 
 test("workflowStats counts the ticks low memory cost apart from the ones a low budget cost", () => {
-  const short = "This machine is low on memory (612 MB available, below the 1024 MB a queue keeps free), so this tick waits for the next";
+  const short = "This machine is low on memory (612 MB left of RAM and page file together, below the 1024 MB a queue keeps free), so this tick waits for the next";
   const atPick = run({ nodes: [node("pick", { outputPreview: `{"state":"busy","issue":null,"reason":"${short}"}` })] });
   const reported = run({ nodes: [node("report", { outputPreview: `{"state":"busy","issue":null,"reason":"busy: ${short}","roots":[]}` })] });
   const otherBusy = run({ nodes: [node("pick", { outputPreview: '{"state":"busy","issue":null,"reason":"pbi-build-queue is already running (r1)"}' })] });
