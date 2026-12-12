@@ -505,15 +505,22 @@ You never approve a spec's text. Instead, refine-spec asks you the design
 choices that are yours to make: a choice that changes what a player or user
 sees, that no source settles, and that has two or three options which each
 fit the request. It writes at most four such questions under
-`## Questions for the owner`, each with its options and the one it
-recommends, and writes the rest of the body as if you took every
-recommendation. It decides every other choice itself, under
-`## Design decisions`, as before. A spec with no question goes straight to
-Todo, and nobody asks you anything, which is the usual case.
+`## Questions for the owner`, each with an explanation, its options and the
+one it recommends, and writes the rest of the body as if you took every
+recommendation. The explanation says what the issue is for, what is still
+open and what the choice changes for you, because you read each question
+alone, often weeks after you last saw the issue. Before 2026-12-12, a
+question was one sentence of at most 200 characters with no explanation.
+The question on archon-home #126 was written that way, and you could not
+tell what it asked without opening the issue. refine-spec decides every
+other choice itself and records it under `## Design decisions`, as it
+always has. A spec with no question goes straight to Todo without asking
+you anything, and most specs are like that.
 
 A spec with questions waits for your answers. The gate step
 (`archon-pbi/scripts/questions.mjs`) checks the questions' shape, parks the
-issue, and starts `pbi-ask`, which shows you each question on its own as a
+issue, and starts `pbi-ask`, which shows you each question on its own,
+under the issue's title and a link to it and with its explanation, as a
 one-tap choice with the recommended option marked and an Other choice for
 your own words. Once you answer the last one, `pbi-ask` posts all your
 answers in one comment and lifts the park. The next refine-spec run writes
