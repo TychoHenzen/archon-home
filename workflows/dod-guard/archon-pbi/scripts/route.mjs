@@ -5,7 +5,8 @@
 // dod-guard's queue classifier sorts the roots, and each root's GitHub state
 // alone decides its queue, so no two queues ever hold the same root:
 //
-// - refine: a Backlog root, or a Todo root whose body fails refinement.
+// - refine: a Backlog root, or a Todo root whose body fails refinement or that
+//   has a reply from the owner no refinement has read (reply.mjs).
 // - build: a Todo root, an In Progress root with no pull request yet, or a
 //   Todo root held only by its own unfinished delivery branch.
 // - merge: an In Progress root whose draft pull request exists (ready.mjs
@@ -180,7 +181,10 @@ export function heldByFlight(groups) {
 // root back, the ones a root in flight waits for included: the merge queue
 // never waits on the build queue, so the gate opens again once it merges.
 // For the refine queue, `gated` is true while refineGate holds it back, and
-// it then still refines what a root in flight waits for. Write-off showed
+// it then still refines what a root in flight waits for, and a Todo root with
+// an owner's reply (reply.mjs `replied`): that root is refined already, leaves
+// the build queue's Todo roots until refinement has read the reply, and so
+// cannot make refinement outrun the build. Write-off showed
 // why on 2026-12-05: eight refined Todo roots waited behind a root in flight,
 // so the build queue would start none of them, the refine gate counted all
 // eight and stayed shut, and the Backlog issue the root in flight waited for
@@ -189,7 +193,7 @@ export function heldByFlight(groups) {
 export function startable(queue, groups, gated = false) {
   const waited = waitedFor(groups);
   if (queue === "refine") {
-    return (group) => !gated || waited(group);
+    return (group) => !gated || waited(group) || group.replied === true;
   }
   if (queue !== "build") {
     return () => true;
