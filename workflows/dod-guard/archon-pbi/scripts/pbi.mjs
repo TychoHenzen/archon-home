@@ -20,6 +20,7 @@ import { idleAlert } from "./idle.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { followed, noteOf, pendingFor, readPending } from "./pending.mjs";
+import { publishBranch, publishNote } from "./publish.mjs";
 import {
   busyWith,
   heldElsewhere,
@@ -580,27 +581,39 @@ function reportCommand({ dir }) {
   return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
 }
 
-// A queue never discards dirty work. A stage that stopped with edits in the
-// checkout keeps them on its own issue branch, pushed so they outlive the run.
-function keepLeftovers(repo, step) {
-  if (changedPaths(repo).length === 0) {
-    return null;
-  }
+// A queue never discards a stage's work. A stage that stopped with edits in
+// the checkout keeps them as a commit on its own issue branch. Then every
+// commit of that branch that only the checkout holds, the stage's own
+// included, goes to GitHub (publish.mjs publishBranch), so the work outlives
+// the run and the next switch to the branch finds it level with GitHub. A red
+// test of the test-first build stays off the branch, on a kept/ branch.
+// Returns `kept`, the commit that saved the leftovers and the branch that
+// holds it on GitHub, or null, and `published`, what publishBranch did, or
+// null when the checkout is not on the issue's branch.
+function keepWork(repo, step) {
+  const dirty = changedPaths(repo).length > 0;
   const branch = run("git", ["branch", "--show-current"], repo);
   if (!branch.startsWith(`codex/${step.issue}-`)) {
-    throw new Error(
-      `${step.owner} left uncommitted paths on ${branch || "a detached HEAD"}, not #${step.issue}'s branch`,
-    );
+    if (dirty) {
+      throw new Error(
+        `${step.owner} left uncommitted paths on ${branch || "a detached HEAD"}, not #${step.issue}'s branch`,
+      );
+    }
+    return { kept: null, published: null };
   }
-  run("git", ["add", "-A"], repo);
-  run("git", ["commit", "-q", "-m", `Keep the unfinished work on #${step.issue} after ${step.owner} stopped`], repo);
-  run("git", ["push", "-q", "origin", `HEAD:refs/heads/${branch}`], repo);
-  return { sha: run("git", ["rev-parse", "HEAD"], repo), branch };
+  if (dirty) {
+    run("git", ["add", "-A"], repo);
+    run("git", ["commit", "-q", "-m", `Keep the unfinished work on #${step.issue} after ${step.owner} stopped`], repo);
+  }
+  const published = publishBranch(repo, { branch, issue: step.issue, create: dirty });
+  const kept = dirty ? { sha: published.sha, branch: published.kept || branch } : null;
+  return { kept, published };
 }
 
 // A step a provider limit cut off did not finish, so it stays out of the
 // history, and Archon runs it again at the reset. Its leftovers are still
-// kept, so the resumed stages start from a clean checkout.
+// kept, so the resumed stages start from a clean checkout, and its commits
+// are on GitHub before Archon runs it again, as after any other stop.
 //
 // `decision` tells the next nodes what to do: "none" moves on, and "resolve"
 // hands the stop to the resolve node, which sends it back, holds it, or asks
@@ -616,10 +629,12 @@ function settleCommand({ step: stepFile, queue, history, repository, repo }) {
   rmSync(join(dir, SETTLED_FILE), { force: true });
   const joined = readJson(stepFile);
   const step = stepOf(joined);
-  const kept = keepLeftovers(repo, step);
+  const { kept, published } = keepWork(repo, step);
   const limit = runLimitStop();
+  // `published` says in the run's log where the branch's local commits went.
+  const pushed = published ? publishNote(published) : "";
   const print = (fields, code = 0) => {
-    const out = JSON.stringify({ decision: "none", step, parked: false, ...fields });
+    const out = JSON.stringify({ decision: "none", step, parked: false, published: pushed, ...fields });
     writeFileSync(join(dir, SETTLED_FILE), out);
     return { out, code };
   };

@@ -209,3 +209,12 @@ test("a file the format gate rewrites does not count as changed by the record", 
   assert.deepEqual(files.split("\n").sort(), [GENERATOR, CASE, SAVED]);
   assert.equal(git(run.repo, ["status", "--porcelain"]), "");
 });
+
+// The red commit stays off the issue's branch if the stage stops before the
+// change that passes it: publishBranch reads this trailer (#111).
+test("the red commit carries a Red trailer that keeps it off the branch", (t) => {
+  const run = build(t);
+  red(run, "");
+  const format = "--format=%(trailers:key=Red,valueonly)";
+  assert.equal(git(run.repo, ["log", "-1", format]), "E4");
+});

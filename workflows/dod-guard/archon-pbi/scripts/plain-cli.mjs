@@ -40,11 +40,13 @@ function startCommand({ repository, issue, dir, repo }) {
         "refine-spec writes the issue's acceptance criteria.",
       );
     }
-    const { branch, base } = takeIssue(repo, { repository, number, title: read.title, keep: true });
+    const { branch, base, note } = takeIssue(repo, { repository, number, title: read.title, keep: true });
     const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));
     mkdirSync(dir, { recursive: true });
     writeFileSync(statePath(dir), `${JSON.stringify({ issue: number, repository, branch, base })}\n`);
-    const summary = `${branch}: ${criteria.length} acceptance criteria to deliver, ${commits(ahead)} on the branch already`;
+    const summary =
+      `${branch}: ${criteria.length} acceptance criteria to deliver, ${commits(ahead)} on the branch already` +
+      (note ? `. ${note}` : "");
     return print("ready", "", "", summary, branch);
   } catch (error) {
     return print(

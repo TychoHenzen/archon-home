@@ -212,30 +212,20 @@ nodes:
         follow_up: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
-  # Stages on an existing pull request work on its head branch. A switch
-  # moves only the outer repository, so each submodule is then checked out
-  # at the commit the branch records (archon-shared/scripts/submodules.mjs
-  # says why). The first update puts back a submodule an earlier root's
-  # branch left behind, which would otherwise fail the clean check here.
+  # Stages on an existing pull request work on its head branch, from
+  # GitHub's copy of it. A local branch ahead of GitHub's, which an earlier
+  # stage left when it stopped before its push, is pushed first, and one that
+  # GitHub's copy has also moved past is kept on a pushed kept/ branch, which
+  # the output names, before the switch (branch.mjs checkoutBranch).
   # ASSUMPTION: a submodule that differs from HEAD's record here holds no
   # stage's work, because settle already committed and pushed each stage's
-  # leftovers (pbi.mjs keepLeftovers) and fails the run when it cannot.
+  # leftovers (pbi.mjs keepWork) and fails the run when it cannot.
   - id: checkout
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
     bash: |
-      set -euo pipefail
-      branch=$pick.output.branch
-      git submodule update --recursive -q
-      [ -z "$(git status --porcelain)" ] \
-        || { echo "checkout is not clean before switching to $branch" >&2; git status --porcelain >&2; exit 1; }
-      git fetch -q origin "$branch"
-      if git show-ref --verify -q "refs/heads/$branch"; then git switch -q "$branch"; git merge -q --ff-only "origin/$branch";
-      else git switch -q --track "origin/$branch"; fi
-      git submodule update --recursive -q
-      [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] \
-        || { echo "$branch is not at origin/$branch" >&2; exit 1; }
-      git rev-parse HEAD
+      node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch=$pick.output.branch \
+        --issue=$pick.output.issue --repo="$(pwd)"
 
   # The plan path's refinement. In a spec queue a root that already has step
   # plans keeps it too, since route gives that root the plan flow (spec.mjs).
@@ -1005,6 +995,8 @@ nodes:
   # question included, so only what the resolver cannot settle reaches the
   # owner. `reroutes_left` is how many more times this run may send the root
   # back, which the resolver must know to ask instead of a refused reroute.
+  # First it puts the stage's work on GitHub: leftovers as a commit, and the
+  # commits that only the local issue branch holds, which `published` names.
   #
   # The step reaches node through a file, never its command line: Windows
   # refuses a command line over 32,767 characters, and a stage that stops
@@ -1029,6 +1021,7 @@ nodes:
         step: { type: object }
         parked: { type: boolean }
         waiting: { type: string }
+        published: { type: string }
         issue: { type: integer }
         stage: { type: string }
         blocked: { type: string }
