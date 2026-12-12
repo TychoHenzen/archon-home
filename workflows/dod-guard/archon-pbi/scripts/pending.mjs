@@ -112,3 +112,15 @@ export function followed(repository, pick, run) {
     .filter(Boolean)
     .join("; ");
 }
+
+// What settling `pick` leaves unmarked: the comments it followed and the
+// owner's replies it carried, as one line, or "". `step` is the stage's own
+// result, and `run` is the tests' gh.
+export function settleMarks({ repository, pick, step, run }) {
+  return [
+    followed(repository, pick, run),
+    repliesRead(repository, pick, step, run),
+  ]
+    .filter(Boolean)
+    .join("; ");
+}

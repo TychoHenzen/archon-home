@@ -19,7 +19,7 @@ import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
-import { followed, noteOf, pendingFor, readPending, repliesRead } from "./pending.mjs";
+import { noteOf, pendingFor, readPending, settleMarks } from "./pending.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import {
   busyWith,
@@ -645,7 +645,7 @@ function settleCommand({ step: stepFile, queue, history, repository, repo }) {
   const past = historyOf(history);
   const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
-  const used = [followed(repository, joined.pick), repliesRead(repository, joined.pick, step)].filter(Boolean).join("; ");
+  const used = settleMarks({ repository, pick: joined.pick, step });
   if (!decision.park) {
     return print({ problem: used });
   }
