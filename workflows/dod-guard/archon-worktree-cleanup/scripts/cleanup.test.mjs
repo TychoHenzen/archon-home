@@ -489,7 +489,10 @@ test("a git that fails for any other reason runs once", () => {
 
 test("the run's result holds each node's saved report, and null for a node that saved none", (t) => {
   const dir = join(scratch(t, "wt-report-"), "worktree-cleanup");
-  assert.deepEqual(readReports(dir), { worktrees: null, runs: null, safeDirectories: null });
+  const none = { worktrees: null, launchFailed: null, runs: null, safeDirectories: null };
+  assert.deepEqual(readReports(dir), none);
   saveReport(dir, REPORTS.runs, { removed: [], bytes: 0 });
-  assert.deepEqual(readReports(dir), { worktrees: null, runs: { removed: [], bytes: 0 }, safeDirectories: null });
+  assert.deepEqual(readReports(dir), { ...none, runs: { removed: [], bytes: 0 } });
+  saveReport(dir, REPORTS.launchFailed, { removed: [], kept: [], failed: [] });
+  assert.deepEqual(readReports(dir), { ...none, launchFailed: { removed: [], kept: [], failed: [] }, runs: { removed: [], bytes: 0 } });
 });

@@ -263,15 +263,25 @@ export function readStalePass({ status, stdout, stderr }) {
   };
 }
 
-function linkedWorktree(git, repo, path) {
+// Every worktree of the repository at `repo`, its main checkout first: the
+// path, the branch it has out (null when detached) and why it is locked (null
+// when it is not, "" for a lock with no reason).
+export function worktreeList(git, repo) {
   const entries = [];
   for (const line of lines(gitOut(git, repo, ["worktree", "list", "--porcelain"]))) {
     if (line.startsWith("worktree ")) {
-      entries.push({ path: line.slice("worktree ".length), locked: false });
+      entries.push({ path: line.slice("worktree ".length), branch: null, lockReason: null });
+    } else if (line.startsWith("branch ")) {
+      entries.at(-1).branch = line.slice("branch ".length).replace(/^refs\/heads\//u, "");
     } else if (line === "locked" || line.startsWith("locked ")) {
-      entries.at(-1).locked = true;
+      entries.at(-1).lockReason = line.slice("locked".length).trim();
     }
   }
+  return entries;
+}
+
+function linkedWorktree(git, repo, path) {
+  const entries = worktreeList(git, repo);
   const index = entries.findIndex((entry) => samePath(entry.path, path));
   return index > 0 ? entries[index] : null;
 }
@@ -290,7 +300,10 @@ function submoduleLoss(git, dir, name) {
   if (status.length > 0) {
     return `submodule ${name} has uncommitted changes (${status[0].trim()})`;
   }
-  const unpushed = lines(gitOut(git, dir, ["rev-list", "HEAD", "--branches", "--not", "--remotes"]));
+  // A submodule whose clone never finished has no HEAD yet. It has no checked
+  // out commit to be missing from a remote, but a branch of its own could.
+  const born = git(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]).status === 0;
+  const unpushed = lines(gitOut(git, dir, ["rev-list", ...(born ? ["HEAD"] : []), "--branches", "--not", "--remotes"]));
   if (unpushed.length > 0) {
     return `submodule ${name} has ${unpushed.length} commit(s) on no remote`;
   }
@@ -304,8 +317,10 @@ function submoduleLoss(git, dir, name) {
   return null;
 }
 
-// Why this worktree must stay, or null when removing it loses nothing.
-export function keepReason(git, { repo, path }) {
+// Why this worktree must stay, or null when removing it loses nothing. A
+// locked worktree stays, unless `lockAllowed` accepts the reason it is locked
+// for (launchfailed.mjs allows the lock Archon puts on while it builds one).
+export function keepReason(git, { repo, path }, { lockAllowed = () => false } = {}) {
   if (!isAbsolute(repo) || !isAbsolute(path) || !existsSync(path)) {
     return `${path} is not a worktree folder on this machine`;
   }
@@ -313,7 +328,7 @@ export function keepReason(git, { repo, path }) {
   if (!entry) {
     return `${path} is not a linked worktree of ${repo}`;
   }
-  if (entry.locked) {
+  if (entry.lockReason !== null && !lockAllowed(entry.lockReason)) {
     return "the worktree is locked";
   }
   const status = lines(
@@ -473,7 +488,12 @@ export const exitCode = (report) => (Object.values(report).some((pass) => pass.f
 
 // The workflow's nodes each leave their report in one folder, which the last
 // node reads: Archon refuses a reference to a failed node's output.
-export const REPORTS = { worktrees: "cleanup.json", runs: "prune.json", safeDirectories: "safedirs.json" };
+export const REPORTS = {
+  worktrees: "cleanup.json",
+  launchFailed: "launch-failed.json",
+  runs: "prune.json",
+  safeDirectories: "safedirs.json",
+};
 
 export function saveReport(dir, name, report) {
   mkdirSync(dir, { recursive: true });
