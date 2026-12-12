@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
+import { queueNames } from "../../archon-shared/scripts/worker.mjs";
 import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
 import { GITHUB, takeSnapshot } from "./closure-run.mjs";
@@ -300,9 +301,12 @@ export const LIVE = new Set(["running", "pending", "paused"]);
 // Another live run of the same queue holds a root this run would pick too.
 // A trigger binding's capacity keeps its own runs apart; this keeps a run
 // started by hand from working beside them. `runs` is `archon workflow
-// status --json`'s list, which includes this run.
+// status --json`'s list, which includes this run. A queue's worker run
+// (worker.mjs) is the queue at work, so a live worker keeps the next tick
+// from picking, as a live tick does.
 export function busyWith(runs, workflow, self) {
-  return runs.filter((run) => run.workflow_name === workflow && run.id !== self && LIVE.has(run.status));
+  const names = queueNames(workflow);
+  return runs.filter((run) => names.includes(run.workflow_name) && run.id !== self && LIVE.has(run.status));
 }
 
 export function liveRuns(cwd) {

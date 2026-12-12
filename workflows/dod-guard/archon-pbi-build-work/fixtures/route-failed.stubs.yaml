@@ -7,6 +7,5 @@ fixture:
   fail-node: [root__route, steps]
 preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
-reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 close: { parked: false, issue: 5, reason: "#5: the step failed", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5: the step failed", roots: [5] }

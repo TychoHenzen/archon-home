@@ -3,13 +3,14 @@
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
+import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
 import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
@@ -50,6 +51,7 @@ import { nextQuestion, questionsShown, recordAnswers, specGate } from "./questio
 import { flowOf, isSpecQuestion } from "./spec.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+import { startWorker } from "./work.mjs";
 
 const { parseStepPlans } = await importDodGuard("lib", "step-plan-parse.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -107,13 +109,22 @@ export function checkoutReady() {
   return repository;
 }
 
+// A queue's tick runs in the repository's own checkout, with no worktree of
+// its own (archon-shared/scripts/worker.mjs): it only reads GitHub, so it
+// needs the repository its token can read, and nothing of the checkout. The
+// worker run it starts proves the rest (checkoutReady), in its own worktree.
+export function repositoryReady() {
+  return repositoryOf(process.cwd());
+}
+
 // Every tick runs this, and most ticks pick nothing, so it holds only the
 // local checks and the one read that names the repository. What only a run
 // that holds a root needs is proved once pick has picked one (provePicked).
-// `dir` is the run's $ARTIFACTS_DIR.
-export function preflight({ dir, queue }) {
+// `dir` is the run's $ARTIFACTS_DIR. A tick that `inPlace` has no worktree to
+// check.
+export function preflight({ dir, queue, inPlace = false }) {
   ownersOf(queue);
-  const repository = checkoutReady();
+  const repository = inPlace ? repositoryReady() : checkoutReady();
   mkdirSync(join(dir, "pbi"), { recursive: true });
   return { repository };
 }
@@ -121,10 +132,12 @@ export function preflight({ dir, queue }) {
 // The queues' preflight node: the checks above, after the node's pin step,
 // and `dod_guard`, the dod-guard export that step took for this run, which
 // every session of the run reads. quick-pbi, which the owner starts by hand,
-// runs preflight alone and reads the owner's checkout.
+// runs preflight alone and reads the owner's checkout. `--in-place=true` is
+// a tick's, which has no worktree.
 function queuePreflight(args) {
   const dodGuard = pinnedRoot();
-  return { ...preflight(args), dod_guard: dodGuard };
+  const inPlace = flagOption(args["in-place"] ?? "false", "--in-place");
+  return { ...preflight({ ...args, inPlace }), dod_guard: dodGuard };
 }
 
 const pluginListing = (repo) => run("claude", ["plugin", "list", "--json"], repo);
@@ -581,6 +594,95 @@ function reportCommand({ dir }) {
   return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
 }
 
+// --- The tick and its worker (archon-shared/scripts/worker.mjs) ---
+
+const WORK_FILE = "work.json";
+
+// The worker run's first node. The tick that started it chose the root and
+// read the Project, and left both in its own run folder: pick.json under pbi/,
+// the Project snapshots, the plugin list review-prep reads and the dod-guard
+// pin. A copy of that folder puts the worker where the queue run used to be
+// after its pick, so its preflight, steps, close and report are the queue's
+// own, unchanged. Prints the pick's state, issue and reason, which the steps
+// read as pick's output.
+export function adoptCommand({ source, dir }) {
+  const from = resolve(source);
+  if (from === resolve(dir)) {
+    throw new Error("--source is this run's own folder; it must be the tick's");
+  }
+  const chosen = join(from, "pbi", "pick.json");
+  if (!existsSync(chosen)) {
+    throw new Error(`${from} holds no pbi/pick.json: the tick that started this run chose no root`);
+  }
+  const { state, issue, reason } = readJson(chosen);
+  if (state !== "picked") {
+    throw new Error(`the tick that started this run chose no root (${state}: ${reason}), so there is nothing to do`);
+  }
+  cpSync(from, dir, { recursive: true, force: false });
+  return JSON.stringify({ state, issue, reason });
+}
+
+// The tick's node after its pick that found work: starts the worker run for
+// the picked root, in the repository's own checkout, and goes on once Archon
+// has built that run's worktree. When Archon cannot build it, in one of the
+// two ways work.mjs names, this prints outcome "gave-up" and the tick ends
+// completed, with the root left as it was; any other failure fails the node.
+// `--source` is the tick's own run folder, which the worker copies (adopt).
+function workCommand({ queue, workflow, dir, source, flow = "plan" }) {
+  ownersOf(queue);
+  const worker = workerOf(workflow);
+  if (!worker) {
+    throw new Error(`${workflow} has no worker run`);
+  }
+  const tick = process.env.WORKFLOW_ID;
+  if (!tick) {
+    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
+  }
+  const chosen = readJson(join(dir, "pick.json"));
+  if (chosen.state !== "picked") {
+    throw new Error(`the pick chose no root (${chosen.state}), so there is no worker to start`);
+  }
+  const inputs = [`source=${resolve(source)}`, `issue=${chosen.issue}`, `flow=${flowOf(flow)}`];
+  const started = startWorker({ worker, tick, issue: chosen.issue, inputs, folder: process.cwd() });
+  writeJson(join(dir, WORK_FILE), started);
+  const reason = started.reason ?? `worker run ${started.run} builds #${chosen.issue} in a worktree of its own`;
+  return JSON.stringify({ outcome: started.outcome, issue: chosen.issue, run: started.run, reason });
+}
+
+// The tick's close: what the run did, for report. A tick that took no root
+// says why, as a queue run's close does; a tick whose worker started names the
+// worker run, which holds the root from there on and closes it itself; a tick
+// that gave up for its worktree is busy, as a tick short of API budget or
+// memory is, so daily-review counts it as a tick given up and not as a
+// failure, and it names no root, because the root was left as it was.
+export function tickCommand({ dir }) {
+  mkdirSync(dir, { recursive: true });
+  const done = (fields) => {
+    const { state, ...rest } = fields;
+    const shown = { parked: false, discoveries: 0, released: "", steps: [], ...rest };
+    recordRoot(dir, { state, ...shown });
+    return JSON.stringify(shown, null, 2);
+  };
+  const chosen = join(dir, "pick.json");
+  if (!existsSync(chosen)) {
+    return done({ state: "none", issue: null, reason: "the run chose no root; its log says why" });
+  }
+  const { state, issue, reason } = readJson(chosen);
+  if (state !== "picked") {
+    return done({ state, issue, reason: `${state}: ${reason}` });
+  }
+  const worked = join(dir, WORK_FILE);
+  if (!existsSync(worked)) {
+    return done({ state, issue, reason: `#${issue} was chosen, but its worker run did not start; the run's log says why` });
+  }
+  const work = readJson(worked);
+  if (work.outcome === "gave-up") {
+    return done({ state: "busy", issue: null, reason: `busy: ${work.reason}` });
+  }
+  const building = work.pending ? " (its worktree was still being built when this tick ended)" : "";
+  return done({ state, issue, reason: `#${issue} is built by worker run ${work.run} in a worktree of its own${building}` });
+}
+
 // A queue never discards a stage's work. A stage that stopped with edits in
 // the checkout keeps them as a commit on its own issue branch. Then every
 // commit of that branch that only the checkout holds, the stage's own
@@ -891,6 +993,9 @@ runCli({
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,
+    adopt: adoptCommand,
+    work: workCommand,
+    tick: tickCommand,
     report: reportCommand,
     settle: settleCommand,
     act: actCommand,

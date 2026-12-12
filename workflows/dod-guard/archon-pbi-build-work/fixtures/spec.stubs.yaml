@@ -2,7 +2,6 @@
 # the draft pull request on the ordinary path.
 preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
-reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built test first", build: tdd }
 root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "", note: "", answer: 0, build: tdd }
 root__tdd-start: { outcome: ready, branch: codex/5-boxes, left: 1, blocked: "", unblocks_when: "", summary: started }

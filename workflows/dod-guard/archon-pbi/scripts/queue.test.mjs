@@ -390,3 +390,22 @@ test("busyWith counts only other live runs of the same queue", () => {
     ["a"],
   );
 });
+
+// A queue's tick ends once its worker's worktree is built, and the worker goes
+// on for hours, so the next tick must find the queue at work in the worker.
+test("busyWith counts a queue's live worker run, and no other queue's", () => {
+  const runs = [
+    { id: "me", workflow_name: "pbi-build-queue", status: "running" },
+    { id: "w", workflow_name: "pbi-build-work", status: "running" },
+    { id: "done", workflow_name: "pbi-build-work", status: "completed" },
+    { id: "other", workflow_name: "pbi-merge-work", status: "running" },
+  ];
+  assert.deepEqual(
+    busyWith(runs, "pbi-build-queue", "me").map(({ id }) => id),
+    ["w"],
+  );
+  assert.deepEqual(
+    busyWith(runs, "pbi-merge-queue", "me").map(({ id }) => id),
+    ["other"],
+  );
+});
