@@ -79,6 +79,16 @@ concrete change, quoting the numbers:
 - A model tier that keeps failing a node and retrying on the next tier is a
   cost: name the node and the tier that succeeded.
 - Capacity, overlap and isolation follow the work: say so when one does not.
+- The fires should stay well under GitHub's 5,000 charged requests an hour.
+  Report the digest's `githubReads.busiestHour` and its `hour` in every
+  review. When it passes 2,500, name the bindings whose rows have the
+  largest `githubReads.inBusiestHour` and what their fires read. When
+  `githubReads.uncounted` is above 0, say that the count is short by that
+  many failed snapshots. A fire that finds nothing to do
+  should cost a handful of requests: a queue binding whose `idle` is nearly
+  all of its `runs` while its `githubReads.day` is more than 10 times its
+  `runs` reads the whole Project when it should not, which is a workflow
+  defect to file.
 
 Binding changes are findings only: the owner edits bindings in the console.
 A change to a workflow's code is a `file` action on the pack's repository.

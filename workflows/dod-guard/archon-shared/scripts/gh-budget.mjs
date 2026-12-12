@@ -5,6 +5,7 @@
 // the budget refills each hour, and the next tick reads again. Asking costs nothing, because GitHub
 // does not count `gh api rate_limit` against the budget.
 import { spawnSync } from "node:child_process";
+import { countRequests } from "./gh-tally.mjs";
 
 // ASSUMPTION: one closure snapshot made about 200 REST calls in December 2026 (write-off's took 194 for
 // 97 issues and 38 pull requests, and CardCleaner's and dod-guard's projects are about as large), and
@@ -29,6 +30,7 @@ export class BudgetShort extends Error {
 // whose budget cannot be read goes on to its reads: the closure snapshot retries a passing network
 // failure itself, and the scripts' own gh reads retry one through gh-read.mjs.
 export function ghLimits() {
+  countRequests({ free: 1 });
   const reply = spawnSync("gh", ["api", "rate_limit"], { encoding: "utf8" });
   if (reply.status !== 0) {
     return null;
