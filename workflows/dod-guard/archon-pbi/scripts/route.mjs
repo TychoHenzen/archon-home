@@ -623,7 +623,7 @@ export function settle(step, history, kept = null) {
     return {
       park: true,
       blocked: `${left}${reason}`,
-      unblocks_when: "Someone reads that commit and decides what to do with it.",
+      unblocks_when: "Someone reads that commit and decides what to keep.",
     };
   }
   if (step.outcome === "blocked") {
