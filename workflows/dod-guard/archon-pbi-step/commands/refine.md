@@ -26,6 +26,11 @@ Why the queue sent it here: $INPUTS.reason
   with a guarded edit of the issue body.
 - When it names refinement reasons from the selector, fix those, and leave a
   Todo root at Todo.
+- When the direction says the owner replied on the issue after its latest
+  refinement, it carries each reply in the owner's own words. A reply that
+  overrules a decision or a result changes what rests on it, and nothing
+  else. A reply that overrules nothing changes nothing: leave the body as
+  it is, and say so in `summary`. Leave a Todo root at Todo.
 - Keep every `<!-- pbi-discovery <ref> -->` line of the body in every body
   you write. pbi-discovery-queue put them there, and the build queue reads
   them to start the owner's issues before discovery's.
@@ -56,5 +61,6 @@ decide each question yourself, as the stage rules' "No one is watching"
 says: take the option you would recommend and finish the refinement. Post
 the decisions as one `## Refinement decisions` comment, one numbered line
 each: the question in a few words, the choice, and why. The owner overrules a
-decision by replying, and a later refinement reads that reply as its
-direction. Declare `blocked` only for what the stage rules allow.
+decision by writing a plain reply on the issue. The queues send the issue back
+to refinement before its build starts, and that refinement reads the reply as
+its direction. Declare `blocked` only for what the stage rules allow.
