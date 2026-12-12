@@ -5,6 +5,7 @@ import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { askedIssues, liveRunsIn, mainCheckout } from "./ask.mjs";
 import { classify, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
+import { waitStates } from "./waited.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const emptyReport = () => ({
@@ -14,11 +15,13 @@ const emptyReport = () => ({
 
 // The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
 // (closure-run.mjs takeSnapshot's annotated.json), so an idle tick takes one
-// snapshot, not two. The build queue's pick writes nothing on GitHub, so its
-// snapshot is as true for the sweep as one taken now. Pick saves none when
-// the budget was short or it failed before its read ended, and then reask
-// takes its own under `dir`; a pick that ran out of time never gets here
-// (lateSweep). `take` is the tests' seam.
+// snapshot, not two. A pick that found nothing in the repository's saved
+// snapshot, with GitHub showing no change since, copies that one there
+// (pick-queue.mjs pickQueue), so such a tick takes none. The build queue's
+// pick writes nothing on GitHub, so its snapshot is as true for the sweep as
+// one taken now. Pick saves none when the budget was short or it failed
+// before its read ended, and then reask takes its own under `dir`; a pick
+// that ran out of time never gets here (lateSweep). `take` is the tests' seam.
 // ASSUMPTION: a file that does not parse is one a step's route is writing
 // again at that moment, since the steps start beside reask and save their
 // snapshots to the same path, so it counts as missing.
@@ -88,7 +91,8 @@ export function reaskOf(args, { busy, take = snapshot }) {
     const cwd = process.cwd();
     const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
     const { groups } = classify(taken);
-    const plan = reaskPlan({ groups, issues: taken.issues, asking });
+    const planned = reaskPlan({ groups, issues: taken.issues, asking });
+    const plan = waitStates(planned, taken);
     const swept = sweep({ plan, repository, cwd, deadline });
     return { ...report, ...swept };
   } catch (error) {
