@@ -185,6 +185,26 @@ goes after 14 days without activity: the Archon server's own age sweep removes
 it, and in a project with submodules, where git refuses that removal,
 `worktree-cleanup`'s age pass does.
 
+Every worktree also shares the same branches, so commits that a stage makes
+on a root's branch and never pushes stay on that branch for every later run.
+On 2026-12-10 three runs failed this way when they switched to such a
+branch, and archon-home #43 and write-off #138 were parked. Now no stage's
+commits stay only on the local branch (`archon-pbi/scripts/publish.mjs`
+and `branch.mjs`). After every stage, `settle` pushes them to the issue's branch, so they show
+on the pull request. Before a stage that works on a pull request's branch,
+the switch to that branch does the same with commits an earlier run left
+there, and a local branch that is behind GitHub's copy fast-forwards. When
+GitHub's copy has moved on as well, for example because GitHub merged the
+base into it, only a force-push could put the local commits on the issue's
+branch. They go to a new pushed branch named `kept/<issue>-<commit>`
+instead, the run's log names that branch, and the stage starts from
+GitHub's copy. A red test of the test-first build, which carries a `Red`
+trailer, never goes to the issue's branch either, because it is pushed only
+with the change that makes it pass. A stage that stops after its red commit
+has that commit kept on a `kept/` branch the same way, and the next test-first
+start begins from GitHub's copy. Nothing force-pushes, and old `kept/`
+branches stay until someone deletes them.
+
 An In Progress root first has its owner named from the handoff, the pull
 request, its review, its threads and its checks. A script (`assess.mjs`)
 applies `commands/assess.md`'s rules to that read. The assessment session runs
@@ -283,7 +303,9 @@ write-off pull request #124 that held the queue for hours. A step that
 follows the resolver's direction or the owner's answer counts as a new
 attempt, so it never counts as the same stage advancing the root twice in a
 row. When a stage stops with uncommitted work, the workflow first commits that
-work and pushes it to the issue's own branch.
+work and pushes it to the issue's own branch, together with any commits the
+stage made there and did not push (or to a `kept/` branch, as described
+above, when GitHub's copy of the branch has moved on too).
 
 A hold comment quotes why, cut to a few hundred characters, and says no
 question is asked. The reason is what the resolver said the next run should
@@ -332,7 +354,8 @@ the run, which other runs of the queue see as busy, and at the reset it
 resumes the run and routes the same root again. `limit.mjs` finds the stop in
 the run's own log, counting only failures since the run last started or
 resumed. Its leftovers are still kept as a commit, so the resumed stages start
-from a clean checkout, and its discoveries post when the resumed run closes.
+from a clean checkout, its commits are on GitHub before Archon runs it again,
+and its discoveries post when the resumed run closes.
 
 Only the merge queue applies dod-guard's closure plan, which closes delivered
 issues and sets them Done, even ones merged by hand. `--input pick_only=true`
@@ -518,8 +541,10 @@ two builds in its next-ticket step:
   pushes the branch. If the session left uncommitted changes, finish blocks
   the root and leaves the changes untouched, so the next build starts with
   them in place. When the session commits and then stops blocked, finish
-  never runs, so the next build's start pushes those commits before it
-  checks the branch out.
+  never runs, so `settle` pushes those commits at the stop, and the next
+  build's start pushes any that are still only on the local branch before it
+  checks the branch out, or puts them on a `kept/` branch when GitHub's copy
+  moved on too.
 - The test-first build delivers a feature, design or bug in a repository
   with a test-first profile (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`).
   Only `TychoHenzen/write-off` has a profile.

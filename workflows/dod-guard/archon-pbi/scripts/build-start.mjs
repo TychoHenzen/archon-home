@@ -3,19 +3,14 @@
 // start on a clean checkout, claim the issue, check out its codex/ branch and
 // end with that branch pushed. A stopped run's branch is resumed, never
 // recreated, so a second run goes on from the commits the first one pushed.
-import { spawnSync } from "node:child_process";
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { changedPaths } from "./pbi.mjs";
+import { publishBranch, publishNote } from "./publish.mjs";
+import { git } from "./refs.mjs";
 
-export function git(repo, args) {
-  const result = spawnSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
-  if (result.status !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${(result.stderr || result.stdout).trim()}`);
-  }
-  return result.stdout.trim();
-}
+export { git };
 
 export function someOf(paths, count = 5) {
   const listed = paths.slice(0, count).join(", ");
@@ -54,25 +49,8 @@ export function branchName(issue, title) {
   return `${prefix}${slug.slice(0, room).replace(/-+$/u, "") || "spec"}`;
 }
 
-// Pushes the commits a stopped plain build made on `branch` but never pushed.
-// Its session commits as it works and only finish pushes, so a session that
-// stopped blocked, or a run cut off before finish, leaves commits that only
-// the local branch holds, and every run's worktree shares that branch. A
-// plain push is refused unless it fast-forwards origin, so this never
-// overwrites origin's copy. Returns how many commits it pushed.
-export function keepCommits(repo, branch) {
-  const local = `refs/heads/${branch}`;
-  const exists = spawnSync("git", ["rev-parse", "--verify", "-q", local], { cwd: repo, windowsHide: true });
-  if (exists.status !== 0) {
-    return 0;
-  }
-  const unpushed = Number(git(repo, ["rev-list", "--count", `origin/${branch}..${local}`]));
-  if (unpushed > 0) {
-    git(repo, ["push", "-q", "origin", `${local}:${local}`]);
-  }
-  return unpushed;
-}
-
+// Returns `{ branch, base, note }`, where `note` says where the commits that
+// only the local branch held went, or is "".
 function branchFor(repo, { repository, number, title, keep }) {
   git(repo, ["fetch", "-q", "origin"]);
   const heads = git(repo, ["ls-remote", "--heads", "origin", `codex/${number}-*`])
@@ -86,21 +64,23 @@ function branchFor(repo, { repository, number, title, keep }) {
     .defaultBranchRef.name;
   if (heads.length === 1) {
     // -C resets the branch to origin's copy. The test-first build wants that,
-    // because the only commit its scripts leave unpushed is a red test, and
-    // only green work is pushed. The plain build pushes its stopped session's
-    // commits first (keep), so the reset loses nothing.
-    if (keep) {
-      keepCommits(repo, heads[0]);
-    }
+    // because the only commit its scripts leave unpushed is a red test, which
+    // settle has kept on a kept/ branch (publish.mjs) and never pushes to the
+    // issue branch. The plain build first puts the commits a stopped session
+    // made on GitHub (keep): its session commits as it works and only finish
+    // pushes. They go to the branch, or to a kept/ branch when GitHub's copy
+    // moved too (publish.mjs), so the reset loses nothing.
+    const published = keep ? publishBranch(repo, { branch: heads[0], issue: number }) : null;
     git(repo, ["switch", "-q", "-C", heads[0], `origin/${heads[0]}`]);
     syncSubmodules(repo);
-    return { branch: heads[0], base };
+    const note = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
+    return { branch: heads[0], base, note };
   }
   const branch = branchName(number, title);
   git(repo, ["switch", "-q", "-c", branch, `origin/${base}`]);
   syncSubmodules(repo);
   git(repo, ["push", "-q", "-u", "origin", branch]);
-  return { branch, base };
+  return { branch, base, note: "" };
 }
 
 // The first half of a build's start: the checkout is clean and no one else
@@ -127,8 +107,8 @@ export function readIssue(repo, { repository, number, build }) {
 
 // The second half: the branch checked out, the issue assigned to the
 // workflow's login and In Progress. With `keep`, the commits a stopped run
-// left unpushed on the branch are pushed first (keepCommits). Returns
-// `{ branch, base }`.
+// left unpushed on the branch go to GitHub first (branchFor). Returns
+// `{ branch, base, note }`.
 export function takeIssue(repo, { repository, number, title, keep = false }) {
   const taken = branchFor(repo, { repository, number, title, keep });
   const assigned = runProcess("gh", ["issue", "edit", String(number), "--repo", repository, "--add-assignee", "@me"]);

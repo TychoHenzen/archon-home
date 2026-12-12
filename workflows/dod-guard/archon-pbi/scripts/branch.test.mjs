@@ -1,0 +1,91 @@
+// The switch to an issue branch that a stage left with commits GitHub lacks
+// (#111): pbi-step's checkout node pushes what an earlier run stranded, or
+// keeps it on a kept/ branch when GitHub's copy moved too.
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { git } from "../../archon-shared/scripts/testing.mjs";
+import { keptName } from "./publish.mjs";
+import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
+
+const BRANCH = "codex/3-fix-the-queue";
+const headOf = (repo) => git(repo, ["rev-parse", "HEAD"]);
+
+test("E2: a clean branch 1 commit ahead is pushed and switched to", (t) => {
+  const { repo, origin, switched } = issueBranch(t, BRANCH);
+  const stranded = commitFile(repo, "merge.txt", "Merge main into the branch");
+  git(repo, ["switch", "-q", "--detach"]);
+  const out = switched();
+  assert.deepEqual([out.head, out.pushed, out.kept], [stranded, 1, ""]);
+  assert.equal(onGitHub(origin, BRANCH), stranded);
+  assert.equal(headOf(repo), stranded);
+  assert.equal(git(repo, ["status", "--porcelain"]), "");
+});
+
+test("E3: a diverged branch's commit is kept on a kept/ branch", (t) => {
+  const { repo, origin, moveOnGitHub, checkout } = issueBranch(t, BRANCH);
+  const local = commitFile(repo, "local.txt");
+  git(repo, ["switch", "-q", "--detach"]);
+  const remote = moveOnGitHub();
+  const result = checkout();
+  assert.equal(result.status, 0, result.stderr);
+  const kept = keptName(3, local);
+  assert.equal(kept, `kept/3-${local.slice(0, 12)}`);
+  assert.ok(result.stdout.includes(kept) && result.stdout.includes(local));
+  const out = JSON.parse(result.stdout);
+  assert.deepEqual([out.head, out.pushed, out.kept], [remote, 0, kept]);
+  const note = [
+    `${BRANCH}'s local commits that GitHub's copy cannot take`,
+    ` are kept as ${local} on ${kept},`,
+    ` and ${BRANCH} starts from GitHub's ${remote}.`,
+  ].join("");
+  assert.equal(out.note, note);
+  assert.equal(onGitHub(origin, kept), local);
+  assert.equal(onGitHub(origin, BRANCH), remote);
+  assert.equal(headOf(repo), remote);
+});
+
+test("Keeps: a local branch behind GitHub's still fast-forwards", (t) => {
+  const { repo, moveOnGitHub, switched } = issueBranch(t, BRANCH);
+  git(repo, ["switch", "-q", "--detach"]);
+  const remote = moveOnGitHub();
+  const out = switched();
+  assert.deepEqual([out.head, out.pushed, out.kept], [remote, 0, ""]);
+  assert.equal(out.note, "");
+  assert.equal(git(repo, ["rev-parse", BRANCH]), remote);
+});
+
+test("Keeps: a branch this checkout never had comes from GitHub", (t) => {
+  const { repo, origin, base, switched } = issueBranch(t, BRANCH);
+  git(repo, ["switch", "-q", base]);
+  git(repo, ["branch", "-q", "-D", BRANCH]);
+  const out = switched();
+  const remote = onGitHub(origin, BRANCH);
+  assert.deepEqual([out.head, out.pushed, out.kept], [remote, 0, ""]);
+  assert.equal(git(repo, ["branch", "--show-current"]), BRANCH);
+});
+
+test("Keeps: uncommitted paths stop the switch and stay in place", (t) => {
+  const { repo, base, checkout } = issueBranch(t, BRANCH);
+  git(repo, ["switch", "-q", base]);
+  writeFileSync(join(repo, "stray.txt"), "x\n");
+  const result = checkout();
+  assert.equal(result.status, 2);
+  const clean = `checkout is not clean before switching to ${BRANCH}`;
+  assert.ok(result.stderr.includes(`${clean}:\n?? stray.txt`), result.stderr);
+  assert.equal(git(repo, ["branch", "--show-current"]), base);
+});
+
+test("pbi-step's checkout node switches through branch.mjs", () => {
+  const url = new URL("../../archon-pbi-step/pbi-step.yaml", import.meta.url);
+  const yaml = readFileSync(fileURLToPath(url), "utf8");
+  const text = yaml.replaceAll("\r\n", "\n");
+  const start = text.indexOf("  - id: checkout\n");
+  const node = text.slice(start, text.indexOf("  - id: ", start + 1));
+  const run = 'node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout';
+  assert.ok(node.includes(`${run} --branch=$pick.output.branch \\\n`));
+  const issue = /\n\s+--issue=\$pick\.output\.issue --repo="\$\(pwd\)"\n/u;
+  assert.match(node, issue);
+});
