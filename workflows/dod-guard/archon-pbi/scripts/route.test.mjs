@@ -120,15 +120,17 @@ test("the build queue starts no Todo root while another root is in flight, and n
     reason: "Todo roots wait while #9 is in flight on codex/9-x with no pull request. #9 waits because codex/9-x has no pull request",
     // idle.mjs reads how many Todo roots the hold kept back, and which root holds them.
     waiting: 1,
-    holder: 9,
+    holding: { issue: 9, title: "", branch: "codex/9-x", park: null, others: [] },
   });
-  const parked = group(4, "hold", null, { inFlight: "codex/4-y", reasons: ["issue #4 is parked: Spec questions for #4; unblocks when: the owner answers"] });
+  const park = { blocked: "Spec questions for #4", unblocksWhen: "the owner answers" };
+  const parked = group(4, "hold", null, { inFlight: "codex/4-y", title: "Boxes", park, reasons: ["issue #4 is parked: Spec questions for #4; unblocks when: the owner answers"] });
   assert.deepEqual(pickRoot("build", queue([group(1, "eligible", "Todo"), unfinished, parked]), verdicts()), {
     issue: null,
     reason:
       "Todo roots wait while #4 is in flight on codex/4-y with no pull request (#9 too). #4 waits because issue #4 is parked: Spec questions for #4; unblocks when: the owner answers",
     waiting: 1,
-    holder: 4,
+    // The alert reads the first root in flight's title and park as facts, and the others by number.
+    holding: { issue: 4, title: "Boxes", branch: "codex/4-y", park, others: [9] },
   });
   const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
   assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);

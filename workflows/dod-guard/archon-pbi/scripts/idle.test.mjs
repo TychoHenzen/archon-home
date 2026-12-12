@@ -7,7 +7,9 @@ import { ALERT_AFTER_MS, ALERT_WORKFLOW, alerted, alertText, heldBackSince, idle
 const REPO = "o/r";
 const QUEUE = "pbi-build-queue";
 const REASON = "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is closed without a verified merged delivery";
-const HELD = { state: "idle", issue: null, reason: REASON, waiting: 9, holder: 5 };
+const STUCK = "The workflow stopped trying this issue after it stopped twice: Step build of the build queue's run failed on #5: it timed out.";
+const HOLDING = { issue: 5, title: "Sort the boxes", branch: "codex/5-boxes", park: { blocked: STUCK, unblocksWhen: "Someone deletes this comment." }, others: [] };
+const HELD = { state: "idle", issue: null, reason: REASON, waiting: 9, holding: HOLDING };
 const NOTHING = { state: "idle", issue: null, reason: "no root waits for the build queue" };
 const NOW = Date.parse("2026-12-07T08:00:00.000Z");
 const at = (minutesAgo) => new Date(NOW - minutesAgo * 60 * 1000).toISOString();
@@ -113,10 +115,16 @@ test("a tick that held ready work back for two hours starts one alert in the mai
   const message = idleAlert(TICK, stub);
   assert.equal(
     message,
-    "The build queue of o/r has started no new issue for 2 hours, because #5 has a half-built branch and is stopped. 9 Todo issues are ready for it.\n\n" +
-      `Every run in that time said: ${REASON}\n\n` +
-      "The queue releases nothing on its own. Mark this as seen once you have looked; it comes back after a few hours if the queue is still held.",
+    "The build queue of o/r has started no new issue for 2 hours. 9 Todo issues wait behind #5 (Sort the boxes), which is half built and stopped.\n\n" +
+      "The workflow tried #5 twice, stopped both times, and no longer retries it. " +
+      "It recorded the second stop as: \"Step build of the build queue's run failed on #5: it timed out.\"\n\n" +
+      "To get the queue moving, fix what stopped #5 and delete the workflow's hold comment on https://github.com/o/r/issues/5. " +
+      "The next build run then continues #5, and the waiting issues start after it. " +
+      "If #5 should not be built at all, close it and the queue moves on without it.\n\n" +
+      "This alert changes nothing by itself. Mark it as seen once you have looked; it comes back after a few hours if the queue is still held.",
   );
+  // The pick's status line, which wraps the same stop in three scripts' wording, is not quoted.
+  assert.doesNotMatch(message, /in flight|is parked|unblocks when/u);
   assert.deepEqual(stub.started, [
     { workflow: ALERT_WORKFLOW, inputs: ["repository=o/r", "queue=build", `message=${message}`], folder: "/wt/main" },
   ]);
@@ -141,14 +149,46 @@ test("no alert starts for a short hold, a tick that held nothing back, or an ale
 });
 
 test("the alert says how long, how many and why", () => {
-  const text = alertText({ repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because." });
+  const facts = { repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because." };
   // The console shows the first paragraph as the headline, so the reason and the closing lines are paragraphs of their own.
-  const [headline, why, closing] = text.split("\n\n");
+  const [headline, why, closing] = alertText(facts).split("\n\n");
   assert.equal(headline, "The build queue of o/r has started no new issue for 15 hours. 3 Todo issues are ready for it.");
-  assert.equal(why, "Every run in that time said: Because.");
-  assert.match(closing, /^The queue releases nothing on its own\. /u);
-  const named = alertText({ repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because.", holder: 7 });
-  assert.match(named, /^The build queue of o\/r has started no new issue for 15 hours, because #7 has a half-built branch and is stopped\. 3 Todo issues are ready for it\.\n\n/u);
+  assert.equal(why, 'The queue\'s own status line reads: "Because."');
+  assert.match(closing, /^This alert changes nothing by itself\. /u);
+});
+
+test("the alert says why the issue in front stopped and what releases it, for each kind of stop", () => {
+  const facts = { repository: REPO, queue: "build", waiting: 1, since: at(60), now: NOW, reason: "Because." };
+  const told = (park, more = {}) =>
+    alertText({ ...facts, holding: { issue: 7, title: "", branch: "codex/7-x", park, others: [], ...more } }).split("\n\n");
+  const long = `${"A long title ".repeat(8)}end`;
+  const [headline] = told(null, { title: long, others: [8, 9] });
+  assert.equal(
+    headline,
+    "The build queue of o/r has started no new issue for 1 hour. 1 Todo issue waits behind " +
+      "#7 (A long title A long title A long title A long title A long title A...), which is half built and stopped. #8 and #9 are half built too.",
+  );
+  const [, bare, look] = told(null);
+  assert.equal(bare, '#7 has a pushed branch (codex/7-x) with no pull request, and no comment on the issue says why it stopped. The queue\'s own status line reads: "Because."');
+  assert.match(look, /^Look at https:\/\/github\.com\/o\/r\/issues\/7 /u);
+
+  const held = "The workflow held this issue without asking anyone and tries it again on the next run: it timed out";
+  assert.match(told({ blocked: held, unblocksWhen: "x" })[1], /tries it once more on the next build run.* It recorded the stop as: "it timed out"$/u);
+  assert.match(told({ blocked: held, unblocksWhen: "x" })[2], /^Nothing is needed from you yet\. /u);
+
+  const asked = told({ blocked: "The workflow is waiting for your answer to this question: Which box?", unblocksWhen: "x" });
+  assert.equal(asked[1], '#7 waits for your answer to this question: "Which box?"');
+  assert.match(asked[2], /^Your answer releases #7\. /u);
+
+  const waits = told({ blocked: "The workflow waits for #3 to close: it needs the boxes", unblocksWhen: "x" });
+  assert.equal(waits[1], "#7 waits for #3 to close.");
+  assert.match(waits[2], /^The build queue releases #7 on its next run after #3 closes\. /u);
+
+  const other = told({ blocked: "Held by hand.", unblocksWhen: "The owner says so." });
+  assert.deepEqual(other.slice(1, 3), [
+    '#7 is parked with this note: "Held by hand."',
+    'The note says what releases it: "The owner says so." If #7 should not be built at all, close it and the queue moves on without it.',
+  ]);
 });
 
 test("the text command hands pbi-queue-alert its message, and fails without one", () => {
