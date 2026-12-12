@@ -1,6 +1,7 @@
 name: pbi-refine-queue
 description: |
-  Refine one Backlog PBI, or mend a Todo PBI whose body fails refinement, on
+  Refine one Backlog PBI, or mend a Todo PBI whose body fails refinement or
+  that has a plain reply from the owner no refinement has read, on
   the repository's linked GitHub Project, with dod-guard's refine-backlog-item
   and goal-sdlc's standards. The PBIs are the GitHub issues themselves: every
   step re-reads the Project, and the run keeps no record of its own beyond

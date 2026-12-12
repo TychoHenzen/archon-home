@@ -69,7 +69,7 @@ take the same root:
 
 | Queue | Holds a root that is | Owners it runs |
 | --- | --- | --- |
-| `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item, or refine-spec on the spec flow |
+| `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement or a reply from the owner that no refinement has read | refine-backlog-item, or refine-spec on the spec flow |
 | `pbi-build-queue` | in Todo, or In Progress with no open pull request | next-ticket, submit-draft-pr, and refine-backlog-item once for a missing step plan; on the spec flow, the plain or test-first build and its submit |
 | `pbi-merge-queue` | In Progress with an open pull request from its own branch | review-pr once, fix-pr-review, a required-check repair, after a conflict triage and submit-draft-pr, and complete-pr |
 
@@ -162,6 +162,22 @@ one `pbi-step`, which routes the root again and runs the stage that owns it
 next. The loop stops once the root has moved to another queue, is held, or
 is complete. `close` reports the root and posts the discoveries its stages
 recorded.
+
+A refined issue tells the owner that a plain reply overrules one of its
+decisions. The queues act on such a reply before the build starts
+(`archon-pbi/scripts/reply.mjs`, issue #86). Every comment the workflow posts
+starts with a `## ` heading or has a `<!-- marker -->` line, because the
+workflow posts with the owner's own token and cannot tell the two apart any
+other way. A comment with neither, from the owner or a collaborator, is a
+reply. While a Todo root has a reply that no `## Owner replies read` record
+covers, the queue treats the root as needing refinement: the build queue
+leaves it alone and the refine queue takes it, past its Todo limit, and its
+refine stage gets the replies in the owner's own words as its direction. When
+that stage advances, `settle` posts the record, naming the newest reply it was
+given, so the same reply never sends the root back twice and a later one
+does. A reply on an In Progress root changes nothing: the build is not
+stopped, and the next refinement reads the reply. A `## Refine again` record
+still sends a Todo root back with its reason as direction.
 
 Each queue run works on one root: it picks, runs the root's steps, closes it
 and ends. The trigger's next fire takes the next root, so every root starts
