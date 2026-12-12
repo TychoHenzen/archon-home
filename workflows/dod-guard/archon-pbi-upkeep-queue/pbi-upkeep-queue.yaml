@@ -25,7 +25,7 @@ description: |
   needs the security_events scope (gh auth refresh -s security_events).
   Preflight stops with GitHub's message when it cannot read them.
 
-  Run with: archon workflow run pbi-upkeep-queue --branch pbi-upkeep/run
+  Run with: archon workflow run pbi-upkeep-queue
   Add --input pick_only=true to see what the run would file, with nothing
   written on GitHub.
 
@@ -43,11 +43,20 @@ inputs:
 
 returns: report
 
+# No node reads or changes the checkout: scripts read the alerts and write
+# issues and comments on GitHub. So the run builds no worktree, which a tick
+# that finds nothing to file would have paid for in full (archon-home #132).
+# It runs in the repository's own checkout, beside every other queue's tick,
+# so, as for pbi-ask, it must not count as one that changes files there.
+worktree:
+  enabled: false
+
+mutates_checkout: false
+
 nodes:
-  # A token that can read the repository and its Dependabot alerts, a
-  # worktree of the run's own and a clean checkout, as every pbi queue
-  # checks, and the linked Project a filed issue goes to. No push: this queue
-  # writes only issues and comments.
+  # A token that can read the repository and its Dependabot alerts, and the
+  # linked Project a filed issue goes to. No push: this queue writes only
+  # issues and comments. It needs no worktree, so it checks none.
   # It first pins the run to dod-guard's master on GitHub as it is now
   # (dod-guard-copy.mjs): every script and session of the run reads that
   # export, so a merged dod-guard fix needs no manual pull, and a run keeps

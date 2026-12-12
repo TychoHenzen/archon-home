@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { listComments, postComment, runProcess, TRUSTED_AUTHORS } from "../../archon-pbi/scripts/discoveries.mjs";
-import { checkoutReady } from "../../archon-pbi/scripts/pbi.mjs";
+import { repositoryReady } from "../../archon-pbi/scripts/pbi.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/queue.mjs";
 import {
   createIssue,
@@ -335,12 +335,14 @@ export function applyUpkeep(run, { repository, alerts, limit, runId, scratch, do
 // access: this queue writes only issues and comments. The linked Project and
 // the alerts are read here, so a repository the run cannot file for stops
 // first. The problem is also written to preflight.json for report. The run
-// must hold a dod-guard pin, which its preflight takes first.
+// must hold a dod-guard pin, which its preflight takes first. It runs in the
+// repository's own checkout with no worktree: it reads and writes GitHub only,
+// so it has nothing to build a worktree for (archon-shared/scripts/worker.mjs).
 function preflightCommand({ dir }) {
   mkdirSync(dir, { recursive: true });
   try {
     pinnedRoot();
-    const repository = checkoutReady({ push: false });
+    const repository = repositoryReady();
     linkedProject(runProcess, repository);
     readAlerts(runProcess, repository);
     writeJson(preflightPath(dir), { repository, problem: "" });
