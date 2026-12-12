@@ -215,14 +215,17 @@ on a new `kept/<issue>-<commit>` branch, pushes it, reads it back from GitHub,
 and only then puts the checkout back at its commit, so the edits are never
 discarded and the next stage starts from a clean checkout. The issue's branch
 keeps its tip, and the pull request shows only finished tasks. The stop's
-report names the branch and its commit. The next run redoes the cut-off task
-from the start of its step plan, and nothing continues it from the kept edits.
+report names the branch and its commit. An edit inside a submodule or a
+nested repository is in no commit of the issue's repository, so it stays in
+the checkout, and then `settle` fails and names it, which keeps the stop from
+being reported as saved. The next run redoes the cut-off task from the start
+of its step plan, and nothing continues it from the kept edits.
 A branch that an earlier queue run left a kept commit on, as its newest commit
 or its newest few, gets one commit on top that undoes them when a build starts
-(`kept.mjs undo`, from the `plans` node of pbi-step and from the start of the
-plain and the test-first build), after the commits went to a `kept/` branch of
-their own. It is a commit on top, because nothing force-pushes an issue's
-branch. A kept commit that finished work sits above is left alone.
+(`kept-undo.mjs undo`, from the `plans` node of pbi-step and from the start
+of the plain and the test-first build), after the commits went to a `kept/`
+branch of their own. It is a commit on top, because nothing force-pushes an
+issue's branch. A kept commit that finished work sits above is left alone.
 
 An In Progress root first has its owner named from the handoff, the pull
 request, its review, its threads and its checks. A script (`assess.mjs`)

@@ -610,10 +610,9 @@ export function paragraphs(text, fallback = "") {
   );
 }
 
-// `kept` is the commit that saved what the stage left uncommitted, and the
-// kept/ branch that holds it apart from the issue's branch (kept.mjs), or
-// null. Leftovers park the root whatever the stage reported: only a person can
-// tell work from debris.
+// `kept` is the commit that saved what the stage left uncommitted and the
+// kept/ branch that holds it (kept.mjs), or null. Leftovers park the root
+// whatever the stage reported: only a person can tell work from debris.
 export function settle(step, history, kept = null) {
   const stage = openingStageName(step.owner);
   if (kept) {
@@ -624,7 +623,7 @@ export function settle(step, history, kept = null) {
     return {
       park: true,
       blocked: `${left}${reason}`,
-      unblocks_when: "Someone reads that commit and decides whether any of it is wanted; the issue's own branch does not hold it.",
+      unblocks_when: "Someone reads that commit and decides what to do with it.",
     };
   }
   if (step.outcome === "blocked") {

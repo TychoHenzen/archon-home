@@ -11,12 +11,13 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
 import { resumeBranch } from "./build-start.mjs";
-import { keptSubject, undoKept } from "./kept.mjs";
+import { keptSubject } from "./kept.mjs";
+import { undoKept } from "./kept-undo.mjs";
 import { keptName } from "./publish.mjs";
 import { BRANCH, halfDone, planCheck } from "./testing/kept.mjs";
 import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 
-const KEPT_CLI = fileURLToPath(new URL("./kept.mjs", import.meta.url));
+const KEPT_CLI = fileURLToPath(new URL("./kept-undo.mjs", import.meta.url));
 const NOTHING = { undone: "", kept: "", note: "" };
 
 // What an earlier queue run left: the half-done edits as a commit at the tip

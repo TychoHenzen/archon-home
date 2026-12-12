@@ -154,10 +154,15 @@ remove it with a direction you can write down. For example:
   that loosens a result the issue's request states, which only the owner
   may do, so it gets an `ask`. When the render check stopped because the
   capture failed rather than on a verdict, treat it like any failed check.
-- Work the workflow kept as a commit after a stage stopped: read the commit.
-  Send it to the stage that continues from it. When some of its changes do
-  not belong to the issue's plan, the direction says to revert those in a new
-  commit first.
+- Work the workflow kept after a stage stopped (the stop's report names a
+  `kept/` branch and its commit): the edits sit on that branch, apart from the
+  issue's branch, which holds none of them. Read the commit only to see how
+  far the stage got. The rerun redoes the cut-off task from the start of its
+  step plan, so nothing continues from the kept edits, and the direction never
+  asks for them to come back or for a revert on the issue's branch. A build's
+  start already undoes a kept commit from before 2026-12-12 that sits at the
+  branch's tip. Send the root to the stage that stopped, with what stopped it
+  as the thing to clear.
 
 Never ask the owner an engineering question or a scope question: whether to
 rerun a check, which fix to make, how to resolve a conflict, how to correct a

@@ -349,15 +349,15 @@ nodes:
 
   # A kept commit that a queue run before #88 left at the branch's tip holds
   # the half-done edits of a cut-off task, so the tasks would start on top of
-  # them and their step plans would read as defective. kept.mjs undoes it with
-  # a commit on top, and the edits stay on a pushed kept/ branch. A stop since
-  # #88 never puts such a commit on the branch.
+  # them and their step plans would read as defective. kept-undo.mjs undoes it
+  # with a commit on top, and the edits stay on a pushed kept/ branch. A stop
+  # since #88 never puts such a commit on the branch.
   - id: plans
     depends_on: [start]
     when: "$start.output.outcome == 'ready'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/kept.mjs" undo --branch=$start.output.branch \
+      node "$PACK_DIR/archon-pbi/scripts/kept-undo.mjs" undo --branch=$start.output.branch \
         --issue=$pick.output.issue --repo="$(pwd)"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" tasks \
         --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue" \

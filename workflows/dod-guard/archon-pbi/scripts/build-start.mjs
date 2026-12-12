@@ -6,7 +6,7 @@
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { runProcess } from "./discoveries.mjs";
-import { undoKept } from "./kept.mjs";
+import { undoKept } from "./kept-undo.mjs";
 import { changedPaths } from "./pbi.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { git } from "./refs.mjs";
@@ -61,7 +61,7 @@ export function branchName(issue, title) {
 // pushes. They go to the branch, or to a kept/ branch when GitHub's copy
 // moved too (publish.mjs), so the reset loses nothing.
 // A kept commit that a run before #88 left at the branch's tip is undone, so
-// the build redoes the cut-off work from the start (kept.mjs).
+// the build redoes the cut-off work from the start (kept-undo.mjs).
 export function resumeBranch(repo, { branch, issue, keep }) {
   const published = keep ? publishBranch(repo, { branch, issue }) : null;
   git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);

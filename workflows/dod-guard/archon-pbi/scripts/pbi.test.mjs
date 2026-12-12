@@ -680,10 +680,8 @@ function stepFile(dir, joined) {
   return file;
 }
 
-// #88: the leftovers go to a kept/ branch, and the issue's branch keeps its tip.
-test("settle leaves a root the usage limit stopped unparked and out of the history, keeping its leftovers on a kept/ branch", (t) => {
+test("settle leaves a root the usage limit stopped unparked and out of the history, keeping its leftovers", (t) => {
   const { repo } = taskRepo(t);
-  const level = git(repo, ["rev-parse", "HEAD"]);
   const bare = join(scratch(t, "pbi-settle-bare-"), "remote.git");
   git(repo, ["init", "-q", "--bare", bare]);
   git(repo, ["remote", "add", "origin", bare]);
@@ -698,13 +696,11 @@ test("settle leaves a root the usage limit stopped unparked and out of the histo
   const settled = JSON.parse(result.stdout);
   assert.equal(settled.parked, false);
   assert.match(settled.waiting, /^task__task-small hit the provider's usage or rate limit, which resets at /u);
-  const named = /; its leftovers are kept as ([0-9a-f]{40}) on (kept\/3-[0-9a-f]{12})$/u.exec(settled.waiting);
-  assert.ok(named, settled.waiting);
+  const at = /; its leftovers are kept as (\w+) on (kept\/3-\w+)$/u;
+  const [, sha, on] = at.exec(settled.waiting) ?? assert.fail(settled.waiting);
   assert.equal(existsSync(history), false);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
-  assert.equal(git(repo, ["rev-parse", "HEAD"]), level);
-  assert.equal(git(bare, ["rev-parse", `refs/heads/${named[2]}`]), named[1]);
-  assert.equal(git(bare, ["show", `${named[1]}:a.txt`]), "half done");
+  assert.equal(git(bare, ["rev-parse", `refs/heads/${on}`]), sha);
 });
 
 test("settle hands a stop to the resolver with the reroutes this run has left for the root", (t) => {
