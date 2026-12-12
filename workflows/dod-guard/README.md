@@ -52,14 +52,61 @@ node --test archon-*/scripts/*.test.mjs
 ## The pbi queues
 
 Three workflows deliver the PBIs on the repository's linked GitHub Project
-unattended. Each run of a queue works on one root issue at a time, and once
-that issue is no longer in the queue, the run picks up the next one:
+unattended. Each run of a queue works on one root issue and ends, and the
+trigger's next fire takes the next one:
 
 ```bash
-archon workflow run pbi-refine-queue --branch pbi-refine/run
-archon workflow run pbi-build-queue --branch pbi-build/run
-archon workflow run pbi-merge-queue --branch pbi-merge/run
+archon workflow run pbi-refine-queue
+archon workflow run pbi-build-queue
+archon workflow run pbi-merge-queue
 ```
+
+### A tick and its worker
+
+Most fires of a queue find nothing to do: on 2026-12-11, 75 to 87 percent of
+the refine, build and merge queues' runs did. Archon builds a worktree for a
+run before its first node, and in a project with submodules that means a
+checkout of the Assets submodule, so an idle fire used to pay for a worktree
+it never used, and when that build timed out ("Timed out creating workspace")
+or its submodule checkout failed ("Submodule initialization failed") the run
+failed with nothing done and left a locked, half-built worktree behind
+(archon-home #132). So a queue's run is two runs:
+
+- The **tick** is the run the binding starts, under the queue's own name
+  (`pbi-build-queue`). It sets `worktree: enabled: false` and
+  `mutates_checkout: false`, so Archon builds no worktree for it, whatever
+  `isolation` the binding asks for, and it runs in the repository's own
+  checkout, which it only reads. It pins dod-guard, checks the repository and
+  runs `pick`. A tick that picks nothing (idle, busy, or short of API budget
+  or memory) ends there, and costs no worktree.
+- The **worker** (`pbi-refine-work`, `pbi-build-work`, `pbi-merge-work`;
+  `pbi-discovery-work` for the discovery queue) is the run the tick starts,
+  detached, once its pick or collect has found work. Archon builds its
+  worktree, with the submodules, as for any run, so the work still happens in
+  a worktree of its own, isolated from the other queues'. Its first node copies
+  what the tick left (the pick, the Project snapshots, the plugin list and the
+  dod-guard pin), and from there it is the queue run described below: its
+  `preflight` checks the worktree and a clean checkout, then `steps`,
+  `close` and `report`. The worker's branch is named after its tick
+  (`archon/task-<worker>-<first 8 characters of the tick id>`), and the
+  tick's `close` and `report` name the worker run, so one root's story is two
+  runs linked by the id.
+
+The tick waits up to 15 minutes for the worker to build its worktree, which is
+the point where Archon sets the run's working path. If the build timed out, or
+its submodule checkout failed, the tick removes what the failed build left (a
+worktree of the worker's branch, locked, and the branch, unless the branch
+holds a commit that is on no remote), takes no root, and ends **completed**.
+Its report is busy, and says "This tick's worktree could not be built", names
+Archon's error, and says the root it chose stays as it was, so the next tick
+chooses again. Any other failure of the worker's launch fails the tick's
+`work` node, and the report then says the root was chosen but its worker run
+did not start. `pick` counts a live worker as its queue at work, so no second
+tick picks beside a worker that is still going.
+
+`daily-review` counts such a tick as completed and as a setup skip
+(`setupSkips`), not as failed. A busy day's failed runs list only the runs
+that really failed.
 
 The PBIs are the GitHub issues themselves. No queue keeps a copy or a state
 store: every step re-reads the Project with dod-guard's `closure.mjs` and
@@ -91,7 +138,8 @@ or refuses it, the ticket still goes to a complete-pr session.
 A run starts with `preflight`, then runs `pick`, the `steps` loop and
 `close` once for each root it takes, and ends with `report`. `preflight`
 pins the run to dod-guard's master (see the top of this file), then checks the
-repository, the run's own worktree and a clean checkout. `pick`
+repository. The worker's own `preflight` checks its worktree and a clean
+checkout, which the tick, in the repository's own checkout, never needs. `pick`
 takes one root, or says why it takes none. Once the build or merge queue has picked a root, `pick` also checks
 push access and quality-guard, and fails the run when either is missing. A
 run that picks nothing skips both checks: the push-access check is a network
@@ -190,8 +238,8 @@ the roots they took later. The run's last node, `report`, is its result: the
 root it took, or why it took none, and that root's issue as the list of
 roots.
 
-Archon keeps a run's worktree after the run ends, and git checks a branch out
-in only one worktree at a time. So `close` detaches its worktree from the
+Archon keeps a worker run's worktree after the run ends, and git checks a
+branch out in only one worktree at a time. So `close` detaches its worktree from the
 root's `codex/<n>-` branch, and `pick` passes over a root whose branch another
 worktree still has checked out, naming that worktree. A run that was cancelled
 or crashed never reaches `close`, so its worktree keeps the branch and that
@@ -773,13 +821,15 @@ and labels the root `pbi-discoveries`. Posted records move to
 `pbi-discovery-queue` decides them:
 
 ```bash
-archon workflow run pbi-discovery-queue --branch pbi-discovery/run
+archon workflow run pbi-discovery-queue
 ```
 
-It first counts the roots waiting for the refine and build queues. At
+It is a tick and a worker like the other queues ("A tick and its worker"
+above). It first counts the roots waiting for the refine and build queues. At
 `waiting_limit` or more it decides nothing ("How much work waits" above).
-Otherwise it reads every undecided record from the labelled issues, detaches
-its worktree at the default branch, and gives up to 20 records to one session.
+Otherwise it reads every undecided record from the labelled issues and starts
+`pbi-discovery-work`, which detaches its worktree at the default branch and
+gives up to 20 records to one session.
 The session checks each record there and decides by `policy.md`: file a
 Backlog issue in add-backlog-idea's layout, track it on an open issue that
 already covers it, or drop it with a reason. A script checks every decision
@@ -813,8 +863,11 @@ without any change a player could see.
 queues, once a day:
 
 ```bash
-archon workflow run pbi-upkeep-queue --branch pbi-upkeep/run
+archon workflow run pbi-upkeep-queue
 ```
+
+It runs in the repository's own checkout and builds no worktree: it reads
+GitHub's alerts and writes issues and comments, and changes no file.
 
 It files one Backlog issue per package and manifest, in add-backlog-idea's
 layout, labelled `pbi-upkeep`. `## Context` lists each alert with its
@@ -907,9 +960,11 @@ which the pbi queues do not keep.
 ### Timer bindings
 
 Each queue runs from its own binding in `~/.archon/triggers/`. Give each
-queue its own resource, capacity 1, overlap `skip` and worktree isolation, so
-a queue never runs beside itself while the three queues run side by side on
-different roots. `pick` also goes idle when another live run of the same
+queue its own resource, capacity 1 and overlap `skip`, so a queue never runs
+beside itself while the three queues run side by side on different roots. A
+binding may keep `isolation: worktree`: the tick's own `worktree: enabled:
+false` takes precedence, so Archon builds none for it and builds one for the
+worker only. `pick` also goes idle when another live run of the same
 queue exists, which covers a run started by hand. For example:
 
 ```json
@@ -1252,6 +1307,13 @@ as findings with the numbers behind them, and every park that waits on the
 owner with the question, a recommended answer and why. It never answers a
 question, resumes a run or edits a binding. `report` returns all of it as the
 run's result.
+
+A queue tick that gave up for its worktree (the sentence "This tick's worktree
+could not be built" in its report) is counted as completed, and in the
+workflow's `setupSkips`, apart from the budget, memory and slow skips. It is
+not in the failed runs, so it is neither listed for the session nor offered for
+abandon. The fixtures of each queue's tick cover it (`gave-up-timeout` and
+`gave-up-submodule`), and `setup-skips.test.mjs` covers the count.
 
 ```bash
 archon workflow test daily-review
