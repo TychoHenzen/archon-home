@@ -1,0 +1,19 @@
+# One pull request merged in the window and one still open: the merged one
+# names the queue run Archon still holds for its issue, the open one names none.
+record:
+  metrics:
+    - { name: sdlc.prs_opened, kind: count, unit: prs, value: 1, at: "2026-12-02T10:00:00Z", subject: "https://github.com/o/r/pull/12", runs: ["11111111-1111-4111-8111-111111111111"] }
+    - { name: sdlc.prs_merged, kind: count, unit: prs, value: 1, at: "2026-12-03T08:00:00Z", subject: "https://github.com/o/r/pull/12", runs: ["11111111-1111-4111-8111-111111111111"] }
+    - { name: sdlc.prs_abandoned, kind: count, unit: prs, value: 0, at: "2026-12-03T08:00:00Z", subject: "https://github.com/o/r/pull/12", runs: ["11111111-1111-4111-8111-111111111111"] }
+    - { name: sdlc.pr_merge_rate, kind: score, unit: ratio, value: 1, at: "2026-12-03T08:00:00Z", subject: "https://github.com/o/r/pull/12", runs: ["11111111-1111-4111-8111-111111111111"] }
+    - { name: sdlc.prs_opened, kind: count, unit: prs, value: 1, at: "2026-12-04T10:00:00Z", subject: "https://github.com/o/r/pull/13" }
+    - { name: sdlc.prs_abandoned, kind: count, unit: prs, value: 0, at: "2026-12-04T10:00:00Z", subject: "https://github.com/o/r/pull/13" }
+    - { name: sdlc.issues_built, kind: count, unit: issues, value: 1, at: "2026-12-02T10:00:00Z", subject: "github.com/o/r#12", runs: ["11111111-1111-4111-8111-111111111111"] }
+    - { name: sdlc.issues_merged, kind: count, unit: issues, value: 1, at: "2026-12-03T08:00:00Z", subject: "github.com/o/r#12", runs: ["11111111-1111-4111-8111-111111111111"] }
+    - { name: sdlc.issues_built, kind: count, unit: issues, value: 1, at: "2026-12-04T10:00:00Z", subject: "github.com/o/r#13" }
+  repository: o/r
+  since: "2026-12-01T00:00:00.000Z"
+  pull_requests: 2
+  issues: 2
+  attributed: 6
+  runs_complete: true

@@ -76,7 +76,13 @@ nodes:
         # The existing cases the turn rewrote or removed, each with the
         # reason the issue gives. Empty when it changed none.
         retired: { type: string }
-      required: [outcome, summary, retired]
+        # The issue's own words that call for a saved expected-output file,
+        # such as a generated ship a test compares with a committed file, to
+        # change on this example. Empty when the example changes none. With
+        # them, the build records such a file again from the implementer's
+        # code (archon-pbi/scripts/tdd-cli.mjs recordAgain).
+        rerecord: { type: string }
+      required: [outcome, summary, retired, rerecord]
 
   - id: implementer
     depends_on: [next]

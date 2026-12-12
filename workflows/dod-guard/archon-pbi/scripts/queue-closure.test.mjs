@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { closure } from "./queue.mjs";
+import { closure } from "./closure-run.mjs";
 
 // dod-guard's closure.mjs as these tests need it. Given --say=<line>, it
 // fails the way closure.mjs fails: that one line on stderr, and exit 1.

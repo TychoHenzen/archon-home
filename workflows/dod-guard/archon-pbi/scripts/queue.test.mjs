@@ -8,34 +8,11 @@ import { UNASKED, waitingPark, waitPark } from "./ask.mjs";
 import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot, waitingRoots } from "./route.mjs";
 import { specQuestion } from "./spec.mjs";
+import { issue, item, REPO } from "./testing/fake-project.mjs";
 
 const { REFINED_BODY } = await importDodGuard("lib", "refined-body.test-support.mjs");
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
-const REPO = "o/r";
-const item = (number, status) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: null },
-    { name: "Linked pull requests", value: [] },
-  ],
-});
-const issue = (number) => ({
-  number,
-  repository: REPO,
-  state: "open",
-  state_reason: null,
-  title: `issue ${number}`,
-  body: "",
-  parent: null,
-  children: [],
-  blockedBy: [],
-  comments: [],
-});
 // A Backlog root, a Todo root with no refined body, and an In Progress root
 // with an open pull request: one root for each queue.
 const snapshot = {

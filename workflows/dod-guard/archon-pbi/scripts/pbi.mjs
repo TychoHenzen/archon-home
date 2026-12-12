@@ -7,18 +7,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
-import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
+import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import {
-  askedIssues,
-  askOwner,
-  issueOpen,
-  liveRunsIn,
-  mainCheckout,
-  postAnswer,
-} from "./ask.mjs";
+import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
 import { publishBranch, publishNote } from "./branch.mjs";
+import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { holdWithFollowUp } from "./follow-up.mjs";
 import { readHandoff } from "./handoff.mjs";
@@ -27,8 +21,14 @@ import { idleAlert } from "./idle.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { followed, noteOf, pendingFor, readPending } from "./pending.mjs";
-import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
-import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
+import {
+  busyWith,
+  heldElsewhere,
+  historyOf,
+  liveRuns,
+  readQueue,
+} from "./queue.mjs";
+import { reaskOf } from "./reask-tick.mjs";
 import { pushProblem, repositoryOf } from "./repository.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import {
@@ -199,27 +199,54 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
 // on GitHub, so the merge queue does not apply the closure plan either. A
 // machine with too little RAM and page file left (`memoryMb`, memory.mjs) is
 // busy as well, before any read starts: the next tick picks.
-function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, memoryMb }) {
+function choose(options) {
+  const { workflow, pickOnly, memoryMb } = options;
   const busy = busyReason(workflow) || memoryShortfall(memoryMb);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }
-  const preview = pickOnly === "true";
-  // A tick GitHub's API budget cannot pay for is busy too: the next one picks.
-  return unlessShort(
-    () => {
-      const { classified, verdicts } = readQueue({ queue, repository, dir, apply: !preview, flow });
-      return pickFrom(queue, { classified, verdicts, held: heldElsewhere(process.cwd()), preview, todoLimit, mergeLimit });
-    },
-    (reason) => ({ state: "busy", issue: null, reason }),
-  );
+  return pickRead({ ...options, preview: pickOnly === "true" });
+}
+
+// The pick's read of the Project, and the root it takes from it. A tick
+// GitHub's API budget cannot pay for is busy, and so is one whose read runs
+// past the pick's own limit, `deadline` (deadline.mjs): the next tick picks.
+// `ranOut` says when that limit passed, and reask then skips the tick too.
+// `read` and `held` are the tests' seams.
+export function pickRead(
+  { queue, repository, dir, preview, todoLimit, mergeLimit, flow, deadline },
+  { read = readQueue, held = heldElsewhere } = {},
+) {
+  const busy = (reason) => ({ state: "busy", issue: null, reason });
+  const late = (error) => {
+    const ranOut = new Date(error.deadline).toISOString();
+    return { ...busy(error.message), ranOut };
+  };
+  const picked = () => {
+    const query = { queue, repository, dir, apply: !preview, flow, deadline };
+    const { classified, verdicts } = read(query);
+    const seen = { classified, verdicts, held: held(process.cwd()), preview };
+    return pickFrom(queue, { ...seen, todoLimit, mergeLimit });
+  };
+  return unlessLate(() => unlessShort(picked, busy), late);
+}
+
+// --todo-limit belongs to the refine queue alone and --merge-limit to the
+// build queue alone, and each must pass its own: the workflow input holds the
+// one default. `name` is the option, and `owner` the queue it belongs to.
+function queueLimit(options, name, owner) {
+  if (options.queue === owner) {
+    return countOption(options[name], name);
+  }
+  if (options[name] !== undefined) {
+    const not = `not the ${options.queue} queue's`;
+    throw new Error(`--${name} is the ${owner} queue's alone, ${not}`);
+  }
+  return null;
 }
 
 // The choice is also written to pick.json for close, which runs even when
 // this node fails and so cannot read its output.
-// --todo-limit belongs to the refine queue alone and --merge-limit to the
-// build queue alone, and each must pass its own: the workflow input holds the
-// one default.
 // --flow is the queue's `flow` input: "spec" reads spec bodies as spec.mjs says.
 // A picked root whose run cannot push or review (provePicked) fails the node
 // before pick.json is written, so close reports a run that chose no root and
@@ -229,32 +256,29 @@ function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLi
 // machine did not say) and the RAM available then (`availableMb`). It is
 // written first, so the folder of a pick that then timed out still says how
 // short the machine was.
+// The pick's own limit (deadline.mjs) counts from the start of this process,
+// as close as it can get to the start of the node, whose timeout Archon counts.
 function pickCommand(options) {
   const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
   ownersOf(queue);
-  const limit = (name, owner) => {
-    if (queue !== owner) {
-      if (options[name] !== undefined) {
-        throw new Error(`--${name} is the ${owner} queue's alone, not the ${queue} queue's`);
-      }
-      return null;
-    }
-    return countOption(options[name], name);
-  };
-  const todoLimit = limit("todo-limit", "refine");
-  const mergeLimit = limit("merge-limit", "build");
+  const todoLimit = queueLimit(options, "todo-limit", "refine");
+  const mergeLimit = queueLimit(options, "merge-limit", "build");
   const at = new Date().toISOString();
   const memoryMb = headroomMb();
   mkdirSync(dir, { recursive: true });
   writeJson(join(dir, "memory.json"), { at, headroomMb: memoryMb, availableMb: availableMb() });
-  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow), memoryMb });
+  const deadline = performance.timeOrigin + PICK_MS;
+  const tick = { queue, workflow, repository, dir, pickOnly, memoryMb };
+  const rules = { todoLimit, mergeLimit, flow: flowOf(flow), deadline };
+  const picked = choose({ ...tick, ...rules });
   provePicked(picked, { queue, registry });
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at });
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
   }
-  // `waiting` is for idle.mjs, which reads it from pick.json.
-  const { waiting: _waiting, ...shown } = picked;
+  // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
+  // pick.json.
+  const { waiting: _waiting, ranOut: _ranOut, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -269,55 +293,6 @@ function warnIdle(tick) {
     }
   } catch (error) {
     process.stderr.write(`pick could not start pbi-queue-alert: ${String(error?.message ?? error).trim()}\n`);
-  }
-}
-
-// The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
-// (queue.mjs takeSnapshot's annotated.json), so an idle tick takes one
-// snapshot, not two. The build queue's pick writes nothing on GitHub, so its
-// snapshot is as true for the sweep as one taken now. Pick saves none when
-// the budget was short or it failed before its read ended, and then reask
-// takes its own under `dir`. `take` is the tests' seam.
-// ASSUMPTION: a file that does not parse is one a step's route is writing
-// again at that moment, since the steps start beside reask and save their
-// snapshots to the same path, so it counts as missing.
-export function sweepSnapshot({ picked, repository, dir }, { take = snapshot } = {}) {
-  if (picked && existsSync(picked)) {
-    try {
-      return readJson(picked);
-    } catch (error) {
-      process.stderr.write(`reask takes its own snapshot: ${picked} does not read (${error.message.trim()})\n`);
-    }
-  }
-  mkdirSync(dir, { recursive: true });
-  return take({ queue: "build", repository, dir, apply: false });
-}
-
-// The build queue's sweep of parks whose question reaches nobody (reask.mjs).
-// It runs after pick and reads pick's snapshot (sweepSnapshot), and leaves
-// the sweep to a live run of the queue, as pick leaves it the root. Nothing
-// goes wrong for the run when the sweep does: the problem is in its report,
-// and the next run sweeps again.
-function reaskCommand({ workflow, repository, dir, picked, "pick-only": pickOnly = "false" }) {
-  const deadline = Date.now() + BUDGET_MS;
-  const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" };
-  try {
-    report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : busyReason(workflow);
-    if (report.skipped) {
-      return JSON.stringify(report);
-    }
-    const taken = sweepSnapshot({ picked, repository, dir });
-    const cwd = process.cwd();
-    const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
-    const plan = reaskPlan({ groups: classify(taken).groups, issues: taken.issues, asking });
-    return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
-  } catch (error) {
-    if (isBudgetShort(error)) {
-      report.skipped = error.message;
-    } else {
-      report.problems.push(`the sweep stopped: ${error.message.trim()}`);
-    }
-    return JSON.stringify(report);
   }
 }
 
@@ -757,15 +732,22 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
 // input reaches only the environment. A spec question (questions.mjs) saves
 // the issue's questions as they read now, for the loop that asks them one at
 // a time.
+// `shown` is what the owner reads for a single question: the question under
+// the issue's title and a link to it (ask.mjs headed). `text` stays the
+// question alone, which the answer comment quotes.
 function questionCommand({ repository, issue, question, dir }) {
   const text = String(question ?? "").trim();
   if (!text) {
     throw new Error(`pbi-ask for #${issue} was started without a question`);
   }
   if (!isSpecQuestion(text)) {
-    return JSON.stringify({ kind: "question", text, count: 0 });
+    const shown = headed({ repository, issue, title: issueTitle(repository, issue), question: text });
+    return JSON.stringify({ kind: "question", text, shown, count: 0 });
   }
-  return JSON.stringify(questionsShown({ repository, issue: issueOf(issue), question: text, dir }));
+  // The loop shows each spec question under a heading of its own
+  // (questions.mjs nextQuestion), so nothing is added to this text.
+  const asked = questionsShown({ repository, issue: issueOf(issue), question: text, dir });
+  return JSON.stringify({ ...asked, shown: asked.text });
 }
 
 // pbi-step's gate node, after refine-spec advanced a root. It never fails:
@@ -904,7 +886,7 @@ runCli({
   commands: {
     preflight: (args) => JSON.stringify(queuePreflight(args)),
     pick: pickCommand,
-    reask: reaskCommand,
+    reask: (args) => JSON.stringify(reaskOf(args, { busy: busyReason })),
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,

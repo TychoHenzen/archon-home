@@ -217,6 +217,29 @@ export function postAnswer(repository, issue, question, answer) {
   postComment(repository, issue, answerBody(question, answer));
 }
 
+// What the owner reads in Archon's attention queue: the repository, the
+// issue's number and title, and a link to it, above the question. The
+// resolver's message names the issue only by number, and the owner reads it
+// away from GitHub, often weeks after they last saw the issue.
+// ASSUMPTION: the attention queue shows plain text, so the link is a bare
+// address on a line of its own.
+export function headed({ repository, issue, title, question }) {
+  const name = String(repository).split("/").at(-1);
+  const where = title ? `${name} #${issue} "${title}"` : `${name} #${issue}`;
+  return `${where}\nhttps://github.com/${repository}/issues/${issue}\n\n${question}`;
+}
+
+// The issue's title, or "" when GitHub would not give it.
+// ASSUMPTION: a question shown without its title is better than a question
+// that is never asked, so a failed read does not stop the run.
+export function issueTitle(repository, issue, run = gh) {
+  try {
+    return oneLine(run(["api", `repos/${repository}/issues/${issue}`, "--jq", ".title"]));
+  } catch {
+    return "";
+  }
+}
+
 // Whether the issue or pull request `ref` names is still open. GitHub serves
 // a pull request as an issue too, closed once it merges.
 export function issueOpen(repository, ref) {

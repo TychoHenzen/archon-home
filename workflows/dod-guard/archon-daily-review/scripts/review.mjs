@@ -11,6 +11,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
+import { OUT_OF_TIME } from "../../archon-pbi/scripts/deadline.mjs";
 import { busyWith, LIVE } from "../../archon-pbi/scripts/queue.mjs";
 import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } from "../../archon-shared/scripts/backlog.mjs";
@@ -60,6 +61,9 @@ const SHORT_BUDGET = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_BUDGET}`, "u");
 // A tick a queue skipped because the machine was low on memory (memory.mjs)
 // reads the same way, and is counted apart for the same reason.
 const SHORT_MEMORY = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_MEMORY}`, "u");
+// So is a tick whose pick ran out of its own time limit (deadline.mjs) before
+// it finished reading the Project: its machine was too busy, not idle.
+const SLOW_PICK = new RegExp(`"reason":\\s*"(?:busy: )?${OUT_OF_TIME}`, "u");
 // ASSUMPTION: every record a workflow leaves on an issue carries an HTML
 // comment marker, and a person's reply does not. Every comment on these
 // repositories is posted with the owner's token, so the author cannot tell
@@ -199,6 +203,7 @@ export function workflowStats(runs) {
         worked: count("completed") - idle,
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
+        slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
         costUsd: dollars(costUsd),
