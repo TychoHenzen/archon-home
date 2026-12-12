@@ -5,8 +5,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { publishBranch } from "./branch.mjs";
+import { commitAll, git, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { issueBranch } from "./testing/origin.mjs";
 
 const CLI = fileURLToPath(new URL("./plain-cli.mjs", import.meta.url));
 const BRANCH = "codex/3-tidy-the-build";
@@ -20,16 +20,7 @@ const cli = (args, cwd) => {
 // A checkout on the issue branch, which origin holds level with the base, and
 // the state folder plain-cli's start writes.
 function started(t) {
-  const origin = scratch(t, "plain-origin-");
-  git(origin, ["init", "-q", "--bare"]);
-  const repo = initRepo(t, "plain-repo-");
-  writeFileSync(join(repo, "README.md"), "boxes\n");
-  commitAll(repo);
-  const base = git(repo, ["branch", "--show-current"]);
-  git(repo, ["remote", "add", "origin", origin]);
-  git(repo, ["push", "-q", "-u", "origin", base]);
-  git(repo, ["switch", "-q", "-c", BRANCH]);
-  git(repo, ["push", "-q", "-u", "origin", BRANCH]);
+  const { repo, origin, base } = issueBranch(t, BRANCH);
   const dir = scratch(t, "plain-state-");
   writeFileSync(join(dir, "state.json"), JSON.stringify({ issue: 3, repository: "o/r", branch: BRANCH, base }));
   return { repo, dir, origin, base };
@@ -65,31 +56,6 @@ test("finish stops when the session committed nothing or left the branch", (t) =
   assert.equal(finish(run).blocked, `#3's implementation committed nothing on ${BRANCH}.`);
   git(run.repo, ["switch", "-q", "--detach"]);
   assert.equal(finish(run).blocked, `#3's implementation left the checkout on a detached HEAD, not ${BRANCH}.`);
-});
-
-// A session that commits and then stops blocked never reaches finish, and
-// close leaves the branch to the next run, whose start resets it to origin
-// after it puts those commits on GitHub (build-start.mjs branchFor).
-test("the next start's publishBranch pushes what a stopped session committed, and keeps a diverged branch's on a kept/ branch", (t) => {
-  const run = started(t);
-  writeFileSync(join(run.repo, "half.js"), "export {};\n");
-  commitAll(run.repo, "Half of the criteria (#3)");
-  const head = git(run.repo, ["rev-parse", "HEAD"]);
-  git(run.repo, ["switch", "-q", "--detach"]);
-  const publish = (branch) => publishBranch(run.repo, { branch, issue: 3 });
-  assert.deepEqual([publish(BRANCH).pushed, publish(BRANCH).kept], [1, ""]);
-  assert.equal(git(run.origin, ["rev-parse", BRANCH]), head);
-  assert.equal(publish(BRANCH).pushed, 0);
-  assert.deepEqual(publish("codex/3-never-made"), { branch: "codex/3-never-made", sha: "", pushed: 0, kept: "" });
-
-  git(run.repo, ["switch", "-q", BRANCH]);
-  git(run.repo, ["reset", "-q", "--hard", run.base]);
-  writeFileSync(join(run.repo, "other.js"), "export {};\n");
-  commitAll(run.repo, "A different history");
-  const other = git(run.repo, ["rev-parse", "HEAD"]);
-  assert.deepEqual([publish(BRANCH).pushed, publish(BRANCH).kept], [0, `kept/3-${other.slice(0, 12)}`]);
-  assert.equal(git(run.origin, ["rev-parse", BRANCH]), head);
-  assert.equal(git(run.origin, ["rev-parse", `kept/3-${other.slice(0, 12)}`]), other);
 });
 
 test("finish reports a build whose start never ran", (t) => {

@@ -5,9 +5,10 @@
 // recreated, so a second run goes on from the commits the first one pushed.
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { git, publishBranch, publishNote } from "./branch.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { changedPaths } from "./pbi.mjs";
+import { publishBranch, publishNote } from "./publish.mjs";
+import { git } from "./refs.mjs";
 
 export { git };
 
@@ -63,11 +64,12 @@ function branchFor(repo, { repository, number, title, keep }) {
     .defaultBranchRef.name;
   if (heads.length === 1) {
     // -C resets the branch to origin's copy. The test-first build wants that,
-    // because the only commit its scripts leave unpushed is a red test, and
-    // only green work is pushed. The plain build first puts the commits a
-    // stopped session made on GitHub (keep): its session commits as it works
-    // and only finish pushes. They go to the branch, or to a kept/ branch
-    // when GitHub's copy moved too (branch.mjs), so the reset loses nothing.
+    // because the only commit its scripts leave unpushed is a red test, which
+    // settle has kept on a kept/ branch (publish.mjs) and never pushes to the
+    // issue branch. The plain build first puts the commits a stopped session
+    // made on GitHub (keep): its session commits as it works and only finish
+    // pushes. They go to the branch, or to a kept/ branch when GitHub's copy
+    // moved too (publish.mjs), so the reset loses nothing.
     const published = keep ? publishBranch(repo, { branch: heads[0], issue: number }) : null;
     git(repo, ["switch", "-q", "-C", heads[0], `origin/${heads[0]}`]);
     syncSubmodules(repo);

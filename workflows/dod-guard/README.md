@@ -189,8 +189,8 @@ Every worktree also shares the same branches, so commits that a stage makes
 on a root's branch and never pushes stay on that branch for every later run.
 On 2026-12-10 three runs failed this way when they switched to such a
 branch, and archon-home #43 and write-off #138 were parked. Now no stage's
-commits stay only on the local branch (`archon-pbi/scripts/branch.mjs`).
-After every stage, `settle` pushes them to the issue's branch, so they show
+commits stay only on the local branch (`archon-pbi/scripts/publish.mjs`
+and `branch.mjs`). After every stage, `settle` pushes them to the issue's branch, so they show
 on the pull request. Before a stage that works on a pull request's branch,
 the switch to that branch does the same with commits an earlier run left
 there, and a local branch that is behind GitHub's copy fast-forwards. When
@@ -198,8 +198,12 @@ GitHub's copy has moved on as well, for example because GitHub merged the
 base into it, only a force-push could put the local commits on the issue's
 branch. They go to a new pushed branch named `kept/<issue>-<commit>`
 instead, the run's log names that branch, and the stage starts from
-GitHub's copy. Nothing force-pushes, and old `kept/` branches stay until
-someone deletes them.
+GitHub's copy. A red test of the test-first build, which carries a `Red`
+trailer, never goes to the issue's branch either, because it is pushed only
+with the change that makes it pass. A stage that stops after its red commit
+has that commit kept on a `kept/` branch the same way, and the next test-first
+start begins from GitHub's copy. Nothing force-pushes, and old `kept/`
+branches stay until someone deletes them.
 
 An In Progress root first has its owner named from the handoff, the pull
 request, its review, its threads and its checks. A script (`assess.mjs`)

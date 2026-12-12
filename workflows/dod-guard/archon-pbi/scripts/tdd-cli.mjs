@@ -15,6 +15,7 @@ import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
 import { postComment, runProcess } from "./discoveries.mjs";
 import { changedPaths } from "./pbi.mjs";
+import { RED_TRAILER } from "./refs.mjs";
 import { RENDER_PROFILES } from "./render.mjs";
 import { examplesFrom } from "./spec.mjs";
 import {
@@ -181,7 +182,8 @@ function run(repo, command) {
 // more than before, a reason for every existing test line the turn changed,
 // and only cases the turn wrote fail. Words the tester names in `rerecord`
 // must be the issue's own. A red test is committed, never pushed: it goes
-// out with the change that makes it pass.
+// out with the change that makes it pass. Its `Red` trailer keeps settle from
+// publishing it to the issue branch if the stage stops first (publish.mjs).
 function redCheck({ dir, repo, profile, state, turn, said }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
@@ -234,7 +236,13 @@ function redCheck({ dir, repo, profile, state, turn, said }) {
   // The reason for the old cases the turn rewrote or removed goes in the
   // commit, where the pull request's reviewer reads it, and in the verdict,
   // which the implementer's brief quotes.
-  const message = ["-m", `Test ${turn.id}: ${turn.name} (#${state.issue})`, ...(retired ? ["-m", `Retired: ${retired}`] : [])];
+  const message = [
+    "-m",
+    `Test ${turn.id}: ${turn.name} (#${state.issue})`,
+    ...(retired ? ["-m", `Retired: ${retired}`] : []),
+    "-m",
+    `${RED_TRAILER}: ${turn.id}`,
+  ];
   git(repo, ["add", "-A"]);
   git(repo, ["commit", "-q", ...message]);
   const detail = retired ? `${verdict.detail}\nThe tester also rewrote or removed existing tests: ${retired}` : verdict.detail;

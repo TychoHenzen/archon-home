@@ -11,7 +11,6 @@ import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
-import { publishBranch, publishNote } from "./branch.mjs";
 import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
 import { holdWithFollowUp } from "./follow-up.mjs";
@@ -21,6 +20,7 @@ import { idleAlert } from "./idle.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { followed, noteOf, pendingFor, readPending } from "./pending.mjs";
+import { publishBranch, publishNote } from "./publish.mjs";
 import {
   busyWith,
   heldElsewhere,
@@ -584,8 +584,9 @@ function reportCommand({ dir }) {
 // A queue never discards a stage's work. A stage that stopped with edits in
 // the checkout keeps them as a commit on its own issue branch. Then every
 // commit of that branch that only the checkout holds, the stage's own
-// included, goes to GitHub (branch.mjs publishBranch), so the work outlives
-// the run and the next switch to the branch finds it level with GitHub.
+// included, goes to GitHub (publish.mjs publishBranch), so the work outlives
+// the run and the next switch to the branch finds it level with GitHub. A red
+// test of the test-first build stays off the branch, on a kept/ branch.
 // Returns `kept`, the commit that saved the leftovers and the branch that
 // holds it on GitHub, or null, and `published`, what publishBranch did, or
 // null when the checkout is not on the issue's branch.
