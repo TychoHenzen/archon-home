@@ -38,12 +38,17 @@ function park(hub, { action, blocked, unblocksWhen }) {
 }
 
 // gh as ask.mjs calls it on the issue: the workflow's login, the comment
-// list as issueComments reads it, and one comment read or edited by id.
+// list as issueComments reads it, a comment posted, and one comment read or
+// edited by id.
 function gh(hub, args) {
   if (args[1] === "user") {
     return `${LOGIN}\n`;
   }
   const path = args.find((arg) => arg.startsWith("repos/")) ?? "";
+  if (args.includes("POST") && path.endsWith("/comments")) {
+    post(hub, args.at(-1).slice("body=".length));
+    return "{}";
+  }
   if (path.endsWith("/comments?per_page=100")) {
     return hub.comments.map((comment) => JSON.stringify(comment)).join("\n");
   }

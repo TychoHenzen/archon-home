@@ -580,13 +580,22 @@ no test can fail first on it. When the direction carries the owner's answers
 to their questions, change the examples as "Questions for the owner" says
 and nothing else.
 
+When the direction says the owner replied on the issue after its latest
+refinement, it carries each reply in the owner's own words. Follow them as
+the stage rules' "Direction" says. Change the design decisions, examples
+and acceptance lines that a reply overrules to follow it, and nothing else.
+A reply that overrules nothing changes nothing: leave the body as it is and
+say so in `summary`. Change a `Keeps:` or `Measured:` line only when a reply
+says so.
+
 When you move an example to a `Keeps:` or `Measured:` line, delete its
 whole `### E<n>:` block and its `E<n>:` acceptance line, and leave every
 other example, its id and its acceptance line exactly as they are. Never
 renumber the examples that stay, because the test-first build marks each
 example it finished by its id in a commit trailer, and a resumed build skips
 the ids it finds there. Then post one comment on the issue, whether or not
-the direction asked for one, that names the example, says why no test of it
+the direction asked for one, headed `## Example moved to Keeps` or
+`## Example moved to Measured`, that names the example, says why no test of it
 can fail first on the default branch, and quotes the `Keeps:` or
 `Measured:` line that now holds it, so the owner can see what moved without
 being asked.
