@@ -6,10 +6,11 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { stuckPark, waitPark } from "./ask.mjs";
-import { pickFrom, sweepSnapshot } from "./pbi.mjs";
+import { pickFrom } from "./pbi.mjs";
 import { pickQueue } from "./pick-queue.mjs";
 import { classify } from "./queue.mjs";
 import { reaskPlan, sweep } from "./reask.mjs";
+import { sweepSnapshot } from "./reask-tick.mjs";
 import { MAX_AGE_MS, PROBE_QUERY, probe, readStored, storeDir } from "./unchanged.mjs";
 import { waitStates } from "./waited.mjs";
 

@@ -7,6 +7,11 @@ description: |
   pbi-step, not a workflow to run on its own.
 
 inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
   dir:
     description: The review folder review.mjs prep made for this pull request.
 
@@ -46,6 +51,7 @@ nodes:
     allowed_tools: &judge-tools [Read, Grep, Glob, Bash, Write]
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       lens: feature
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-feature.json"
@@ -70,6 +76,7 @@ nodes:
     allowed_tools: *judge-tools
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       lens: design
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-design.json"
@@ -89,6 +96,7 @@ nodes:
     allowed_tools: *judge-tools
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       lens: reliability
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-reliability.json"
@@ -108,6 +116,7 @@ nodes:
     allowed_tools: *judge-tools
     settingSources: [project]
     with:
+      dod_guard: "$INPUTS.dod_guard"
       lens: hygiene
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-hygiene.json"

@@ -18,15 +18,26 @@ import {
   specKind,
   specQuestion,
 } from "./spec.mjs";
+import { item, REPO } from "./testing/fake-project.mjs";
 
 const { renderRefineRequest } = await importDodGuard("lib", "refine-request-record.mjs");
 
-const REPO = "o/r";
 const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12\n- Source: > the total is shown (`docs/design.md:4`)\n- Why: players count";
 const spec = (kind, examples = EXAMPLES) =>
   `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nShow the total.\n\n${examples}\n\n## Acceptance criteria\n\n- [ ] E1: 12 shows\n`;
+const ABOUT = [
+  "The order screen has a box in its corner that is empty today. This issue fills it,",
+  "so that a customer sees a number before they pay.",
+  "",
+  "The request does not say which number, and the two that fit tell the customer different things.",
+];
+const ABOUT_SHOWN =
+  "The order screen has a box in its corner that is empty today. This issue fills it, so that a customer sees a number before they pay.\n\n" +
+  "The request does not say which number, and the two that fit tell the customer different things.";
 const QUESTION = [
   "### Q1: Should the box show the total or the count?",
+  "",
+  ...ABOUT,
   "",
   "- `total` The total: the box shows 12, the sum of the prices.",
   "- `count` The count: the box shows 3, the number of items.",
@@ -35,17 +46,6 @@ const QUESTION = [
 ].join("\n");
 const asking = (body) => body.replace("## Acceptance criteria", `## Questions for the owner\n\n${QUESTION}\n\n## Acceptance criteria`);
 
-const item = (number, status) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: null },
-    { name: "Linked pull requests", value: [] },
-  ],
-});
 const issue = (number, body, comments = []) => ({
   number,
   repository: REPO,
@@ -215,6 +215,7 @@ test("questionsFrom reads each question, its options and its recommendation", ()
     {
       id: "Q1",
       text: "Should the box show the total or the count?",
+      about: ABOUT_SHOWN,
       options: [
         { id: "total", label: "The total", does: "the box shows 12, the sum of the prices." },
         { id: "count", label: "The count", does: "the box shows 3, the number of items." },
@@ -245,6 +246,12 @@ test("questionsFrom names every way a question breaks the format", () => {
   const faults = (question) => questionsFrom(asking(spec("feature")).replace(QUESTION, question)).problems;
   assert.match(faults(QUESTION.replace("count?", "count.")).join(), /Q1 does not end with a question mark/u);
   assert.match(faults(QUESTION.replace("count?", `${"x".repeat(LIMITS.question)}?`)).join(), /Q1's question runs to \d+ characters/u);
+  // archon-home #126's question on 2026-12-12 had no explanation, and the
+  // owner could not tell what it asked.
+  const about = ABOUT.join("\n");
+  assert.match(faults(QUESTION.replace(about, "")).join(), /Q1 has no explanation between its heading and its options/u);
+  assert.match(faults(QUESTION.replace(about, "The box is empty today.")).join(), /Q1's explanation runs to 23 characters, and it needs at least 150/u);
+  assert.match(faults(QUESTION.replace(about, "x".repeat(LIMITS.about[1] + 1))).join(), /Q1's explanation runs to 1501 characters, over the limit of 1500/u);
   assert.match(faults(QUESTION.replace(/\n- `count`.*$/mu, "")).join(), /Q1 offers 1 options, and a question offers 2 or 3/u);
   const four = QUESTION.replace("- `count`", "- `a` A: a.\n- `b` B: b.\n- `c` C: c.\n- `count`");
   assert.match(faults(four).join(), /Q1 offers 5 options/u);

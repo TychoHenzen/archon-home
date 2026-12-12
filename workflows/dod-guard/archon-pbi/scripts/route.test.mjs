@@ -118,8 +118,9 @@ test("the build queue starts no Todo root while another root is in flight, and n
   assert.deepEqual(pickRoot("build", held, verdicts()), {
     issue: null,
     reason: "Todo roots wait while #9 is in flight on codex/9-x with no pull request. #9 waits because codex/9-x has no pull request",
-    // idle.mjs reads how many Todo roots the hold kept back.
+    // idle.mjs reads how many Todo roots the hold kept back, and which root holds them.
     waiting: 1,
+    holder: 9,
   });
   const parked = group(4, "hold", null, { inFlight: "codex/4-y", reasons: ["issue #4 is parked: Spec questions for #4; unblocks when: the owner answers"] });
   assert.deepEqual(pickRoot("build", queue([group(1, "eligible", "Todo"), unfinished, parked]), verdicts()), {
@@ -127,10 +128,29 @@ test("the build queue starts no Todo root while another root is in flight, and n
     reason:
       "Todo roots wait while #4 is in flight on codex/4-y with no pull request (#9 too). #4 waits because issue #4 is parked: Spec questions for #4; unblocks when: the owner answers",
     waiting: 1,
+    holder: 4,
   });
   const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
   assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);
   assert.equal(pickRoot("refine", queue([group(3, "eligible", "Backlog"), unfinished]), verdicts()).issue, 3);
+});
+
+// write-off on 2026-12-09 and 2026-12-10: the build queue stood idle for five
+// and six hours behind one root that waited for the owner's answer.
+test("the build queue starts one Todo root beside a root in flight that waits for the owner's answer, and no third", () => {
+  const todo = group(1, "eligible", "Todo");
+  const asking = (issue) =>
+    group(issue, "hold", null, { inFlight: `codex/${issue}-x`, asking: true, reasons: [`issue #${issue} is parked: a question`] });
+  assert.equal(pickRoot("build", queue([todo, asking(4)]), verdicts()).issue, 1);
+
+  const two = pickRoot("build", queue([todo, asking(4), asking(5)]), verdicts());
+  assert.deepEqual([two.issue, two.waiting], [null, 1]);
+  assert.match(two.reason, /^Todo roots wait while #4 is in flight on codex\/4-x with no pull request \(#5 too\)\. /u);
+
+  // A root in flight for any other reason still holds every Todo root back.
+  const held = group(9, "hold", null, { inFlight: "codex/9-x", reasons: ["codex/9-x has no pull request"] });
+  assert.equal(pickRoot("build", queue([todo, held]), verdicts()).issue, null);
+  assert.equal(pickRoot("build", queue([todo, asking(4), held]), verdicts()).issue, null);
 });
 
 // CardCleaner on 2026-12-05: 18 draft pull requests waited for the merge
@@ -339,6 +359,20 @@ test("capped says a step failed when the run ended before its step limit", () =>
       "and the issue still waits for the review fix stage (GH-2 is open).",
   );
   assert.match(decision.unblocks_when, /^Someone reads the run's log to find the step that failed/u);
+});
+
+// write-off #141 on 2026-12-11: the hold said only that a step had failed.
+test("capped names the step that failed and Archon's error for it when the run's log gives them", () => {
+  const failed = { node: "example__check", error: "Bash node 'example__check' timed out after 1200000ms" };
+  const decision = capped("build", { action: "next-ticket", issue: 141, reason: "In Progress" }, 1, 20, failed);
+  assert.deepEqual([decision.park, decision.named], [true, true]);
+  assert.match(
+    decision.blocked,
+    /^Step example__check of the build queue's run failed on #141: Bash node 'example__check' timed out after 1200000ms\. The run had finished 1 steps, and the issue still waits for /u,
+  );
+  assert.equal(decision.unblocks_when, "Someone fixes what made example__check fail.");
+  // A run that used every step failed in none, whatever its log holds.
+  assert.equal(capped("build", { action: "assess", issue: 5 }, 20, 20, failed).named, undefined);
 });
 
 test("settle parks a blocked step with its reasons on one line each", () => {

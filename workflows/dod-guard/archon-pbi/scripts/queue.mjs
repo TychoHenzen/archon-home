@@ -9,11 +9,13 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
+import { GITHUB, takeSnapshot } from "./closure-run.mjs";
+import { inTime } from "./deadline.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup } from "./epic.mjs";
-import { ghPulls, readiness } from "./ready.mjs";
+import { readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
-import { fullSnapshot } from "./snapshot.mjs";
+import { replyGroup } from "./reply.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { PROFILES } from "./tdd.mjs";
 
@@ -32,8 +34,6 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 export function snapshot(options) {
   return withinBudget(() => takeSnapshot(options));
 }
-
-const takeSnapshot = (options) => fullSnapshot(options).read;
 
 const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${number}-`);
 
@@ -137,6 +137,15 @@ function inFlightBranch({ rootIssueNumber, kind }, branches, closed) {
   return own ? String(own.name) : "";
 }
 
+// Whether the root's newest park is a question for the owner, asked through
+// Archon or on the issue itself (reask.mjs planOfPark). Only the owner's
+// answer ends such a wait, so the build queue starts one more Todo root
+// beside it (route.mjs heldByFlight).
+function asksOwner(root) {
+  const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
+  return park !== undefined && planOfPark(park).act === "ask";
+}
+
 const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 
 // The issues of this repository that a root in flight waits for: its open
@@ -194,7 +203,8 @@ function aheadOf(group, members, line, freed, summarize) {
 
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
 // marks a Todo root that nothing but its own unfinished branch holds,
-// `inFlight` names the branch of a root in flight, or is "", and `awaits`
+// `inFlight` names the branch of a root in flight, or is "", `asking`
+// says whether a root in flight waits for the owner's answer, and `awaits`
 // lists the issues a root in flight waits for (route.mjs). `members` lists
 // the group's issues, its root first. `ahead` says why the refine queue may
 // take a held Backlog root (aheadOf), or is "".
@@ -225,19 +235,24 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
   };
   return {
     groups: groups.map((found) => {
+      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
-      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
       const closed = String(root?.issue?.state ?? "").toLowerCase() === "closed";
       const inFlight = inFlightBranch(group, taken.branches, closed);
       const members = [
         found.rootIssueNumber,
         ...(found.records ?? []).map(({ issueNumber }) => issueNumber).filter((number) => number !== found.rootIssueNumber),
       ];
+      // The owner's replies are applied last, to the finished group:
+      // onlyItsBranch and aheadOf read the plain summary, so a reply never
+      // turns a root's own unfinished branch into a refinement hold, and a
+      // build that already started is left alone (reply.mjs replyGroup).
       return {
-        ...group,
+        ...replyGroup(group, root?.issue?.comments ?? []),
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
         inFlight,
+        asking: inFlight !== "" && asksOwner(root),
         awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
         members,
         ahead: aheadOf(group, members, line, freed, summarize),
@@ -261,11 +276,23 @@ export function readinessOf(classified, readPulls, only = null) {
   return verdicts;
 }
 
-export function readQueue({ queue, repository, dir, only = null, apply = true, flow = "plan" }) {
-  return withinBudget(() => {
-    const classified = classify(takeSnapshot({ queue, repository, dir, apply }), { flow, repository });
-    return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
-  });
+// A pick passes its `deadline` (deadline.mjs), and the read throws OutOfTime
+// once it passes; no read of a pull request starts after it either. `reads`
+// replaces any of GITHUB's (closure-run.mjs) in a test.
+export function readQueue(options, reads = {}) {
+  const { repository, only = null, flow = "plan", deadline = null } = options;
+  const github = { ...GITHUB, ...reads };
+  const read = () => {
+    const taken = takeSnapshot(options, github);
+    const classified = classify(taken, { flow, repository });
+    const pulls = github.pulls(repository);
+    const timed = (branch) => {
+      inTime(deadline);
+      return pulls(branch);
+    };
+    return { classified, verdicts: readinessOf(classified, timed, only) };
+  };
+  return withinBudget(read, { limits: github.limits });
 }
 
 export const LIVE = new Set(["running", "pending", "paused"]);

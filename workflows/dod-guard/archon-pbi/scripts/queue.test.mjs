@@ -8,34 +8,11 @@ import { UNASKED, waitingPark, waitPark } from "./ask.mjs";
 import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot, waitingRoots } from "./route.mjs";
 import { specQuestion } from "./spec.mjs";
+import { issue, item, REPO } from "./testing/fake-project.mjs";
 
 const { REFINED_BODY } = await importDodGuard("lib", "refined-body.test-support.mjs");
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
-const REPO = "o/r";
-const item = (number, status) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: null },
-    { name: "Linked pull requests", value: [] },
-  ],
-});
-const issue = (number) => ({
-  number,
-  repository: REPO,
-  state: "open",
-  state_reason: null,
-  title: `issue ${number}`,
-  body: "",
-  parent: null,
-  children: [],
-  blockedBy: [],
-  comments: [],
-});
 // A Backlog root, a Todo root with no refined body, and an In Progress root
 // with an open pull request: one root for each queue.
 const snapshot = {
@@ -242,6 +219,32 @@ test("a parked root with its own branch is in flight, and the build queue starts
   assert.equal(classify(taken([park], [{ ...branch, openPullRequest: true }])).groups[0].inFlight, "");
   const resumed = classify(taken([], [branch]));
   assert.deepEqual([resumed.groups[0].kind, resumed.groups[0].inFlight, pickRoot("build", resumed, new Map()).issue], ["in-progress", "", 5]);
+});
+
+test("a root in flight whose newest park asks the owner is marked asking, and one Todo root starts beside it", () => {
+  const branches = [{ name: "codex/5-boxes", openPullRequest: false }];
+  const park = (id, record) => ({ id, body: renderParkedRecord(record), author_association: "OWNER" });
+  const asked = waitingPark("Which colour should the boxes be?");
+  const taken = (comments) => ({
+    ...snapshot,
+    items: [item(5, "In Progress"), item(6, "Todo")],
+    issues: [
+      { ...issue(5), body: REFINED_BODY, comments },
+      { ...issue(6), body: REFINED_BODY },
+    ],
+    branches,
+  });
+  const asking = classify(taken([park(70, { blocked: asked.blocked, unblocksWhen: asked.unblocks_when })]));
+  assert.deepEqual([asking.groups[0].inFlight, asking.groups[0].asking, asking.groups[1].asking], ["codex/5-boxes", true, false]);
+  assert.equal(pickRoot("build", asking, new Map()).issue, 6);
+
+  const onIssue = classify(taken([park(70, { blocked: "Which colour should the boxes be?", unblocksWhen: UNASKED })]));
+  assert.equal(onIssue.groups[0].asking, true);
+
+  // A hold that asks no one keeps every Todo root waiting, as before.
+  const other = classify(taken([park(70, { blocked: "Spec questions for #5", unblocksWhen: "the owner answers" })]));
+  assert.equal(other.groups[0].asking, false);
+  assert.equal(pickRoot("build", other, new Map()).issue, null);
 });
 
 // dod-guard #1317 and #1318 on 2026-12-06: each was closed by hand after

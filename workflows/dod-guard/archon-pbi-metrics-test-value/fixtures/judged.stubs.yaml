@@ -1,0 +1,17 @@
+# Two pull requests merged in the window. The judge read the first, and its
+# run for the second failed, so the second has no record and is skipped.
+prs:
+  prs:
+    - { url: "https://github.com/o/r/pull/12", merged_at: "2026-12-03T08:00:00Z", runs: ["11111111-1111-4111-8111-111111111111"] }
+    - { url: "https://github.com/o/r/pull/15", merged_at: "2026-12-04T08:00:00Z", runs: [] }
+  urls: ["https://github.com/o/r/pull/12", "https://github.com/o/r/pull/15"]
+judge:
+  - tests:
+      - { file: a.test.mjs, name: "adds > sums two numbers", protects: true, reason: "A wrong sum fails it and no other test." }
+      - { file: a.test.mjs, name: "adds > calls the adder", protects: false, reason: "It asserts a call, not an outcome." }
+  - { archon_failed: true, status: failed, error: "repo.file refused b.test.mjs" }
+emit:
+  metrics:
+    - { name: sdlc.tests_added, kind: count, unit: tests, value: 2, at: "2026-12-03T08:00:00Z", subject: "https://github.com/o/r/pull/12", runs: ["11111111-1111-4111-8111-111111111111"], instrument: "test-value-judge:archon-0.18.0", instrument_node: judge }
+    - { name: sdlc.tests_unprotective, kind: count, unit: tests, value: 1, at: "2026-12-03T08:00:00Z", subject: "https://github.com/o/r/pull/12", runs: ["11111111-1111-4111-8111-111111111111"], instrument: "test-value-judge:archon-0.18.0", instrument_node: judge }
+  skipped: [{ url: "https://github.com/o/r/pull/15", error: "failed: repo.file refused b.test.mjs" }]

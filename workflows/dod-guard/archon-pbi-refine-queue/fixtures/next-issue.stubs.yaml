@@ -1,0 +1,14 @@
+# E3, the next fire: the run that took #10 ended once #10 moved to the build
+# queue (one-issue.stubs.yaml). The refine queue's next run reads the Project
+# afresh, with the pack and dod-guard's code as they are then, and takes #11.
+fixture:
+  reached: [pick, steps, close, report]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 11, reason: "Backlog" }
+root__route: { action: refine, issue: 11, reason: Backlog }
+root__pick: { owner: refine, issue: 11, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
+root__refine: { outcome: advanced, blocked: "", unblocks_when: "", summary: moved to Todo }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 11, reason: "#11 moved to the build queue", problem: "", steps: [] }
+report: { state: picked, issue: 11, reason: "#11 moved to the build queue", roots: [11] }

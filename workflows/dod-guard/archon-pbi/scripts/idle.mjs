@@ -44,15 +44,14 @@ export function pickOf(run) {
 const heldBack = (pick) => pick?.state === "idle" && pick.waiting > 0;
 
 // When the unbroken row of `workflow` runs that held ready work back began:
-// the last pick of the oldest one, or null when the newest run that says
+// the pick of the oldest one, or null when the newest run that says
 // anything did not hold work back. `runs` is newest first and `read` gives a
-// run's pick.json, which holds the run's last pick. A live run has no say,
+// run's pick.json, which holds the run's one pick. A live run has no say,
 // since it is this tick. A run that failed or was cancelled counts by the
 // pick it saved: one that took a root and failed in a later step still
-// started work, and one that saved no pick is passed over. A run takes roots
-// until a pick finds none, so one whose last pick held work back after it
-// took a root (`earlier`) worked until that pick, and the row starts there.
-// A pick.json from before picks were timed counts from the run's start.
+// started work, and one that saved no pick is passed over. The row starts at
+// the oldest run's pick (`at`), and a pick.json from before picks were timed
+// counts from the run's start.
 export function heldBackSince(runs, workflow, read = pickOf) {
   let since = null;
   for (const run of runs) {
@@ -67,6 +66,9 @@ export function heldBackSince(runs, workflow, read = pickOf) {
       break;
     }
     since = pick.at ?? run.started_at;
+    // A run started before #85 took roots until a pick found none, so its
+    // pick.json is its last pick. One that held work back after roots it
+    // took (`earlier`) worked until that pick, and the row starts there.
     if (pick.earlier?.length > 0) {
       break;
     }
@@ -89,15 +91,21 @@ export function alerted(runs, { repository, queue }, since) {
 }
 
 // What the owner reads in Archon. `reason` is the pick's, which names the
-// root or the gate that holds the work back.
-export function alertText({ repository, queue, waiting, since, now, reason }) {
+// root or the gate that holds the work back, and `holder` is the first root
+// in flight (route.mjs pickRoot), absent on a pick saved before picks named
+// it. The text is three paragraphs, because the console shows a message's
+// first paragraph as its headline and folds the rest: as one paragraph, the
+// headline of write-off's alert on 2026-12-11 ended before why #141 waited.
+export function alertText({ repository, queue, waiting, since, now, reason, holder }) {
   const hours = Math.floor((now - Date.parse(since)) / HOUR);
-  return (
-    `The ${queue} queue of ${repository} has started no new issue for ${hours} hours, ` +
-    `while ${waiting} Todo issues are ready for it. Every run in that time said: ${reason} ` +
+  const who = holder ? `, because #${holder} has a half-built branch and is stopped` : "";
+  return [
+    `The ${queue} queue of ${repository} has started no new issue for ${hours} hours${who}. ` +
+      `${waiting} Todo issues are ready for it.`,
+    `Every run in that time said: ${reason}`,
     "The queue releases nothing on its own. Mark this as seen once you have looked; " +
-    "it comes back after a few hours if the queue is still held."
-  );
+      "it comes back after a few hours if the queue is still held.",
+  ].join("\n\n");
 }
 
 const DEPS = { main: mainCheckout, runs: statusRuns, recent: recentRuns, read: pickOf, start: startRun, now: Date.now };
@@ -105,15 +113,13 @@ const DEPS = { main: mainCheckout, runs: statusRuns, recent: recentRuns, read: p
 // Starts the alert when this tick held ready work back and so did every tick
 // for ALERT_AFTER_MS before it, unless the owner has the alert already.
 // Returns the alert's text, or "" when it started none. `picked` is this
-// tick's pick. A pick that follows roots this run took (`earlier`) starts
-// the row itself, since the run worked until that pick, and heldBackSince
-// passes over this live run and would read the row from before that work.
+// tick's pick.
 // ASSUMPTION: Archon's latest 50 runs of a project (ask.mjs recentRuns) reach
 // back about eight hours, since three queues tick every 30 minutes. An alert
 // the owner marked as seen leaves that list after about that long, and a hold
 // that is still on then raises it again, which is the reminder wanted.
 export function idleAlert({ queue, workflow, repository, picked, cwd }, deps = DEPS) {
-  if (!heldBack(picked) || picked.earlier?.length > 0) {
+  if (!heldBack(picked)) {
     return "";
   }
   const folder = deps.main(cwd);
@@ -128,7 +134,8 @@ export function idleAlert({ queue, workflow, repository, picked, cwd }, deps = D
   if (alerted(runs, { repository, queue }, since)) {
     return "";
   }
-  const message = alertText({ repository, queue, waiting: picked.waiting, since, now, reason: picked.reason });
+  const { waiting, reason, holder } = picked;
+  const message = alertText({ repository, queue, waiting, since, now, reason, holder });
   deps.start(ALERT_WORKFLOW, [`repository=${repository}`, `queue=${queue}`, `message=${message}`], folder);
   return message;
 }

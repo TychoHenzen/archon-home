@@ -6,6 +6,11 @@ description: |
   pbi-step, not a workflow to run on its own.
 
 inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
   dir:
     description: The task-state folder pbi.mjs tasks wrote for this issue.
   branch:
@@ -28,8 +33,28 @@ nodes:
         failures: { type: string }
       required: [state, model, plan, failures]
 
-  - id: task-small
+  # A new worktree holds only what git tracks, so an npm project has no
+  # node_modules there, and a task's first check would fail on a package it
+  # cannot find. This installs them before any session, once per worktree
+  # (a later task finds them and skips). A repository with no package.json at
+  # its root is left alone, and a failed install fails the run here, not a
+  # task on a tree that cannot run its checks. The install reads the registry,
+  # so deps.mjs runs it again after 30, 60, 120 and 240 seconds while npm
+  # reports a network error, the outage the AI nodes below wait out too. The
+  # script does this itself because Archon retries a bash node only for a
+  # failure it classifies, and nothing here shows that it classes a failed npm
+  # as transient. The timeout is those 450 seconds of waiting plus five tries
+  # of npm, which a dead network still makes wait through its own fetch
+  # retries.
+  - id: deps
     depends_on: [next]
+    when: "$next.output.state == 'run'"
+    timeout: 1800000
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/deps.mjs" install --repo="$(pwd)"
+
+  - id: task-small
+    depends_on: [next, deps]
     when: "$next.output.state == 'run' && $next.output.model == 'small'"
     command: task
     # Every AI node here waits out a provider outage of about seven minutes:
@@ -45,6 +70,7 @@ nodes:
     allowed_tools: &task-tools [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with: &task-with
+      dod_guard: "$INPUTS.dod_guard"
       plan: "$next.output.plan"
       task: "$next.output.task"
       agent: "$next.output.agent"
@@ -58,7 +84,7 @@ nodes:
       required: [outcome, summary]
 
   - id: task-medium
-    depends_on: [next]
+    depends_on: [next, deps]
     when: "$next.output.state == 'run' && $next.output.model == 'medium'"
     command: task
     retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
@@ -70,7 +96,7 @@ nodes:
     output_format: *task-result
 
   - id: task-large
-    depends_on: [next]
+    depends_on: [next, deps]
     when: "$next.output.state == 'run' && $next.output.model == 'large'"
     command: task
     retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
@@ -82,7 +108,7 @@ nodes:
     output_format: *task-result
 
   - id: attempt
-    depends_on: [next, task-small, task-medium, task-large]
+    depends_on: [next, deps, task-small, task-medium, task-large]
     trigger_rule: none_failed_min_one_success
     when: "$next.output.state == 'run'"
     runtime: bun

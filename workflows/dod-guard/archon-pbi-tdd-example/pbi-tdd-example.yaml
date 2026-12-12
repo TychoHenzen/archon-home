@@ -7,12 +7,23 @@ description: |
   to run on its own.
 
 inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
   dir:
     description: The turn-state folder tdd-cli.mjs start wrote for this issue.
   issue:
     description: The spec issue's number.
   repository:
     description: owner/name of the issue's repository.
+  note:
+    default: ""
+    description: >-
+      The step's direction (pbi-step's pick note): an answer from the owner,
+      the follow-up the resolver left beside a hold, or a send-back's
+      direction. Empty when the step has none.
 
 model: medium
 
@@ -54,7 +65,9 @@ nodes:
     allowed_tools: &tools [Read, Grep, Glob, Bash, Edit, Write]
     settingSources: [project]
     with: &turn
+      dod_guard: "$INPUTS.dod_guard"
       brief: "$next.output.brief"
+      note: "$INPUTS.note"
     output_format:
       type: object
       properties:
@@ -63,7 +76,13 @@ nodes:
         # The existing cases the turn rewrote or removed, each with the
         # reason the issue gives. Empty when it changed none.
         retired: { type: string }
-      required: [outcome, summary, retired]
+        # The issue's own words that call for a saved expected-output file,
+        # such as a generated ship a test compares with a committed file, to
+        # change on this example. Empty when the example changes none. With
+        # them, the build records such a file again from the implementer's
+        # code (archon-pbi/scripts/tdd-cli.mjs recordAgain).
+        rerecord: { type: string }
+      required: [outcome, summary, retired, rerecord]
 
   - id: implementer
     depends_on: [next]

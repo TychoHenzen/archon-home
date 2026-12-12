@@ -185,31 +185,28 @@ export const askGh = (seams = {}) =>
 
 const gh = askGh();
 
-// `run` is gh as askGh makes it; tests pass their own.
-export function readAnswer(repository, issue, run = gh) {
-  const login = run(["api", "user", "--jq", ".login"]).trim();
-  const comments = run([
-    "api",
-    "--paginate",
-    `repos/${repository}/issues/${issue}/comments?per_page=100`,
-    "--jq",
-    ".[] | {id, body, login: .user.login}",
-  ])
+// The issue's comments, oldest first, in the snapshot's shape plus each
+// author's login. `run` is gh as askGh makes it; tests pass their own.
+export function issueComments(repository, issue, run = gh) {
+  const path = `repos/${repository}/issues/${issue}/comments?per_page=100`;
+  const shape = ".[] | {id, body, login: .user.login, author_association}";
+  return run(["api", "--paginate", path, "--jq", shape])
     .split("\n")
     .filter((line) => line.trim() !== "")
     .map((line) => JSON.parse(line));
-  return pendingAnswer(comments, login);
 }
 
-export function markUsed(repository, id) {
-  const { body } = JSON.parse(gh(["api", `repos/${repository}/issues/comments/${id}`]));
-  gh(["api", "--method", "PATCH", `repos/${repository}/issues/comments/${id}`, "-f", `body=${usedBody(body)}`]);
+export function readAnswer(repository, issue, run = gh) {
+  const login = run(["api", "user", "--jq", ".login"]).trim();
+  return pendingAnswer(issueComments(repository, issue, run), login);
 }
 
-// Whether reask already released a hold on the issue once.
-export function wasRetried(repository, issue) {
-  const bodies = gh(["api", "--paginate", `repos/${repository}/issues/${issue}/comments?per_page=100`, "--jq", ".[].body"]);
-  return bodies.includes(RETRIED);
+// Marks the comment `id` used, with `used` turning its body's pending marker
+// into a used one: usedBody for an answer, follow-up.mjs usedFollowUp for a
+// follow-up. `run` is gh as askGh makes it; tests pass their own.
+export function markUsed(repository, id, used = usedBody, run = gh) {
+  const { body } = JSON.parse(run(["api", `repos/${repository}/issues/comments/${id}`]));
+  run(["api", "--method", "PATCH", `repos/${repository}/issues/comments/${id}`, "-f", `body=${used(body)}`]);
 }
 
 export function postComment(repository, issue, body) {
@@ -218,6 +215,29 @@ export function postComment(repository, issue, body) {
 
 export function postAnswer(repository, issue, question, answer) {
   postComment(repository, issue, answerBody(question, answer));
+}
+
+// What the owner reads in Archon's attention queue: the repository, the
+// issue's number and title, and a link to it, above the question. The
+// resolver's message names the issue only by number, and the owner reads it
+// away from GitHub, often weeks after they last saw the issue.
+// ASSUMPTION: the attention queue shows plain text, so the link is a bare
+// address on a line of its own.
+export function headed({ repository, issue, title, question }) {
+  const name = String(repository).split("/").at(-1);
+  const where = title ? `${name} #${issue} "${title}"` : `${name} #${issue}`;
+  return `${where}\nhttps://github.com/${repository}/issues/${issue}\n\n${question}`;
+}
+
+// The issue's title, or "" when GitHub would not give it.
+// ASSUMPTION: a question shown without its title is better than a question
+// that is never asked, so a failed read does not stop the run.
+export function issueTitle(repository, issue, run = gh) {
+  try {
+    return oneLine(run(["api", `repos/${repository}/issues/${issue}`, "--jq", ".title"]));
+  } catch {
+    return "";
+  }
 }
 
 // Whether the issue or pull request `ref` names is still open. GitHub serves
@@ -339,7 +359,6 @@ const DEPS = {
   recent: recentRuns,
   get: runStatus,
   launch,
-  retried: wasRetried,
   now: Date.now,
   sleep,
 };
@@ -347,7 +366,8 @@ const DEPS = {
 // The project's live runs, read from Archon.
 export const liveRunsIn = (folder, deps = DEPS) => liveRuns(deps.runs(folder), deps.recent(folder));
 
-// ASSUMPTION: pbi-ask's first node only hands the question on, so a minute is
+// ASSUMPTION: pbi-ask's first node only pins dod-guard, a fetch the queue
+// that started it has just made, and hands the question on, so a minute is
 // ample for a run Archon accepted to pause at its wait. Archon cancelled the
 // questions it refused about ten seconds after they started.
 const CONFIRM_MS = 60_000;
@@ -400,20 +420,6 @@ const parkWith = (deps, { repository, issue }, { blocked, unblocks_when: unblock
 // keeps that park, as askOwner leaves it.
 export function holdUntil({ repository, issue, on, reason }, deps = DEPS) {
   return parkWith(deps, { repository, issue }, waitPark(on, reason));
-}
-
-// Holds the issue for the next run, asking no one: a HELD park the first
-// time, a STUCK park once reask has released one before. ASSUMPTION: a
-// failed read of the issue's comments counts as no retry yet, so the worst
-// case is one more retry, never a question.
-export function holdIssue({ repository, issue, reason }, deps = DEPS) {
-  let retried = false;
-  try {
-    retried = deps.retried(repository, issue);
-  } catch {
-    retried = false;
-  }
-  return parkWith(deps, { repository, issue }, retried ? stuckPark(reason) : heldPark(reason));
 }
 
 // Parks the issue and puts the question to the owner. The park comes first:

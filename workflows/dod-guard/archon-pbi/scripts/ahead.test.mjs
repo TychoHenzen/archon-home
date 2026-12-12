@@ -5,35 +5,11 @@ import { lineup } from "./ahead.mjs";
 import { pickFrom } from "./pbi.mjs";
 import { classify } from "./queue.mjs";
 import { queueOf } from "./route.mjs";
+import { issue, item, REPO } from "./testing/fake-project.mjs";
 
 const { REFINED_BODY } = await importDodGuard("lib", "refined-body.test-support.mjs");
 
-const REPO = "o/r";
 const ref = (number, state = "open") => ({ repository: REPO, number, state });
-const item = (number, status) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: null },
-    { name: "Linked pull requests", value: [] },
-  ],
-});
-const issue = (number, over = {}) => ({
-  number,
-  repository: REPO,
-  state: "open",
-  state_reason: null,
-  title: `issue ${number}`,
-  body: "",
-  parent: null,
-  children: [],
-  blockedBy: [],
-  comments: [],
-  ...over,
-});
 const supersedes = (numbers) => `Idea.\n\n## Implementation notes\n\n### supersedes\n\n\`\`\`json\n${JSON.stringify(numbers)}\n\`\`\`\n`;
 
 // Write-off's milestones as they stood on 2026-12-05, cut down. Milestone 2

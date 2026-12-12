@@ -1,6 +1,6 @@
 # Spec build that cannot start: no turn runs, but the state and finish
 # steps still report, so the step can block the root.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built test first", build: tdd }
@@ -11,5 +11,5 @@ root__tdd-finish: { outcome: blocked, blocked: "The spec build never started.", 
 root__look-result: { gate: off, show: null, look: null }
 root__step: ok
 root__settle: { decision: none, parked: true }
-close: { parked: true, issue: 5, reason: "#5 is assigned to someone else", problem: "", again: false, steps: [] }
+close: { parked: true, issue: 5, reason: "#5 is assigned to someone else", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is assigned to someone else", roots: [5] }

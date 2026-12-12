@@ -2,7 +2,8 @@
 // the failed runs nothing has picked up, every parked issue on the bound
 // repositories and every trigger binding, into digest.json. One fresh session
 // reads the digest and writes decisions.json. apply checks each action in it
-// against live state just before its write and refuses what no longer holds.
+// against the digest (decisions.mjs) and against live state just before its
+// write, refuses one that is wrong or no longer holds, and makes the rest.
 // report reads the files, so it also reports a run whose nodes failed.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -10,6 +11,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
+import { OUT_OF_TIME } from "../../archon-pbi/scripts/deadline.mjs";
 import { busyWith, LIVE } from "../../archon-pbi/scripts/queue.mjs";
 import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } from "../../archon-shared/scripts/backlog.mjs";
@@ -19,6 +21,25 @@ import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
 import { READS_FILE, readTally } from "../../archon-shared/scripts/gh-tally.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
+import {
+  actionProblems,
+  failedRunOf,
+  positive,
+  REPOSITORY,
+  shapeProblems,
+  text,
+} from "./decisions.mjs";
+import {
+  bindingOf,
+  depth,
+  idleOf,
+  issueOf,
+  says,
+  topNodes,
+} from "./run-nodes.mjs";
+import { supersededBy } from "./supersede.mjs";
+import { isTransient } from "./transient.mjs";
+import { isWorkflowRecord } from "./workflow-record.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -32,15 +53,6 @@ const RUN_LIMIT = 400;
 const OPEN_LIMIT = 200;
 const HOUR_MS = 3_600_000;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-// ASSUMPTION: a queue fire that found nothing to do says so as state idle or
-// busy in a top-level node's output, as every pbi queue's pick, collect or
-// report does in Archon 0.14. A workflow that reports it another way counts
-// as worked.
-const IDLE = /"state":"(?:idle|busy)"/u;
-// ASSUMPTION: a queue run that picked a root and stopped because it was held
-// (parked or blocked) reports "#<n> is held" as its reason. Such a run did no
-// work on the root, so it supersedes no earlier run.
-const HELD = /"reason":"#\d+ is held/u;
 // A tick a queue skipped for a low GitHub API budget reads as idle, or, when
 // the budget ran low mid-run, as a run that stopped. A binding that skips
 // often is short of budget, not of work, so those ticks are counted apart.
@@ -51,34 +63,11 @@ const SHORT_BUDGET = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_BUDGET}`, "u");
 // A tick a queue skipped because the machine was low on memory (memory.mjs)
 // reads the same way, and is counted apart for the same reason.
 const SHORT_MEMORY = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_MEMORY}`, "u");
-// The issue of every root a queue run took, as its report lists them.
-// report prints indented, so whitespace may sit around each number.
-const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
-// ASSUMPTION: every record a workflow leaves on an issue carries an HTML
-// comment marker, and a person's reply does not. Every comment on these
-// repositories is posted with the owner's token, so the author cannot tell
-// them apart.
-const MARKER = /<!--\s*[\w-]+/u;
-const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
-const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const KEY = /^[a-z0-9][a-z0-9-]{2,80}$/u;
+// So is a tick whose pick ran out of its own time limit (deadline.mjs) before
+// it finished reading the Project: its machine was too busy, not idle.
+const SLOW_PICK = new RegExp(`"reason":\\s*"(?:busy: )?${OUT_OF_TIME}`, "u");
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
-const TITLE_LIMIT = 200;
-const KINDS = ["unpark", "abandon", "file"];
-const CONDITIONS = ["merged", "closed", "answered", "transient"];
-// Failures that say nothing about the work: the model provider or the network
-// dropped the run. A park caused by one is released for another try.
-// ASSUMPTION: these phrases are how Archon 0.14 and its Claude provider word
-// such a failure. One worded otherwise is not released; the session reports it.
-const TRANSIENT = [
-  /provider stream ended/iu,
-  /rate.?limit/iu,
-  /overloaded/iu,
-  /ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/u,
-  /\bHTTP 50[234]\b|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Timeout)\b/iu,
-];
-const AREAS = ["trigger", "workflow", "failure", "park", "other"];
 
 const files = {
   digest: (dir) => join(dir, "digest.json"),
@@ -88,54 +77,34 @@ const files = {
 };
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-const text = (value) => (typeof value === "string" ? value.trim() : "");
 const clip = (value, max) => {
   const whole = String(value ?? "").trim();
   return whole.length > max ? `${whole.slice(0, max)}...` : whole;
 };
 const minutes = (ms) => Math.round(ms / 6000) / 10;
-const positive = (value) => Number.isInteger(value) && value > 0;
 
 // --- Runs ---
 
-export const bindingOf = (run) => run.metadata?.resource_start?.bindingId ?? null;
-const topNodes = (run) => (run.nodes ?? []).filter(({ nodeId }) => !String(nodeId).includes("."));
-const depth = (nodeId) => String(nodeId).split(".").length;
-const says = (run, pattern) => topNodes(run).some(({ outputPreview }) => pattern.test(String(outputPreview ?? "")));
-
-export function idleOf(run) {
-  return run.status === "completed" && says(run, IDLE);
-}
-
 // The deepest failed node names the cause: a parent node fails because a
-// node inside it did.
+// node inside it did. A run with no failed node has its own error name the
+// cause. Archon fails such a run either while it is still preparing it,
+// before any node started (a base branch it could not read), or after its
+// nodes ran (an executor that exited without finalizing the run), so
+// nodeStarted says which.
+// ASSUMPTION: the listing's metadata.error is the run record's error, the
+// text `archon workflow get` shows as terminal_record.error. In Archon 0.18
+// every failed run carries it, those with no failed node too, so collect
+// needs no second read per run.
+// ASSUMPTION: a node past pending, skipped ones too, means Archon was
+// already running the run's nodes. A run failed while being prepared lists
+// no nodes at all in Archon 0.18.
 export function failureOf(run) {
-  const failed = (run.nodes ?? []).filter(({ state }) => state === "failed");
+  const nodes = run.nodes ?? [];
+  const nodeStarted = nodes.some(({ state }) => state !== "pending");
+  const failed = nodes.filter(({ state }) => state === "failed");
   const node = failed.reduce((best, next) => (best && depth(best.nodeId) >= depth(next.nodeId) ? best : next), null);
-  return node ? { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600) } : { node: null, error: "" };
-}
-
-// The issue a run worked on: its input, or the first issue a top-level node
-// reported (a queue's pick, or the last root a queue run took).
-export function issueOf(run) {
-  const input = Number(run.metadata?.inputs?.issue);
-  if (positive(input)) return input;
-  for (const { outputPreview } of topNodes(run)) {
-    const found = Number(/"issue":(\d+)/u.exec(String(outputPreview ?? ""))?.[1]);
-    if (positive(found)) return found;
-  }
-  return null;
-}
-
-// Every issue a run worked on: issueOf's, and each root a queue run that
-// takes several roots lists in its report.
-export function issuesOf(run) {
-  const issues = new Set([issueOf(run)].filter(positive));
-  for (const { outputPreview } of topNodes(run)) {
-    const listed = ROOTS.exec(String(outputPreview ?? ""))?.[1] ?? "";
-    listed.split(",").map(Number).filter(positive).forEach((issue) => issues.add(issue));
-  }
-  return [...issues];
+  if (node) return { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600), nodeStarted };
+  return { node: null, error: clip(run.metadata?.error, 600), nodeStarted };
 }
 
 function median(values) {
@@ -289,6 +258,7 @@ export function workflowStats(runs, read = readsOf, digestHour) {
         worked: count("completed") - idle,
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
+        slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
         githubReads: githubReads(group, read, digestHour),
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
@@ -297,45 +267,6 @@ export function workflowStats(runs, read = readsOf, digestHour) {
       };
     })
     .sort((a, b) => b.costUsd - a.costUsd || b.totalMinutes - a.totalMinutes);
-}
-
-// Runs on the same line of work: the same workflow on the same issue of the
-// same project, or the same binding (or workflow) when a run has no issue.
-// codebase_id is the run's Archon project, so two repositories' issues of one
-// number are two lines. A queue run that took several roots is on each
-// root's line.
-const issueLine = (run, issue) => `${run.workflow_name}|${run.codebase_id ?? ""}|${issue}`;
-const lineOf = (run) => {
-  const issue = issueOf(run);
-  return issue ? issueLine(run, issue) : (bindingOf(run) ?? run.workflow_name);
-};
-// The lines a completed run did its work on: none for an idle fire, and none
-// for the root a pick stopped on at once because it was held. A queue run
-// that took several roots reports only its last one's reason, so a held
-// reason is about that root (issueOf), and the roots it took before it
-// still count.
-const workedLines = (run) => {
-  if (run.status !== "completed" || idleOf(run)) {
-    return [];
-  }
-  const issues = issuesOf(run);
-  const held = says(run, HELD);
-  if (issues.length === 0) {
-    return held ? [] : [lineOf(run)];
-  }
-  const stopped = held ? issueOf(run) : null;
-  return issues.filter((issue) => issue !== stopped).map((issue) => issueLine(run, issue));
-};
-
-// The first later run on the same line that did its work, or null. A failed
-// run with one is not the run anyone would resume.
-export function supersededBy(run, runs) {
-  const line = lineOf(run);
-  const started = Date.parse(run.started_at);
-  const later = runs
-    .filter((other) => Date.parse(other.started_at) > started && workedLines(other).includes(line))
-    .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
-  return later[0]?.id ?? null;
 }
 
 // Why nobody would resume this failed run, or null when someone might. Each
@@ -355,12 +286,18 @@ export function staleOf(run, { runs, bindings, installed, issueState }) {
 }
 
 // Failures that share a node and an error, numbers and ids aside, so a
-// workflow bug that failed many runs shows as one line.
+// workflow bug that failed many runs shows as one line. A run with no failed
+// node shares "before any node" or "after its nodes started" in place of a
+// node, by whether any of its nodes started.
+const placeOf = ({ node, nodeStarted }) => {
+  if (node) return node.split(".").at(-1);
+  return nodeStarted ? "after its nodes started" : "before any node";
+};
+
 export function failureGroups(entries) {
   const groups = new Map();
   for (const entry of entries) {
-    if (!entry.node) continue;
-    const leaf = entry.node.split(".").at(-1);
+    const leaf = placeOf(entry);
     const first = entry.error.split("\n")[0].replace(/[0-9a-f]{7,}|\d+/gu, "#").slice(0, 120);
     const signature = `${entry.workflow} ${leaf}: ${first}`;
     const group = groups.get(signature) ?? { signature, runs: [], example: entry.error };
@@ -441,7 +378,7 @@ export function parksOn(comments, { repository, issue, title }) {
     const at = comments.find(({ id }) => id === record.commentId)?.created_at ?? "";
     const after = comments
       .filter((c) => c.id !== record.commentId && TRUSTED.has(c.author_association) && c.created_at > at)
-      .map((c) => ({ id: c.id, at: c.created_at, record: MARKER.test(c.body ?? ""), excerpt: clip(c.body, 600) }));
+      .map((c) => ({ id: c.id, at: c.created_at, record: isWorkflowRecord(c.body), excerpt: clip(c.body, 600) }));
     return { repository, issue, title, comment: record.commentId, parkedAt: at, blocked: record.blocked, unblocksWhen: record.unblocksWhen, after };
   });
 }
@@ -612,92 +549,15 @@ function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly
 
 // --- apply ---
 
-function isStringList(value) {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-const failedRunOf = (digest, id) => [...digest.failures, ...digest.open].find((entry) => entry.id === id);
-const pullOrIssue = (when) => REPOSITORY.test(String(when.repository)) && positive(when.number);
-const WHEN_SHAPES = {
-  merged: { ok: pullOrIssue, needs: "repository and number" },
-  closed: { ok: pullOrIssue, needs: "repository and number" },
-  answered: { ok: (when) => positive(when.comment), needs: "comment" },
-  transient: {
-    ok: (when, action, digest) => RUN_ID.test(String(when.run)) && failedRunOf(digest, when.run)?.issue === action.issue,
-    needs: "run, a failed run in the digest on the same issue",
-  },
-};
-
-function actionProblems(action, at, digest) {
-  if (!KINDS.includes(action?.kind)) return [`${at}: kind must be one of ${KINDS.join(", ")}`];
-  const problems = text(action.reason) === "" ? [`${at}: reason is empty`] : [];
-  if (action.kind === "unpark") {
-    const known = digest.parks.some(
-      (park) => park.repository === action.repository && park.issue === action.issue && park.comment === action.comment,
-    );
-    if (!known) problems.push(`${at}: no park in the digest matches ${action.repository}#${action.issue} comment ${action.comment}`);
-    const when = action.when ?? {};
-    if (!CONDITIONS.includes(when.type)) {
-      problems.push(`${at}: when.type must be one of ${CONDITIONS.join(", ")}`);
-    } else if (!WHEN_SHAPES[when.type].ok(when, action, digest)) {
-      problems.push(`${at}: when ${when.type} needs ${WHEN_SHAPES[when.type].needs}`);
-    }
-  } else if (action.kind === "abandon") {
-    if (!RUN_ID.test(String(action.run)) || !digest.open.some(({ id }) => id === action.run)) {
-      problems.push(`${at}: run ${action.run} is not a failed run in the digest`);
-    }
-  } else {
-    if (!digest.writable.includes(action.repository)) problems.push(`${at}: ${action.repository} is not a repository this run may file on`);
-    if (!KEY.test(String(action.key))) problems.push(`${at}: key must be 3 to 81 lowercase letters, digits and hyphens`);
-    if (text(action.title) === "" || text(action.title).length > TITLE_LIMIT) problems.push(`${at}: title must be 1 to ${TITLE_LIMIT} characters`);
-    if (text(action.idea) === "" || text(action.context) === "") problems.push(`${at}: idea and context must be filled`);
-    if (action.questions !== undefined && !isStringList(action.questions)) problems.push(`${at}: questions must be a list of strings`);
-  }
-  return problems;
-}
-
-function noteProblems(list, name, fields) {
-  if (!Array.isArray(list)) return [`${name} must be a list`];
-  return list.flatMap((item, index) => {
-    const missing = fields.filter((field) => text(item?.[field]) === "");
-    return missing.length > 0 ? [`${name}[${index}]: ${missing.join(", ")} must be filled`] : [];
-  });
-}
-
-// Problems with the file as a whole. Any of them means the session misread
-// its brief, so apply writes nothing.
-export function shapeProblems(digest, decisions) {
-  if (!decisions || typeof decisions !== "object") return ["decisions.json is not an object"];
-  if (!Array.isArray(decisions.actions)) return ["actions must be a list"];
-  const problems = decisions.actions.flatMap((action, index) => actionProblems(action, `actions[${index}]`, digest));
-  const keys = decisions.actions.filter(({ kind }) => kind === "file").map(({ key }) => key);
-  if (new Set(keys).size !== keys.length) problems.push("two file actions share a key");
-  problems.push(...noteProblems(decisions.findings, "findings", ["area", "subject", "finding", "recommendation"]));
-  if (Array.isArray(decisions.findings)) {
-    decisions.findings.forEach((finding, index) => {
-      if (!AREAS.includes(finding?.area)) problems.push(`findings[${index}]: area must be one of ${AREAS.join(", ")}`);
-    });
-  }
-  problems.push(...noteProblems(decisions.owner, "owner", ["repository", "question", "recommended", "why"]));
-  // Answering on the issue is what releases a park, so a question the owner
-  // cannot place on its issue cannot be acted on.
-  if (Array.isArray(decisions.owner)) {
-    decisions.owner.forEach((entry, index) => {
-      const parked = digest.parks.some(({ repository, issue }) => repository === entry?.repository && issue === entry?.issue);
-      if (!parked) problems.push(`owner[${index}]: repository and issue must name one of the digest's parks`);
-    });
-  }
-  if (text(decisions.summary) === "") problems.push("summary is empty");
-  return problems;
-}
-
 // Why the condition the unpark rests on does not hold now, or null.
 function unmet(run, when, comments, parkComment, digest) {
   if (when.type === "transient") {
     const { error, startedAt } = failedRunOf(digest, when.run);
     const parkedAt = comments.find(({ id }) => id === parkComment)?.created_at ?? "";
     if (!(Date.parse(parkedAt) >= Date.parse(startedAt))) return `the park came before run ${when.run}, so that run did not cause it`;
-    return TRANSIENT.some((pattern) => pattern.test(error)) ? null : `run ${when.run} did not fail for a provider or network reason`;
+    return isTransient(error)
+      ? null
+      : `run ${when.run} did not fail for a provider or network reason`;
   }
   if (when.type === "merged" || when.type === "closed") {
     const endpoint = when.type === "merged" ? "pulls" : "issues";
@@ -712,7 +572,7 @@ function unmet(run, when, comments, parkComment, digest) {
   if (!reply) return `comment ${when.comment} is not on the issue`;
   if (!TRUSTED.has(reply.author_association)) return `comment ${when.comment} is not by someone with write access`;
   if (!(reply.created_at > parked.created_at)) return `comment ${when.comment} came before the park`;
-  if (MARKER.test(reply.body ?? "")) return `comment ${when.comment} is a workflow record, not an answer`;
+  if (isWorkflowRecord(reply.body)) return `comment ${when.comment} is a workflow record, not an answer`;
   return null;
 }
 
@@ -815,11 +675,31 @@ const LABELS = {
   abandon: ({ run }) => ({ kind: "abandon", run }),
   file: ({ repository, key }) => ({ kind: "file", repository, key }),
 };
-const labelOf = (action) => LABELS[action.kind](action);
+const labelOf = (action) =>
+  LABELS[action?.kind]?.(action) ?? { kind: action?.kind ?? null };
 
-// Each action is checked against live state just before its own write. One
-// that no longer holds is refused and the rest go on; one whose write fails is
-// listed under failed. At most digest.limit writes happen.
+// One decision's outcome: refused with a reason, failed with an error, or
+// done. A file decision claims its key only once it passes the digest's
+// checks, so a wrong one never costs a later sound one with the same key.
+function decide(context, action) {
+  const { digest, keys } = context;
+  const wrong = actionProblems(action, digest, keys);
+  if (wrong.length > 0) return { refused: wrong.join("; ") };
+  if (action.kind === "file") keys.add(action.key);
+  if (context.writes >= digest.limit) {
+    return { refused: `over this run's limit of ${digest.limit} writes` };
+  }
+  try {
+    return APPLY[action.kind]({ ...context, action });
+  } catch (error) {
+    return { failed: error.message };
+  }
+}
+
+// Each action is checked against the digest, then against live state just
+// before its own write. One that fails either check is refused and the rest
+// go on; one whose write fails is listed under failed. At most digest.limit
+// writes happen.
 export function applyDecisions({
   run,
   git,
@@ -836,25 +716,21 @@ export function applyDecisions({
     throw new Error(`nothing was written: ${problems.join("; ")}`);
   }
   const result = { applied: [], refused: [], failed: [] };
-  const filed = new Map();
-  let writes = 0;
+  const context = { run, git, park, file, triggersDir, digest, runId, scratch };
+  Object.assign(context, { filed: new Map(), keys: new Set(), writes: 0 });
   for (const action of decisions.actions) {
     const label = labelOf(action);
-    if (writes >= digest.limit) {
-      result.refused.push({ ...label, reason: `over this run's limit of ${digest.limit} writes` });
+    const outcome = decide(context, action);
+    if (outcome.failed !== undefined) {
+      result.failed.push({ ...label, error: outcome.failed });
       continue;
     }
-    try {
-      const outcome = APPLY[action.kind]({ run, git, park, file, triggersDir, digest, action, runId, scratch, filed });
-      if (outcome.refused) {
-        result.refused.push({ ...label, reason: outcome.refused });
-      } else {
-        result.applied.push({ ...label, ...outcome.done });
-        writes += outcome.wrote ? 1 : 0;
-      }
-    } catch (error) {
-      result.failed.push({ ...label, error: error.message });
+    if (outcome.refused) {
+      result.refused.push({ ...label, reason: outcome.refused });
+      continue;
     }
+    result.applied.push({ ...label, ...outcome.done });
+    context.writes += outcome.wrote ? 1 : 0;
   }
   return result;
 }

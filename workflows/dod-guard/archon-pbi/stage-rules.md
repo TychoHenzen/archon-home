@@ -9,11 +9,23 @@ these rules win. On everything else the skill wins.
 
 ## Paths
 
-The dod-guard plugin root is `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. Where a skill names `<plugin-root>`,
-`${CLAUDE_PLUGIN_ROOT}`, or "the plugin root", use `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. A skill's
-`<skill-dir>` is `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/<skill>`, and its standards are under
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/standards/`. Use the Claude Code variant of a step wherever a skill
-has one for each client.
+The dod-guard plugin root is the folder your brief names as the dod-guard
+plugin root for this run. A pbi queue run reads its own copy of dod-guard,
+as GitHub's master had it when the run started, so the folder differs from
+run to run. Follow dod-guard's skills, agents and standards, and run its
+scripts, from that folder and no other copy. When the repository you work on
+is dod-guard itself, its checkout is the code you change, not the plugin you
+follow. A brief that names no such folder means `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`. Below,
+`<plugin-root>` stands for that folder. Where a skill names `<plugin-root>`,
+`${CLAUDE_PLUGIN_ROOT}`, or "the plugin root", use it. A skill's
+`<skill-dir>` is `<plugin-root>/skills/<skill>`, and its standards are under
+`<plugin-root>/standards/`. Use the Claude Code variant of a step wherever a
+skill has one for each client.
+
+In a pbi queue run, leave the owner's own dod-guard checkout at
+`C:/Users/siriu/mcp-servers/dod-guard` alone: never edit, commit, switch
+branches or stash there, even where a dod-guard standard says to fix a skill
+in that checkout. Record a dod-guard defect as a discovery instead.
 
 ## No subagents
 
@@ -114,6 +126,16 @@ held the result to the sentence.
   can build or judge to the words inside the issue's scope, do that, and
   record it on the issue in one short sentence. When you cannot tell what
   the owner meant, declare `blocked` with a `question`.
+
+## Every comment starts with a heading
+
+Start every comment you post on an issue with a `## ` heading line, such as
+`## Refinement decisions`, or with a `<!-- marker -->` line of its own. The
+queues read a comment with neither as the owner's own reply, because the
+workflow posts with the owner's token and has no other way to tell the two
+apart. Such a reply sends a Todo issue back to refinement before its build
+starts (`archon-pbi/scripts/reply.mjs`), so a plain comment of yours would
+cost the issue a refinement pass it does not need.
 
 ## Flaky checks
 
@@ -219,9 +241,9 @@ repository's workflow. Rewrite any line that reader could not act on.
 
 Write everything you post to GitHub short from the start; never write it long
 and cut it. Follow "Short text" in
-`C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/standards/github-request-discipline.md`:
+`<plugin-root>/standards/github-request-discipline.md`:
 save each text to a file and run
-`node C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/lib/github-text-check.mjs --kind=<kind> --file=<path>`
+`node <plugin-root>/lib/github-text-check.mjs --kind=<kind> --file=<path>`
 before you post it, and post only on exit 0. The caps are 3000 characters for
 a comment, 8000 for a refined issue body, 6000 for one step plan, 4000 for a
 pull request body, 8000 for a review body, and 2000 for an inline review

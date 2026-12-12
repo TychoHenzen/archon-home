@@ -5,7 +5,8 @@
 // dod-guard's queue classifier sorts the roots, and each root's GitHub state
 // alone decides its queue, so no two queues ever hold the same root:
 //
-// - refine: a Backlog root, or a Todo root whose body fails refinement.
+// - refine: a Backlog root, or a Todo root whose body fails refinement or that
+//   has a reply from the owner no refinement has read (reply.mjs).
 // - build: a Todo root, an In Progress root with no pull request yet, or a
 //   Todo root held only by its own unfinished delivery branch.
 // - merge: an In Progress root whose draft pull request exists (ready.mjs
@@ -157,7 +158,22 @@ export function waitedFor(groups) {
   return (group) => (group.members ?? [group.rootIssueNumber]).some((number) => awaited.has(number));
 }
 
-// While any root is in flight, the build queue starts no Todo root, so new
+// Whether the roots in flight hold the build queue's Todo roots back. One
+// root in flight that waits for the owner's answer holds nothing back
+// (queue.mjs classify `asking`): only the owner ends that wait, and on
+// 2026-12-09 and 2026-12-10 write-off's build queue stood idle for five and
+// six hours behind one question while refined Todo roots waited (owner,
+// 2026-12-11). The root started beside it is In Progress, which the queue
+// resumes before any Todo root, and once it waits too there are two roots
+// in flight and no third starts. So at most two branches are half built,
+// not the four of 2026-12-01 to 2026-12-03.
+export function heldByFlight(groups) {
+  const flights = inFlightRoots(groups);
+  return flights.length > 1 || flights.some((group) => group.asking !== true);
+}
+
+// While roots in flight hold Todo roots back (heldByFlight), the build queue
+// starts no Todo root, so new
 // work never buries half-built work; In Progress roots still resume, and so
 // does a Todo root held only by its own branch, which has no status of its
 // own. A Todo root that a root in flight waits for still starts: otherwise
@@ -165,7 +181,10 @@ export function waitedFor(groups) {
 // root back, the ones a root in flight waits for included: the merge queue
 // never waits on the build queue, so the gate opens again once it merges.
 // For the refine queue, `gated` is true while refineGate holds it back, and
-// it then still refines what a root in flight waits for. Write-off showed
+// it then still refines what a root in flight waits for, and a Todo root with
+// an owner's reply (reply.mjs `replied`): that root is refined already, leaves
+// the build queue's Todo roots until refinement has read the reply, and so
+// cannot make refinement outrun the build. Write-off showed
 // why on 2026-12-05: eight refined Todo roots waited behind a root in flight,
 // so the build queue would start none of them, the refine gate counted all
 // eight and stayed shut, and the Backlog issue the root in flight waited for
@@ -174,13 +193,13 @@ export function waitedFor(groups) {
 export function startable(queue, groups, gated = false) {
   const waited = waitedFor(groups);
   if (queue === "refine") {
-    return (group) => !gated || waited(group);
+    return (group) => !gated || waited(group) || group.replied === true;
   }
   if (queue !== "build") {
     return () => true;
   }
-  const inFlight = inFlightRoots(groups).length > 0;
-  return (group) => group.status !== "Todo" || (!gated && (!inFlight || waited(group)));
+  const held = heldByFlight(groups);
+  return (group) => group.status !== "Todo" || (!gated && (!held || waited(group)));
 }
 
 // Why the build queue's Todo roots wait: the first root in flight, its
@@ -207,7 +226,7 @@ function withheldReason(mine, groups, mergeWait) {
   if (!mine.some((group) => group.status === "Todo")) {
     return "";
   }
-  const inFlight = inFlightRoots(groups).length > 0 ? inFlightReason(groups) : "";
+  const inFlight = heldByFlight(groups) ? inFlightReason(groups) : "";
   return [inFlight, mergeWait].filter(Boolean).join(" ");
 }
 
@@ -227,14 +246,12 @@ export const whyOf = (group) => group.ahead || group.reasons.join("; ") || group
 // has checked out to that worktree's path. `wait` is the queue's gate reason
 // when its gate is shut, and "" otherwise: mergeGate's for the build queue,
 // which then holds its Todo roots back, and refineGate's for the refine
-// queue, which then refines only what a root in flight waits for. `earlier`
-// is the set of roots this run already took, which the run does not take
-// again (pbi.mjs pickCommand says why); the queue's next run takes them.
-export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), wait = "", earlier = new Set()) {
+// queue, which then refines only what a root in flight waits for.
+export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), wait = "") {
   ownersOf(queue);
   const mine = groups.filter((group) => queueOf(group, readyOf(readiness, group)) === queue);
   const allowed = mine.filter(startable(queue, groups, wait !== ""));
-  const free = allowed.filter((group) => !holderOf(held, group) && !earlier.has(group.rootIssueNumber));
+  const free = allowed.filter((group) => !holderOf(held, group));
   const waited = waitedFor(groups);
   const rank = (group) => RANK[queue](group, waited);
   const [first] = [...free].sort((a, b) => rank(a) - rank(b) || a.order - b.order);
@@ -250,18 +267,19 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
       reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
     };
   }
-  const again = allowed.find((group) => earlier.has(group.rootIssueNumber));
-  if (again) {
-    return { issue: null, reason: `#${again.rootIssueNumber} came back to the ${queue} queue after this run took it, so the queue's next run takes it` };
-  }
   const withheld = queue === "build" ? withheldReason(mine, groups, wait) : wait;
   const idle = { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
   // `waiting` counts the Todo roots the build queue held back behind a root
   // in flight, so idle.mjs can tell such a tick from one with nothing to do.
   // The merge gate alone sets none: it opens when the merge queue merges a
   // root, which takes hours on an ordinary day.
-  const behind = queue === "build" && withheld !== "" && inFlightRoots(groups).length > 0;
-  return behind ? { ...idle, waiting: mine.filter((group) => group.status === "Todo").length } : idle;
+  const behind = queue === "build" && withheld !== "" && heldByFlight(groups);
+  if (!behind) {
+    return idle;
+  }
+  // `holder` is the first root in flight, which the alert names up front.
+  const [holder] = inFlightRoots(groups);
+  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holder: holder.rootIssueNumber };
 }
 
 // The roots waiting for the refine and build queues to start them. `build`
@@ -351,8 +369,7 @@ function park(issue, blocked, unblocksWhen) {
 }
 
 // `at` is where the root is now, in queueOf's terms, or "missing" when the
-// Project has no such root. The refine queue reads it to tell a held root,
-// which lets its run take another, from one that moved on.
+// Project has no such root, so the step's output says where the root went.
 function stop(issue, reason, at) {
   return { action: "stop", issue, reason, at };
 }
@@ -636,12 +653,26 @@ export function settle(step, history, kept = null) {
 // could not finish it, and the next run would start the same way. `last` is
 // the fresh route after the loop; `steps` counts the finished steps and `max`
 // is the queue's step limit. A failed step records nothing, so fewer finished
-// steps than the limit means the run ended on a failure.
-export function capped(queue, last, steps, max) {
+// steps than the limit means the run ended on a failure. `failed` is that
+// step and Archon's error for it (limit.mjs failedStep), or null when the
+// run's log names none; the hold then says the step and the error first,
+// and `named` tells close that the hold needs no pointer to the log.
+export function capped(queue, last, steps, max, failed = null) {
   if (last.action === "stop") {
     return { park: false };
   }
   const waits = `the issue still waits for ${stageName(last.action)}${last.reason ? ` (${last.reason})` : ""}.`;
+  if (steps < max && failed?.node) {
+    const error = failed.error || "Archon recorded no error for it";
+    return {
+      park: true,
+      named: true,
+      blocked:
+        `Step ${failed.node} of the ${queue} queue's run failed on #${last.issue}: ${error}. ` +
+        `The run had finished ${steps} steps, and ${waits}`,
+      unblocks_when: `Someone fixes what made ${failed.node} fail.`,
+    };
+  }
   if (steps < max) {
     return {
       park: true,

@@ -46,6 +46,12 @@ worktree:
 # by side.
 mutates_checkout: false
 
+# Every node that runs pbi.mjs, which loads dod-guard, first pins the run to
+# dod-guard's master on GitHub (dod-guard-copy.mjs), as the queue that
+# started it did, so a merged dod-guard fix reaches this run with no manual
+# pull, and the owner's own checkout never does. A node keeps the pin the
+# run took, unless the export was removed while the question waited: then it
+# takes master as it is then.
 nodes:
   # A top-level input reaches only the environment, and the wait nodes read
   # node outputs, so this node hands the question on. `kind` is "questions"
@@ -54,6 +60,8 @@ nodes:
   # "settled" means a spec question whose issue holds none to ask any more.
   - id: question
     bash: |
+      set -e
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" question --repository="${INPUTS_REPOSITORY:-}" \
         --issue="${INPUTS_ISSUE:-}" --question="${INPUTS_QUESTION:-}" --dir="$ARTIFACTS_DIR/questions"
     output_format:
@@ -61,14 +69,17 @@ nodes:
       properties:
         kind: { type: string, enum: [question, questions, settled] }
         text: { type: string, pattern: '\S' }
+        shown: { type: string, pattern: '\S' }
         count: { type: integer }
-      required: [kind, text, count]
+      required: [kind, text, shown, count]
 
+  # The owner reads `shown`: the question under the issue's title and a link
+  # to it. `text` is the question alone, which the answer comment quotes.
   - id: ask
     depends_on: [question]
     when: "$question.output.kind == 'question'"
     wait:
-      attention: "$question.output.text"
+      attention: "$question.output.shown"
       labels:
         stage: pbi
         kind: question
@@ -81,8 +92,10 @@ nodes:
   - id: answer
     depends_on: [ask]
     bash: |
+      set -e
       asked_text=$question.output.text
       answer_text=$ask.output.text
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" answer --repository="${INPUTS_REPOSITORY:-}" \
         --issue="${INPUTS_ISSUE:-}" --question="$asked_text" --answer="$answer_text"
     output_format:
@@ -113,7 +126,9 @@ nodes:
       nodes:
         - id: next
           bash: |
+            set -e
             previous=$LOOP_PREV.pick.output
+            node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
             node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" ask-next --dir="$ARTIFACTS_DIR/questions" --answer="$previous"
           output_format:
             type: object
@@ -160,7 +175,9 @@ nodes:
     trigger_rule: all_done
     when: "$question.output.kind == 'questions' || $question.output.kind == 'settled'"
     bash: |
+      set -e
       asked_text=$question.output.text
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" ask-record --repository="${INPUTS_REPOSITORY:-}" \
         --issue="${INPUTS_ISSUE:-}" --question="$asked_text" --dir="$ARTIFACTS_DIR/questions"
     output_format:

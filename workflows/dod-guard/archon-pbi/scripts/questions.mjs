@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { ghJson, inStatus, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { lineup } from "./ahead.mjs";
-import { askedIn, askOwner, postAnswer } from "./ask.mjs";
+import { askedIn, askOwner, headed, postAnswer } from "./ask.mjs";
 import { listComments, runProcess } from "./discoveries.mjs";
 import { EPIC_LABEL, wasSplit } from "./epic.mjs";
 import { oneLine } from "./route.mjs";
@@ -190,10 +190,15 @@ function choiceOf(answer) {
 // loop pass, so the owner's answer reaches this node on the pass after the
 // one that asked: `answer` is that answer, empty on the first pass, and it
 // is kept for the question it answered. The pass then shows the next
-// question, with its repository and issue so it makes sense alone in the
-// attention queue, its options, and the option refine-spec recommends.
-// `state` is "done" once every question has its answer, which ends the loop
-// without a wait.
+// question under the issue's title and a link to it (ask.mjs headed), with
+// refine-spec's explanation after it, so the owner can answer without
+// opening the issue, then its options and the option refine-spec
+// recommends. A round of one question does not count itself. `state` is
+// "done" once every question has its answer, which ends the loop without a
+// wait.
+// ASSUMPTION: a run that was already waiting when the explanation became
+// required saved its questions without one, so a missing explanation is
+// left out here and never stops such a run.
 export function nextQuestion({ dir, answer }) {
   const { repository, issue, title, questions } = readJson(questionsPath(dir));
   const answers = readJson(answersPath(dir));
@@ -206,13 +211,14 @@ export function nextQuestion({ dir, answer }) {
     const text = `All ${questions.length} questions on #${issue} are answered.`;
     return { state: "done", text, options: [], recommendation: { option: "", why: "" } };
   }
-  const where = `${String(repository).split("/").at(-1)} #${issue} "${title}"`;
+  const count = questions.length > 1 ? `Question ${answers.length + 1} of ${questions.length}` : "";
+  const asked = [count, question.text, question.about].filter(Boolean).join("\n\n");
   // Archon shows the recommendation as "<option> (<confidence>). <why>", so
   // the reason starts a sentence of its own there.
   const { why } = question.recommendation;
   return {
     state: "ask",
-    text: `${where}, question ${answers.length + 1} of ${questions.length}:\n\n${question.text}`,
+    text: headed({ repository, issue, title, question: asked }),
     options: question.options,
     recommendation: { ...question.recommendation, why: why.charAt(0).toUpperCase() + why.slice(1) },
   };

@@ -10,8 +10,19 @@ description: |
   file it names, verified and committed by a script, in a draft pull request
   whose body carries no transcript text.
 
+  The contrastive mode (--input stage=<node id>) compares two past runs of
+  one stage of an Archon workflow instead: the newest one that went through
+  cleanly and the newest one that had to be redone, both read from archon.db
+  and their transcripts, with no run started again. A read-only session writes
+  one row per component that differed, each with a verdict, and at most one
+  lesson; a script rejects any row or lesson that breaks the format. The
+  lesson stays in the run's report, and the maintainer makes any change by
+  hand.
+
   Use when: a skill misbehaved, ignored its own steps, or needs fixing from
-  what it actually did. Run it in the skill's source repository.
+  what it actually did. Run it in the skill's source repository. Use the
+  contrastive mode when one stage sometimes needs rework and the question is
+  what differed between a run that went through and one that did not.
   NOT for: writing a new skill, or a bug in code a skill happened to touch.
 
   Run with: archon workflow run skill-debug
@@ -19,6 +30,7 @@ description: |
             [--input days=30] [--input runs=3] [--input open_pr=false]
   Answer the form with: archon workflow answer <run-id> --occurrence <id>
             --choose <finding-id> [--choose <finding-id>]...
+  Contrastive mode: archon workflow run skill-debug --input stage=<node id>
 
 model: medium
 
@@ -26,6 +38,9 @@ inputs:
   skill:
     default: ""
     description: The skill to debug, bare or plugin-qualified (next-ticket or dod-guard:next-ticket).
+  stage:
+    default: ""
+    description: Runs the contrastive mode instead of scoring a skill. A stage's node id as Archon records it, such as refine-spec.
   days:
     default: "30"
     description: How many days of transcripts to search first; the search widens if it finds no run.
@@ -40,14 +55,22 @@ nodes:
   - id: preflight
     bash: |
       set -euo pipefail
-      [ -n "$INPUTS_SKILL" ] || { echo "name the skill: --input skill=<name>" >&2; exit 1; }
-      [ -z "$(git status --porcelain)" ] \
-        || { echo "checkout is not clean; each accepted edit is committed on its own" >&2; git status --porcelain >&2; exit 1; }
+      if [ -n "$INPUTS_STAGE" ]; then
+        # The contrastive mode edits nothing, so any checkout will do.
+        [ -z "$INPUTS_SKILL" ] \
+          || { echo "name a skill or a stage, not both; a stage runs the contrastive mode" >&2; exit 1; }
+      else
+        [ -n "$INPUTS_SKILL" ] \
+          || { echo "name the skill: --input skill=<name>, or a stage: --input stage=<node id>" >&2; exit 1; }
+        [ -z "$(git status --porcelain)" ] \
+          || { echo "checkout is not clean; each accepted edit is committed on its own" >&2; git status --porcelain >&2; exit 1; }
+      fi
       git rev-parse HEAD
 
   # Edits land in the skill's source checkout, never in an installed copy.
   - id: target
     depends_on: [preflight]
+    when: "$INPUTS.stage == ''"
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" target --dir="$ARTIFACTS_DIR" --repo="$(pwd)" --skill="$INPUTS_SKILL"
@@ -160,3 +183,30 @@ nodes:
       read_base=$(gh pr view "$branch" --json baseRefName --jq .baseRefName)
       [ "$read_base" = "$base_branch" ] || { echo "the pull request base $read_base is not $base_branch" >&2; exit 1; }
       gh pr view "$branch" --json url --jq .url
+
+  # The contrastive mode. Its runs come from archon.db, opened read-only, and
+  # from their transcripts; no run of the stage starts again. A stage without
+  # both a clean and a rework run stops here, before any transcript is read.
+  - id: pair
+    depends_on: [preflight]
+    when: "$INPUTS.stage != ''"
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" pair --dir="$ARTIFACTS_DIR" --stage="$INPUTS_STAGE"
+
+  - id: compare
+    depends_on: [pair]
+    command: compare
+    context: fresh
+    model: large
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Write]
+    settingSources: [project]
+
+  # Report only: no form, no edit and no pull request. The maintainer reads
+  # the lesson here and makes any change by hand.
+  - id: contrast
+    depends_on: [compare]
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" contrast --dir="$ARTIFACTS_DIR"

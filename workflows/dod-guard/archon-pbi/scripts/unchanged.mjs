@@ -4,7 +4,7 @@
 // hourly budget out. In the day to 2026-12-10, 317 of the 420 fires that found nothing to do read a
 // Project whose every page GitHub confirmed unchanged since the last snapshot. So the pick keeps that
 // snapshot, shared by the repository's three queues, and reads it again only when this query says
-// something changed (queue.mjs pickQueue).
+// something changed (pick-queue.mjs pickQueue).
 //
 // What the query reads, and the change each value shows:
 // - the newest update of an issue and of a pull request, with their counts: a comment, an edit, a label,

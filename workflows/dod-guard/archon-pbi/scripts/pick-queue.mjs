@@ -3,16 +3,17 @@
 // asks GitHub whether anything changed since the repository's queues saved
 // their last snapshot. When nothing did and that snapshot holds nothing to
 // do, the fire ends there, with the snapshot copied to `dir` for the build
-// queue's sweep (pbi.mjs reask). Any other fire reads the whole Project
+// queue's sweep (reask-tick.mjs). Any other fire reads the whole Project
 // before it acts and saves it for the next fire. The merge queue reads it
 // while a saved snapshot still holds closes to apply.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
+import { fullSnapshot } from "./closure-run.mjs";
+import { inTime } from "./deadline.mjs";
 import { classify, readinessOf } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
-import { fullSnapshot } from "./snapshot.mjs";
 import {
   probe,
   readStored,
@@ -35,11 +36,13 @@ function probed(repository, gh) {
   }
 }
 
-// The pick's decision. `decide({ classified, verdicts })` is pickFrom's.
+// The pick's decision. `decide({ classified, verdicts })` is pickFrom's. The
+// pick's `deadline` (deadline.mjs) bounds the whole read, as it does in
+// queue.mjs readQueue: no read starts after it, and it throws OutOfTime.
 // `seams` are the tests': `gh` answers the change query, `take` takes the
-// whole snapshot as fullSnapshot does, `readPulls` is ghPulls's, `store` the
-// folder the snapshots are saved in ("" for none), `now` the clock, and
-// `limits` gh-budget.mjs's.
+// whole snapshot as closure-run.mjs fullSnapshot does, `readPulls` is
+// ghPulls's, `store` the folder the snapshots are saved in ("" for none),
+// `now` the clock, and `limits` gh-budget.mjs's.
 export function pickQueue(options, seams = {}) {
   const budget = seams.limits ? { limits: seams.limits } : {};
   return withinBudget(() => pickRead(options, seams), budget);
@@ -83,12 +86,16 @@ function fromSaved(options, saved, fire) {
 // The pick from a read of the whole Project, saved for the repository's
 // next fire whenever the change query answered.
 function fromWhole(options, seams, { at, today, fingerprint, store }) {
-  const { queue, repository, dir, apply = true, flow = "plan" } = options;
+  const { queue, repository, dir, apply = true, flow = "plan", deadline = null } = options;
   const { take = fullSnapshot, readPulls = ghPulls(repository) } = seams;
   const plan = Boolean(store);
-  const { read, pending } = take({ queue, repository, dir, apply, plan });
+  const { read, pending } = take({ queue, repository, dir, apply, plan, deadline });
   const classified = classify(read, { flow, repository });
-  const verdicts = readinessOf(classified, readPulls);
+  const timed = (branch) => {
+    inTime(deadline);
+    return readPulls(branch);
+  };
+  const verdicts = readinessOf(classified, timed);
   if (fingerprint) {
     const when = { at: new Date(at).toISOString(), on: today };
     const saved = { repository, ...when, fingerprint, pending, snapshot: read };

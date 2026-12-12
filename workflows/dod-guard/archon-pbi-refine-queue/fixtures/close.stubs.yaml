@@ -1,12 +1,12 @@
 # One Backlog root that is already done at the default branch:
 # refine-backlog-item closes it as not planned and sets it Done, and close
 # reports it complete instead of moved to the build queue.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
 root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__refine: { outcome: closed, blocked: "", unblocks_when: "", summary: "closed as done: src/cli.ts:40 parses --retries" }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is complete", roots: [5] }

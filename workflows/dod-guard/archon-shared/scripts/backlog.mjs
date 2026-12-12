@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { dodGuardPath } from "./dod-guard.mjs";
-import { retryingReads } from "./gh-read.mjs";
+import { retryingReads, serverFailed, serverFailure } from "./gh-read.mjs";
 
 // GitHub refuses a longer issue title or body.
 const TITLE_LIMIT = 256;
@@ -93,14 +93,21 @@ export function createIssue(run, { repository, title, body, labels = [], scratch
 }
 
 // The repository's one linked Project, or a throw naming why there is none.
-// The script only reads, so a passing GitHub failure runs it again.
-export function linkedProject(run, repository) {
+// The script only reads, so a passing GitHub failure runs it again. When
+// GitHub's server still answers 502, 503 or 504, the throw says so and
+// leaves the Project link alone, because GitHub never said whether there is
+// one. `retry` holds the tests' pauses.
+export function linkedProject(run, repository, retry = {}) {
   const script = dodGuardPath("skills", "complete-pr", "scripts", "linked-project.mjs");
-  const reply = retryingReads(run)(process.execPath, [script, `--repository=${repository}`]);
-  if (reply.status !== 0) {
-    throw new Error(`${repository} has no single linked GitHub Project: ${replyLine(reply)}`);
+  const reply = retryingReads(run, retry)(process.execPath, [script, `--repository=${repository}`]);
+  if (reply.status === 0) {
+    return JSON.parse(reply.stdout).project;
   }
-  return JSON.parse(reply.stdout).project;
+  const status = serverFailure(reply);
+  if (status) {
+    throw new Error(serverFailed(status, `the run looked up ${repository}'s linked GitHub Project`, replyLine(reply)));
+  }
+  throw new Error(`${repository} has no single linked GitHub Project: ${replyLine(reply)}`);
 }
 
 const ITEMS_QUERY = [

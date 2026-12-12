@@ -28,7 +28,10 @@ before this session:
   because GitHub's API budget was low, so a binding with many of them is
   short of API budget rather than short of work. `memorySkips` counts the
   runs that gave up a tick because the machine had too little memory
-  available, so a binding with many of them is short of memory.
+  available, so a binding with many of them is short of memory. `slowSkips`
+  counts the runs that gave up a tick because the pick ran out of its own
+  time limit before it finished reading the Project, so a binding with many
+  of them shares a machine too busy to read in time.
   `githubReads` gives the GitHub requests the row's runs counted: `day`
   over the window, `busiestHour` in its busiest UTC clock hour (the one
   starting at `hour`), both of the requests GitHub charges to the owner's
@@ -48,8 +51,13 @@ before this session:
   started, so `busiestHour` is what the fires took from the hourly budget
   in the window's busiest hour.
 - `failures`: every run in the window that failed, with its failed node and
-  error. `failureGroups` groups the runs that failed at the same node with
-  the same error, drawn from both `failures` and `open`.
+  error. A run with no failed node has `node: null` and the error Archon
+  recorded on the run. `nodeStarted` tells the two such kinds apart:
+  `false` means Archon failed the run while preparing it, before any node
+  started, and `true` means Archon failed it after its nodes ran, as when
+  its executor exited without finalizing it. `failureGroups` groups the
+  runs that failed at the same node, "before any node" or "after its nodes
+  started", with the same error, drawn from both `failures` and `open`.
 - `open`: failed runs nothing has picked up, from any time. `stale` says why
   nobody would resume one, or is null. `worktree.keep` says why its worktree
   must stay, or is null.

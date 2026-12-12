@@ -7,21 +7,19 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addAssets, commitAll, git, initRepo, moveAssets, scratch } from "../../archon-shared/scripts/testing.mjs";
 import {
+  actCommand,
   changedPaths,
-  freshBase,
   guardProblem,
   inPlaceProblem,
   pickFrom,
   provePicked,
-  pushProblem,
-  repositoryProblem,
-  rootsTaken,
   routeOf,
   setAside,
-  sweepSnapshot,
 } from "./pbi.mjs";
+import { sweepSnapshot } from "./reask-tick.mjs";
+import { pushFailure, pushProblem, repositoryProblem } from "./repository.mjs";
 import { stepOf } from "./step.mjs";
-import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+import { newState, planOf } from "./tasks.mjs";
 
 const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
 
@@ -131,94 +129,6 @@ test("stepOf blocks a stage that ended without a result", () => {
   assert.match(step.blocked, /^The code review stage on #3 ended without reporting a result/u);
 });
 
-test("planOf reads the tier line and refuses a comment for another task", () => {
-  assert.equal(planOf("task-1", "## Step plan: task-1\nTier: standard\n").tier, "standard");
-  assert.equal(planOf("task-1", "## Step plan: task-1\nTier: cheap\n").tier, "cheap");
-  assert.throws(() => planOf("task-1", "## Step plan: task-2\n"), /not headed/u);
-});
-
-function failTimes(state, count) {
-  let current = state;
-  for (let index = 0; index < count; index += 1) {
-    const { task, model } = nextTask(current);
-    current = recordAttempt(current, { task, model, outcome: "failed", summary: `try ${index + 1}` });
-  }
-  return current;
-}
-
-test("nextTask climbs one rung after each send-back and blocks after the strong tier", () => {
-  const cheap = newState({ issue: 3, branch: "codex/3-x", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  const models = [0, 1, 2, 3, 4].map((count) => nextTask(failTimes(cheap, count)).model);
-  assert.deepEqual(models, ["small", "small", "medium", "medium", "large"]);
-  const exhausted = nextTask(failTimes(cheap, 5));
-  assert.equal(exhausted.state, "blocked");
-  assert.match(exhausted.blocked, /attempt 1 \(haiku\): try 1; .*attempt 5 \(opus\): try 5$/u);
-  const standard = newState({
-    issue: 3,
-    branch: "b",
-    tasks: [planOf("task-1", "## Step plan: task-1\nTier: standard\n")],
-  });
-  assert.equal(nextTask(failTimes(standard, 3)).state, "blocked");
-});
-
-test("a done attempt with a workflow problem counts as failed", () => {
-  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  const after = recordAttempt(state, {
-    task: "task-1",
-    model: "small",
-    outcome: "done",
-    summary: "ok",
-    problem: "stray",
-  });
-  assert.equal(nextTask(after).model, "small");
-  const done = recordAttempt(state, { task: "task-1", model: "small", outcome: "done", summary: "ok", problem: "" });
-  assert.equal(nextTask(done).state, "done");
-});
-
-test("commitPlan refuses a wrong branch and paths the plan does not own", () => {
-  const base = { branch: "codex/3-x", expected: "codex/3-x", planFiles: ["src/a.mjs"] };
-  assert.deepEqual(commitPlan({ ...base, changed: ["src/a.mjs"] }), { paths: ["src/a.mjs"] });
-  assert.match(commitPlan({ ...base, changed: ["src/a.mjs", "notes.md"] }).problem, /notes\.md/u);
-  assert.match(commitPlan({ ...base, branch: "master", changed: [] }).problem, /not codex\/3-x/u);
-  assert.deepEqual(commitPlan({ ...base, changed: ["src/a.mjs", "notes.md"] }).stray, ["notes.md"]);
-});
-
-test("a second stray-path refusal in a row is a plan defect, not a reason to climb tiers", () => {
-  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-3", "## Step plan: task-3\n")] });
-  const refused = (current) =>
-    recordAttempt(current, {
-      task: "task-3",
-      model: nextTask(current).model,
-      outcome: "done",
-      summary: "renamed the files",
-      problem: "changed paths the plan does not name: new/a.cs",
-      stray: ["new/a.cs"],
-    });
-  const once = refused(state);
-  assert.deepEqual([nextTask(once).state, nextTask(once).model], ["run", "small"]);
-  const twice = nextTask(refused(once));
-  assert.equal(twice.state, "plan-defect");
-  assert.match(twice.blocked, /task-3 does not list every file .*Two attempts in a row .*: new\/a\.cs/u);
-});
-
-test("a worker's plan-defect stops the task at once", () => {
-  const state = newState({ issue: 3, branch: "b", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  const after = recordAttempt(state, {
-    task: "task-1",
-    model: "small",
-    outcome: "plan-defect",
-    summary: "step 2 edits Foo.cs, which does not exist",
-    problem: "",
-  });
-  const next = nextTask(after);
-  assert.equal(next.state, "plan-defect");
-  assert.match(next.blocked, /task-1 cannot be carried out as written: step 2 edits Foo\.cs/u);
-});
-
-test("an empty task list is done at once, so finish rebinds the handoff at the head", () => {
-  assert.equal(nextTask(newState({ issue: 3, branch: "b", tasks: [] })).state, "done");
-});
-
 test("stepOf records a plan defect from the task loop or from finish", () => {
   const ready = { outcome: "ready" };
   const fromTasks = stepOf({
@@ -269,13 +179,6 @@ test("record commits the files the plan names and marks the task done", (t) => {
   assert.equal(git(repo, ["status", "--porcelain"]), "");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "fix: change a (#3)");
   assert.equal(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).tasks[0].done, true);
-});
-
-test("commitSubject takes the plan's Commit line, else the task and issue, never the report", () => {
-  const plan = "## Step plan: task-2\n\n  Commit: refactor: move tile loading (#476)  \nFile: a.cs\n";
-  assert.equal(commitSubject(plan, { task: "task-2", issue: 476 }), "refactor: move tile loading (#476)");
-  assert.equal(commitSubject("## Step plan: task-2\nCommit:\nFile: a.cs\n", { task: "task-2", issue: 476 }), "task-2 for #476");
-  assert.equal(commitSubject("## Step plan: task-2\nFile: a.cs\n", { task: "task-2", issue: 476 }), "task-2 for #476");
 });
 
 test("record commits a move and a delete the worker already staged", (t) => {
@@ -381,6 +284,67 @@ test("pushProblem passes a remote that accepts the push and names one that refus
   assert.equal(pushProblem(repo), "");
   git(repo, ["remote", "set-url", "origin", join(bare, "missing.git")]);
   assert.match(pushProblem(repo), /cannot push to origin \(git push --dry-run: /u);
+});
+
+const TOKEN_ADVICE = "give that token write access to the repository's contents";
+const GITCONFIG_WARNING = "warning: unable to access '/home/runner/.gitconfig': Permission denied";
+const failedPush = (...lines) => ({ status: 128, stderr: `${lines.join("\n")}\n` });
+
+test("E1: a trial push that fails after a .gitconfig warning quotes the error and spares the token", () => {
+  const unresolved =
+    "fatal: unable to access 'https://github.com/TychoHenzen/archon-home.git/': Could not resolve host: github.com";
+  assert.equal(
+    pushFailure("origin", failedPush(GITCONFIG_WARNING, unresolved)),
+    `this run cannot push to origin (git push --dry-run: ${unresolved}); git's output shows no refusal of the token, ` +
+      "so the failure came from git on this machine or the network, not from the token's access",
+  );
+});
+
+test("E1: a trial push that an unreadable global git config stops names git's error, not the token", (t) => {
+  const repo = initRepo(t, "pbi-push-config-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const bare = join(scratch(t, "pbi-bare-"), "remote.git");
+  git(repo, ["init", "-q", "--bare", bare]);
+  git(repo, ["remote", "add", "origin", bare]);
+  // A folder where git expects its global config file is one it cannot read.
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: scratch(t, "pbi-gitconfig-") };
+
+  const said = pushProblem(repo, { env });
+  assert.match(said, /^this run cannot push to origin \(git push --dry-run: fatal: /u);
+  assert.doesNotMatch(said, /token this run uses|write access/u);
+});
+
+test("E2: a trial push refused with 403 behind a warning quotes the refusal and keeps the token advice", () => {
+  const permission = "remote: Permission to TychoHenzen/archon-home.git denied to archon-bot.";
+  const forbidden =
+    "fatal: unable to access 'https://github.com/TychoHenzen/archon-home.git/': The requested URL returned error: 403";
+  assert.equal(
+    pushFailure("origin", failedPush(GITCONFIG_WARNING, permission, forbidden)),
+    `the GitHub token this run uses cannot push to origin (git push --dry-run: ${permission}); ${TOKEN_ADVICE}`,
+  );
+});
+
+test("a refusal with no warning gives the token advice word for word, whichever way the remote refuses", () => {
+  const refusals = [
+    "remote: Permission to o/r.git denied to bot.",
+    "fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403",
+    "fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 401",
+    "error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403",
+    "fatal: Authentication failed for 'https://github.com/o/r.git/'",
+  ];
+  for (const refusal of refusals) {
+    assert.equal(
+      pushFailure("origin", { status: 128, stderr: `${refusal}\r\nfatal: the second line\r\n` }),
+      `the GitHub token this run uses cannot push to origin (git push --dry-run: ${refusal}); ${TOKEN_ADVICE}`,
+    );
+  }
+});
+
+test("a trial push that printed only warnings quotes the first of them", () => {
+  const said = pushFailure("upstream", failedPush(GITCONFIG_WARNING, "warning: a second warning"));
+  assert.match(said, /^this run cannot push to upstream \(git push --dry-run: warning: unable to access '\/home/u);
+  assert.match(pushFailure("origin", { status: 1, stderr: "" }), /\(git push --dry-run: exit 1\)/u);
 });
 
 // The seams of provePicked, counting what ran. `refused` is what the push
@@ -548,7 +512,6 @@ test("close lets the delivery branch go and leaves a run that stopped on its own
     issue: 5,
     reason: "#5 is complete",
     released: "codex/5-x",
-    again: false,
     steps: [],
   };
   assert.deepEqual(JSON.parse(result.stdout), closed);
@@ -570,7 +533,6 @@ test("close still reports the run when its branch will not let go, and fails so 
     reason: "#5 is complete",
     problem: undefined,
     released: "",
-    again: false,
     steps: [],
   });
   assert.match(report.problem, /^the delivery branch stayed checked out here: /u);
@@ -585,7 +547,6 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
     issue: null,
     reason: "the run chose no root; its log says why",
     released: "",
-    again: false,
     steps: [],
   };
   assert.deepEqual(none, unchosen);
@@ -600,77 +561,38 @@ test("close reports a run that took no root, from pick.json or its absence", (t)
 
 const step = (issue, outcome) => ({ issue, owner: "refine", outcome, blocked: "", unblocks_when: "", summary: "" });
 
-test("close lets the run take another root once the last one left the queue, and report lists every root", (t) => {
-  const repo = initRepo(t, "pbi-close-again-repo-");
-  const dir = scratch(t, "pbi-close-again-");
-  writeFileSync(join(dir, "history.json"), JSON.stringify([step(5, "blocked"), step(6, "advanced")]));
-  const closeOn = (issue, route) => {
-    writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "picked", issue, reason: "Backlog" }));
-    writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue, ...route }));
+// E1, E2 and E3: a run takes one root and ends once that root leaves its
+// queue. close says nothing about taking another, and report lists the root
+// as the only one the run took.
+test("close settles the run's one root, and report lists it as the only root the run took", (t) => {
+  const left = [
+    ["build", "#10 moved to the merge queue", "merge"],
+    ["merge", "#10 is complete", "done"],
+    ["refine", "#10 moved to the build queue", "build"],
+  ];
+  for (const [queue, reason, at] of left) {
+    const dir = scratch(t, `pbi-close-one-${queue}-`);
+    const put = (name, value) => writeFileSync(join(dir, name), value);
+    put("history.json", JSON.stringify([step(10, "advanced")]));
+    const taken = { queue, state: "picked", issue: 10, reason: "Todo" };
+    put("pick.json", picked(taken));
+    const stopped = { action: "stop", issue: 10, reason, at };
+    put("route.json", JSON.stringify(stopped));
+    const repo = initRepo(t, `pbi-close-one-${queue}-repo-`);
     const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo);
     assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
-  };
-  assert.deepEqual(rootsTaken(dir), []);
-  const held = closeOn(5, { reason: "#5 is held: issue #5 is parked: q", at: "held" });
-  assert.deepEqual([held.again, held.steps], [true, [step(5, "blocked")]]);
-  const moved = closeOn(6, { reason: "#6 moved to the build queue", at: "build" });
-  assert.deepEqual([moved.again, moved.steps], [true, [step(6, "advanced")]]);
-  assert.equal(closeOn(6, { reason: "#6 is complete", at: "done" }).again, true);
-  // A root whose route stopped with it still in this queue (GitHub's API
-  // budget ran low) would be the next pick's root again, so the run ends.
-  assert.equal(closeOn(6, { reason: "GitHub's API budget is low; #6 stays", at: "refine" }).again, false);
-  // A route.json from before routes said where has no `at`, and never repeats.
-  const old = closeOn(6, { reason: "#6 is held: issue #6 is parked: q" });
-  assert.equal(old.again, false);
-  // A pick that then finds nothing does not hide the last root the run took.
-  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "idle", issue: null, reason: "no root waits" }));
-  assert.equal(pbi(["close", `--dir=${dir}`, "--max-steps=3"], repo).status, 0);
-  assert.deepEqual(rootsTaken(dir), [5, 6]);
-  // The last close on #6 replaced the earlier one, and the list holds issue
-  // numbers only, so daily-review reads no other root's reason as the run's.
-  assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), {
-    state: "picked",
-    issue: 6,
-    reason: "#6 is held: issue #6 is parked: q",
-    roots: [5, 6],
-  });
-});
-
-test("close never lets a run go on from a root whose close failed", (t) => {
-  const dir = scratch(t, "pbi-close-again-stuck-");
-  writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "picked", issue: 5, reason: "Backlog" }));
-  writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is held", at: "held" }));
-  const result = pbi(["close", `--dir=${dir}`, "--max-steps=3"], dir);
-  assert.equal(result.status, 1);
-  assert.equal(JSON.parse(result.stdout).again, false);
-});
-
-// An origin whose default branch moved on while the run worked its last root,
-// and the run's checkout left detached at that root's tip, as close leaves it.
-test("freshBase starts the run's next root at origin's default branch as it is now, and refuses a dirty checkout", (t) => {
-  const origin = scratch(t, "pbi-base-origin-");
-  git(origin, ["init", "-q", "--bare", "--initial-branch=main"]);
-  const other = initRepo(t, "pbi-base-other-");
-  writeFileSync(join(other, "a.txt"), "a\n");
-  commitAll(other);
-  git(other, ["push", "-q", origin, "HEAD:refs/heads/main"]);
-  const repo = initRepo(t, "pbi-base-run-");
-  git(repo, ["remote", "add", "origin", origin]);
-  git(repo, ["fetch", "-q", "origin"]);
-  git(repo, ["switch", "-q", "-c", "codex/5-x", "origin/main"]);
-  writeFileSync(join(repo, "b.txt"), "b\n");
-  commitAll(repo, "root 5");
-  git(repo, ["switch", "-q", "--detach"]);
-  writeFileSync(join(other, "c.txt"), "c\n");
-  commitAll(other, "merged elsewhere");
-  git(other, ["push", "-q", origin, "HEAD:refs/heads/main"]);
-  writeFileSync(join(repo, "b.txt"), "left over\n");
-  assert.throws(() => freshBase(repo), /^Error: checkout is not clean after the run's last root; a step would take these paths for its own: b\.txt$/u);
-  git(repo, ["checkout", "--", "b.txt"]);
-  assert.equal(freshBase(repo), "main");
-  assert.deepEqual([git(repo, ["rev-parse", "HEAD"]), git(repo, ["branch", "--show-current"])], [git(other, ["rev-parse", "HEAD"]), ""]);
-  assert.equal(existsSync(join(repo, "b.txt")), false);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      discoveries: 0,
+      parked: false,
+      issue: 10,
+      reason,
+      released: "",
+      steps: [step(10, "advanced")],
+    });
+    const report = pbi(["report", `--dir=${dir}`], dir).stdout;
+    const only = { state: "picked", issue: 10, reason, roots: [10] };
+    assert.deepEqual(JSON.parse(report), only, queue);
+  }
 });
 
 test("report says so when the run closed no root", (t) => {
@@ -751,14 +673,23 @@ function pbiIn(args, cwd, env) {
   return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8", env });
 }
 
+// Writes the joined step where the settle node puts it, and returns its path.
+function stepFile(dir, joined) {
+  const file = join(dir, "step.json");
+  writeFileSync(file, JSON.stringify(joined));
+  return file;
+}
+
 test("settle leaves a root the usage limit stopped unparked and out of the history, keeping its leftovers", (t) => {
   const { repo } = taskRepo(t);
   const bare = join(scratch(t, "pbi-settle-bare-"), "remote.git");
   git(repo, ["init", "-q", "--bare", bare]);
   git(repo, ["remote", "add", "origin", bare]);
   writeFileSync(join(repo, "a.txt"), "half done\n");
-  const history = join(scratch(t, "pbi-settle-"), "history.json");
-  const step = JSON.stringify({ pick: pick("next-ticket"), start: { outcome: "ready" }, tasks: null, finish: null });
+  const dir = scratch(t, "pbi-settle-");
+  const history = join(dir, "history.json");
+  const joined = { start: { outcome: "ready" }, tasks: null, finish: null };
+  const step = stepFile(dir, { pick: pick("next-ticket"), ...joined });
   const args = ["settle", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const result = pbiIn(args, repo, limitedRun(t));
   assert.equal(result.status, 0, result.stderr);
@@ -779,7 +710,7 @@ test("settle hands a stop to the resolver with the reroutes this run has left fo
   const sent = (issue) => ({ issue, owner: "refine", note: "n", reason: "r", followed: true });
   writeFileSync(join(dir, "reroutes.json"), JSON.stringify([sent(3), sent(9)]));
   const submit = { outcome: "blocked", blocked: "The handoff is stale.", unblocks_when: "Rebuild it.", summary: "s", question: "" };
-  const step = JSON.stringify({ pick: pick("submit-draft-pr"), submit });
+  const step = stepFile(dir, { pick: pick("submit-draft-pr"), submit });
   const args = ["settle", "--queue=build", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
   const result = pbiIn(args, repo, env);
@@ -795,13 +726,90 @@ test("settle tells the resolver a stopped review has no reroutes left, even on i
   const dir = scratch(t, "pbi-settle-review-");
   const history = join(dir, "history.json");
   const review = { outcome: "blocked", blocked: "review-pr stopped at verify", unblocks_when: "u", summary: "s" };
-  const step = JSON.stringify({ pick: pick("review-pr"), review });
+  const step = stepFile(dir, { pick: pick("review-pr"), review });
   const args = ["settle", "--queue=merge", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
   const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
   const result = pbiIn(args, repo, env);
   assert.equal(result.status, 0, result.stderr);
   const settled = JSON.parse(result.stdout);
   assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "0"]);
+});
+
+// A stop report longer than a Windows command line, which is 32,767 characters.
+const longReport = () =>
+  "The build stopped because the gate run failed on the render check. "
+    .repeat(320)
+    .trim();
+
+// E2: settle reads the step from the run's folder, records it and hands it on.
+test("settle hands a 40,000-character step in a file to the resolver", (t) => {
+  const { repo } = taskRepo(t);
+  const dir = scratch(t, "pbi-settle-long-");
+  const history = join(dir, "history.json");
+  const report = longReport();
+  const submit = {
+    outcome: "blocked",
+    blocked: report,
+    unblocks_when: "Rebuild it.",
+    summary: report,
+    question: "",
+  };
+  const step = stepFile(dir, { pick: pick("submit-draft-pr"), submit });
+  assert.ok(readFileSync(step, "utf8").length > 40_000);
+  const flags = [`--history=${history}`, "--repository=o/r", `--repo=${repo}`];
+  const args = ["settle", "--queue=build", `--step=${step}`, ...flags];
+  const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
+  const result = pbiIn(args, repo, env);
+  assert.equal(result.status, 0, result.stderr);
+  const settled = JSON.parse(result.stdout);
+  assert.deepEqual(
+    [settled.decision, settled.issue, settled.blocked, settled.summary],
+    ["resolve", 3, report, report],
+  );
+  const recorded = JSON.parse(readFileSync(history, "utf8"));
+  assert.deepEqual(
+    recorded.map(({ issue, owner, outcome }) => [issue, owner, outcome]),
+    [[3, "submit-draft-pr", "blocked"]],
+  );
+  const saved = readFileSync(join(dir, "settled.json"), "utf8");
+  assert.deepEqual(JSON.parse(saved), settled);
+});
+
+// E1: act reads the settled stop from the run's folder, not its command line.
+test("act carries out a hold on a 40,000-character stop in a file", (t) => {
+  const dir = scratch(t, "pbi-act-long-");
+  const report = longReport();
+  const words = { blocked: report, unblocks_when: "u", summary: report };
+  const step = { issue: 3, owner: "next-ticket", outcome: "blocked", ...words };
+  const stage = "next-ticket (the build)";
+  const stop = { decision: "resolve", step, parked: false, issue: 3, stage };
+  const rest = { note: "", owners: "refine", question: "" };
+  const settled = JSON.stringify({ ...stop, ...words, ...rest });
+  assert.ok(settled.length > 40_000);
+  writeFileSync(join(dir, "settled.json"), settled);
+  const reason =
+    "The render check fails on main too, so the root waits for the next run.";
+  const empty = { owner: "", note: "", waits_on: "", moves_to: "" };
+  const answer = { act: "hold", ...empty, question: "", reason };
+  writeFileSync(join(dir, "resolved.json"), JSON.stringify(answer));
+  const parked = [];
+  const park = (request) => {
+    parked.push(request);
+    return { ok: true, problem: null, parked: [request] };
+  };
+  const options = { queue: "build", repository: "o/r", dir, repo: dir };
+  const result = actCommand(options, { park, retried: () => false });
+  assert.equal(result.code, 0);
+  const acted = JSON.parse(result.out);
+  assert.deepEqual(
+    [acted.parked, acted.rerouted, acted.asked, acted.problem],
+    [true, false, false, ""],
+  );
+  assert.deepEqual(
+    parked.map(({ action, repository, issue }) => [action, repository, issue]),
+    [["park", "o/r", 3]],
+  );
+  assert.ok(parked[0].blocked.endsWith(reason), parked[0].blocked);
 });
 
 test("close leaves a root the usage limit stopped unparked and its discoveries to the resumed close, without reading GitHub", (t) => {
@@ -822,17 +830,15 @@ test("close leaves a root the usage limit stopped unparked and its discoveries t
   assert.match(closed.reason, /; the run's discoveries post when the resumed run closes$/u);
 });
 
-test("pick clears the last root's pick and route, and refuses to run outside an Archon run", (t) => {
+test("pick refuses to run outside an Archon run", (t) => {
   const cwd = scratch(t, "pbi-pick-");
-  writeFileSync(join(cwd, "pick.json"), picked({ state: "picked", issue: 5, reason: "Backlog" }));
-  writeFileSync(join(cwd, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is held", at: "held" }));
   const env = { ...process.env };
   delete env.WORKFLOW_ID;
   const args = [PBI, "pick", "--queue=build", "--workflow=pbi-build-queue", "--repository=o/r", "--merge-limit=3", `--dir=${cwd}`];
   const outside = spawnSync(process.execPath, args, { cwd, encoding: "utf8", env });
   assert.equal(outside.status, 2);
   assert.match(outside.stderr, /WORKFLOW_ID is not set/u);
-  assert.deepEqual([existsSync(join(cwd, "pick.json")), existsSync(join(cwd, "route.json"))], [false, false]);
+  assert.equal(existsSync(join(cwd, "pick.json")), false);
   const unknown = spawnSync(process.execPath, [PBI, "pick", "--queue=ship"], { cwd, encoding: "utf8", env });
   assert.match(unknown.stderr, /unknown queue ship/u);
 });
@@ -883,19 +889,38 @@ test("pickFrom starts no Todo root while merge_limit roots wait for the merge qu
   assert.deepEqual(pickFrom("build", { ...merging, mergeLimit: 2 }), { state: "picked", issue: 1, reason: "Todo" });
 });
 
-// A root this run already took and that came back (#3 left refinement held
-// and an answer sent it back) waits for the next run, whose step history
-// starts empty. Another root still goes first.
-test("pickFrom passes over the roots this run already took, and says so when only those are left", () => {
-  const refine = pickFrom("refine", { ...gateRead(false, 3), earlier: [3] });
-  assert.deepEqual(refine, {
-    state: "idle",
-    issue: null,
-    reason: "#3 came back to the refine queue after this run took it, so the queue's next run takes it",
+// E1, E2 and E3: the run that took #10 ended once #10 left its queue, and the
+// queue's next run reads the Project afresh. #10 now waits in the next queue
+// or is done, so that run takes #11.
+test("the next run of each queue takes #11 once #10 left that queue", () => {
+  const open = (issue) => [
+    issue,
+    { ready: true, reason: `#${issue}'s pull request is open` },
+  ];
+  const after = (groups, ready = []) => ({
+    classified: { groups, missingEvidence: [] },
+    verdicts: new Map(ready.map(open)),
+    held: new Map(),
+    preview: false,
   });
-  const twoBacklog = { ...gateQueue, groups: [...gateQueue.groups, gateGroup(5, "eligible", "Backlog")] };
-  const next = pickFrom("refine", { ...gateRead(false, 3), classified: twoBacklog, earlier: [3] });
-  assert.deepEqual(next, { state: "picked", issue: 5, reason: "Backlog" });
+  const taken = (reason) => ({ state: "picked", issue: 11, reason });
+  const moving = (issue) => gateGroup(issue, "in-progress", "In Progress");
+  const waiting = (issue, status) => gateGroup(issue, "eligible", status);
+  const built = after([moving(10), waiting(11, "Todo")], [10]);
+  assert.deepEqual(
+    pickFrom("build", { ...built, mergeLimit: 3 }),
+    taken("Todo"),
+  );
+  const merged = after([gateGroup(10, "complete", "Done"), moving(11)], [11]);
+  assert.deepEqual(
+    pickFrom("merge", merged),
+    taken("#11's pull request is open"),
+  );
+  const refined = after([waiting(10, "Todo"), waiting(11, "Backlog")]);
+  assert.deepEqual(
+    pickFrom("refine", { ...refined, todoLimit: 8 }),
+    taken("Backlog"),
+  );
 });
 
 test("pick wants --todo-limit from the refine queue alone and --merge-limit from the build queue alone", (t) => {
@@ -912,11 +937,12 @@ test("pick wants --todo-limit from the refine queue alone and --merge-limit from
 });
 
 // Root 3 waits in Backlog, so the refine queue's route sends it to refinement
-// and reads the owner's pending answer for that stage.
+// and reads the owner's pending answer for that stage. It has no follow-up.
 const routeIn = (t, answerOf) => {
   const dir = scratch(t, "pbi-route-");
   const args = { queue: "refine", repository: "o/r", dir, issue: "3", history: join(dir, "history.json") };
-  return routeOf(args, { queueOf: () => ({ classified: gateQueue, verdicts: new Map() }), answerOf });
+  const pendingOf = (repository, issue) => ({ answer: answerOf(repository, issue), followUp: null });
+  return routeOf(args, { queueOf: () => ({ classified: gateQueue, verdicts: new Map() }), pendingOf });
 };
 const ghFailure = (stderr) => Object.assign(new Error(`gh api --paginate repos/o/r/issues/3/comments?per_page=100 failed: ${stderr}`), { stderr });
 

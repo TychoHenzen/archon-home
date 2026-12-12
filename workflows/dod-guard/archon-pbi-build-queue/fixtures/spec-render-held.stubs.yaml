@@ -1,7 +1,7 @@
 # The render gate holds a feature back: the build pushed its branch, but no
 # rendered frame shows its example, so no draft pull request is opened and
 # the resolver reads the stop.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built by the plain build", build: plain }
@@ -16,5 +16,5 @@ root__look-result: { gate: ready, show: null, look: null }
 root__render-finish: { outcome: blocked, blocked: "#5's render check found what a player cannot see: E1: Both frames show the bay on flat rock.", unblocks_when: "The build changes the game so that the rendered frames show each example, or the owner changes the examples on the issue.", summary: "E1 is missing." }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 is held: its render check found what a player cannot see", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is held: its render check found what a player cannot see", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is held: its render check found what a player cannot see", roots: [5] }

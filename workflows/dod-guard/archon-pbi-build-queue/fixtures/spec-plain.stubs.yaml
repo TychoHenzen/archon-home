@@ -1,7 +1,7 @@
 # The plain build of a chore: start, the one implement session, the push
 # check, and the draft pull request on the ordinary path. No test-first
 # node runs.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Todo" }
 reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
 root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built by the plain build", build: plain }
@@ -14,5 +14,5 @@ root__look-result: { gate: off, show: null, look: null }
 root__build-submit: { outcome: advanced, blocked: "", unblocks_when: "", summary: draft opened }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 moved to the merge queue", roots: [5] }

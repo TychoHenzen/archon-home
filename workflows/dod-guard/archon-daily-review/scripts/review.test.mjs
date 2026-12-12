@@ -9,41 +9,19 @@ import {
   failureGroups,
   failureOf,
   gather,
-  issueOf,
-  issuesOf,
   parksOn,
   projectRepositories,
   reportOf,
   runRepository,
-  shapeProblems,
   staleOf,
   workflowStats,
 } from "./review.mjs";
-
-const PARK = (blocked, unblocks) => `## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: ${blocked}\nUnblocks when: ${unblocks}`;
-const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
-
-let serial = 0;
-// Archon's run listing names a run's project by id only; it has no
-// codebase_name or repository field.
-function run({ workflow = "pbi-build-queue", status = "completed", binding = "b-build", project = "p-or", at = "2026-11-24T10:00:00Z", minutes = 10, nodes = [], inputs = {} } = {}) {
-  serial += 1;
-  const id = `00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`;
-  const done = status === "completed" || status === "failed" ? new Date(Date.parse(at) + minutes * 60_000).toISOString() : null;
-  return {
-    id,
-    workflow_name: workflow,
-    status,
-    codebase_id: project,
-    started_at: at,
-    completed_at: done,
-    working_path: null,
-    metadata: { resource_start: binding ? { bindingId: binding } : undefined, inputs },
-    nodes,
-  };
-}
-
-const node = (nodeId, extra = {}) => ({ nodeId, state: "completed", durationMs: 1000, outputPreview: "", ...extra });
+import { issueOf, issuesOf } from "./run-nodes.mjs";
+import {
+  commentsRoute, decisionsOf, digestOf, fakeRun, ok, OPEN_ID, PARK,
+  parkComment, unpark,
+} from "./testing/fakes.mjs";
+import { node, run } from "./testing/runs.mjs";
 
 const spent = (usd) => ({ spend: { costUsd: { source: "provider", value: usd } }, node: { kind: "agent" } });
 
@@ -65,7 +43,7 @@ test("workflowStats counts the ticks a low GitHub budget cost, whether the pick 
 });
 
 test("workflowStats counts the ticks low memory cost apart from the ones a low budget cost", () => {
-  const short = "This machine is low on memory (612 MB available, below the 1024 MB a queue keeps free), so this tick waits for the next";
+  const short = "This machine is low on memory (612 MB left of RAM and page file together, below the 1024 MB a queue keeps free), so this tick waits for the next";
   const atPick = run({ nodes: [node("pick", { outputPreview: `{"state":"busy","issue":null,"reason":"${short}"}` })] });
   const reported = run({ nodes: [node("report", { outputPreview: `{"state":"busy","issue":null,"reason":"busy: ${short}","roots":[]}` })] });
   const otherBusy = run({ nodes: [node("pick", { outputPreview: '{"state":"busy","issue":null,"reason":"pbi-build-queue is already running (r1)"}' })] });
@@ -112,7 +90,7 @@ test("failureOf names the deepest failed node and issueOf reads the input or a p
     status: "failed",
     nodes: [node("steps", { state: "failed", error: "child failed" }), node("steps.root__act", { state: "failed", error: "settle did not run" })],
   });
-  assert.deepEqual(failureOf(failed), { node: "steps.root__act", error: "settle did not run" });
+  assert.deepEqual(failureOf(failed), { node: "steps.root__act", error: "settle did not run", nodeStarted: true });
   assert.equal(issueOf(run({ inputs: { issue: "480" } })), 480);
   assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"picked","issue":484}' })] })), 484);
   assert.equal(issueOf(run({ nodes: [node("pick", { outputPreview: '{"state":"idle","issue":null}' })] })), null);
@@ -258,58 +236,6 @@ test("parksOn reads trusted parks and every later comment by someone with write 
 
 // --- apply ---
 
-const OPEN_ID = "11111111-1111-4111-8111-111111111111";
-const digestOf = (extra = {}) => ({
-  limit: 10,
-  writable: ["o/r", "o/pack"],
-  parks: [{ repository: "o/r", issue: 9, comment: 1 }],
-  failures: [],
-  open: [],
-  ...extra,
-});
-const decisionsOf = (actions, extra = {}) => ({ actions, findings: [], owner: [], summary: "s", ...extra });
-const unpark = (when) => ({ kind: "unpark", repository: "o/r", issue: 9, comment: 1, when, reason: "r" });
-
-// A fake gh and archon that answer only what a test names; any other call fails the test.
-function fakeRun(routes) {
-  const calls = [];
-  const fn = (command, args) => {
-    const joined = `${command} ${args.join(" ")}`;
-    calls.push(joined);
-    for (const [prefix, reply] of routes) {
-      if (joined.startsWith(prefix)) return typeof reply === "function" ? reply(joined) : reply;
-    }
-    throw new Error(`unexpected call: ${joined}`);
-  };
-  return { fn, calls };
-}
-const commentsRoute = (comments) => ["gh api --paginate --slurp repos/o/r/issues/9/comments", ok([comments])];
-const parkComment = { id: 1, author_association: "OWNER", created_at: "2026-11-20T00:00:00Z", body: PARK("waits on #4", "#4 merges") };
-
-test("shapeProblems refuses a file that acts outside what the digest showed", () => {
-  const problems = shapeProblems(
-    digestOf(),
-    decisionsOf(
-      [
-        { kind: "answer", reason: "r" },
-        { ...unpark({ type: "merged", repository: "o/r", number: 4 }), issue: 10 },
-        { kind: "abandon", run: OPEN_ID, reason: "r" },
-        { kind: "file", repository: "x/y", key: "k-1", title: "t", idea: "i", context: "c", reason: "r" },
-        { kind: "file", repository: "o/r", key: "k-1", title: "t", idea: "i", context: "c", reason: "r" },
-      ],
-      { summary: "" },
-    ),
-  );
-  assert.equal(problems.length, 6, problems.join("\n"));
-
-  const ask = (issue) => ({ repository: "o/r", issue, question: "q", recommended: "a", why: "w" });
-  const asked = shapeProblems(digestOf(), decisionsOf([], { owner: [ask(9), ask(10), { ...ask(9), issue: "9" }] }));
-  assert.deepEqual(asked, [
-    "owner[1]: repository and issue must name one of the digest's parks",
-    "owner[2]: repository and issue must name one of the digest's parks",
-  ]);
-});
-
 test("an unpark lands only when its condition holds live, and a refused one writes nothing", () => {
   const parked = [];
   const park = (options) => {
@@ -341,21 +267,6 @@ test("an answered unpark needs a later reply from the owner that is not a workfl
   assert.match(applyDecisions({ run: record.fn, git: runGit, park, digest: digestOf(), decisions }).refused[0].reason, /workflow record/u);
   const human = fakeRun([commentsRoute([parkComment, reply("Q1: A, Q2: B")])]);
   assert.equal(applyDecisions({ run: human.fn, git: runGit, park, digest: digestOf(), decisions }).applied.length, 1);
-});
-
-test("a transient unpark needs a failed run on the same issue that the provider or network dropped", () => {
-  const park = () => ({ ok: true, problem: null });
-  const failure = (issue, error, startedAt = "2026-11-19T00:00:00.000Z") => ({ id: OPEN_ID, workflow: "pbi-refine-queue", issue, startedAt, node: "steps.root__refine", error });
-  const decisions = decisionsOf([unpark({ type: "transient", run: OPEN_ID })]);
-  const drop = "Provider plugin claude protocol failed (invalid_message): provider stream ended before settled";
-  const gh = fakeRun([commentsRoute([parkComment])]);
-  assert.equal(applyDecisions({ run: gh.fn, git: runGit, park, digest: digestOf({ failures: [failure(9, drop)] }), decisions }).applied.length, 1);
-  const after = digestOf({ failures: [failure(9, drop, "2026-11-21T00:00:00.000Z")] });
-  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: after, decisions }).refused[0].reason, /park came before/u);
-  const real = digestOf({ failures: [failure(9, "fatal: pathspec 'a.cs.uid' did not match any files")] });
-  assert.match(applyDecisions({ run: gh.fn, git: runGit, park, digest: real, decisions }).refused[0].reason, /provider or network/u);
-  const elsewhere = digestOf({ failures: [failure(10, "provider stream ended")] });
-  assert.throws(() => applyDecisions({ run: gh.fn, git: runGit, park, digest: elsewhere, decisions }), /same issue/u);
 });
 
 function worktreeRepo(t) {

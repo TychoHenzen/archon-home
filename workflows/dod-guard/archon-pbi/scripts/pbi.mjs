@@ -2,35 +2,35 @@
 // command reads the files and flags its node passes, decides through
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
-import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { isBudgetShort, unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
-import { isNotFound, retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
-import { availableMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
-import { discardSubmodules, syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import {
-  askedIssues,
-  askOwner,
-  holdIssue,
-  holdUntil,
-  issueOpen,
-  liveRunsIn,
-  mainCheckout,
-  markUsed,
-  postAnswer,
-  readAnswer,
-} from "./ask.mjs";
+import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
+import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
+import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
+import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
+import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
+import { holdWithFollowUp } from "./follow-up.mjs";
 import { readHandoff } from "./handoff.mjs";
+import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
-import { runLimitStop, waitReason } from "./limit.mjs";
+import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
+import { noteOf, pendingFor, readPending, settleMarks } from "./pending.mjs";
 import { pickQueue } from "./pick-queue.mjs";
-import { busyWith, classify, heldElsewhere, historyOf, liveRuns, readQueue, snapshot } from "./queue.mjs";
-import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
+import { publishBranch, publishNote } from "./publish.mjs";
+import {
+  busyWith,
+  heldElsewhere,
+  historyOf,
+  liveRuns,
+  readQueue,
+} from "./queue.mjs";
+import { reaskOf } from "./reask-tick.mjs";
+import { pushProblem, repositoryOf } from "./repository.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, pendingReroute, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
 import {
   builtSpec,
@@ -51,7 +51,6 @@ import { nextQuestion, questionsShown, recordAnswers, specGate } from "./questio
 import { flowOf, isSpecQuestion } from "./spec.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
-import { waitStates } from "./waited.mjs";
 
 const { parseStepPlans } = await importDodGuard("lib", "step-plan-parse.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -59,6 +58,8 @@ const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "pa
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const statePath = (dir) => join(dir, "state.json");
+// settle's record of a step, which act reads (settleCommand, actCommand).
+const SETTLED_FILE = "settled.json";
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
 
 // review-pr scans with quality-guard, so a missing or disabled one would stop
@@ -69,55 +70,6 @@ export function guardProblem(plugins) {
     return "claude plugin list shows no quality-guard@ entry; review-pr cannot scan";
   }
   return guard.enabled ? "" : `quality-guard is disabled; run: claude plugin enable ${guard.id}`;
-}
-
-const firstLineOf = (result) =>
-  result.stderr?.trim().split("\n")[0] || result.error?.message || `exit ${result.status}`;
-const remotesOf = (repo) => run("git", ["remote"], repo).split("\n").filter(Boolean);
-
-// gh names the repository from the checkout's remotes. With no remote there is
-// nowhere to deliver to; with one that gh cannot read, the GitHub token the run
-// uses lacks access, and Archon hands its runs the GH_TOKEN from its .env.
-export function repositoryProblem({ repo, remotes, said }) {
-  if (remotes.length === 0) {
-    return (
-      `${repo} has no git remote, so it is not a checkout of a GitHub repository; ` +
-      "start the run from a checkout of the repository the work belongs to"
-    );
-  }
-  return (
-    `gh cannot read the repository behind ${repo}'s remote (gh repo view: ${said}); ` +
-    "the GitHub token this run uses, GH_TOKEN when it is set, needs access to that repository"
-  );
-}
-
-function repositoryOf(repo) {
-  const args = ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"];
-  const view = retryingReads(spawnSync)("gh", args, { cwd: repo, encoding: "utf8" });
-  if (view.status === 0) {
-    return view.stdout.trim();
-  }
-  throw new Error(repositoryProblem({ repo, remotes: remotesOf(repo), said: firstLineOf(view) }));
-}
-
-// A token that can read but not push lets a run interview, file and implement,
-// and then fail at its first push. A dry-run push asks the remote for write
-// access and changes nothing there.
-export function pushProblem(repo) {
-  const remotes = remotesOf(repo);
-  const remote = remotes.includes("origin") ? "origin" : remotes[0];
-  const probe = spawnSync("git", ["push", "--dry-run", "--quiet", remote, "HEAD:refs/heads/archon-preflight-probe"], {
-    cwd: repo,
-    encoding: "utf8",
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-  });
-  if (probe.status === 0) {
-    return "";
-  }
-  return (
-    `the GitHub token this run uses cannot push to ${remote} (git push --dry-run: ${firstLineOf(probe)}); ` +
-    "give that token write access to the repository's contents"
-  );
 }
 
 // A step switches branches and keeps whatever it leaves uncommitted, so a run
@@ -165,6 +117,15 @@ export function preflight({ dir, queue }) {
   const repository = checkoutReady();
   mkdirSync(join(dir, "pbi"), { recursive: true });
   return { repository };
+}
+
+// The queues' preflight node: the checks above, after the node's pin step,
+// and `dod_guard`, the dod-guard export that step took for this run, which
+// every session of the run reads. quick-pbi, which the owner starts by hand,
+// runs preflight alone and reads the owner's checkout.
+function queuePreflight(args) {
+  const dodGuard = pinnedRoot();
+  return { ...preflight(args), dod_guard: dodGuard };
 }
 
 const pluginListing = (repo) => run("claude", ["plugin", "list", "--json"], repo);
@@ -220,130 +181,110 @@ function busyReason(workflow) {
 // pick-only run says so too rather than name a root. The build queue starts
 // no Todo root while `mergeLimit` roots or more wait for the merge queue
 // (route.mjs mergeGate), but still resumes its other work. The merge queue
-// has no gate. `held` is heldElsewhere's map, and `earlier` the roots this
-// run already took, which it does not take again.
-export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit = null, mergeLimit = null, earlier = [] }) {
+// has no gate. `held` is heldElsewhere's map.
+export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit = null, mergeLimit = null }) {
   const gates = {
     refine: () => refineGate(classified, todoLimit),
     build: () => mergeGate(classified, verdicts, mergeLimit),
   };
   const wait = gates[queue]?.() ?? "";
-  const picked = pickRoot(queue, classified, verdicts, held, wait, new Set(earlier));
+  const picked = pickRoot(queue, classified, verdicts, held, wait);
   const taken = preview ? "preview" : "picked";
   return { state: picked.issue === null ? "idle" : taken, ...picked };
 }
 
-// Each pick takes one root. It goes idle when another run of the same
+// A run's one pick takes one root. It goes idle when another run of the same
 // queue is live, or when pickFrom takes none; `workflow` is the queue's
 // workflow name and WORKFLOW_ID this run's id, which Archon gives every node.
 // With --pick-only=true it says which root it would take and changes nothing
-// on GitHub, so the merge queue does not apply the closure plan either.
-// `earlier` lists the roots this run already took (rootsTaken). A machine
-// with too little memory available (`memoryMb`, memory.mjs) is busy as well,
-// before any read starts: the next tick picks. The read itself is
-// pick-queue.mjs pickQueue's, which reads the whole Project only when GitHub
-// changed since the repository's last snapshot or the queue has work.
-function choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow, earlier, memoryMb }) {
+// on GitHub, so the merge queue does not apply the closure plan either. A
+// machine with too little RAM and page file left (`memoryMb`, memory.mjs) is
+// busy as well, before any read starts: the next tick picks.
+function choose(options) {
+  const { workflow, pickOnly, memoryMb } = options;
   const busy = busyReason(workflow) || memoryShortfall(memoryMb);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }
-  const preview = pickOnly === "true";
-  const held = heldElsewhere(process.cwd());
-  const decide = ({ classified, verdicts }) =>
-    pickFrom(queue, { classified, verdicts, held, preview, todoLimit, mergeLimit, earlier });
-  // A tick GitHub's API budget cannot pay for is busy too: the next one picks.
-  return unlessShort(
-    () => pickQueue({ queue, repository, dir, apply: !preview, flow, decide }),
-    (reason) => ({ state: "busy", issue: null, reason }),
-  );
+  return pickRead({ ...options, preview: pickOnly === "true" });
 }
 
-// The roots this run already took, oldest first, from the roots.json its
-// closes wrote. A run's first pick finds none.
-const tookRoot = ({ state }) => state === "picked";
-
-export function rootsTaken(dir) {
-  const file = join(dir, ROOTS_FILE);
-  return existsSync(file) ? readJson(file).filter(tookRoot).map(({ issue }) => issue) : [];
+// The pick's read of the Project, and the root it takes from it. A tick
+// GitHub's API budget cannot pay for is busy, and so is one whose read runs
+// past the pick's own limit, `deadline` (deadline.mjs): the next tick picks.
+// `ranOut` says when that limit passed, and reask then skips the tick too.
+// The read itself is pick-queue.mjs pickQueue's, which reads the whole
+// Project only when GitHub changed since the repository's last snapshot or
+// the queue has work. `held` is the tests' seam, and `seams` are pickQueue's.
+export function pickRead(
+  { queue, repository, dir, preview, todoLimit, mergeLimit, flow, deadline },
+  { held = heldElsewhere, ...seams } = {},
+) {
+  const busy = (reason) => ({ state: "busy", issue: null, reason });
+  const late = (error) => {
+    const ranOut = new Date(error.deadline).toISOString();
+    return { ...busy(error.message), ranOut };
+  };
+  const decide = ({ classified, verdicts }) => {
+    const seen = { classified, verdicts, held: held(process.cwd()), preview };
+    return pickFrom(queue, { ...seen, todoLimit, mergeLimit });
+  };
+  const picked = () => {
+    const query = { queue, repository, dir, apply: !preview, flow, deadline, decide };
+    return pickQueue(query, seams);
+  };
+  return unlessLate(() => unlessShort(picked, busy), late);
 }
 
-// A run starts each root after its first as a new run would: from a clean
-// checkout at the default branch as origin has it now. close left the
-// worktree detached at the last root's tip, and the run's copy of the
-// default branch is as old as the run, so a step that reads the checkout
-// before it switches branches would read the last root's work as the base.
-// A dirty checkout fails the pick, as preflight fails a run's first. Returns
-// the default branch's name.
-export function freshBase(repo) {
-  const dirty = changedPaths(repo);
-  if (dirty.length > 0) {
-    throw new Error(`checkout is not clean after the run's last root; a step would take these paths for its own: ${dirty.join(", ")}`);
+// --todo-limit belongs to the refine queue alone and --merge-limit to the
+// build queue alone, and each must pass its own: the workflow input holds the
+// one default. `name` is the option, and `owner` the queue it belongs to.
+function queueLimit(options, name, owner) {
+  if (options.queue === owner) {
+    return countOption(options[name], name);
   }
-  const advertised = run("git", ["ls-remote", "--symref", "origin", "HEAD"], repo);
-  const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/mu.exec(advertised)?.[1];
-  if (!branch) {
-    throw new Error(`origin names no default branch: git ls-remote --symref origin HEAD printed ${oneLine(advertised)}`);
+  if (options[name] !== undefined) {
+    const not = `not the ${options.queue} queue's`;
+    throw new Error(`--${name} is the ${owner} queue's alone, ${not}`);
   }
-  run("git", ["fetch", "-q", "origin", branch], repo);
-  run("git", ["switch", "-q", "--detach", `origin/${branch}`], repo);
-  syncSubmodules(repo);
-  return branch;
+  return null;
 }
 
 // The choice is also written to pick.json for close, which runs even when
-// this node fails and so cannot read its output. pick.json and route.json
-// describe the root the run holds now, so a run that takes another root
-// clears the last root's first: close must not read them as the new one's.
-// --todo-limit belongs to the refine queue alone and --merge-limit to the
-// build queue alone, and each must pass its own: the workflow input holds the
-// one default.
+// this node fails and so cannot read its output.
 // --flow is the queue's `flow` input: "spec" reads spec bodies as spec.mjs says.
 // A picked root whose run cannot push or review (provePicked) fails the node
 // before pick.json is written, so close reports a run that chose no root and
 // holds nothing, as it did when preflight made those checks.
-// A pick after the run's first root starts from a fresh base (freshBase) and
-// passes over every root the run already took: the run's step history counts
-// "in this run" (a second plan stop, a rebuilt handoff, the step limit), so a
-// root that left the queue and came back would read as stopping twice. That
-// root waits for the next run instead. pick.json keeps `earlier` and the
-// pick's time `at` for idle.mjs, which must not count work held back from
-// before the run's last pick. memory.json holds the memory available when
-// the pick started. It is written first, so the folder of a pick that then
-// timed out still says how short the machine was.
+// pick.json keeps the pick's time `at` for idle.mjs. memory.json holds the
+// RAM and page file left when the pick started (`headroomMb`, null when the
+// machine did not say) and the RAM available then (`availableMb`). It is
+// written first, so the folder of a pick that then timed out still says how
+// short the machine was.
+// The pick's own limit (deadline.mjs) counts from the start of this process,
+// as close as it can get to the start of the node, whose timeout Archon counts.
 function pickCommand(options) {
   const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
   ownersOf(queue);
-  const limit = (name, owner) => {
-    if (queue !== owner) {
-      if (options[name] !== undefined) {
-        throw new Error(`--${name} is the ${owner} queue's alone, not the ${queue} queue's`);
-      }
-      return null;
-    }
-    return countOption(options[name], name);
-  };
-  const todoLimit = limit("todo-limit", "refine");
-  const mergeLimit = limit("merge-limit", "build");
-  rmSync(join(dir, "pick.json"), { force: true });
-  rmSync(join(dir, "route.json"), { force: true });
+  const todoLimit = queueLimit(options, "todo-limit", "refine");
+  const mergeLimit = queueLimit(options, "merge-limit", "build");
   const at = new Date().toISOString();
-  const memoryMb = availableMb();
+  const memoryMb = headroomMb();
   mkdirSync(dir, { recursive: true });
-  writeJson(join(dir, "memory.json"), { at, availableMb: memoryMb });
-  const earlier = rootsTaken(dir);
-  if (earlier.length > 0) {
-    freshBase(process.cwd());
-  }
-  const picked = choose({ queue, workflow, repository, dir, pickOnly, todoLimit, mergeLimit, flow: flowOf(flow), earlier, memoryMb });
+  writeJson(join(dir, "memory.json"), { at, headroomMb: memoryMb, availableMb: availableMb() });
+  const deadline = performance.timeOrigin + PICK_MS;
+  const tick = { queue, workflow, repository, dir, pickOnly, memoryMb };
+  const rules = { todoLimit, mergeLimit, flow: flowOf(flow), deadline };
+  const picked = choose({ ...tick, ...rules });
   provePicked(picked, { queue, registry });
-  writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at, earlier });
+  writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at });
   if (pickOnly !== "true") {
-    warnIdle({ queue, workflow, repository, picked: { ...picked, earlier }, cwd: process.cwd() });
+    warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
   }
-  // `waiting` is for idle.mjs, which reads it from pick.json, and
-  // `unchangedSince` names the saved snapshot a fire that found nothing read.
-  const { waiting: _waiting, unchangedSince: _unchanged, ...shown } = picked;
+  // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
+  // pick.json. `unchangedSince` names the saved snapshot a fire that found
+  // nothing read.
+  const { waiting: _waiting, ranOut: _ranOut, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -361,65 +302,6 @@ function warnIdle(tick) {
   }
 }
 
-// The snapshot reask sweeps: the one pick saved seconds earlier at `picked`
-// (queue.mjs takeSnapshot's annotated.json), so an idle tick takes one
-// snapshot, not two. A pick that found nothing in the repository's saved
-// snapshot, with GitHub showing no change since, copies that one there
-// (pick-queue.mjs pickQueue), so such a tick takes none. The build queue's
-// pick writes nothing on GitHub, so its snapshot is as true for the sweep as
-// one taken now. Pick saves none when
-// the budget was short or it failed before its read ended, and then reask
-// takes its own under `dir`. `take` is the tests' seam.
-// ASSUMPTION: a file that does not parse is one a step's route is writing
-// again at that moment, since the steps start beside reask and save their
-// snapshots to the same path, so it counts as missing.
-export function sweepSnapshot({ picked, repository, dir }, { take = snapshot } = {}) {
-  if (picked && existsSync(picked)) {
-    try {
-      return readJson(picked);
-    } catch (error) {
-      process.stderr.write(`reask takes its own snapshot: ${picked} does not read (${error.message.trim()})\n`);
-    }
-  }
-  mkdirSync(dir, { recursive: true });
-  return take({ queue: "build", repository, dir, apply: false });
-}
-
-// The build queue's sweep of parks whose question reaches nobody (reask.mjs).
-// It runs after pick and reads pick's snapshot (sweepSnapshot), and leaves
-// the sweep to a live run of the queue, as pick leaves it the root. Nothing
-// goes wrong for the run when the sweep does: the problem is in its report,
-// and the next run sweeps again.
-function reaskCommand({ workflow, repository, dir, picked, "pick-only": pickOnly = "false" }) {
-  const deadline = Date.now() + BUDGET_MS;
-  const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" };
-  try {
-    report.skipped = pickOnly === "true" ? "a pick-only run writes nothing" : busyReason(workflow);
-    if (report.skipped) {
-      return JSON.stringify(report);
-    }
-    const taken = sweepSnapshot({ picked, repository, dir });
-    const cwd = process.cwd();
-    const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
-    const groups = classify(taken).groups;
-    const planned = reaskPlan({ groups, issues: taken.issues, asking });
-    const plan = waitStates(planned, taken);
-    return JSON.stringify({ ...report, ...sweep({ plan, repository, cwd, deadline }) });
-  } catch (error) {
-    if (isBudgetShort(error)) {
-      report.skipped = error.message;
-    } else {
-      report.problems.push(`the sweep stopped: ${error.message.trim()}`);
-    }
-    return JSON.stringify(report);
-  }
-}
-
-// The routes that run a stage on the root. Only they carry the owner's
-// pending answer, so a route that stops leaves it for the queue that takes
-// the root next.
-const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
-
 // What routeRoot calls to read the root's handoff verdict. A read that fails
 // leaves the route as it was and goes to the run's log.
 function handoffReader(repository, issue, { branches }) {
@@ -432,20 +314,27 @@ function handoffReader(repository, issue, { branches }) {
   };
 }
 
+// What the step's later nodes read about the root besides its route:
+// whether its pull request has its one review, and its flow and build.
+function routeFacts({ classified, verdicts }, number, read) {
+  const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
+  return {
+    reviewed: verdicts.get(number)?.reviewed === true,
+    flow: group?.flow ?? read,
+    build: group?.build ?? "plan",
+  };
+}
+
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
 // When GitHub's API budget is too low to read the Project, the route stops
 // with the root still in this queue, so close leaves it unparked and the
-// queue's next run carries on with it.
-// The read of the owner's pending answer comes seconds after the snapshot
-// read the same issue. When GitHub answers it 404, the issue was deleted or
-// transferred in between, or GitHub was wrong for a moment (write-off's
-// refine queue failed on one in the week before 2026-12-07). Either way this run cannot work
-// the root, so the route stops with the root still in this queue, as it does
-// for a low budget: close leaves it unparked and the next run reads it again.
-// Any other failed read still fails the step. `queueOf` and `answerOf` are
-// the tests' seams.
-export function routeOf({ queue, repository, dir, issue, history, flow = "plan" }, { queueOf = readQueue, answerOf = readAnswer } = {}) {
+// queue's next run carries on with it. A route that runs a stage carries
+// the directions waiting on the root (pending.mjs), and stops when their
+// read finds the issue gone. `queueOf` and `pendingOf` are the tests' seams.
+export function routeOf(options, seams = {}) {
+  const { queue, repository, dir, issue, history, flow = "plan" } = options;
+  const { queueOf = readQueue, pendingOf = readPending } = seams;
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
@@ -458,25 +347,19 @@ export function routeOf({ queue, repository, dir, issue, history, flow = "plan" 
   const pending = pendingReroute(reroutes, number);
   const handoff = handoffReader(repository, number, classified);
   const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending, handoff);
-  let answer = null;
-  try {
-    answer = STAGE_ACTIONS.has(routed.action) ? answerOf(repository, number) : null;
-  } catch (error) {
-    if (!isNotFound(error)) {
-      throw error;
-    }
-    return stopped(`GitHub answered 404 for #${number}'s comments just after the snapshot read the issue (${oneLine(error.message)}), so this run leaves it and the next run reads it again`);
+  const readIt = () => pendingOf(repository, number);
+  const directions = pendingFor(routed.action, number, readIt);
+  if (directions.stop) {
+    return stopped(directions.stop);
   }
   // A route that stops leaves the reroute unfollowed; the run ends anyway.
   if (pending && routed.action !== "stop") {
     pending.followed = true;
     writeJson(join(dir, REROUTE_FILE), reroutes);
   }
-  const note = [answer?.note, routed.note].filter(Boolean).join(" ");
-  const reviewed = verdicts.get(number)?.reviewed === true;
-  const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === number);
-  const build = group?.build ?? "plan";
-  return { ...routed, note, answer: answer?.id ?? 0, reviewed, flow: group?.flow ?? read, build, chose: routed.chose ?? "" };
+  const facts = routeFacts(queued, number, read);
+  const chose = routed.chose ?? "";
+  return { ...routed, ...noteOf(directions, routed.note), ...facts, chose };
 }
 
 function routeCommand(options) {
@@ -534,18 +417,16 @@ function letGo(repo) {
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the root is held quietly (holdIssue), so the next run that
 // takes it starts fresh instead of picking it up mid-way, and nobody is
-// asked. `left` is true only when the last route stopped with the root out
-// of this queue: moved on to the next queue, complete, held, or gone from
-// the Project. Then nothing of this queue's is left on it, so the run may
-// take another root. A route that stopped with the root still here (`at` is
-// this queue: GitHub's API budget ran low, or GitHub lost the issue for a
-// moment) ends the run, since the next pick would take the same root, and a
-// route.json with no `at` is one written before routes said where.
-function settleRoot({ queue, repository, dir, past, number, limit, max }) {
+// asked. A route that stopped leaves the root as it is: it left this queue,
+// or it is still here because GitHub's API budget ran low or GitHub lost the
+// issue for a moment, and the next run takes it then. `queueOf` and `parks`
+// are the tests' seams for the Project read and holdIssue's GitHub calls;
+// close passes neither.
+export function settleRoot(root, { queueOf = readQueue, parks } = {}) {
+  const { queue, repository, dir, past, number, limit, max } = root;
   const last = join(dir, "route.json");
   if (existsSync(last) && readJson(last).action === "stop") {
-    const { reason, at } = readJson(last);
-    return { fields: { parked: false, issue: number, reason }, code: 0, left: typeof at === "string" && at !== queue };
+    return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
   }
   if (limit) {
     const reason = `${waitReason(limit)}; the run's discoveries post when the resumed run closes`;
@@ -554,17 +435,20 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
   // A root this run could not read again for want of API budget is left
   // unparked, as a provider limit leaves it, for the next run to take.
   const unread = (reason) => ({ fields: { parked: false, issue: number, reason: `${reason}; the root stays unparked` }, code: 0 });
-  const queued = unlessShort(() => readQueue({ queue, repository, dir, only: number }), unread);
+  const read = () => queueOf({ queue, repository, dir, only: number });
+  const queued = unlessShort(read, unread);
   if (queued.fields) {
     return queued;
   }
   const { classified, verdicts } = queued;
   const fresh = routeRoot(queue, classified, verdicts, past, number, null, handoffReader(repository, number, classified));
-  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max);
+  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, runFailedStep());
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
-  const held = holdIssue({ repository, issue: number, reason: `${decision.blocked} Archon's log of that run says why.` });
+  // A hold that names the failed step and its error needs no pointer to the log.
+  const why = decision.named ? decision.blocked : `${decision.blocked} Archon's log of that run says why.`;
+  const held = holdIssue({ repository, issue: number, reason: why }, parks);
   const fields = { parked: held.ok, issue: number, reason: decision.blocked, problem: held.problem ?? "" };
   return { fields, code: held.ok ? 0 : 1 };
 }
@@ -574,8 +458,8 @@ function settleRoot({ queue, repository, dir, past, number, limit, max }) {
 // records stay in the run's artifacts. A run is posted once, so a run a
 // provider limit paused leaves the post to the close Archon runs again on
 // resume, which then carries the resumed stages' records too. Posted records
-// move to discoveries-<root>, so a run that takes another root does not post
-// them on that one too.
+// move to discoveries-<root>, so a close Archon runs again does not read them
+// as new.
 function share({ queue, repository, dir, number, limit }) {
   if (limit) {
     return { discoveries: 0, problem: "" };
@@ -600,8 +484,9 @@ export function setAside(folder, number) {
   }
 }
 
-// Every root a run closed, in order, for report. A close Archon runs again
-// on resume replaces its root's entry.
+// The root the run closed, or why it took none, for report, which cannot
+// read a failed close's output. A close Archon runs again on resume replaces
+// its root's entry.
 const ROOTS_FILE = "roots.json";
 
 function recordRoot(dir, closed) {
@@ -642,10 +527,8 @@ function dropIdle(dir, closed) {
 // After the step loop: settle the root, then let its branch go and post its
 // discoveries, even when settling throws. Prints this root's steps. It reads
 // what pick chose from pick.json, so it also reports a run that took no root.
-// `--max-steps` is the queue's loop limit (its max_iterations). `again` is
-// true when the root left this queue (settleRoot) and close finished
-// cleanly: the queue's loop of roots then picks again, and the next root
-// starts without waiting for the trigger's next fire.
+// `--max-steps` is the queue's step limit (the steps loop's max_iterations).
+// The run ends after close: the trigger's next fire takes the next root.
 function closeCommand({ dir, "max-steps": maxSteps }) {
   const max = Number(maxSteps);
   if (!Number.isInteger(max) || max < 1) {
@@ -654,14 +537,12 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   mkdirSync(dir, { recursive: true });
   const chosen = join(dir, "pick.json");
   const past = historyOf(join(dir, "history.json"));
-  // close prints every field but the pick's state, which only roots.json
-  // keeps, for report. A queue's loop of roots shows its last close at the
-  // top level, where daily-review reads state idle or busy as a fire that
-  // found nothing, and an idle pick after a root the run took is not one.
-  const done = (fields, code = 0, released = "", left = false) => {
+  // close prints every field but the pick's state, which pick shows and
+  // roots.json keeps for report.
+  const done = (fields, code = 0, released = "") => {
     const { state, ...rest } = fields;
     const steps = past.filter((step) => step.issue === fields.issue);
-    const shown = { discoveries: 0, ...rest, released, again: left && code === 0, steps };
+    const shown = { discoveries: 0, ...rest, released, steps };
     recordRoot(dir, { state, ...shown });
     return { out: JSON.stringify(shown, null, 2), code };
   };
@@ -687,16 +568,14 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   }
   const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");
   const fields = { state, ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };
-  return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released, settled.left === true);
+  return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released);
 }
 
-// The result of a run that may take several roots: the last root it took, as
-// its close reported it, or why it took none, and the issue of every root it
-// took. A pick that found nothing after a root the run took does not hide
-// that root.
+// The result of a run: the root it took, as its close reported it, or why it
+// took none, and that root's issue as the list of roots.
 // daily-review reads state idle or busy, the issue and a "#<n> is held"
-// reason from every top-level output, so the list holds issue numbers and
-// repeats no other root's reason. Each root's full close is in roots.json.
+// reason from every top-level output, and the roots list for the issue the
+// run worked on. The root's full close is in roots.json.
 // A run that found nothing to do also drops its Project snapshots (dropIdle).
 function reportCommand({ dir }) {
   const file = join(dir, ROOTS_FILE);
@@ -708,38 +587,63 @@ function reportCommand({ dir }) {
   return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
 }
 
-// A queue never discards dirty work. A stage that stopped with edits in the
-// checkout keeps them on its own issue branch, pushed so they outlive the run.
-function keepLeftovers(repo, step) {
-  if (changedPaths(repo).length === 0) {
-    return null;
-  }
+// A queue never discards a stage's work. A stage that stopped with edits in
+// the checkout keeps them as a commit on its own issue branch. Then every
+// commit of that branch that only the checkout holds, the stage's own
+// included, goes to GitHub (publish.mjs publishBranch), so the work outlives
+// the run and the next switch to the branch finds it level with GitHub. A red
+// test of the test-first build stays off the branch, on a kept/ branch.
+// Returns `kept`, the commit that saved the leftovers and the branch that
+// holds it on GitHub, or null, and `published`, what publishBranch did, or
+// null when the checkout is not on the issue's branch.
+function keepWork(repo, step) {
+  const dirty = changedPaths(repo).length > 0;
   const branch = run("git", ["branch", "--show-current"], repo);
   if (!branch.startsWith(`codex/${step.issue}-`)) {
-    throw new Error(
-      `${step.owner} left uncommitted paths on ${branch || "a detached HEAD"}, not #${step.issue}'s branch`,
-    );
+    if (dirty) {
+      throw new Error(
+        `${step.owner} left uncommitted paths on ${branch || "a detached HEAD"}, not #${step.issue}'s branch`,
+      );
+    }
+    return { kept: null, published: null };
   }
-  run("git", ["add", "-A"], repo);
-  run("git", ["commit", "-q", "-m", `Keep the unfinished work on #${step.issue} after ${step.owner} stopped`], repo);
-  run("git", ["push", "-q", "origin", `HEAD:refs/heads/${branch}`], repo);
-  return { sha: run("git", ["rev-parse", "HEAD"], repo), branch };
+  if (dirty) {
+    run("git", ["add", "-A"], repo);
+    run("git", ["commit", "-q", "-m", `Keep the unfinished work on #${step.issue} after ${step.owner} stopped`], repo);
+  }
+  const published = publishBranch(repo, { branch, issue: step.issue, create: dirty });
+  const kept = dirty ? { sha: published.sha, branch: published.kept || branch } : null;
+  return { kept, published };
 }
 
 // A step a provider limit cut off did not finish, so it stays out of the
 // history, and Archon runs it again at the reset. Its leftovers are still
-// kept, so the resumed stages start from a clean checkout.
+// kept, so the resumed stages start from a clean checkout, and its commits
+// are on GitHub before Archon runs it again, as after any other stop.
 //
 // `decision` tells the next nodes what to do: "none" moves on, and "resolve"
 // hands the stop to the resolve node, which sends it back, holds it, or asks
 // the owner only for a permission, a secret or a forbidden action.
-function settleCommand({ step: raw, queue, history, repository, repo }) {
-  rmSync(join(dirname(history), RESOLVED_FILE), { force: true });
-  const joined = JSON.parse(raw);
+//
+// The joined step comes from the file `--step` names, and the settled record
+// also goes to SETTLED_FILE beside the history, where act reads it. Both
+// outgrow a Windows command line (32,767 characters) once a stage stops with
+// a long report.
+function settleCommand({ step: stepFile, queue, history, repository, repo }) {
+  const dir = dirname(history);
+  rmSync(join(dir, RESOLVED_FILE), { force: true });
+  rmSync(join(dir, SETTLED_FILE), { force: true });
+  const joined = readJson(stepFile);
   const step = stepOf(joined);
-  const kept = keepLeftovers(repo, step);
+  const { kept, published } = keepWork(repo, step);
   const limit = runLimitStop();
-  const print = (fields, code = 0) => ({ out: JSON.stringify({ decision: "none", step, parked: false, ...fields }), code });
+  // `published` says in the run's log where the branch's local commits went.
+  const pushed = published ? publishNote(published) : "";
+  const print = (fields, code = 0) => {
+    const out = JSON.stringify({ decision: "none", step, parked: false, published: pushed, ...fields });
+    writeFileSync(join(dir, SETTLED_FILE), out);
+    return { out, code };
+  };
   if (limit) {
     const leftovers = kept ? `; its leftovers are kept as ${kept.sha} on ${kept.branch}` : "";
     return print({ waiting: `${waitReason(limit)}${leftovers}` });
@@ -747,7 +651,7 @@ function settleCommand({ step: raw, queue, history, repository, repo }) {
   const past = historyOf(history);
   const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
-  const used = followed(repository, joined.pick.answer);
+  const used = settleMarks({ repository, pick: joined.pick, step });
   if (!decision.park) {
     return print({ problem: used });
   }
@@ -792,13 +696,16 @@ function moveRoot({ repository, issue, to, reason, dir }) {
 // issue it names closes; a move files the root in the repository its fix
 // belongs in and closes it here; a hold parks it quietly for the next run;
 // only the resolver's own ask puts a question to the owner. A resolver that
-// failed left no answer file, and the root is held.
-function actCommand({ queue, repository, dir, settled, repo }) {
-  const stop = JSON.parse(settled);
+// failed left no answer file, and the root is held. The stop is the record
+// settle left in SETTLED_FILE. `parks` stands in for ask.mjs's GitHub calls
+// in a test, its `isOpen` for the read of whether a wait's issue is open;
+// Archon's act node passes none.
+export function actCommand({ queue, repository, dir, repo }, parks) {
+  const stop = readJson(join(dir, SETTLED_FILE));
   const reroutes = reroutesOf(dir);
   const answer = join(dir, RESOLVED_FILE);
   const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
-  const isOpen = (ref) => issueOpen(repository, ref);
+  const isOpen = (ref) => (parks?.isOpen ?? issueOpen)(repository, ref);
   const takes = (to) => takesIssues(runProcess, to);
   const decided = { queue, repository, issue: stop.issue, decision: stop, resolved, reroutes, isOpen, takesIssues: takes };
   const chosen = resolution(decided);
@@ -808,7 +715,7 @@ function actCommand({ queue, repository, dir, settled, repo }) {
     return { out: JSON.stringify({ ...acted, rerouted: true, owner: chosen.reroute.owner }), code: 0 };
   }
   if (chosen.wait) {
-    const held = holdUntil({ repository, issue: stop.issue, ...chosen.wait });
+    const held = holdWithFollowUp({ ...decided, ...chosen.wait }, parks);
     const out = { ...acted, parked: held.ok, waits_on: chosen.wait.on, problem: held.problem ?? "" };
     return { out: JSON.stringify(out), code: held.ok ? 0 : 1 };
   }
@@ -818,43 +725,36 @@ function actCommand({ queue, repository, dir, settled, repo }) {
   }
   const reason = moved ? moved.failed : chosen.hold?.reason;
   if (reason) {
-    const held = holdIssue({ repository, issue: stop.issue, reason });
+    const held = holdIssue({ repository, issue: stop.issue, reason }, parks);
     const problem = [chosen.problem, moved?.problem ?? "", held.problem ?? ""].filter(Boolean).join("; ");
     return { out: JSON.stringify({ ...acted, parked: held.ok, problem }), code: held.ok ? 0 : 1 };
   }
-  const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo });
+  const asked = askOwner({ repository, issue: stop.issue, question: chosen.ask, cwd: repo }, parks);
   const problem = [chosen.problem, asked.problem].filter(Boolean).join("; ");
   const out = { ...acted, parked: asked.parked, asked: asked.asked, problem };
   return { out: JSON.stringify(out), code: asked.parked ? 0 : 1 };
-}
-
-// The owner's answer this step's stage read is used once the step is
-// recorded, so no later step follows it again. Returns the problem, or "".
-function followed(repository, id) {
-  if (!id) {
-    return "";
-  }
-  try {
-    markUsed(repository, id);
-    return "";
-  } catch (error) {
-    return `the owner's answer stays marked pending, so the next step reads it again: ${error.message.trim()}`;
-  }
 }
 
 // pbi-ask's first node. The wait nodes read node outputs, and a top-level
 // input reaches only the environment. A spec question (questions.mjs) saves
 // the issue's questions as they read now, for the loop that asks them one at
 // a time.
+// `shown` is what the owner reads for a single question: the question under
+// the issue's title and a link to it (ask.mjs headed). `text` stays the
+// question alone, which the answer comment quotes.
 function questionCommand({ repository, issue, question, dir }) {
   const text = String(question ?? "").trim();
   if (!text) {
     throw new Error(`pbi-ask for #${issue} was started without a question`);
   }
   if (!isSpecQuestion(text)) {
-    return JSON.stringify({ kind: "question", text, count: 0 });
+    const shown = headed({ repository, issue, title: issueTitle(repository, issue), question: text });
+    return JSON.stringify({ kind: "question", text, shown, count: 0 });
   }
-  return JSON.stringify(questionsShown({ repository, issue: issueOf(issue), question: text, dir }));
+  // The loop shows each spec question under a heading of its own
+  // (questions.mjs nextQuestion), so nothing is added to this text.
+  const asked = questionsShown({ repository, issue: issueOf(issue), question: text, dir });
+  return JSON.stringify({ ...asked, shown: asked.text });
 }
 
 // pbi-step's gate node, after refine-spec advanced a root. It never fails:
@@ -991,9 +891,9 @@ runCli({
   url: import.meta.url,
   name: "pbi.mjs",
   commands: {
-    preflight: (args) => JSON.stringify(preflight(args)),
+    preflight: (args) => JSON.stringify(queuePreflight(args)),
     pick: pickCommand,
-    reask: reaskCommand,
+    reask: (args) => JSON.stringify(reaskOf(args, { busy: busyReason })),
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,

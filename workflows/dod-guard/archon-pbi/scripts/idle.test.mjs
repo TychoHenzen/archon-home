@@ -7,7 +7,7 @@ import { ALERT_AFTER_MS, ALERT_WORKFLOW, alerted, alertText, heldBackSince, idle
 const REPO = "o/r";
 const QUEUE = "pbi-build-queue";
 const REASON = "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is closed without a verified merged delivery";
-const HELD = { state: "idle", issue: null, reason: REASON, waiting: 9 };
+const HELD = { state: "idle", issue: null, reason: REASON, waiting: 9, holder: 5 };
 const NOTHING = { state: "idle", issue: null, reason: "no root waits for the build queue" };
 const NOW = Date.parse("2026-12-07T08:00:00.000Z");
 const at = (minutesAgo) => new Date(NOW - minutesAgo * 60 * 1000).toISOString();
@@ -54,23 +54,22 @@ test("a run that took a root and then failed still started work, so it ends the 
   assert.equal(heldBackSince([tick(30, HELD), tick(60, HELD, { status: "cancelled" }), tick(90, HELD)], QUEUE, read), at(90));
 });
 
-// A run takes roots until a pick finds none, so the pick.json it leaves is
-// its last pick. The 200-minute run below worked #4 until its pick at 70
-// minutes ago held work back, so the row starts at that pick, and the runs
-// before it worked or held back before that work.
-test("a run that took roots before its last pick held work back starts the row at that pick", () => {
-  const after = { ...HELD, at: at(70), earlier: [4] };
-  const runs = [tick(30, { ...HELD, at: at(25) }), tick(200, after), tick(230, HELD)];
-  assert.equal(heldBackSince(runs, QUEUE, read), at(70));
-  // A pick.json from before picks were timed counts from the run's start.
+// The row starts at the oldest holding run's pick, and a pick.json from before
+// picks were timed counts from the run's start.
+test("the row starts at the pick of the oldest run that held work back", () => {
   assert.equal(heldBackSince([tick(30, HELD), tick(60, HELD)], QUEUE, read), at(60));
   assert.equal(heldBackSince([tick(30, { ...HELD, at: at(20) })], QUEUE, read), at(20));
 });
 
-test("a pick that held work back right after roots its own run took starts no alert", () => {
-  const long = deps([tick(30, HELD), tick(60, HELD), tick(90, HELD), tick(120, HELD), tick(150, HELD)]);
-  assert.equal(idleAlert({ ...TICK, picked: { ...HELD, earlier: [4] } }, long), "");
-  assert.deepEqual(long.started, []);
+// A run started before #85 took roots until a pick found none, and stays in
+// Archon's recent runs for hours after #85 merges. The 200-minute run below
+// worked #4 until its last pick, 70 minutes ago, held work back, so the row
+// starts at that pick, and the runs before it do not count.
+test("a pre-#85 run that held work back after its roots starts the row", () => {
+  const after = { ...HELD, at: at(70), earlier: [4] };
+  const latest = tick(30, { ...HELD, at: at(25) });
+  const runs = [latest, tick(200, after), tick(230, HELD)];
+  assert.equal(heldBackSince(runs, QUEUE, read), at(70));
 });
 
 test("the owner has the alert while one waits to be seen, or once one started after the hold began", () => {
@@ -114,7 +113,8 @@ test("a tick that held ready work back for two hours starts one alert in the mai
   const message = idleAlert(TICK, stub);
   assert.equal(
     message,
-    `The build queue of o/r has started no new issue for 2 hours, while 9 Todo issues are ready for it. Every run in that time said: ${REASON} ` +
+    "The build queue of o/r has started no new issue for 2 hours, because #5 has a half-built branch and is stopped. 9 Todo issues are ready for it.\n\n" +
+      `Every run in that time said: ${REASON}\n\n` +
       "The queue releases nothing on its own. Mark this as seen once you have looked; it comes back after a few hours if the queue is still held.",
   );
   assert.deepEqual(stub.started, [
@@ -142,7 +142,13 @@ test("no alert starts for a short hold, a tick that held nothing back, or an ale
 
 test("the alert says how long, how many and why", () => {
   const text = alertText({ repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because." });
-  assert.match(text, /^The build queue of o\/r has started no new issue for 15 hours, while 3 Todo issues are ready for it\. Every run in that time said: Because\. /u);
+  // The console shows the first paragraph as the headline, so the reason and the closing lines are paragraphs of their own.
+  const [headline, why, closing] = text.split("\n\n");
+  assert.equal(headline, "The build queue of o/r has started no new issue for 15 hours. 3 Todo issues are ready for it.");
+  assert.equal(why, "Every run in that time said: Because.");
+  assert.match(closing, /^The queue releases nothing on its own\. /u);
+  const named = alertText({ repository: REPO, queue: "build", waiting: 3, since: at(15 * 60 + 20), now: NOW, reason: "Because.", holder: 7 });
+  assert.match(named, /^The build queue of o\/r has started no new issue for 15 hours, because #7 has a half-built branch and is stopped\. 3 Todo issues are ready for it\.\n\n/u);
 });
 
 test("the text command hands pbi-queue-alert its message, and fails without one", () => {

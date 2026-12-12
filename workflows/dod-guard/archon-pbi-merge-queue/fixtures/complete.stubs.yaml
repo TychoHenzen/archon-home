@@ -1,7 +1,7 @@
 # An ordinary-path root: the scripted assess chooses complete-pr, the assess
 # node passes its choice on with no session, and complete.mjs merges it on its
 # head branch with no session either.
-preflight: { repository: o/r }
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "#7 is reviewed and has no unresolved review thread" }
 root__route: { action: assess, issue: 5, reason: '#7 is reviewed and has no unresolved review thread' }
 root__assess-read: { by: script, owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
@@ -12,5 +12,5 @@ root__checkout: abc123
 root__merge: { route: merged, outcome: advanced, blocked: "", unblocks_when: "", summary: "complete-pr merged #7 as abc1234." }
 root__step: ok
 root__settle: { decision: none, parked: false }
-close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", again: true, steps: [] }
+close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", steps: [] }
 report: { state: picked, issue: 5, reason: "#5 is complete", roots: [5] }

@@ -42,9 +42,13 @@ mutates_checkout: false
 
 nodes:
   # A top-level input reaches only the environment, and the wait node reads
-  # node outputs, so this node hands the message on.
+  # node outputs, so this node hands the message on. idle.mjs loads
+  # dod-guard, so the node first pins the run to dod-guard's master on
+  # GitHub (dod-guard-copy.mjs), as the queue that started it did.
   - id: alert
     bash: |
+      set -e
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/idle.mjs" text --message="${INPUTS_MESSAGE:-}"
     output_format:
       type: object
