@@ -127,6 +127,16 @@ held the result to the sentence.
   record it on the issue in one short sentence. When you cannot tell what
   the owner meant, declare `blocked` with a `question`.
 
+## Every comment starts with a heading
+
+Start every comment you post on an issue with a `## ` heading line, such as
+`## Refinement decisions`, or with a `<!-- marker -->` line of its own. The
+queues read a comment with neither as the owner's own reply, because the
+workflow posts with the owner's token and has no other way to tell the two
+apart. Such a reply sends a Todo issue back to refinement before its build
+starts (`archon-pbi/scripts/reply.mjs`), so a plain comment of yours would
+cost the issue a refinement pass it does not need.
+
 ## Flaky checks
 
 A test or check that fails on a case your change does not touch, and that
