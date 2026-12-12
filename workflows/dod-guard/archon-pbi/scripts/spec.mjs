@@ -13,9 +13,9 @@
 // 5,000 characters, while the choices that shaped it sat under
 // `## Design decisions`, made by the session itself. Now refine-spec asks
 // the owner each design choice that changes what a player or user sees and
-// that no source settles, as a short question with two or three options,
-// under `## Questions for the owner`. pbi-ask puts each one to the owner as
-// a one-tap choice, and the next refine-spec pass writes the answers in. A
+// that no source settles, as a question with an explanation and two or
+// three options, under `## Questions for the owner`. pbi-ask puts each one
+// to the owner as a one-tap choice, and the next refine-spec pass writes the answers in. A
 // spec with no open question goes to Todo with nobody asked. A feature, a
 // design change or a bug is built test first (tdd.mjs) where the repository
 // has a test-first profile, and by the plain build elsewhere.
@@ -122,26 +122,45 @@ export function examplesFrom(body) {
 }
 
 // The questions refine-spec leaves for the owner, one `### Q<n>: <question>`
-// heading each, with its options and its recommendation under it:
+// heading each, with an explanation, its options and its recommendation
+// under it:
 //
 //   ### Q1: Can a player switch ironman off partway through a run?
+//
+//   Ironman is the mode where the game saves over the same slot after every
+//   day, so a player cannot reload an earlier day when a run goes badly. ...
 //
 //   - `locked` Locked for the run: the player picks ironman on the new-game screen, and it stays on until the run ends.
 //   - `toggle` Can switch off: the pause menu can turn ironman off, which ends ironman for that run for good.
 //
 //   Recommended: `locked` (high confidence), because a player who could switch it off would do so just to be rescued.
 //
-// The owner sees each question alone, often on a phone, as the question and
-// one button per option, so the limits keep every part short: a question the
-// owner has to read twice is the wall of text again. ASSUMPTION: four
-// questions a round. Write-off #63, a whole milestone, had four choices that
-// changed what a player sees, and more taps than that make a form.
+// The owner sees each question alone, often on a phone and weeks after they
+// last thought about the issue. Until 2026-12-12 a question was one sentence
+// of at most 200 characters with nothing under it but the options, and the
+// owner called archon-home #126's question illegible, because it never said
+// what the issue was about or what the choice changed for them. So the
+// explanation is required, and the limits are wide enough for whole
+// sentences. ASSUMPTION: four questions a round. Write-off #63, a whole
+// milestone, had four choices that changed what a player sees, and more taps
+// than that make a form.
 //
 // The confidence is optional, because a question with a fault costs a whole
 // refine pass and a missing confidence only leaves the owner's screen without
 // one. Archon shows it beside the recommended option.
 export const QUESTIONS_HEADING = "## Questions for the owner";
-export const LIMITS = Object.freeze({ questions: 4, options: [2, 3], question: 200, label: 40, does: 200, why: 200 });
+// ASSUMPTION: an explanation under 150 characters cannot say both what the
+// issue is for and what the choice changes, and one over 1,500 is the spec
+// again. A label is a button, so it stays short.
+export const LIMITS = Object.freeze({
+  questions: 4,
+  options: [2, 3],
+  question: 300,
+  about: [150, 1500],
+  label: 40,
+  does: 300,
+  why: 300,
+});
 const QUESTION = /^### (Q\d+):[ \t]*(.*?)[ \t]*$/gmu;
 const OPTION = /^- `([^`]*)` ([^:]+): (.+)$/u;
 const RECOMMENDED = /^Recommended: `([^`]*)`(?: \(([^)]*) confidence\))?, (.+)$/u;
@@ -159,16 +178,50 @@ const shortLine = (text) => (text.length > 80 ? `${text.slice(0, 80)}...` : text
 
 function overLimit(problems, what, text, limit) {
   if (text.length > limit) {
-    problems.push(`${what} runs to ${text.length} characters, over the ${limit} a phone shows at a glance`);
+    problems.push(`${what} runs to ${text.length} characters, over the limit of ${limit}`);
   }
 }
 
-// One question's block, read line by line. Every fault goes on `problems`,
-// so refine-spec learns all of them from one stop.
+const isListed = (line) => OPTION.test(line.trim()) || RECOMMENDED.test(line.trim());
+
+// The explanation is everything between the heading and the first option,
+// with each paragraph on one line, because the owner reads it as plain text
+// and a wrapped line would break in the middle of a sentence there.
+function aboutOf(lines) {
+  return lines
+    .join("\n")
+    .split(/\n[ \t]*\n/u)
+    .map((paragraph) => paragraph.split("\n").map((each) => each.trim()).filter(Boolean).join(" "))
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function aboutProblems(id, about, problems) {
+  const [fewest, most] = LIMITS.about;
+  if (about === "") {
+    problems.push(
+      `${id} has no explanation between its heading and its options: say what the issue is for and what the choice changes for the owner`,
+    );
+  } else if (about.length < fewest) {
+    problems.push(
+      `${id}'s explanation runs to ${about.length} characters, and it needs at least ${fewest} to say what the issue is for and what the choice changes for the owner`,
+    );
+  }
+  overLimit(problems, `${id}'s explanation`, about, most);
+}
+
+// One question's block: its explanation, then its options and its
+// recommendation, read line by line. Every fault goes on `problems`, so
+// refine-spec learns all of them from one stop.
 function questionFrom(id, text, block, problems) {
   const options = [];
   let recommendation = null;
-  for (const line of block.split("\n").map((each) => each.trim()).filter(Boolean)) {
+  const lines = block.split(/\r?\n/u);
+  const listFrom = lines.findIndex(isListed);
+  const about = aboutOf(listFrom === -1 ? lines : lines.slice(0, listFrom));
+  aboutProblems(id, about, problems);
+  const listed = listFrom === -1 ? [] : lines.slice(listFrom);
+  for (const line of listed.map((each) => each.trim()).filter(Boolean)) {
     const option = OPTION.exec(line);
     const recommended = RECOMMENDED.exec(line);
     if (option) {
@@ -211,7 +264,7 @@ function questionFrom(id, text, block, problems) {
     }
     overLimit(problems, `${id}'s recommendation`, recommendation.why, LIMITS.why);
   }
-  return { id, text, options, recommendation };
+  return { id, text, about, options, recommendation };
 }
 
 // The open questions, and every way they break the shape above. A body with

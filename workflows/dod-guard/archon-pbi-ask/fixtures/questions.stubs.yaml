@@ -4,7 +4,7 @@
 question: { kind: questions, text: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", shown: "Spec questions for #5: 1 question under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 1 }
 next:
   state: ask
-  text: "r #5 \"Totals\", question 1 of 1:\n\nShould the box show the total or the count?"
+  text: "r #5 \"Totals\"\nhttps://github.com/o/r/issues/5\n\nShould the box show the total or the count?\n\nThe order screen has a box in its corner that is empty today. This issue fills it, so that a customer sees a number before they pay. The request does not say which number."
   options:
     - { id: total, label: The total, does: "the box shows 12, the sum of the prices" }
     - { id: count, label: The count, does: "the box shows 3, the number of items" }
