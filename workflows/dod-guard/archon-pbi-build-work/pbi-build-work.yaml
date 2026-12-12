@@ -18,10 +18,8 @@ description: |
 
 inputs:
   source:
-    required: true
     description: The run folder of the pbi-build-queue tick that picked the root, which this run copies.
   issue:
-    required: true
     description: The number of the picked root, which the tick chose. The first node reads it again from the tick's pick.
   flow:
     default: "plan"

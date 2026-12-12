@@ -1,0 +1,128 @@
+name: pbi-refine-work
+description: |
+  The work of one pbi-refine-queue tick that picked a root: the steps, then
+  close and report. pbi-refine-queue starts this run itself, once its pick has
+  found work, so that Archon builds a worktree (and the Assets submodule) only
+  for a tick that has something to do. The queue's own ticks run in the
+  repository's checkout with no worktree, and most of them, 75 to 87 percent
+  on 2026-12-11, find nothing to do (archon-shared/scripts/worker.mjs).
+
+  It begins where the queue run used to be after its pick: the first node
+  copies what the tick left (its pick, the Project snapshots, the plugin list
+  and the dod-guard pin), and everything after it is the queue's own, so the
+  steps, the close and the report are the ones described in pbi-refine-queue.
+
+  Use when: pbi-refine-queue starts it, with the tick's run folder as `source`.
+  NOT for: running by hand; start pbi-refine-queue instead.
+
+inputs:
+  source:
+    description: The run folder of the pbi-refine-queue tick that picked the root, which this run copies.
+  issue:
+    description: The number of the picked root, which the tick chose. The first node reads it again from the tick's pick.
+  flow:
+    default: "plan"
+    description: >-
+      plan or spec, the queue's own `flow` input, which the tick passes on
+      (archon-pbi/scripts/spec.mjs).
+
+returns: report
+
+model: small
+
+nodes:
+  # The tick's run folder, copied into this run's own: pick.json and the
+  # Project snapshots under pbi/, plugins.json and the dod-guard pin. The steps
+  # read the pick as this node's output, as they read the queue's own pick
+  # before. A tick that chose no root, or a source that is this run's own
+  # folder, fails the run here, before any session.
+  - id: pick
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" adopt --source="${INPUTS_SOURCE:-}" --dir="$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [picked] }
+        issue: { type: integer }
+        reason: { type: string }
+      required: [state, issue, reason]
+
+  # goal-sdlc "Tool availability", the part only a run that works needs: a
+  # worktree of the run's own and a clean checkout, because settle keeps
+  # whatever a step leaves. The pin step keeps the tick's dod-guard export,
+  # since the folder it copied holds the tick's pin.
+  - id: preflight
+    depends_on: [pick]
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=refine
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+        dod_guard: { type: string }
+      required: [repository, dod_guard]
+
+  # One iteration is one owner on the held root. pbi-step returns its
+  # route, and "stop" (the root moved on, is held, or is complete) ends
+  # the loop.
+  - id: steps
+    depends_on: [preflight, pick]
+    loop_group:
+      max_iterations: 3
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'action=$root.output.action; test "$action" = stop'
+      nodes:
+        - id: root
+          include: pbi-step
+          with:
+            dod_guard: "$preflight.output.dod_guard"
+            repository: "$preflight.output.repository"
+            queue: refine
+            issue: "$pick.output.issue"
+            flow: "$INPUTS.flow"
+
+  # Reads pick.json and the step history, not pick's output: Archon
+  # refuses a reference to a failed node's output. A root the steps
+  # left still waiting for this queue is parked, so the next run does
+  # not repeat it. --max-steps must match the steps loop's
+  # max_iterations: fewer finished steps means one failed. one_success runs
+  # it once the adopted pick passed, whatever preflight and steps did.
+  - id: close
+    depends_on: [pick, preflight, steps]
+    trigger_rule: one_success
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi" --max-steps=3
+    output_format:
+      type: object
+      properties:
+        parked: { type: boolean }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+        problem: { type: string }
+        discoveries: { type: integer }
+        released: { type: string }
+        steps: { type: array }
+      required: [parked, issue, reason, steps]
+
+  # The run's verdict: the root it took, or why it took none, and that
+  # root's issue as the list of roots, read from roots.json because Archon
+  # withholds a failed close's output. daily-review reads state, issue and a
+  # held reason from every top-level output, and the roots list for the root
+  # the run worked on. A run that found nothing to do also deletes its
+  # Project snapshots here (pbi.mjs dropIdle).
+  - id: report
+    depends_on: [pick, close]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" report --dir="$ARTIFACTS_DIR/pbi"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, picked, preview, none] }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+        roots: { type: array, items: { type: integer } }
+      required: [state, issue, reason, roots]

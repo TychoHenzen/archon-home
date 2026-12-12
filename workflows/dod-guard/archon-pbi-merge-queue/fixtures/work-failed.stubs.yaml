@@ -1,0 +1,10 @@
+# Any other failure to build the worktree, such as no disk space, fails the
+# work node, and the run with it, because the owner has to act. close and
+# report still say what the tick did.
+fixture:
+  expect: failed
+  fail-node: [work]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 10, reason: "Todo" }
+close: { parked: false, issue: 10, reason: "#10 was chosen, but its worker run did not start; the run's log says why", problem: "", steps: [] }
+report: { state: picked, issue: 10, reason: "#10 was chosen, but its worker run did not start; the run's log says why", roots: [10] }

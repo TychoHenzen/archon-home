@@ -1,0 +1,13 @@
+# E2: the tick chose #10, and Archon then timed out building the worker's
+# worktree. The work node removed what was half built and succeeded, so the
+# run completes: close and report say the tick gave up for its worktree, with
+# Archon's error, as a tick that is busy, and name no root, because #10 was
+# left as it was.
+fixture:
+  expect: completed
+  reached: [pick, work, close, report]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 10, reason: "Todo" }
+work: { outcome: gave-up, issue: 10, run: run-w1, reason: "This tick's worktree could not be built (Timed out creating workspace. Git repository may be slow or unavailable.), so it gave up and the next tick chooses again; #10, the root it chose, stays as it was. The half-built worktree C:/w/task-pbi-refine-work-93027d50 was removed." }
+close: { parked: false, issue: null, reason: "busy: This tick's worktree could not be built (Timed out creating workspace. Git repository may be slow or unavailable.), so it gave up and the next tick chooses again; #10, the root it chose, stays as it was. The half-built worktree C:/w/task-pbi-refine-work-93027d50 was removed.", problem: "", steps: [] }
+report: { state: busy, issue: null, reason: "busy: This tick's worktree could not be built (Timed out creating workspace. Git repository may be slow or unavailable.), so it gave up and the next tick chooses again; #10, the root it chose, stays as it was. The half-built worktree C:/w/task-pbi-refine-work-93027d50 was removed.", roots: [] }

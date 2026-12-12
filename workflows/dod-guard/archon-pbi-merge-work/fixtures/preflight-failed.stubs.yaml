@@ -1,0 +1,10 @@
+# The worker's preflight failed, which the missing preflight stub stands for:
+# the adopted pick passed but the worker's worktree is not usable, so the
+# steps are skipped rather than failed. close and report still run and say
+# the root was chosen and left as it was.
+fixture:
+  expect: failed
+  fail-node: [preflight]
+pick: { state: picked, issue: 5, reason: "Todo" }
+close: { parked: false, issue: 5, reason: "#5 stays as it was", problem: "", steps: [] }
+report: { state: picked, issue: 5, reason: "#5 stays as it was", roots: [5] }
