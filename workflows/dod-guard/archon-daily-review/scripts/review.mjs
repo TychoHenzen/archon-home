@@ -19,6 +19,7 @@ import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
+import { NO_WORKTREE } from "../../archon-shared/scripts/worker.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import {
   actionProblems,
@@ -65,6 +66,11 @@ const SHORT_MEMORY = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_MEMORY}`, "u");
 // So is a tick whose pick ran out of its own time limit (deadline.mjs) before
 // it finished reading the Project: its machine was too busy, not idle.
 const SLOW_PICK = new RegExp(`"reason":\\s*"(?:busy: )?${OUT_OF_TIME}`, "u");
+// And so is a tick that chose a root and then gave up because Archon could not
+// build its worker's worktree (worker.mjs): a slow git or a failed submodule
+// checkout. Such a run is completed, so it is no failure, and the root it
+// chose stays as it was. Its work node and its report both say it.
+const SETUP_SKIP = new RegExp(`"reason":\\s*"(?:busy: )?${NO_WORKTREE}`, "u");
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
 
@@ -200,6 +206,7 @@ export function workflowStats(runs) {
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
         slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
+        setupSkips: group.filter((run) => says(run, SETUP_SKIP)).length,
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
         costUsd: dollars(costUsd),

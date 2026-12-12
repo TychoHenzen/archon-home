@@ -31,8 +31,13 @@ before this session:
   available, so a binding with many of them is short of memory. `slowSkips`
   counts the runs that gave up a tick because the pick ran out of its own
   time limit before it finished reading the Project, so a binding with many
-  of them shares a machine too busy to read in time. A node that waits on a
-  person is left out of `heaviest`. An entry with `totalMinutes: null` is a
+  of them shares a machine too busy to read in time. `setupSkips` counts the
+  runs that chose a root and then gave up the tick because Archon could not
+  build the worktree of the run that does the work (a git that timed out, or
+  an Assets submodule checkout that failed). Such a run is completed, not
+  failed, and the root it chose was left as it was, so a binding with many
+  of them has a slow disk, CPU or network, which is no workflow defect. A
+  node that waits on a person is left out of `heaviest`. An entry with `totalMinutes: null` is a
   loop. Archon keeps only the last pass of a loop for each child, so the
   child entries record only part of what the loop cost, and the loop's own
   entry holds the rest. Read the loop's YAML to work out which of its nodes
