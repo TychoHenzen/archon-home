@@ -6,6 +6,7 @@
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { runProcess } from "./discoveries.mjs";
+import { undoKept } from "./kept.mjs";
 import { changedPaths } from "./pbi.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { git } from "./refs.mjs";
@@ -49,8 +50,29 @@ export function branchName(issue, title) {
   return `${prefix}${slug.slice(0, room).replace(/-+$/u, "") || "spec"}`;
 }
 
-// Returns `{ branch, base, note }`, where `note` says where the commits that
-// only the local branch held went, or is "".
+// Puts the checkout on the issue's `branch` at GitHub's copy of it. Returns
+// the note for the run's log: where the commits that only the local branch
+// held went, and what became of a kept commit at the branch's tip, or "".
+// -C resets the branch to origin's copy. The test-first build wants that,
+// because the only commit its scripts leave unpushed is a red test, which
+// settle has kept on a kept/ branch (publish.mjs) and never pushes to the
+// issue branch. The plain build first puts the commits a stopped session
+// made on GitHub (keep): its session commits as it works and only finish
+// pushes. They go to the branch, or to a kept/ branch when GitHub's copy
+// moved too (publish.mjs), so the reset loses nothing.
+// A kept commit that a run before #88 left at the branch's tip is undone, so
+// the build redoes the cut-off work from the start (kept.mjs).
+export function resumeBranch(repo, { branch, issue, keep }) {
+  const published = keep ? publishBranch(repo, { branch, issue }) : null;
+  git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);
+  syncSubmodules(repo);
+  const undone = undoKept(repo, { branch, issue });
+  const sent = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
+  return [sent, undone.note].filter(Boolean).join(" ");
+}
+
+// Returns `{ branch, base, note }`, where `note` is resumeBranch's, or "" for a
+// branch it just made.
 function branchFor(repo, { repository, number, title, keep }) {
   git(repo, ["fetch", "-q", "origin"]);
   const heads = git(repo, ["ls-remote", "--heads", "origin", `codex/${number}-*`])
@@ -63,17 +85,7 @@ function branchFor(repo, { repository, number, title, keep }) {
   const base = ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], "the default branch")
     .defaultBranchRef.name;
   if (heads.length === 1) {
-    // -C resets the branch to origin's copy. The test-first build wants that,
-    // because the only commit its scripts leave unpushed is a red test, which
-    // settle has kept on a kept/ branch (publish.mjs) and never pushes to the
-    // issue branch. The plain build first puts the commits a stopped session
-    // made on GitHub (keep): its session commits as it works and only finish
-    // pushes. They go to the branch, or to a kept/ branch when GitHub's copy
-    // moved too (publish.mjs), so the reset loses nothing.
-    const published = keep ? publishBranch(repo, { branch: heads[0], issue: number }) : null;
-    git(repo, ["switch", "-q", "-C", heads[0], `origin/${heads[0]}`]);
-    syncSubmodules(repo);
-    const note = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
+    const note = resumeBranch(repo, { branch: heads[0], issue: number, keep });
     return { branch: heads[0], base, note };
   }
   const branch = branchName(number, title);
