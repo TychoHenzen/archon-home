@@ -38,6 +38,7 @@ import {
 } from "./run-nodes.mjs";
 import { supersededBy } from "./supersede.mjs";
 import { isTransient } from "./transient.mjs";
+import { isWorkflowRecord } from "./workflow-record.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -64,11 +65,6 @@ const SHORT_MEMORY = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_MEMORY}`, "u");
 // So is a tick whose pick ran out of its own time limit (deadline.mjs) before
 // it finished reading the Project: its machine was too busy, not idle.
 const SLOW_PICK = new RegExp(`"reason":\\s*"(?:busy: )?${OUT_OF_TIME}`, "u");
-// ASSUMPTION: every record a workflow leaves on an issue carries an HTML
-// comment marker, and a person's reply does not. Every comment on these
-// repositories is posted with the owner's token, so the author cannot tell
-// them apart.
-const MARKER = /<!--\s*[\w-]+/u;
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
 
@@ -322,7 +318,7 @@ export function parksOn(comments, { repository, issue, title }) {
     const at = comments.find(({ id }) => id === record.commentId)?.created_at ?? "";
     const after = comments
       .filter((c) => c.id !== record.commentId && TRUSTED.has(c.author_association) && c.created_at > at)
-      .map((c) => ({ id: c.id, at: c.created_at, record: MARKER.test(c.body ?? ""), excerpt: clip(c.body, 600) }));
+      .map((c) => ({ id: c.id, at: c.created_at, record: isWorkflowRecord(c.body), excerpt: clip(c.body, 600) }));
     return { repository, issue, title, comment: record.commentId, parkedAt: at, blocked: record.blocked, unblocksWhen: record.unblocksWhen, after };
   });
 }
@@ -513,7 +509,7 @@ function unmet(run, when, comments, parkComment, digest) {
   if (!reply) return `comment ${when.comment} is not on the issue`;
   if (!TRUSTED.has(reply.author_association)) return `comment ${when.comment} is not by someone with write access`;
   if (!(reply.created_at > parked.created_at)) return `comment ${when.comment} came before the park`;
-  if (MARKER.test(reply.body ?? "")) return `comment ${when.comment} is a workflow record, not an answer`;
+  if (isWorkflowRecord(reply.body)) return `comment ${when.comment} is a workflow record, not an answer`;
   return null;
 }
 

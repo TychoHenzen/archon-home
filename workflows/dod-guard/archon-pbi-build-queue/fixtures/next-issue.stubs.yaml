@@ -11,6 +11,7 @@ root__pick: { owner: next-ticket, issue: 11, pull_request: 0, branch: "", findin
 root__start: { outcome: ready, branch: codex/11-x, tasks: [{ id: t1, comment_id: 12 }], blocked: "", unblocks_when: "", summary: started }
 root__plans: ok
 task__next: { state: run, task: t1, model: medium, agent: stage-standard, plan: plan text, failures: "" }
+task__deps: { state: skipped, reason: stubbed }
 task__task-medium: { outcome: done, summary: did it }
 task__attempt: { outcome: done, summary: did it }
 task__record: ok
