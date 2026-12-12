@@ -39,7 +39,10 @@ Each turn, make the one failing case pass with the least production code.
   beside it.
 - Never change `UnitTests/` or `Game/Smoke/`. The tester brings old tests
   up to date when the issue changes what they expect, and your brief says
-  which ones the tester rewrote or removed.
+  which ones the tester rewrote or removed. That includes a saved
+  expected-output file, such as a generated ship under
+  `UnitTests/Generation/Snapshots/`: see "When your change alters a saved
+  file" below.
 - Run the gates yourself before you declare: the formatter, the Release build
   with warnings as errors, every unit test with coverage, and the smoke run.
   The repository's instructions list the commands.
@@ -84,14 +87,31 @@ removes those tests on the same turn. Do not hand back for an existing test
 that the issue leaves right: that test shows your change broke something,
 so fix the change.
 
+## When your change alters a saved file
+
+Some tests compare the code's output with a saved file, such as the ship
+seed 1234 generates. When the issue calls for that output to change, the
+tester names the issue's words for it, and your brief quotes them. Then
+leave the saved file alone: when your change makes such a test fail, the
+workflow records the file again from your code, runs every check again, and
+commits the new file with your change.
+
+When the tester named no such words and your change alters a saved file,
+the workflow throws your change away and says which file. If the issue does
+not ask for that output to change, your change broke something, so fix it.
+If the issue does ask for it, declare `handback`, and quote in `summary` the
+issue's words that call for the change, so the tester names them.
+
 ## What the workflow checks
 
 After you declare `done`, a script checks that the tests are untouched, then
 runs the formatter, the build with warnings as errors, every unit test with
 the coverage gate, and the smoke run. When everything passes, it commits
 your change and pushes it together with the failing test it makes pass.
-When any check fails, the script throws your change away, and your next
-brief says why.
+When a check fails, the script records the saved files again from your code
+as "When your change alters a saved file" says, and keeps them only when the
+tester named the issue's words for the change and every check then passes.
+Otherwise it throws your change away, and your next brief says why.
 
 On a turn with no failing test, the commit also carries the example's
 `Example: E<n>` trailer, which closes the example, and no refactor turn

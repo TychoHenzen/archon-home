@@ -1,6 +1,7 @@
 name: pbi-refine-queue
 description: |
-  Refine one Backlog PBI, or mend a Todo PBI whose body fails refinement, on
+  Refine one Backlog PBI, or mend a Todo PBI whose body fails refinement or
+  that has a plain reply from the owner no refinement has read, on
   the repository's linked GitHub Project, with dod-guard's refine-backlog-item
   and goal-sdlc's standards. The PBIs are the GitHub issues themselves: every
   step re-reads the Project, and the run keeps no record of its own beyond
@@ -109,6 +110,8 @@ nodes:
   - id: pick
     depends_on: [preflight]
     # Twice Archon's default of five minutes: the snapshot makes about 200 gh calls in a row.
+    # The pick stops reading at its own limit of 8 minutes and ends the
+    # tick busy, so it has 2 left to report before this one (deadline.mjs).
     timeout: 600000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \

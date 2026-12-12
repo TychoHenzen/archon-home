@@ -3,17 +3,19 @@
 // merge readiness, and whether another run of the same queue is working.
 // route.mjs decides from what this returns.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { dodGuardPath, importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
-import { serverFailed, serverFailure } from "../../archon-shared/scripts/gh-read.mjs";
 import { lineup } from "./ahead.mjs";
 import { awaitedOf } from "./ask.mjs";
+import { GITHUB, takeSnapshot } from "./closure-run.mjs";
+import { inTime } from "./deadline.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
-import { epicGroup, readEpics } from "./epic.mjs";
-import { ghPulls, readiness } from "./ready.mjs";
+import { epicGroup } from "./epic.mjs";
+import { readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
+import { replyGroup } from "./reply.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { PROFILES } from "./tdd.mjs";
 
@@ -22,35 +24,7 @@ const { localDate } = await importDodGuard("lib", "friction-log.mjs");
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { structuredMarkers } = await importDodGuard("skills", "complete-pr", "scripts", "lib", "ordinary-evidence.mjs");
 
-const CLOSURE = dodGuardPath("skills", "complete-pr", "scripts", "closure.mjs");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-
-// closure.mjs writes to stderr only when it fails, and then one line that
-// names the failed read, such as "closure snapshot failed: closure snapshot
-// read failed: graphql repository.projectsV2: gh: HTTP 504". Its snapshot
-// asks each read again after a 502, 503 or 504 (dod-guard's
-// snapshot-retry.mjs), so a snapshot that still fails with one gave up on
-// GitHub's server, and the error says so with that line. Every other failure
-// throws execFileSync's own error, which carries the same line. The other
-// commands read the saved snapshot or write, so their failures are left
-// alone. `run` is the tests' seam.
-export function closure(args, run = execFileSync) {
-  try {
-    return run(process.execPath, [CLOSURE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  } catch (error) {
-    const status = args[0] === "snapshot" ? serverFailure(error) : "";
-    if (!status) {
-      throw error;
-    }
-    const said = String(error.stderr).trim().split("\n")[0];
-    throw new Error(serverFailed(status, "the closure snapshot read the Project", said), { cause: error });
-  }
-}
-
-// The closure's own report goes to the run's log, not to the node's output.
-function logged(args) {
-  process.stderr.write(closure(args));
-}
 
 // The merge queue alone applies the closure plan: it closes delivered issues
 // and sets them Done, even ones merged by hand, so only one queue ever writes
@@ -59,25 +33,6 @@ function logged(args) {
 // API budget is too low to take it (gh-budget.mjs).
 export function snapshot(options) {
   return withinBudget(() => takeSnapshot(options));
-}
-
-function takeSnapshot({ queue, repository, dir, apply = true }) {
-  const taken = join(dir, "snapshot.json");
-  logged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
-  if (queue === "merge" && apply) {
-    const { closes, statusRepairs } = JSON.parse(closure(["plan", `--snapshot=${taken}`]));
-    if (closes.length + statusRepairs.length > 0) {
-      logged(["apply", `--snapshot=${taken}`]);
-      logged(["snapshot", `--repository=${repository}`, `--output=${taken}`]);
-    }
-  }
-  const annotated = join(dir, "annotated.json");
-  logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`]);
-  // The open epics go into the saved snapshot, so every later reader of it
-  // (others.mjs, the ledger, the route step) classifies them the same way.
-  const read = { ...readJson(annotated), epics: readEpics(repository) };
-  writeFileSync(annotated, `${JSON.stringify(read, null, 2)}\n`);
-  return read;
 }
 
 const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${number}-`);
@@ -280,17 +235,21 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
   };
   return {
     groups: groups.map((found) => {
+      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
-      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
       const closed = String(root?.issue?.state ?? "").toLowerCase() === "closed";
       const inFlight = inFlightBranch(group, taken.branches, closed);
       const members = [
         found.rootIssueNumber,
         ...(found.records ?? []).map(({ issueNumber }) => issueNumber).filter((number) => number !== found.rootIssueNumber),
       ];
+      // The owner's replies are applied last, to the finished group:
+      // onlyItsBranch and aheadOf read the plain summary, so a reply never
+      // turns a root's own unfinished branch into a refinement hold, and a
+      // build that already started is left alone (reply.mjs replyGroup).
       return {
-        ...group,
+        ...replyGroup(group, root?.issue?.comments ?? []),
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
         inFlight,
         asking: inFlight !== "" && asksOwner(root),
@@ -317,11 +276,23 @@ export function readinessOf(classified, readPulls, only = null) {
   return verdicts;
 }
 
-export function readQueue({ queue, repository, dir, only = null, apply = true, flow = "plan" }) {
-  return withinBudget(() => {
-    const classified = classify(takeSnapshot({ queue, repository, dir, apply }), { flow, repository });
-    return { classified, verdicts: readinessOf(classified, ghPulls(repository), only) };
-  });
+// A pick passes its `deadline` (deadline.mjs), and the read throws OutOfTime
+// once it passes; no read of a pull request starts after it either. `reads`
+// replaces any of GITHUB's (closure-run.mjs) in a test.
+export function readQueue(options, reads = {}) {
+  const { repository, only = null, flow = "plan", deadline = null } = options;
+  const github = { ...GITHUB, ...reads };
+  const read = () => {
+    const taken = takeSnapshot(options, github);
+    const classified = classify(taken, { flow, repository });
+    const pulls = github.pulls(repository);
+    const timed = (branch) => {
+      inTime(deadline);
+      return pulls(branch);
+    };
+    return { classified, verdicts: readinessOf(classified, timed, only) };
+  };
+  return withinBudget(read, { limits: github.limits });
 }
 
 export const LIVE = new Set(["running", "pending", "paused"]);

@@ -15,8 +15,8 @@ import {
   provePicked,
   routeOf,
   setAside,
-  sweepSnapshot,
 } from "./pbi.mjs";
+import { sweepSnapshot } from "./reask-tick.mjs";
 import { pushFailure, pushProblem, repositoryProblem } from "./repository.mjs";
 import { stepOf } from "./step.mjs";
 import { newState, planOf } from "./tasks.mjs";
@@ -694,13 +694,13 @@ test("settle leaves a root the usage limit stopped unparked and out of the histo
   const result = pbiIn(args, repo, limitedRun(t));
   assert.equal(result.status, 0, result.stderr);
   const settled = JSON.parse(result.stdout);
-  const kept = git(repo, ["rev-parse", "HEAD"]);
   assert.equal(settled.parked, false);
   assert.match(settled.waiting, /^task__task-small hit the provider's usage or rate limit, which resets at /u);
-  assert.match(settled.waiting, new RegExp(`; its leftovers are kept as ${kept} on codex/3-x$`, "u"));
+  const at = /; its leftovers are kept as (\w+) on (kept\/3-\w+)$/u;
+  const [, sha, on] = at.exec(settled.waiting) ?? assert.fail(settled.waiting);
   assert.equal(existsSync(history), false);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
-  assert.equal(git(bare, ["rev-parse", "refs/heads/codex/3-x"]), kept);
+  assert.equal(git(bare, ["rev-parse", `refs/heads/${on}`]), sha);
 });
 
 test("settle hands a stop to the resolver with the reroutes this run has left for the root", (t) => {

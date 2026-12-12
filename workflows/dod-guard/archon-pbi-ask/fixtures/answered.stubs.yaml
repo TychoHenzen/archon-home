@@ -1,6 +1,6 @@
 # The owner answers in Archon: the answer goes on the issue as a comment the
 # next queue step follows, and the park comes off.
-question: { kind: question, text: "Should the rename keep the old name as an alias?", count: 0 }
+question: { kind: question, text: "Should the rename keep the old name as an alias?", shown: "r #5 \"Rename\"\nhttps://github.com/o/r/issues/5\n\nShould the rename keep the old name as an alias?", count: 0 }
 ask: { text: "Yes, keep it as an alias until the next release." }
 answer: { answered: true, unparked: true, problem: "" }
 result: { answered: true, unparked: true, problem: "" }

@@ -8,22 +8,11 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { gistOf, otherIssues, waitingOn } from "./others.mjs";
 import { classify } from "./queue.mjs";
+import { item, REPO } from "./testing/fake-project.mjs";
 
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
 const OTHERS = fileURLToPath(new URL("./others.mjs", import.meta.url));
-const REPO = "o/r";
-const item = (number, status, pulls = []) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: null },
-    { name: "Linked pull requests", value: pulls },
-  ],
-});
 const issue = (number, fields = {}) => ({
   number,
   repository: REPO,

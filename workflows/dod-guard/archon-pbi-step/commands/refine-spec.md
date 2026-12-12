@@ -276,10 +276,13 @@ Source: "<the source sentence, quoted whole>" (`path:line`, or "issue body")
 
 ### Q1: <one question in plain words, ending with a question mark>
 
-- `<option-id>` <Label>: <what the player or user then sees, in one sentence>
-- `<option-id>` <Label>: <what the player or user then sees, in one sentence>
+<Three to six whole sentences that say what the issue is for, what is
+still open, and what the choice changes for the owner.>
 
-Recommended: `<option-id>` (<low, medium or high> confidence), <why, in one sentence>
+- `<option-id>` <Label>: <what the owner, player or user then gets, in a sentence or two>
+- `<option-id>` <Label>: <what the owner, player or user then gets, in a sentence or two>
+
+Recommended: `<option-id>` (<low, medium or high> confidence), <why, in a sentence or two>
 
 ## Acceptance criteria
 
@@ -375,10 +378,10 @@ whole spec to approve it. Until 2026-12-05 the step after this one asked the
 owner to approve every feature's examples, often 5,000 characters, while the
 choices that shaped them sat under `## Design decisions`, made by this
 stage. The owner asked for real refinement questions instead. So you now
-ask the owner the few choices that are theirs to make, each as one short
-question with two or three options, and the step after this one shows each
-question on its own as a choice the owner answers with one tap. A spec with
-no question goes to Todo with nobody asked.
+ask the owner the few choices that are theirs to make, each as a question
+with a short explanation and two or three options, and the step after this
+one shows each question on its own as a choice the owner answers with one
+tap. A spec with no question goes to Todo with nobody asked.
 
 Nobody answers during your run, as the stage rules say, so you never wait
 for an answer. You write the questions into the body and finish, and the
@@ -407,19 +410,26 @@ needs no further change.
 Write each question in this shape, under `## Questions for the owner`, as
 "The body" shows:
 
-- The heading is `### Q<n>: <question>`, numbered from Q1. The question ends
-  with a question mark, runs to at most 200 characters, and makes sense on
-  its own, because the owner sees it alone on a phone with only the
-  repository, the issue number and the title above it. Explain any game or
-  product term the way "Write the examples for the owner" says.
+- The heading is `### Q<n>: <question>`, numbered from Q1. The question is
+  one sentence that ends with a question mark and runs to at most 300
+  characters. Ask it in terms of what the owner, a player or a user gets,
+  never in terms of how the code decides something.
+- An explanation follows, as one or two paragraphs of whole sentences,
+  between 150 and 1,500 characters. Most need three to six sentences. Say
+  what the issue is for, the way the owner would notice the problem, then
+  what is still open, and then what the choice changes for the owner. The
+  step after this one shows it under the question, and without it the
+  owner cannot tell what they are being asked.
 - Two or three option lines follow, each
-  `` - `<option-id>` <Label>: <what the player or user then sees> ``. The id
-  is lowercase words joined by hyphens, such as `locked-for-run`, and is
-  never `other`, because the owner always gets an Other choice with a box
-  for their own words. The label runs to at most 40 characters, and the text
-  after the colon to at most 200.
+  `` - `<option-id>` <Label>: <what the owner, player or user then gets> ``.
+  The id is lowercase words joined by hyphens, such as `locked-for-run`,
+  and is never `other`, because the owner always gets an Other choice with
+  a box for their own words. The label is the text of a button, so it runs
+  to at most 40 characters. The text after the colon is a sentence or two
+  of at most 300 characters, and it says what the owner ends up with and
+  what they give up.
 - One line `` Recommended: `<option-id>` (<confidence> confidence), <why> ``
-  names the option you would pick, with the reason in at most 200
+  names the option you would pick, with the reason in at most 300
   characters. The confidence is `low`, `medium` or `high`, and the owner
   sees it beside the recommendation. Say `high` when the sources lean
   clearly one way and only the final say is the owner's, and `low` when
@@ -431,16 +441,65 @@ put to the owner: the issue stops with every fault named, and this stage
 runs again to fix them. So read the section back before you declare
 `advanced`.
 
-Here is one question written this way:
+### Write each question for someone who has forgotten the issue
+
+The owner reads each question alone in a list of things that wait for them,
+often on a phone, and often weeks after they last thought about the issue.
+Above it they see only the repository, the issue's number and title, and a
+link. They do not remember how the issue is worded. You have spent the
+whole run inside the issue, so its words feel ordinary to you, but the
+owner has to work each one out. Until 2026-12-12 a question was one
+sentence of at most 200 characters with no explanation, and the owner
+called the result illegible, because it was packed with the issue's own
+shorthand and never said what the issue was for.
+
+Write the question, its explanation, its options and its reason the way you
+would explain the choice out loud to a colleague who has just walked in:
+
+- Use full sentences, and keep the words that connect them, such as
+  "because", "so" and "which means".
+- A word that comes from the issue, the code or the workflow needs either
+  a description in its place or an explanation the first time you use it.
+  Ask whether someone who has never opened this repository would know what
+  the word means. In the first example below, "queue run", "pick", "the
+  digest" and "counts as replacing it" all fail that test.
+- Say what each option means for the owner: what they will see, what stays
+  on their plate, and what they could miss. An option that only describes
+  what the code does tells the owner nothing.
+- Leave out file names, function names, run ids, commit hashes and the
+  names of stages, skills and scripts. Say what each thing is instead.
+- When you notice that you recommend an option with `high` confidence and
+  the other option costs the owner nothing they would notice, the choice is
+  not theirs to make. Decide it under `## Design decisions` and ask nothing.
+
+Here is a question the old rules produced. Every fact in it is right, and
+the owner could not tell what was being asked:
 
 ```markdown
-### Q1: Can a player switch ironman off partway through a run?
+### Q1: When a queue run finishes an issue and then fails while picking its next one, which later run of that queue counts as replacing it?
 
-- `locked` Locked for the run: the player picks ironman on the new-game screen, and it stays on until the run ends.
-- `toggle` Can switch off: the pause menu can turn ironman off, which ends ironman for that run for good.
+- `next-run` The queue's next finished run: the digest names the queue's next completed run, even one that found nothing to do, as it already does for a run that failed before its first pick.
+- `next-taken` The next run that takes an issue: the digest names the queue's next completed run that took an issue, and keeps listing the failed run until then.
 
-Recommended: `locked` (medium confidence), because a player who could switch it off would do so just to be rescued.
+Recommended: `next-run` (high confidence), because resuming the failed run only repeats a pick, and any completed run of the queue has already repeated it.
 ```
+
+Here is the same question written for the owner:
+
+```markdown
+### Q1: When a queue fails only while choosing its next issue, how long should that failure stay on your daily list of failed runs?
+
+Every day the daily review sends you a list of the workflow runs that failed and that nobody has dealt with, so that you can restart the ones that left work unfinished. It takes a failed run off that list once a later run has redone the same work. This issue fixes two cases where it gets that wrong. One of them is still open: a queue that works through your issues finishes one issue, and then fails while it chooses the next issue to work on. That failure left nothing unfinished, because the next time the queue starts, it simply chooses again. Today such a failure stays on your list until the finished issue is closed, which can take days.
+
+- `next-run` Until the queue next finishes: the failure leaves your list as soon as that queue runs to the end again, even when that run found no issue to work on. You stop seeing failures that need nothing from you.
+- `next-taken` Until the queue works on an issue: the failure stays on your list until a later run of that queue takes an issue and finishes. You see it for longer, often for several days when the queue has nothing to do.
+
+Recommended: `next-run` (high confidence), because nothing is left to restart after such a failure, and the queue has chosen again by the time it next finishes, so the entry only adds noise to your list.
+```
+
+The second question is not a template. Its facts belong to one issue, so
+take from it only how it explains things, and before you declare, reread
+each question as someone who has never seen this repository.
 
 When the owner has answered, the next pass of this stage gets the answers as
 its direction, run together in one paragraph where each answer starts with
@@ -521,13 +580,22 @@ no test can fail first on it. When the direction carries the owner's answers
 to their questions, change the examples as "Questions for the owner" says
 and nothing else.
 
+When the direction says the owner replied on the issue after its latest
+refinement, it carries each reply in the owner's own words. Follow them as
+the stage rules' "Direction" says. Change the design decisions, examples
+and acceptance lines that a reply overrules to follow it, and nothing else.
+A reply that overrules nothing changes nothing: leave the body as it is and
+say so in `summary`. Change a `Keeps:` or `Measured:` line only when a reply
+says so.
+
 When you move an example to a `Keeps:` or `Measured:` line, delete its
 whole `### E<n>:` block and its `E<n>:` acceptance line, and leave every
 other example, its id and its acceptance line exactly as they are. Never
 renumber the examples that stay, because the test-first build marks each
 example it finished by its id in a commit trailer, and a resumed build skips
 the ids it finds there. Then post one comment on the issue, whether or not
-the direction asked for one, that names the example, says why no test of it
+the direction asked for one, headed `## Example moved to Keeps` or
+`## Example moved to Measured`, that names the example, says why no test of it
 can fail first on the default branch, and quotes the `Keeps:` or
 `Measured:` line that now holds it, so the owner can see what moved without
 being asked.

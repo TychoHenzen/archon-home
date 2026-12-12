@@ -40,11 +40,13 @@ function startCommand({ repository, issue, dir, repo }) {
         "refine-spec writes the issue's acceptance criteria.",
       );
     }
-    const { branch, base } = takeIssue(repo, { repository, number, title: read.title, keep: true });
+    const { branch, base, note } = takeIssue(repo, { repository, number, title: read.title, keep: true });
     const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));
     mkdirSync(dir, { recursive: true });
     writeFileSync(statePath(dir), `${JSON.stringify({ issue: number, repository, branch, base })}\n`);
-    const summary = `${branch}: ${criteria.length} acceptance criteria to deliver, ${commits(ahead)} on the branch already`;
+    const summary =
+      `${branch}: ${criteria.length} acceptance criteria to deliver, ${commits(ahead)} on the branch already` +
+      (note ? `. ${note}` : "");
     return print("ready", "", "", summary, branch);
   } catch (error) {
     return print(
@@ -57,8 +59,8 @@ function startCommand({ repository, issue, dir, repo }) {
 
 // Runs once the implement session declared its work done. It always prints a
 // result for the step to read. Uncommitted paths stop it and stay where they
-// are: settle keeps them on the branch as unfinished work, and the next run's
-// session starts from them.
+// are: settle keeps them on a kept/ branch (kept.mjs), and the next run's
+// session redoes the work from the branch's last commit.
 function finishCommand({ dir, repo }) {
   if (!existsSync(statePath(dir))) {
     return print("blocked", "The plain build never started.", "The start step's message says what to fix.");
@@ -75,7 +77,7 @@ function finishCommand({ dir, repo }) {
       return print(
         "blocked",
         `#${issue}'s implementation left uncommitted paths: ${someOf(dirty)}.`,
-        "The next build run's session finishes or removes them on the branch.",
+        "Someone reads the kept edits that the stop's report names, if any of them is wanted.",
       );
     }
     const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));

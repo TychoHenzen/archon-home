@@ -1,6 +1,6 @@
 # A spec question whose issue no longer holds questions to ask, after a hand
 # edit: nothing is asked, and the park comes off so refine-spec reads the
 # body again.
-question: { kind: settled, text: "Spec questions for #5: 2 questions under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 0 }
+question: { kind: settled, text: "Spec questions for #5: 2 questions under \"Questions for the owner\" in the issue body, each a choice between two or three options.", shown: "Spec questions for #5: 2 questions under \"Questions for the owner\" in the issue body, each a choice between two or three options.", count: 0 }
 record: { answered: false, unparked: true, problem: "" }
 result: { answered: false, unparked: true, problem: "" }

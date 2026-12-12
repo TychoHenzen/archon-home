@@ -69,7 +69,7 @@ take the same root:
 
 | Queue | Holds a root that is | Owners it runs |
 | --- | --- | --- |
-| `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement | refine-backlog-item, or refine-spec on the spec flow |
+| `pbi-refine-queue` | in Backlog, or in Todo with a body that fails refinement or a reply from the owner that no refinement has read | refine-backlog-item, or refine-spec on the spec flow |
 | `pbi-build-queue` | in Todo, or In Progress with no open pull request | next-ticket, submit-draft-pr, and refine-backlog-item once for a missing step plan; on the spec flow, the plain or test-first build and its submit |
 | `pbi-merge-queue` | In Progress with an open pull request from its own branch | review-pr once, fix-pr-review, a required-check repair, after a conflict triage and submit-draft-pr, and complete-pr |
 
@@ -97,7 +97,12 @@ push access and quality-guard, and fails the run when either is missing. A
 run that picks nothing skips both checks: the push-access check is a network
 call, and the quality-guard check starts the Claude CLI. `pick` takes no
 root when another run of the same queue is live, when nothing is
-waiting, or when enough work already waits for the next queue. The refine
+waiting, or when enough work already waits for the next queue. It also
+takes none, and ends the tick busy, when it has not finished reading the
+Project within 8 minutes of its start: its reason gives the time in UTC,
+and the next tick picks again. Archon would otherwise stop the pick at 10
+minutes and fail the run, as it failed five runs on the busy evening of
+2026-12-09 (`archon-pbi/scripts/deadline.mjs`). The refine
 queue takes no root while enough refined roots wait for the build queue, and
 the build queue starts no Todo root while enough pull requests wait for the
 merge queue (see "How much work waits" below). The build queue resumes In
@@ -158,6 +163,22 @@ next. The loop stops once the root has moved to another queue, is held, or
 is complete. `close` reports the root and posts the discoveries its stages
 recorded.
 
+A refined issue tells the owner that a plain reply overrules one of its
+decisions. The queues act on such a reply before the build starts
+(`archon-pbi/scripts/reply.mjs`, issue #86). Every comment the workflow posts
+starts with a `## ` heading or has a `<!-- marker -->` line, because the
+workflow posts with the owner's own token and cannot tell the two apart any
+other way. A comment with neither, from the owner or a collaborator, is a
+reply. While a Todo root has a reply that no `## Owner replies read` record
+covers, the queue treats the root as needing refinement: the build queue
+leaves it alone and the refine queue takes it, past its Todo limit, and its
+refine stage gets the replies in the owner's own words as its direction. When
+that stage advances, `settle` posts the record, naming the newest reply it was
+given, so the same reply never sends the root back twice and a later one
+does. A reply on an In Progress root changes nothing: the build is not
+stopped, and the next refinement reads the reply. A `## Refine again` record
+still sends a Todo root back with its reason as direction.
+
 Each queue run works on one root: it picks, runs the root's steps, closes it
 and ends. The trigger's next fire takes the next root, so every root starts
 in a fresh run with the pack and dod-guard's code as they are at that
@@ -179,6 +200,48 @@ removes nothing, and it works in a locked worktree too. Otherwise the worktree
 goes after 14 days without activity: the Archon server's own age sweep removes
 it, and in a project with submodules, where git refuses that removal,
 `worktree-cleanup`'s age pass does.
+
+Every worktree also shares the same branches, so commits that a stage makes
+on a root's branch and never pushes stay on that branch for every later run.
+On 2026-12-10 three runs failed this way when they switched to such a
+branch, and archon-home #43 and write-off #138 were parked. Now no stage's
+commits stay only on the local branch (`archon-pbi/scripts/publish.mjs`
+and `branch.mjs`). After every stage, `settle` pushes them to the issue's branch, so they show
+on the pull request. Before a stage that works on a pull request's branch,
+the switch to that branch does the same with commits an earlier run left
+there, and a local branch that is behind GitHub's copy fast-forwards. When
+GitHub's copy has moved on as well, for example because GitHub merged the
+base into it, only a force-push could put the local commits on the issue's
+branch. They go to a new pushed branch named `kept/<issue>-<commit>`
+instead, the run's log names that branch, and the stage starts from
+GitHub's copy. A red test of the test-first build, which carries a `Red`
+trailer, never goes to the issue's branch either, because it is pushed only
+with the change that makes it pass. A stage that stops after its red commit
+has that commit kept on a `kept/` branch the same way, and the next test-first
+start begins from GitHub's copy. Nothing force-pushes, and old `kept/`
+branches stay until someone deletes them.
+
+The half-done edits of a stage that stopped go to a `kept/` branch too, never
+onto the issue's branch (`archon-pbi/scripts/kept.mjs`). Before 2026-12-12
+`settle` committed them on the issue's branch. The next run's step plan, which
+is written against the last finished commit, then found its own task already
+half carried out and reported a plan defect, which sent a correct plan back to
+refinement or to the owner (CardCleaner #538). Now `settle` commits the edits
+on a new `kept/<issue>-<commit>` branch, pushes it, reads it back from GitHub,
+and only then puts the checkout back at its commit, so the edits are never
+discarded and the next stage starts from a clean checkout. The issue's branch
+keeps its tip, and the pull request shows only finished tasks. The stop's
+report names the branch and its commit. An edit inside a submodule or a
+nested repository is in no commit of the issue's repository, so it stays in
+the checkout, and then `settle` fails and names it, which keeps the stop from
+being reported as saved. The next run redoes the cut-off task from the start
+of its step plan, and nothing continues it from the kept edits.
+A branch that an earlier queue run left a kept commit on, as its newest commit
+or its newest few, gets one commit on top that undoes them when a build starts
+(`kept-undo.mjs undo`, from the `plans` node of pbi-step and from the start
+of the plain and the test-first build), after the commits went to a `kept/`
+branch of their own. It is a commit on top, because nothing force-pushes an
+issue's branch. A kept commit that finished work sits above is left alone.
 
 An In Progress root first has its owner named from the handoff, the pull
 request, its review, its threads and its checks. A script (`assess.mjs`)
@@ -217,9 +280,17 @@ head it pushes, and reruns a task's own proof only where no gate covers it.
 next-ticket runs in three parts. A start session creates the branch and checks
 readiness. Each step plan then runs in its own session on the model-routing
 ladder: cheap tasks climb small, small, medium, medium, large, and standard
-tasks climb medium, medium, large. A finish session verifies, records evidence
-and pushes. The workflow commits each task's `File:` paths itself, and an
-attempt that touched any other path fails and climbs the ladder. review-pr runs
+tasks climb medium, medium, large. A new worktree has no `node_modules`, so
+before the first task session the workflow installs an npm project's
+dependencies there (`deps.mjs`: `npm ci` from the lockfile, else
+`npm install --no-package-lock`), once per worktree. It leaves a repository with
+no `package.json` at its root alone, and stops the run when an install fails or
+leaves a path in `git status`, so no task fails on a missing package. An install
+that fails with a network error runs again after 30, 60, 120 and 240 seconds,
+the outage the AI nodes wait out too. Any other failure stops it at once. A finish
+session verifies, records evidence and pushes. The workflow commits each task's
+`File:` paths itself, and an attempt that touched any other path fails and
+climbs the ladder. review-pr runs
 its planner, four lens judges and merge pass as separate sessions, with the
 scan, the checks and the posting done by its script. The skill's
 investigators and verifier do not run: each lens judge answers its own
@@ -262,7 +333,10 @@ too. The resolver answers it by taking the stage's recommended choice:
 whether to rerun a flaky check, which fix to make, how to correct a plan,
 where a file lives. The owner is asked only for a permission, an account, a
 secret, money, or an action the workflow may not take, and then the resolver
-writes the question in plain words, one paragraph per part. Everything else
+writes the question as a message to someone who has not looked at the issue
+in weeks: the decision first, then what the issue is for, where the work
+stands, the choices and a recommendation, with no length limit. You read it
+in Archon under the issue's title and a link to the issue. Everything else
 that stops a root is a quiet hold, never a question: a cause the resolver
 cannot find, a third reroute in one run (the limit is two), a resolver answer
 the code cannot use, a resolver session that failed, a run that ends still
@@ -275,7 +349,10 @@ write-off pull request #124 that held the queue for hours. A step that
 follows the resolver's direction or the owner's answer counts as a new
 attempt, so it never counts as the same stage advancing the root twice in a
 row. When a stage stops with uncommitted work, the workflow first commits that
-work and pushes it to the issue's own branch.
+work on a pushed `kept/` branch, apart from the issue's own branch, and then
+pushes the commits the stage made on the issue's branch and did not push (or
+puts them on a `kept/` branch, as described above, when GitHub's copy of the
+branch has moved on too).
 
 A hold comment quotes why, cut to a few hundred characters, and says no
 question is asked. The reason is what the resolver said the next run should
@@ -315,12 +392,17 @@ own only when `pick` left none:
   released back to its queue with a comment that quotes it. It never
   reaches the owner as a question.
 
+After a `pick` that ran out of time, `reask` skips the tick and reads
+nothing, since a read of its own would add load to a machine that slow. The
+next tick sweeps again.
+
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
 resumes the run and routes the same root again. `limit.mjs` finds the stop in
 the run's own log, counting only failures since the run last started or
-resumed. Its leftovers are still kept as a commit, so the resumed stages start
-from a clean checkout, and its discoveries post when the resumed run closes.
+resumed. Its leftovers are still kept, as a commit on a `kept/` branch, so the
+resumed stages start from a clean checkout, its commits are on GitHub before Archon runs it again,
+and its discoveries post when the resumed run closes.
 
 Only the merge queue applies dod-guard's closure plan, which closes delivered
 issues and sets them Done, even ones merged by hand. `--input pick_only=true`
@@ -446,15 +528,22 @@ You never approve a spec's text. Instead, refine-spec asks you the design
 choices that are yours to make: a choice that changes what a player or user
 sees, that no source settles, and that has two or three options which each
 fit the request. It writes at most four such questions under
-`## Questions for the owner`, each with its options and the one it
-recommends, and writes the rest of the body as if you took every
-recommendation. It decides every other choice itself, under
-`## Design decisions`, as before. A spec with no question goes straight to
-Todo, and nobody asks you anything, which is the usual case.
+`## Questions for the owner`, each with an explanation, its options and the
+one it recommends, and writes the rest of the body as if you took every
+recommendation. The explanation says what the issue is for, what is still
+open and what the choice changes for you, because you read each question
+alone, often weeks after you last saw the issue. Before 2026-12-12, a
+question was one sentence of at most 200 characters with no explanation.
+The question on archon-home #126 was written that way, and you could not
+tell what it asked without opening the issue. refine-spec decides every
+other choice itself and records it under `## Design decisions`, as it
+always has. A spec with no question goes straight to Todo without asking
+you anything, and most specs are like that.
 
 A spec with questions waits for your answers. The gate step
 (`archon-pbi/scripts/questions.mjs`) checks the questions' shape, parks the
-issue, and starts `pbi-ask`, which shows you each question on its own as a
+issue, and starts `pbi-ask`, which shows you each question on its own,
+under the issue's title and a link to it and with its explanation, as a
 one-tap choice with the recommended option marked and an Other choice for
 your own words. Once you answer the last one, `pbi-ask` posts all your
 answers in one comment and lifts the park. The next refine-spec run writes
@@ -504,10 +593,13 @@ two builds in its next-ticket step:
   runs the gates and commits. Last, `plain-cli.mjs finish` checks that the
   session left the branch checked out, clean and ahead of its base, and
   pushes the branch. If the session left uncommitted changes, finish blocks
-  the root and leaves the changes untouched, so the next build starts with
-  them in place. When the session commits and then stops blocked, finish
-  never runs, so the next build's start pushes those commits before it
-  checks the branch out.
+  the root and leaves the changes untouched, and `settle` then keeps them on
+  a `kept/` branch (see the pbi queues section above), so the next build
+  starts from the branch's last commit. When the session commits and then stops blocked, finish
+  never runs, so `settle` pushes those commits at the stop, and the next
+  build's start pushes any that are still only on the local branch before it
+  checks the branch out, or puts them on a `kept/` branch when GitHub's copy
+  moved on too.
 - The test-first build delivers a feature, design or bug in a repository
   with a test-first profile (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`).
   Only `TychoHenzen/write-off` has a profile.
@@ -563,6 +655,26 @@ ordinary path. The test-first build runs these steps:
      build with warnings as errors, every test with the coverage gate and
      the smoke run all pass, then commits it with the trailer `Cycle: E<n>`
      and pushes.
+   - Some tests compare the code's output with a saved expected-output
+     file, such as the ship that seed 1234 generates, which write-off keeps
+     in `UnitTests/Generation/Snapshots/seed-1234.json` (`saved` in the
+     profile). No session can write that file for code that does not exist
+     yet, so when the example changes what it holds, the tester quotes in
+     `rerecord` the words of the issue that call for the change, and the
+     script checks that the issue holds them. When a gate then fails on the
+     implementer's change, the script runs the repository's own record
+     command (`record` in the profile), which writes every saved file again
+     from the new code, and runs every gate again. It keeps the recorded
+     files only when the tester named such words for the example and every
+     gate passes, and then commits them with the implementer's change. That
+     commit names each recorded file and quotes the issue's words, so the
+     pull request shows the new file and its reviewer reads why it changed.
+     When no words were named, a change to a saved file still fails the
+     turn and is thrown away. Before 2026-12-11 no role could record such a
+     file, and write-off #138 was parked twice because adding a galley
+     changed seed 1234's ship. write-off has no record command yet, so
+     until it adds `tools/snapshots/record.mjs`, the record fails and the
+     turn is thrown away as before, with the command's error in the brief.
    - The refactorer then removes the worst smell in the branch's production
      code with one refactoring, moving toward a known design pattern only
      where the code already shows the smell that pattern removes, or it
@@ -766,6 +878,70 @@ the `security_events` scope (`gh auth refresh -s security_events`), a
 fine-grained one Dependabot alerts read access. Preflight stops with GitHub's
 message when it cannot read them, rather than reading that as no alerts.
 
+### Metrics
+
+`pbi-metrics` records what the queues delivered as Archon metrics, so the
+console's Metrics page and `archon metrics` show them:
+
+```bash
+archon workflow run pbi-metrics
+archon metrics --since 7d
+```
+
+It uses the names the bundled sdlc pack records, which is why that pack's
+cards and row names show the pbi queues' numbers with nothing more to
+declare:
+
+| Metric | One record per | At |
+| --- | --- | --- |
+| `sdlc.prs_opened` | delivery pull request | its creation |
+| `sdlc.prs_merged` | merged delivery pull request | its merge |
+| `sdlc.prs_abandoned` | delivery pull request, 1 when it closed without merging and else 0 | its close, merge or creation |
+| `sdlc.pr_merge_rate` | merged or closed delivery pull request, 1 when merged | its merge or close |
+| `sdlc.issues_built` | issue with a delivery pull request | its first one's creation |
+| `sdlc.issues_merged` | issue with a merged delivery pull request | that merge |
+
+A delivery pull request is one from a `codex/<issue>-` branch in the
+repository itself. That counts a PBI a person delivered in a session of
+their own too, because neither GitHub nor Archon's run listing says which
+pull requests a queue opened once the runs are gone. A window counts a
+record by its time, so a pull request opened before the window and merged
+inside it counts as merged there and not as opened.
+
+The queues keep no record of their own, so every run reads the pull requests
+from GitHub again and records its whole window, 90 days unless `since` says
+otherwise. Archon keeps the latest record per metric and subject, and deletes
+a record with the run that returned it. So start `pbi-metrics` more often
+than the install's retention days, once a day for example.
+
+Each record names the refine, build and merge queue runs that worked its
+issue, and the page's known cost is the cost of those runs. They are read
+from Archon's run listing: the `roots` in a run's report, or the issue its
+pick took while the run is still going. A run that Archon has deleted
+names nothing any more, so the cost of work older than the retention days
+reads low, and the cost per pull request is a floor.
+
+`pbi-metrics-test-value` records the two counts behind the "Useless tests"
+card, `sdlc.tests_added` and `sdlc.tests_unprotective`, for each delivery
+pull request merged since its `since` input:
+
+```bash
+archon workflow run pbi-metrics-test-value --input since=1d
+```
+
+It starts Archon's own `archon-metrics-test-value-judge` once per pull
+request, on the `large` tier, so the window sets the cost. The judge reads
+the pull request through the forge plugin and has no tools. Both counts name
+the judge as `test-value-judge:archon-<version>`. A pull request whose judge
+run failed has no record and is listed in the `emit` node's `skipped`. The
+sdlc pack's calibration workflow scores a judge named by a hash of its
+files, so it does not vouch for these counts, and the card says "not
+calibrated".
+
+The sdlc pack's other metrics are not recorded: review rounds, lead time,
+build rounds and questions per issue come from that pack's own work items,
+which the pbi queues do not keep.
+
 ### Timer bindings
 
 Each queue runs from its own binding in `~/.archon/triggers/`. Give each
@@ -811,7 +987,9 @@ own. `pbi-discovery-queue` takes the same shape with resource
 since it only decides what the other three found and its combined
 housekeeping issue collects a day's records at a time.
 `pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
-86400 seconds, once a day.
+86400 seconds, once a day. `pbi-metrics` takes resource
+`pbi:github.com/<owner>/<repo>:metrics`, 86400 seconds and no worktree
+isolation, since it reads GitHub and Archon and no checkout.
 
 ### The workflows
 
@@ -828,14 +1006,16 @@ what one run of it does:
 | `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root picked, stepped and closed, then report |
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
-| `pbi-task` | one next-ticket task on its ladder's tier |
+| `pbi-task` | one next-ticket task: the project's npm dependencies installed first, then the task on its ladder's tier |
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |
+| `pbi-metrics` | one reading of the repository's delivery pull requests, recorded as metrics |
+| `pbi-metrics-test-value` | one judge run per delivery pull request merged in its window, recorded as test counts |
 | `pbi-queue-alert` | one alert that the build queue has held ready Todo roots back for hours, which waits until the owner has seen it |
 
-Only the three queues, `pbi-discovery-queue` and `pbi-upkeep-queue` are meant
-to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
+Only the three queues, `pbi-discovery-queue`, `pbi-upkeep-queue` and the two
+metrics workflows are meant to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
 because a paused queue run would hold its queue and every other issue would
 wait behind the question. Archon allows at most three levels of include, which is why each
 queue includes `pbi-step` itself rather than
@@ -883,6 +1063,8 @@ archon workflow test pbi-discovery-queue
 archon workflow test pbi-upkeep-queue
 archon workflow test pbi-ask
 archon workflow test pbi-queue-alert
+archon workflow test pbi-metrics
+archon workflow test pbi-metrics-test-value
 ```
 
 ## worktree-cleanup

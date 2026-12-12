@@ -14,8 +14,16 @@ const { recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
 
 const EXAMPLES = "## Examples\n\n### E1: total\n\n- Observe: the box shows 12";
 const CRITERIA = "## Acceptance criteria\n\n- [ ] E1: the box shows 12";
+const ABOUT_TOTALS =
+  "The order screen has a box in its corner that is empty today. This issue fills it, so that a customer sees a number before they pay. " +
+  "The request does not say which number.";
+const ABOUT_IRONMAN =
+  "Ironman is the mode where the game saves over the same slot after every day, so a player cannot reload an earlier day. " +
+  "This issue adds it, and the request does not say whether a player can leave it.";
 const Q1 = [
   "### Q1: Should the box show the total or the count?",
+  "",
+  ABOUT_TOTALS,
   "",
   "- `total` The total: the box shows 12, the sum of the prices.",
   "- `count` The count: the box shows 3, the number of items.",
@@ -24,6 +32,8 @@ const Q1 = [
 ].join("\n");
 const Q2 = [
   "### Q2: Can a player switch ironman off partway through a run?",
+  "",
+  ABOUT_IRONMAN,
   "",
   "- `locked` Locked for the run: it stays on until the run ends.",
   "- `toggle` Can switch off: the pause menu turns it off for good.",
@@ -190,14 +200,17 @@ test("each pass keeps the previous answer and shows the next question, then ends
   const { dir } = shown();
   const first = nextQuestion({ dir, answer: "" });
   assert.equal(first.state, "ask");
-  assert.equal(first.text, 'r #5 "Totals", question 1 of 2:\n\nShould the box show the total or the count?');
+  assert.equal(
+    first.text,
+    `r #5 "Totals"\nhttps://github.com/o/r/issues/5\n\nQuestion 1 of 2\n\nShould the box show the total or the count?\n\n${ABOUT_TOTALS}`,
+  );
   assert.deepEqual(
     first.options.map(({ id }) => id),
     ["total", "count"],
   );
   assert.deepEqual(first.recommendation, { option: "total", why: "Because the request asks what the order costs." });
   const second = nextQuestion({ dir, answer: pick("total") });
-  assert.match(second.text, /question 2 of 2:\n\nCan a player switch ironman off/u);
+  assert.match(second.text, /Question 2 of 2\n\nCan a player switch ironman off partway through a run\?\n\nIronman is the mode/u);
   assert.equal(second.recommendation.confidence, "medium");
   assert.equal(nextQuestion({ dir, answer: pick("other", " Ask me again later. ") }).state, "done");
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "answers.json"), "utf8")), [

@@ -77,6 +77,29 @@ When the implementer hands your case back because an old test contradicts
 it, the hand-back names that test. Write your case again and retire the old
 test on the same turn.
 
+## When the issue changes a saved expected-output file
+
+Some tests compare the code's output with a saved file, such as the ship a
+seed generates, committed under `UnitTests/Generation/Snapshots/`. When the
+example changes what such a file holds, for instance because it adds a
+galley to every generated ship, the file can only hold the new output once
+the implementer's code exists. So you do not write it, and neither does the
+implementer. Instead, quote in `rerecord` the words of the issue that call
+for that change, copied exactly, at least three words: for example "its
+galley holds a galley kit". When the implementer's change then alters a
+saved file, the build records the file again from the new code, commits it
+with the change, and quotes your words in the commit for the pull request's
+reviewer.
+
+The words must be the issue's own, or the workflow throws your turn away.
+They hold for the rest of the example, so name them on the first turn whose
+case changes the saved output. Leave `rerecord` empty when the example
+changes no saved output: then a change that alters a saved file still fails
+the build, which is how the build catches a generator that changed by
+accident. When the implementer hands a case back because its change alters a
+saved file, write the case again and name the words then, if the issue calls
+for the change.
+
 ## When no case can fail first
 
 On an example's first turn, check that a case for it can fail on the branch
@@ -178,6 +201,8 @@ brief says why, unless all of this holds:
   those attributes hide how many cases they add.
 - When the diff changes or removes any line of an existing test, `retired`
   says which cases and why.
+- When `rerecord` is not empty, it holds at least three words and the issue
+  contains them.
 - The build either passes, or fails only because your test refers to names
   the code does not define yet (errors CS0103, CS0117, CS0234, CS0246,
   CS1061, CS1501, CS1729 and CS7036). The script does not format your test,
@@ -201,11 +226,13 @@ case asked for too big a step, so write a smaller one that comes first.
 - `done`, with the case you added and the failure you saw, in `summary`,
   and the existing cases you rewrote or removed, each with its reason, in
   `retired`. Leave `retired` empty on every turn that changed no existing
-  test.
+  test. Put the issue's words that call for a saved file to change in
+  `rerecord`, or leave it empty.
 - `covered`, with the cases that pin the example, in `summary`. Change
   nothing on that turn.
 - `frame`, with what a player should see and why no test can observe it,
-  in `summary`. Change nothing on that turn.
+  in `summary`, and in `rerecord` the issue's words that call for a saved
+  file to change, or nothing. Change nothing on that turn.
 - `blocked` only when no test can observe the example as written, for
   example because it contradicts the issue or the code, or because no case
   for it can fail first, as "When no case can fail first" says. Say why in

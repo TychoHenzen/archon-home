@@ -5,8 +5,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { keepCommits } from "./build-start.mjs";
+import { commitAll, git, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { issueBranch } from "./testing/origin.mjs";
 
 const CLI = fileURLToPath(new URL("./plain-cli.mjs", import.meta.url));
 const BRANCH = "codex/3-tidy-the-build";
@@ -20,16 +20,7 @@ const cli = (args, cwd) => {
 // A checkout on the issue branch, which origin holds level with the base, and
 // the state folder plain-cli's start writes.
 function started(t) {
-  const origin = scratch(t, "plain-origin-");
-  git(origin, ["init", "-q", "--bare"]);
-  const repo = initRepo(t, "plain-repo-");
-  writeFileSync(join(repo, "README.md"), "boxes\n");
-  commitAll(repo);
-  const base = git(repo, ["branch", "--show-current"]);
-  git(repo, ["remote", "add", "origin", origin]);
-  git(repo, ["push", "-q", "-u", "origin", base]);
-  git(repo, ["switch", "-q", "-c", BRANCH]);
-  git(repo, ["push", "-q", "-u", "origin", BRANCH]);
+  const { repo, origin, base } = issueBranch(t, BRANCH);
   const dir = scratch(t, "plain-state-");
   writeFileSync(join(dir, "state.json"), JSON.stringify({ issue: 3, repository: "o/r", branch: BRANCH, base }));
   return { repo, dir, origin, base };
@@ -49,8 +40,9 @@ test("finish pushes the session's commits and says how far the branch is ahead",
   assert.match(out.summary, new RegExp(`^${BRANCH} is pushed at ${head.slice(0, 8)}, 1 commit ahead of ${run.base}\\.$`, "u"));
 });
 
-// A queue never discards dirty work: settle keeps the leftovers on the
-// branch, and the next run's session starts from them.
+// A queue never discards dirty work: settle keeps the leftovers on a kept/
+// branch (kept.mjs), and the next run's session redoes the work from the
+// branch's last commit.
 test("finish stops on uncommitted paths and leaves them where they are", (t) => {
   const run = started(t);
   writeFileSync(join(run.repo, "half.js"), "export {};\n");
@@ -65,27 +57,6 @@ test("finish stops when the session committed nothing or left the branch", (t) =
   assert.equal(finish(run).blocked, `#3's implementation committed nothing on ${BRANCH}.`);
   git(run.repo, ["switch", "-q", "--detach"]);
   assert.equal(finish(run).blocked, `#3's implementation left the checkout on a detached HEAD, not ${BRANCH}.`);
-});
-
-// A session that commits and then stops blocked never reaches finish, and
-// close leaves the branch to the next run, whose start resets it to origin.
-test("the next start's keepCommits pushes what a stopped session committed, and only by fast-forward", (t) => {
-  const run = started(t);
-  writeFileSync(join(run.repo, "half.js"), "export {};\n");
-  commitAll(run.repo, "Half of the criteria (#3)");
-  const head = git(run.repo, ["rev-parse", "HEAD"]);
-  git(run.repo, ["switch", "-q", "--detach"]);
-  assert.equal(keepCommits(run.repo, BRANCH), 1);
-  assert.equal(git(run.origin, ["rev-parse", BRANCH]), head);
-  assert.equal(keepCommits(run.repo, BRANCH), 0);
-  assert.equal(keepCommits(run.repo, "codex/3-never-made"), 0);
-
-  git(run.repo, ["switch", "-q", BRANCH]);
-  git(run.repo, ["reset", "-q", "--hard", run.base]);
-  writeFileSync(join(run.repo, "other.js"), "export {};\n");
-  commitAll(run.repo, "A different history");
-  assert.throws(() => keepCommits(run.repo, BRANCH), /git push/u);
-  assert.equal(git(run.origin, ["rev-parse", BRANCH]), head);
 });
 
 test("finish reports a build whose start never ran", (t) => {

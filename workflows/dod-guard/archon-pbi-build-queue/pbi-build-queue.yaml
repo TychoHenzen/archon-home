@@ -105,6 +105,8 @@ nodes:
   - id: pick
     depends_on: [preflight]
     # Twice Archon's default of five minutes: the snapshot makes about 200 gh calls in a row.
+    # The pick stops reading at its own limit of 8 minutes and ends the
+    # tick busy, so it has 2 left to report before this one (deadline.mjs).
     timeout: 600000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=build --workflow=pbi-build-queue \
@@ -128,9 +130,11 @@ nodes:
   # when pick left none. one_success runs it once preflight passed,
   # after a pick that failed too, and skips it when preflight failed.
   # A sweep that fails only says so in its report: the next run
-  # sweeps again, as it takes the issues under `later`. A question can
-  # take a minute to confirm, so the node gets twice Archon's default
-  # of five; reask.mjs stops asking before that.
+  # sweeps again, as it takes the issues under `later`. After a pick
+  # that ran out of time it skips the tick, since a read of its own
+  # would add load to a machine that slow. A question can take a
+  # minute to confirm, so the node gets twice Archon's default of
+  # five; reask.mjs stops asking before that.
   - id: reask
     depends_on: [preflight, pick]
     trigger_rule: one_success
@@ -138,7 +142,8 @@ nodes:
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" reask --workflow=pbi-build-queue \
         --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi/reask" \
-        --picked="$ARTIFACTS_DIR/pbi/annotated.json" --pick-only="${INPUTS_PICK_ONLY:-false}"
+        --picked="$ARTIFACTS_DIR/pbi/annotated.json" --chosen="$ARTIFACTS_DIR/pbi/pick.json" \
+        --pick-only="${INPUTS_PICK_ONLY:-false}"
     output_format:
       type: object
       properties:

@@ -267,7 +267,7 @@ test("the brief says what the other roles did since this role's last turn, and w
   assert.match(first, /Nothing yet: this is the build's first turn\./u);
   assert.match(
     first,
-    /Add the one test case that starts E1: its simplest case, failing\. When only a rendered frame of the game can show what is left of E1, declare `frame` instead\. When an existing test expects what #5 changes or removes, rewrite or remove it on this turn and say so in `retired`\. E1 gets at most 3 passing cases, and this is case 1 of 3\.\n/u,
+    /Add the one test case that starts E1: its simplest case, failing\. When only a rendered frame of the game can show what is left of E1, declare `frame` instead\. When an existing test expects what #5 changes or removes, rewrite or remove it on this turn and say so in `retired`\. When E1 changes what a saved expected-output file holds, such as a generated ship a test compares with a committed file, quote in `rerecord` the words of #5 that call for that change\. E1 gets at most 3 passing cases, and this is case 1 of 3\.\n/u,
   );
   const afterCycle = cycle(state(), "kept");
   const tester = briefFor(afterCycle, { file: "E1.md", head: "ccc" });
