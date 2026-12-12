@@ -38,11 +38,18 @@ nodes:
   # cannot find. This installs them before any session, once per worktree
   # (a later task finds them and skips). A repository with no package.json at
   # its root is left alone, and a failed install fails the run here, not a
-  # task on a tree that cannot run its checks.
+  # task on a tree that cannot run its checks. The install reads the registry,
+  # so deps.mjs runs it again after 30, 60, 120 and 240 seconds while npm
+  # reports a network error, the outage the AI nodes below wait out too. The
+  # script does this itself because Archon retries a bash node only for a
+  # failure it classifies, and nothing here shows that it classes a failed npm
+  # as transient. The timeout is those 450 seconds of waiting plus five tries
+  # of npm, which a dead network still makes wait through its own fetch
+  # retries.
   - id: deps
     depends_on: [next]
     when: "$next.output.state == 'run'"
-    timeout: 600000
+    timeout: 1800000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/deps.mjs" install --repo="$(pwd)"
 

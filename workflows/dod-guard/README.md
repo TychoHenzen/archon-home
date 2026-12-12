@@ -227,7 +227,9 @@ before the first task session the workflow installs an npm project's
 dependencies there (`deps.mjs`: `npm ci` from the lockfile, else
 `npm install --no-package-lock`), once per worktree. It leaves a repository with
 no `package.json` at its root alone, and stops the run when an install fails or
-leaves a path in `git status`, so no task fails on a missing package. A finish
+leaves a path in `git status`, so no task fails on a missing package. An install
+that fails with a network error runs again after 30, 60, 120 and 240 seconds,
+the outage the AI nodes wait out too. Any other failure stops it at once. A finish
 session verifies, records evidence and pushes. The workflow commits each task's
 `File:` paths itself, and an attempt that touched any other path fails and
 climbs the ladder. review-pr runs
