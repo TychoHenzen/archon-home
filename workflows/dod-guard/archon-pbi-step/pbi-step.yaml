@@ -84,10 +84,14 @@ nodes:
         # The owner's pending answer to a question the workflow asked, then
         # the follow-up the resolver left beside a hold that waited for
         # another issue (follow-up.mjs), which the stage follows, and the ids
-        # of the comments that hold them. settle marks both used.
+        # of the comments that hold them. settle marks both used. A refine
+        # step also gets the owner's plain replies that no refinement has
+        # read (reply.mjs), and `replies` is the id of the newest one, which
+        # settle records as read once the step advanced.
         note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
+        replies: { type: integer }
         # The stage a reroute chose, which the scripted assess follows; empty
         # when the step has no reroute.
         chose: { type: string }
@@ -189,7 +193,7 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, ...routed };
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, replies: 0, ...routed };
       console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
     with:
       routed: "$route.output"
@@ -210,6 +214,7 @@ nodes:
         note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
+        replies: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
   # Stages on an existing pull request work on its head branch, from

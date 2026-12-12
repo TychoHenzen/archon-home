@@ -15,6 +15,7 @@ import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup } from "./epic.mjs";
 import { readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
+import { replyGroup } from "./reply.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { PROFILES } from "./tdd.mjs";
 
@@ -234,17 +235,21 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
   };
   return {
     groups: groups.map((found) => {
+      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
       const group = summarize(found);
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
-      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
       const closed = String(root?.issue?.state ?? "").toLowerCase() === "closed";
       const inFlight = inFlightBranch(group, taken.branches, closed);
       const members = [
         found.rootIssueNumber,
         ...(found.records ?? []).map(({ issueNumber }) => issueNumber).filter((number) => number !== found.rootIssueNumber),
       ];
+      // The owner's replies are applied last, to the finished group:
+      // onlyItsBranch and aheadOf read the plain summary, so a reply never
+      // turns a root's own unfinished branch into a refinement hold, and a
+      // build that already started is left alone (reply.mjs replyGroup).
       return {
-        ...group,
+        ...replyGroup(group, root?.issue?.comments ?? []),
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
         inFlight,
         asking: inFlight !== "" && asksOwner(root),
