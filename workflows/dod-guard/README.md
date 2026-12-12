@@ -224,6 +224,28 @@ has that commit kept on a `kept/` branch the same way, and the next test-first
 start begins from GitHub's copy. Nothing force-pushes, and old `kept/`
 branches stay until someone deletes them.
 
+The half-done edits of a stage that stopped go to a `kept/` branch too, never
+onto the issue's branch (`archon-pbi/scripts/kept.mjs`). Before 2026-12-12
+`settle` committed them on the issue's branch. The next run's step plan, which
+is written against the last finished commit, then found its own task already
+half carried out and reported a plan defect, which sent a correct plan back to
+refinement or to the owner (CardCleaner #538). Now `settle` commits the edits
+on a new `kept/<issue>-<commit>` branch, pushes it, reads it back from GitHub,
+and only then puts the checkout back at its commit, so the edits are never
+discarded and the next stage starts from a clean checkout. The issue's branch
+keeps its tip, and the pull request shows only finished tasks. The stop's
+report names the branch and its commit. An edit inside a submodule or a
+nested repository is in no commit of the issue's repository, so it stays in
+the checkout, and then `settle` fails and names it, which keeps the stop from
+being reported as saved. The next run redoes the cut-off task from the start
+of its step plan, and nothing continues it from the kept edits.
+A branch that an earlier queue run left a kept commit on, as its newest commit
+or its newest few, gets one commit on top that undoes them when a build starts
+(`kept-undo.mjs undo`, from the `plans` node of pbi-step and from the start
+of the plain and the test-first build), after the commits went to a `kept/`
+branch of their own. It is a commit on top, because nothing force-pushes an
+issue's branch. A kept commit that finished work sits above is left alone.
+
 An In Progress root first has its owner named from the handoff, the pull
 request, its review, its threads and its checks. A script (`assess.mjs`)
 applies `commands/assess.md`'s rules to that read. The assessment session runs
@@ -330,9 +352,10 @@ write-off pull request #124 that held the queue for hours. A step that
 follows the resolver's direction or the owner's answer counts as a new
 attempt, so it never counts as the same stage advancing the root twice in a
 row. When a stage stops with uncommitted work, the workflow first commits that
-work and pushes it to the issue's own branch, together with any commits the
-stage made there and did not push (or to a `kept/` branch, as described
-above, when GitHub's copy of the branch has moved on too).
+work on a pushed `kept/` branch, apart from the issue's own branch, and then
+pushes the commits the stage made on the issue's branch and did not push (or
+puts them on a `kept/` branch, as described above, when GitHub's copy of the
+branch has moved on too).
 
 A hold comment quotes why, cut to a few hundred characters, and says no
 question is asked. The reason is what the resolver said the next run should
@@ -380,8 +403,8 @@ A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
 resumes the run and routes the same root again. `limit.mjs` finds the stop in
 the run's own log, counting only failures since the run last started or
-resumed. Its leftovers are still kept as a commit, so the resumed stages start
-from a clean checkout, its commits are on GitHub before Archon runs it again,
+resumed. Its leftovers are still kept, as a commit on a `kept/` branch, so the
+resumed stages start from a clean checkout, its commits are on GitHub before Archon runs it again,
 and its discoveries post when the resumed run closes.
 
 Only the merge queue applies dod-guard's closure plan, which closes delivered
@@ -573,8 +596,9 @@ two builds in its next-ticket step:
   runs the gates and commits. Last, `plain-cli.mjs finish` checks that the
   session left the branch checked out, clean and ahead of its base, and
   pushes the branch. If the session left uncommitted changes, finish blocks
-  the root and leaves the changes untouched, so the next build starts with
-  them in place. When the session commits and then stops blocked, finish
+  the root and leaves the changes untouched, and `settle` then keeps them on
+  a `kept/` branch (see the pbi queues section above), so the next build
+  starts from the branch's last commit. When the session commits and then stops blocked, finish
   never runs, so `settle` pushes those commits at the stop, and the next
   build's start pushes any that are still only on the local branch before it
   checks the branch out, or puts them on a `kept/` branch when GitHub's copy
