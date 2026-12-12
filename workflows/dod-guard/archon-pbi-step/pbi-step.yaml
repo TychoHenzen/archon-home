@@ -223,8 +223,9 @@ nodes:
   # GitHub's copy has also moved past is kept on a pushed kept/ branch, which
   # the output names, before the switch (branch.mjs checkoutBranch).
   # ASSUMPTION: a submodule that differs from HEAD's record here holds no
-  # stage's work, because settle already committed and pushed each stage's
-  # leftovers (pbi.mjs keepWork) and fails the run when it cannot.
+  # stage's work, because settle already kept each stage's leftovers on a
+  # pushed kept/ branch and put the checkout back at HEAD, submodules
+  # included (kept.mjs), and fails the run when it cannot.
   - id: checkout
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
@@ -351,11 +352,18 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, branch, tasks, blocked, unblocks_when, summary]
 
+  # A kept commit that a queue run before #88 left at the branch's tip holds
+  # the half-done edits of a cut-off task, so the tasks would start on top of
+  # them and their step plans would read as defective. kept-undo.mjs undoes it
+  # with a commit on top, and the edits stay on a pushed kept/ branch. A stop
+  # since #88 never puts such a commit on the branch.
   - id: plans
     depends_on: [start]
     when: "$start.output.outcome == 'ready'"
     bash: |
       set -euo pipefail
+      node "$PACK_DIR/archon-pbi/scripts/kept-undo.mjs" undo --branch=$start.output.branch \
+        --issue=$pick.output.issue --repo="$(pwd)"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" tasks \
         --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue" \
         --repository=$INPUTS.repository --issue=$pick.output.issue \

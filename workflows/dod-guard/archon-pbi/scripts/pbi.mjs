@@ -17,6 +17,7 @@ import { holdWithFollowUp } from "./follow-up.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
+import { keepLeftovers } from "./kept.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { noteOf, pendingFor, readPending, settleMarks } from "./pending.mjs";
@@ -582,11 +583,14 @@ function reportCommand({ dir }) {
 }
 
 // A queue never discards a stage's work. A stage that stopped with edits in
-// the checkout keeps them as a commit on its own issue branch. Then every
-// commit of that branch that only the checkout holds, the stage's own
-// included, goes to GitHub (publish.mjs publishBranch), so the work outlives
-// the run and the next switch to the branch finds it level with GitHub. A red
-// test of the test-first build stays off the branch, on a kept/ branch.
+// the checkout has them kept as a commit on a pushed kept/ branch, apart from
+// the issue's branch, which keeps its tip: the next run redoes the cut-off
+// task from the start of its step plan, and the pull request shows only
+// finished tasks (kept.mjs, #88). The checkout is then clean. Every commit of
+// the issue's branch that only the checkout holds goes to GitHub too
+// (publish.mjs publishBranch), so the work outlives the run and the next
+// switch to the branch finds it level with GitHub. A red test of the
+// test-first build stays off the branch, on a kept/ branch of its own.
 // Returns `kept`, the commit that saved the leftovers and the branch that
 // holds it on GitHub, or null, and `published`, what publishBranch did, or
 // null when the checkout is not on the issue's branch.
@@ -601,12 +605,10 @@ function keepWork(repo, step) {
     }
     return { kept: null, published: null };
   }
-  if (dirty) {
-    run("git", ["add", "-A"], repo);
-    run("git", ["commit", "-q", "-m", `Keep the unfinished work on #${step.issue} after ${step.owner} stopped`], repo);
-  }
-  const published = publishBranch(repo, { branch, issue: step.issue, create: dirty });
-  const kept = dirty ? { sha: published.sha, branch: published.kept || branch } : null;
+  // The leftovers go first: the kept commit sits on the stage's own commits,
+  // so they reach GitHub with it even when the push of the branch fails.
+  const kept = dirty ? keepLeftovers(repo, { issue: step.issue, owner: step.owner }) : null;
+  const published = publishBranch(repo, { branch, issue: step.issue });
   return { kept, published };
 }
 

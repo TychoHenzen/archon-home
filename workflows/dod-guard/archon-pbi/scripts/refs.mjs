@@ -1,12 +1,20 @@
 // The git calls that publish.mjs and branch.mjs make on an issue branch and
 // on GitHub's copy of it (#111), and the trailer that marks a red test.
 import { spawnSync } from "node:child_process";
+import process from "node:process";
 
-const run = (repo, args) =>
-  spawnSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
+const run = (repo, args, env) =>
+  spawnSync("git", args, {
+    cwd: repo,
+    encoding: "utf8",
+    windowsHide: true,
+    ...(env ? { env: { ...process.env, ...env } } : {}),
+  });
 
-export function git(repo, args) {
-  const result = run(repo, args);
+// `env` is added to the environment of this one call, for a call that works
+// on a scratch index (kept.mjs).
+export function git(repo, args, env) {
+  const result = run(repo, args, env);
   if (result.status !== 0) {
     const said = (result.stderr || result.stdout).trim();
     throw new Error(`git ${args.join(" ")} failed: ${said}`);
