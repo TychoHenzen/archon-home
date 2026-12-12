@@ -258,9 +258,17 @@ head it pushes, and reruns a task's own proof only where no gate covers it.
 next-ticket runs in three parts. A start session creates the branch and checks
 readiness. Each step plan then runs in its own session on the model-routing
 ladder: cheap tasks climb small, small, medium, medium, large, and standard
-tasks climb medium, medium, large. A finish session verifies, records evidence
-and pushes. The workflow commits each task's `File:` paths itself, and an
-attempt that touched any other path fails and climbs the ladder. review-pr runs
+tasks climb medium, medium, large. A new worktree has no `node_modules`, so
+before the first task session the workflow installs an npm project's
+dependencies there (`deps.mjs`: `npm ci` from the lockfile, else
+`npm install --no-package-lock`), once per worktree. It leaves a repository with
+no `package.json` at its root alone, and stops the run when an install fails or
+leaves a path in `git status`, so no task fails on a missing package. An install
+that fails with a network error runs again after 30, 60, 120 and 240 seconds,
+the outage the AI nodes wait out too. Any other failure stops it at once. A finish
+session verifies, records evidence and pushes. The workflow commits each task's
+`File:` paths itself, and an attempt that touched any other path fails and
+climbs the ladder. review-pr runs
 its planner, four lens judges and merge pass as separate sessions, with the
 scan, the checks and the posting done by its script. The skill's
 investigators and verifier do not run: each lens judge answers its own
@@ -953,7 +961,7 @@ what one run of it does:
 | `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root picked, stepped and closed, then report |
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
-| `pbi-task` | one next-ticket task on its ladder's tier |
+| `pbi-task` | one next-ticket task: the project's npm dependencies installed first, then the task on its ladder's tier |
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |
