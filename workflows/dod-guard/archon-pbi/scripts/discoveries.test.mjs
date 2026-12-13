@@ -192,3 +192,15 @@ test("the shared runner runs a command that is not gh once", () => {
   assert.equal(run("archon", ["workflow", "status", "--json"]), TLS_TIMEOUT);
   assert.equal(calls.length, 1);
 });
+
+test("the shared runner caps a command's output at 64 MiB unless a script asks for more", () => {
+  const limits = [];
+  const spawn = (_command, _args, { maxBuffer }) => {
+    limits.push(maxBuffer);
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  processRunner({ spawn })("archon", ["workflow", "runs"]);
+  processRunner({ spawn, maxBuffer: 1000 })("archon", ["workflow", "runs"]);
+
+  assert.deepEqual(limits, [64 * 1024 * 1024, 1000]);
+});
