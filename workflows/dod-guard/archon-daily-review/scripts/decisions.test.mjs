@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { shapeProblems } from "./decisions.mjs";
-import { applyDecisions } from "./review.mjs";
+import { applyDecisions } from "./apply.mjs";
 import {
   cancel, cancellable, commentsRoute, decisionsOf, digestOf, fakeRun, ok,
   OPEN_ID, parkComment, retired, UNDASHED, unpark,

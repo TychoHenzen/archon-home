@@ -1,5 +1,5 @@
 // Which later run replaces a failed run, so that nobody would resume the
-// failed one. review.mjs gives that run as the failed run's stale reason.
+// failed one. run-entries.mjs gives that run as the failed run's stale reason.
 import { bindingOf, idleOf, issueOf, issuesOf, says } from "./run-nodes.mjs";
 
 // ASSUMPTION: a queue run that picked a root and stopped because it was held

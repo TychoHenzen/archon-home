@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
-import { applyDecisions, gather } from "./review.mjs";
+import { applyDecisions } from "./apply.mjs";
+import { gather } from "./collect.mjs";
 import {
   cancel, cancellable, decisionsOf, fakeRun, ok,
 } from "./testing/fakes.mjs";

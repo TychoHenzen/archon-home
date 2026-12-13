@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
-import { applyDecisions, parksOn } from "./review.mjs";
+import { applyDecisions } from "./apply.mjs";
+import { parksOn } from "./issues.mjs";
 import {
   commentsRoute,
   decisionsOf,

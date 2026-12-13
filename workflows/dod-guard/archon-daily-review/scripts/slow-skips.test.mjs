@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workflowStats } from "./review.mjs";
+import { workflowStats } from "./run-stats.mjs";
 import { node, run } from "./testing/runs.mjs";
 
 const LATE =
