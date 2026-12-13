@@ -52,12 +52,19 @@ nodes:
       required: [state, questions, blocked, unblocks_when, summary]
 
   # Holds the pass to the round cap and to the PBI file it owes, in the
-  # issue layout the filing reads.
+  # issue layout the filing reads. The session's output reaches node through
+  # a file, never its command line: a long one outgrows Windows's limit of
+  # 32,767 characters.
   - id: settle
     depends_on: [round, interview]
     bash: |
+      set -euo pipefail
+      final=$round.output.final
+      result=$interview.output
+      printf '%s' "$result" > "$ARTIFACTS_DIR/quick-pbi/interview-result.json"
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" settle --stage=interview \
-        --dir="$ARTIFACTS_DIR/quick-pbi" --final=$round.output.final --result=$interview.output \
+        --dir="$ARTIFACTS_DIR/quick-pbi" --final="$final" \
+        --result="$ARTIFACTS_DIR/quick-pbi/interview-result.json" \
         --pbi="$ARTIFACTS_DIR/quick-pbi/pbi.md"
     output_format: *pass
 

@@ -126,7 +126,8 @@ test("round and settle keep the transcript across passes and settle the last pas
   assert.deepEqual([round.answers, round.final], [1, true]);
   assert.match(readFileSync(round.transcript, "utf8"), /## Round 1\n\n### Questions\n\n1\. Which\?\n\n### Answer\n\n1A/u);
   const pbi = join(dir, "pbi.md");
-  const result = JSON.stringify({ state: "done", questions: "", blocked: "", summary: "settled" });
+  const result = join(dir, "interview-result.json");
+  writeFileSync(result, JSON.stringify({ state: "done", questions: "", blocked: "", summary: "settled" }));
   const settle = () => quick("settle", "--stage=interview", `--dir=${dir}`, "--final=true", `--result=${result}`, `--pbi=${pbi}`);
   assert.equal(JSON.parse(settle().stdout).blocked, "The interview finished, but it wrote no PBI file.");
   writeFileSync(pbi, "# Add dark mode\n\n## Idea\n\nA dark theme.\n\n## Context\n\n### Request\n\n> dark mode\n");
