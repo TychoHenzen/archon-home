@@ -374,6 +374,15 @@ the advice. If it stops again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
 hold comment; the Pipeline page lists it as stuck.
 
+A stop caused by a timeout does not use up the root's one retry, because a
+timeout usually says nothing about the issue. On 2026-12-12 write-off issue
+#142 was left stuck after a smoke check ran past 20 minutes and a listing of
+Claude's plugins then ran past its own limit, and neither stop had anything
+to do with #142. The workflow now retries a root after each timeout, up to
+three times. If the root times out a fourth time, the workflow holds it as
+stuck, because a root that keeps timing out is probably doing so through its
+own work, such as a test it added that hangs.
+
 A real question parks the root and a separate `pbi-ask` run puts it in
 Archon's attention queue (`archon workflow attention`, or the web console).
 The answer is posted on the issue, the hold comes off, and the next step on
