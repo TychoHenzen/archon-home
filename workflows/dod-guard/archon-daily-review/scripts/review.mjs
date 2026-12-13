@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
+import { listComments, processRunner, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { OUT_OF_TIME } from "../../archon-pbi/scripts/deadline.mjs";
 import { busyWith, LIVE } from "../../archon-pbi/scripts/queue.mjs";
 import { archonJson } from "../../archon-shared/scripts/archon.mjs";
@@ -47,10 +47,26 @@ const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "pa
 const WORKFLOW = "daily-review";
 const TRIGGERS = join(homedir(), ".archon", "triggers");
 const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
-// The listing has no date filter, so collect reads this many of the newest
-// runs and says in the digest when the window held more.
-const RUN_LIMIT = 400;
+// The listing has no date filter, only a row count. collect reads this many of
+// the newest runs first, which is the whole window on a quiet day, and while
+// the oldest run read still began inside the window it reads again with room
+// for the rest of the window (runsOfWindow). It stops at RUN_CEILING and says
+// in the digest that the window held more.
+// ASSUMPTION: a day holds well under RUN_CEILING runs (515 on this machine,
+// and 2852 in a 168-hour window, measured 2026-12-13), so every window collect
+// accepts fits. A verbose listing costs about 36 KB a run and 5 to 60 ms a
+// run, by how busy the machine is, so a read of RUN_CEILING runs and the one
+// before it keep collect inside its node's five-minute timeout.
+const FIRST_READ = 400;
+const RUN_CEILING = 4000;
+// A read is sized to the rate of the one before, plus this share for a busier
+// stretch earlier in the window, and always grows by at least GROWTH.
+const ROOM = 1.2;
+const GROWTH = 1.25;
 const OPEN_LIMIT = 200;
+// RUN_CEILING verbose runs print about 150 MB, past processRunner's usual
+// 64 MiB, and a reply cut off at the buffer is not JSON.
+const listingRun = processRunner({ maxBuffer: 1024 * 1024 * 1024 });
 const HOUR_MS = 3_600_000;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // A tick a queue skipped for a low GitHub API budget reads as idle, or, when
@@ -472,10 +488,30 @@ export const runRepository = (projects, bindings) => (run) =>
 
 // --- collect ---
 
+// The newest runs of a window, newest first, and whether they reach back to
+// its start. `read(limit)` lists the newest `limit` runs. A listing shorter
+// than its limit holds every run Archon has, and one whose oldest run began
+// before `since` holds the whole window, so neither needs a longer read.
+// Otherwise the `limit` newest runs began over the time from their oldest to
+// `now`, and the window is longer, so at that rate it holds `wanted` runs.
+// Each read costs time that grows with its size, so reading `wanted` at once
+// takes fewer rows in all than doubling the limit until it fits.
+export function runsOfWindow(read, { now, since }) {
+  let limit = FIRST_READ;
+  for (;;) {
+    const runs = read(limit);
+    const oldest = Date.parse(runs.at(-1)?.started_at);
+    if (runs.length < limit || oldest < since) return { runs, complete: true };
+    if (limit >= RUN_CEILING) return { runs, complete: false };
+    const wanted = Math.ceil((limit * (now - since) * ROOM) / Math.max(now - oldest, 1));
+    limit = Math.min(RUN_CEILING, Math.max(wanted || 0, Math.ceil(limit * GROWTH)));
+  }
+}
+
 export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf }) {
   const since = now - hours * HOUR_MS;
   const listing = (extra, limit) => archonJson(run, ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)]).runs;
-  const newest = listing([], RUN_LIMIT);
+  const { runs: newest, complete } = runsOfWindow((limit) => listing([], limit), { now, since });
   const listed = newest.filter(({ id }) => id !== self);
   const recent = listed.filter((r) => Date.parse(r.started_at) >= since);
   const bindings = readBindings(git, triggersDir);
@@ -495,7 +531,7 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
       from: new Date(since).toISOString(),
       to: new Date(now).toISOString(),
       hours,
-      complete: newest.length < RUN_LIMIT || Date.parse(newest.at(-1).started_at) < since,
+      complete,
     },
     writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
     bindings,
@@ -516,6 +552,21 @@ function whole(value, name, { min, max }) {
   return number;
 }
 
+// What collect tells the workflow about a digest: whether a session should go
+// on, and the counts its one-line reason reports.
+export function collected(digest, preview = false) {
+  const counts = {
+    runs: digest.workflows.reduce((sum, row) => sum + row.runs, 0),
+    failed: digest.failures.length,
+    open: digest.open.length,
+    parks: digest.parks.length,
+  };
+  const nothing = counts.runs === 0 && counts.open === 0 && counts.parks === 0;
+  const partial = digest.window.complete ? "" : `; only the newest ${RUN_CEILING} runs were read`;
+  const reason = `${counts.runs} runs in the last ${digest.window.hours} hours (${counts.failed} failed), ${counts.open} failed runs nothing picked up, ${counts.parks} parked issues${partial}`;
+  return { state: nothing ? "quiet" : preview ? "preview" : "ready", reason, ...counts };
+}
+
 function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly = "false" }) {
   const span = whole(hours, "hours", { min: 1, max: 168 });
   const max = whole(limit, "limit", { min: 0, max: 50 });
@@ -530,18 +581,9 @@ function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly
   if (busy.length > 0) {
     chosen = { state: "busy", reason: `${WORKFLOW} is already running (${busy.map(({ id }) => id).join(", ")})`, runs: 0, failed: 0, open: 0, parks: 0 };
   } else {
-    const digest = { ...gather({ run: runProcess, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now(), hours: span, self }), limit: max };
+    const digest = { ...gather({ run: listingRun, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now(), hours: span, self }), limit: max };
     writeJson(files.digest(dir), digest);
-    const counts = {
-      runs: digest.workflows.reduce((sum, row) => sum + row.runs, 0),
-      failed: digest.failures.length,
-      open: digest.open.length,
-      parks: digest.parks.length,
-    };
-    const nothing = counts.runs === 0 && counts.open === 0 && counts.parks === 0;
-    const partial = digest.window.complete ? "" : `; only the newest ${RUN_LIMIT} runs were read`;
-    const reason = `${counts.runs} runs in the last ${span} hours (${counts.failed} failed), ${counts.open} failed runs nothing picked up, ${counts.parks} parked issues${partial}`;
-    chosen = { state: nothing ? "quiet" : preview ? "preview" : "ready", reason, ...counts };
+    chosen = collected(digest, preview);
   }
   writeJson(files.collected(dir), chosen);
   return JSON.stringify(chosen);
