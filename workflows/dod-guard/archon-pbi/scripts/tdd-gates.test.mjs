@@ -138,5 +138,5 @@ test("exec ends a command and the process it started at its limit, keeps what it
   assert.deepEqual([quick.ok, quick.output.trim()], [true, "unit-tests started\nunit-tests finished"]);
   const failing = exec(repo, ["node", [GATE, "unit-tests", "0", "3"]], QUICK_LIMIT_MS);
   assert.deepEqual([failing.ok, failing.output.trim()], [false, "unit-tests started\nunit-tests finished"]);
-  assert.throws(() => exec(repo, hang, undefined), /needs a time limit above 0/u);
+  assert.throws(() => exec(repo, hang, undefined), /needs a limit above 0/u);
 });

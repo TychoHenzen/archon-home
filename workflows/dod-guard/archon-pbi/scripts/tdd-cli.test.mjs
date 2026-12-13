@@ -1,164 +1,38 @@
 // The spec build's whole check (checkCommand in tdd-cli.mjs): what it records
 // when every command ends within its limit, however long they take in all, and
 // when one runs out of time or fails. The tests of exec's own limit are in
-// tdd-gates.test.mjs.
-//
-// Every test hands checkCommand a runner that answers at once for each named
-// command, so none of them spawns a gate, waits on a clock, or depends on how
-// long node takes to start on a busy machine. The git calls of the check
-// itself are real, which is why each test starts from a copy of one checkout.
+// tdd-gates.test.mjs. Every test hands checkCommand a runner that answers at
+// once (testing/tdd-fixture.mjs), so none of them waits on a clock.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { after, test } from "node:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { examplesFrom } from "./spec.mjs";
-import { checkCommand, nextCommand } from "./tdd-cli.mjs";
-import { RanOut, ranOutOfTime } from "./tdd-gates.mjs";
-import { GATE_LIMIT_MS, newState, nextTurn, PROFILES, recordTurn } from "./tdd.mjs";
+import { git } from "../../archon-shared/scripts/testing.mjs";
+import { GATE_LIMIT_MS, nextTurn, PROFILES } from "./tdd.mjs";
+import {
+  BRANCH,
+  changeCode,
+  fakeProfile,
+  fakeRunner,
+  MINUTE,
+  nameWords,
+  names,
+  SAVED_FILE,
+  saved,
+  TEST_FILE,
+  turnOf,
+  verdictOf,
+} from "./testing/tdd-fixture.mjs";
 
-const FAKE = "test/fake-gates";
-const BRANCH = "codex/5-boxes";
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const OLD_NODE_LIMIT_MS = 20 * 60 * 1000;
-const MINUTE = 60 * 1000;
 // What the check node needs beyond its commands' limits for the git work
 // around them: the reset, the commit and the push of a turn.
 const GIT_MARGIN_MS = 15 * MINUTE;
-// A saved expected-output file the build records again, and the tester's
-// words of the issue that call for it.
-const SAVED_FILE = "UnitTests/Snapshots/box.json";
-const WORDS = "one box shows";
+const IMPLEMENTED = { outcome: "done", summary: "made the case pass" };
+const REFACTORED = { outcome: "refactored", smell: "a long method", refactoring: "Extract Method", summary: "split it" };
 
-const body = `<!-- archon:spec kind=feature -->\n\n## Request\n\nBoxes.\n\n## Examples\n\n### E1: one box\n\n- Observe: one box shows\n\n## Acceptance criteria\n\n- [ ] E1: one box\n`;
-const TEST_FILE = 'class BoxTests\n{\n    [Fact]\n    [Trait("Example", "E1")]\n    public void ShowsOneBox() {}\n}\n';
-
-// A profile whose commands are named and never run: the runner below answers
-// for each one, so the program they name does not exist. It has write-off's
-// shape: a formatter and three gates, a record command and saved files.
-function fakeProfile() {
-  const at = (name) => ["gate", [name]];
-  return {
-    limit: GATE_LIMIT_MS,
-    tests: ["UnitTests/", "Game/Smoke/"],
-    saved: ["UnitTests/Snapshots/"],
-    record: at("record"),
-    format: at("format"),
-    compile: at("compile"),
-    unit: at("unit-tests"),
-    unitOf: () => at("example-tests"),
-    smoke: () => at("smoke"),
-    gates: () => [at("build"), at("unit-tests"), at("smoke")],
-  };
-}
-
-// A command runner that answers at once for each fakeProfile command and
-// spawns nothing. `plan` maps a command's name to how it ends: "hang" (it
-// never exits, so its limit ends it), "fail" (it exits with an error), or an
-// object: { minutes } (it takes that long, and its limit ends it when the
-// limit is shorter), { ok: false }, { output } (what it prints) and { writes }
-// (a file it leaves in the checkout). An array is how the command ends on each
-// call in turn, the last entry for every call after. A command the plan leaves
-// out passes at once. An ended command throws RanOut as exec does, with
-// ranOutOfTime's text over `<name> started`. `ran` lists every command it was
-// asked to run, in order, with its limit.
-function fakeRunner(plan = {}) {
-  const ran = [];
-  const calls = {};
-  const endingOf = (name) => {
-    const entry = plan[name] ?? {};
-    calls[name] = (calls[name] ?? -1) + 1;
-    return Array.isArray(entry) ? entry[Math.min(calls[name], entry.length - 1)] : entry;
-  };
-  const run = (repo, command, limit) => {
-    const name = command[1][0];
-    const ending = endingOf(name);
-    ran.push([name, limit]);
-    if (ending === "hang" || (ending.minutes ?? 0) * MINUTE > limit) {
-      throw new RanOut(ranOutOfTime(command, limit, `${name} started`));
-    }
-    if (ending.writes) {
-      mkdirSync(dirname(join(repo, ending.writes)), { recursive: true });
-      writeFileSync(join(repo, ending.writes), "{}\n");
-    }
-    return { ok: ending !== "fail" && ending.ok !== false, output: ending.output ?? `${name} started\n${name} finished\n` };
-  };
-  return { run, ran };
-}
-
-// The folder that holds a checkout on a branch and the bare origin it pushes
-// to, built once for every test. Building them is a dozen git calls, which
-// take seconds each on a busy machine, so each test copies the folder. The
-// checkout names its origin by a path relative to itself, so a copy needs no
-// call to point it at its own origin.
-let template = null;
-const cleanups = [];
-after(() => {
-  for (const clean of cleanups) {
-    clean();
-  }
-});
-
-function templateRoot() {
-  if (!template) {
-    const own = { after: (clean) => cleanups.push(clean) };
-    const root = scratch(own, "tdd-template-");
-    const origin = join(root, "origin");
-    mkdirSync(origin);
-    git(origin, ["init", "-q", "--bare"]);
-    const repo = initRepo(own, "tdd-checkout-");
-    writeFileSync(join(repo, "README.md"), "boxes\n");
-    commitAll(repo);
-    git(repo, ["switch", "-q", "-c", BRANCH]);
-    git(repo, ["remote", "add", "origin", origin]);
-    git(repo, ["push", "-q", "-u", "origin", BRANCH]);
-    git(repo, ["remote", "set-url", "origin", "../origin"]);
-    cpSync(repo, join(root, "repo"), { recursive: true });
-    template = root;
-  }
-  return template;
-}
-
-// A checkout on a branch with a bare origin and a state folder at the turn
-// of `role`, with that turn begun, as the node `next` leaves it. `base` is the
-// commit the turn began from.
-function turnOf(t, role, profile) {
-  PROFILES[FAKE] = profile;
-  t.after(() => {
-    delete PROFILES[FAKE];
-  });
-  const root = scratch(t, "tdd-turn-");
-  cpSync(templateRoot(), root, { recursive: true });
-  const repo = join(root, "repo");
-  const dir = scratch(t, "tdd-state-");
-  mkdirSync(join(dir, "turns"));
-  let state = newState({ issue: 5, repository: FAKE, branch: BRANCH, base: "main", examples: examplesFrom(body), done: new Set() });
-  const verdicts = { implement: ["red"], refactor: ["red", "green"] }[role] ?? [];
-  for (const outcome of verdicts) {
-    state = recordTurn(state, { outcome, detail: `${outcome} detail`, sha: "aaaa1111" });
-  }
-  writeFileSync(join(dir, "state.json"), JSON.stringify(state));
-  const next = JSON.parse(nextCommand({ dir, repo }));
-  assert.deepEqual([next.state, next.role], ["run", role]);
-  const run = { repo, origin: join(root, "origin"), dir };
-  return { ...run, base: saved(run).pending.base };
-}
-
-const verdictOf = (run, said, runner) =>
-  JSON.parse(checkCommand({ dir: run.dir, repo: run.repo, repository: FAKE, result: JSON.stringify(said), run: runner.run }));
-const saved = (run) => JSON.parse(readFileSync(join(run.dir, "state.json"), "utf8"));
-const changeCode = (run) => {
-  mkdirSync(join(run.repo, "Core"), { recursive: true });
-  writeFileSync(join(run.repo, "Core", "Box.cs"), "class Box {}\n");
-};
-// The tester named words of the issue that call for a saved file to change,
-// so a gate's failure may be answered by recording the saved files again.
-const nameWords = (run) => {
-  const state = saved(run);
-  state.examples[0].rerecord = WORDS;
-  writeFileSync(join(run.dir, "state.json"), JSON.stringify(state));
-};
 // The check node's limit in pbi-tdd-example.yaml, in milliseconds.
 function nodeLimit() {
   const text = readFileSync(join(PACK, "archon-pbi-tdd-example/pbi-tdd-example.yaml"), "utf8").replaceAll("\r\n", "\n");
@@ -167,9 +41,6 @@ function nodeLimit() {
   const node = lines.slice(start + 1).join("\n").split(/\n\s*- id: /u)[0];
   return Number(/\n\s+timeout: (\d+)\n/u.exec(node)?.[1]);
 }
-const IMPLEMENTED = { outcome: "done", summary: "made the case pass" };
-const REFACTORED = { outcome: "refactored", smell: "a long method", refactoring: "Extract Method", summary: "split it" };
-const names = (runner) => runner.ran.map(([name]) => name);
 
 // The check's side of E1: once every gate has passed, whatever the time they
 // took in all, the check commits the turn, pushes it and records the verdict.
@@ -297,13 +168,17 @@ test("E2: a tester's build that hangs is stopped on the same limit, and the test
   assert.equal(git(run.repo, ["status", "--porcelain"]), "");
 });
 
+const addScene = (run) => {
+  mkdirSync(join(run.repo, "Game", "Smoke"), { recursive: true });
+  writeFileSync(join(run.repo, "Game", "Smoke", "box.tscn"), "[gd_scene format=3]\n");
+};
+
 // Each of the tester's test runs after its build has the same limit: the
 // whole unit run, the run of the example's own cases and the smoke run.
 for (const name of ["unit-tests", "example-tests", "smoke"]) {
   test(`E2: a tester's ${name} run that hangs is stopped on the same limit, and no red test is recorded`, (t) => {
     const run = turnOf(t, "test", fakeProfile());
-    mkdirSync(join(run.repo, "Game", "Smoke"), { recursive: true });
-    writeFileSync(join(run.repo, "Game", "Smoke", "box.tscn"), "[gd_scene format=3]\n");
+    addScene(run);
     const runner = fakeRunner({ [name]: "hang" });
     const verdict = verdictOf(run, { outcome: "done", summary: "added a scene", retired: "" }, runner);
     assert.equal(verdict.outcome, "wrong");
@@ -318,8 +193,7 @@ for (const name of ["unit-tests", "example-tests", "smoke"]) {
 // the unit runs pass and the new smoke scene fails, so the turn is red.
 test("the tester's check runs its build, both test runs and the smoke run, each with the limit, and records red", (t) => {
   const run = turnOf(t, "test", fakeProfile());
-  mkdirSync(join(run.repo, "Game", "Smoke"), { recursive: true });
-  writeFileSync(join(run.repo, "Game", "Smoke", "box.tscn"), "[gd_scene format=3]\n");
+  addScene(run);
   const passed = { output: "Passed!  - Failed: 0, Passed: 5, Skipped: 0, Total: 5" };
   const runner = fakeRunner({ "unit-tests": passed, "example-tests": passed, smoke: { ok: false, output: "box never printed SMOKE OK" } });
   const verdict = verdictOf(run, { outcome: "done", summary: "added a scene", retired: "" }, runner);

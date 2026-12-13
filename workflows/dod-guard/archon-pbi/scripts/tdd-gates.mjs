@@ -11,8 +11,7 @@ import { tail } from "./tdd-checks.mjs";
 export const godot = () => process.env.GODOT || undefined;
 
 const SUPERVISOR = fileURLToPath(new URL("./run-limited.mjs", import.meta.url));
-// How long past its limit the supervisor gets to end a command's tree and
-// report, before exec gives up on it.
+// How long past its limit the supervisor gets to report before exec gives up.
 const REPORT_MS = 60_000;
 
 const plural = (count, unit) => `${count} ${unit}${count === 1 ? "" : "s"}`;
@@ -76,8 +75,7 @@ function supervised(repo, [program, args], limit) {
 // every process it started, and throws RanOut.
 export function exec(repo, command, limit) {
   if (!Number.isFinite(limit) || limit <= 0) {
-    const name = nameOf(command);
-    throw new Error(`${name} needs a time limit above 0, not ${limit}`);
+    throw new Error(`${nameOf(command)} needs a limit above 0, not ${limit}`);
   }
   const said = supervised(repo, command, limit);
   const output = `${said.stdout}${said.stderr}${said.error}`;
