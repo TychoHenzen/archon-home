@@ -95,7 +95,7 @@ that runs on bun when it is missing, and the check fails on those warnings. The
 validator fails on any error and on any warning that no issue owns. A
 warning an open issue owns is listed in
 `archon-shared/scripts/validator-owned.json` and does not fail the check: today
-that is issue #123's bare session and resolver outputs. Delete an entry when
+the list is empty. Delete an entry when
 its issue clears the warning, which the check tells you when it happens. Do not
 add an entry for a new warning: assign the output to a variable and quote the
 variable (`var=$node.output.field`, then `"$var"`), as the validator's hint

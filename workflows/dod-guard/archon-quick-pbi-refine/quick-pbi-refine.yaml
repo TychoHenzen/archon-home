@@ -65,11 +65,18 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [state, questions, blocked, unblocks_when, summary]
 
+  # The session's output reaches node through a file, never its command
+  # line: a long one outgrows Windows's limit of 32,767 characters.
   - id: settle
     depends_on: [round, refine]
     bash: |
+      set -euo pipefail
+      final=$round.output.final
+      result=$refine.output
+      printf '%s' "$result" > "$ARTIFACTS_DIR/quick-pbi/refine-result.json"
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" settle --stage=refine \
-        --dir="$ARTIFACTS_DIR/quick-pbi" --final=$round.output.final --result=$refine.output
+        --dir="$ARTIFACTS_DIR/quick-pbi" --final="$final" \
+        --result="$ARTIFACTS_DIR/quick-pbi/refine-result.json"
     output_format: *pass
 
   - id: ask

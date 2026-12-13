@@ -118,10 +118,12 @@ export function settled({ stage, final, result, problem = "" }) {
   return base;
 }
 
-// `pbi` is the PBI file the interview owes; refinement owes none.
+// `pbi` is the PBI file the interview owes; refinement owes none. `result`
+// names the file that holds the session's output, which the settle node
+// writes to the run's folder: a long one outgrows a Windows command line.
 function settleCommand({ stage, dir, final, result, pbi = "" }) {
   const problem = pbi === "" ? "" : pbiProblem(pbi);
-  const verdict = settled({ stage, final: final === "true", result: JSON.parse(result), problem });
+  const verdict = settled({ stage, final: final === "true", result: readJson(result), problem });
   writeJson(join(dir, `${stage}.json`), verdict);
   return JSON.stringify(verdict);
 }

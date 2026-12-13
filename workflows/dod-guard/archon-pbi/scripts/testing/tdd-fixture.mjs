@@ -141,8 +141,13 @@ export function turnOf(t, role, profile) {
 }
 
 // The check's verdict on the turn, with `said` as the session's declaration.
-export const verdictOf = (run, said, runner) =>
-  JSON.parse(checkCommand({ dir: run.dir, repo: run.repo, repository: FAKE, result: JSON.stringify(said), run: runner.run }));
+// The check reads the declaration from a file, as the check node hands it
+// over, so the declaration goes to attempt.json in the turn-state folder.
+export function verdictOf(run, said, runner) {
+  const result = join(run.dir, "attempt.json");
+  writeFileSync(result, JSON.stringify(said));
+  return JSON.parse(checkCommand({ dir: run.dir, repo: run.repo, repository: FAKE, result, run: runner.run }));
+}
 
 export function changeCode(run) {
   mkdirSync(join(run.repo, "Core"), { recursive: true });
