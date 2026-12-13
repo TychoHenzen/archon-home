@@ -18,9 +18,11 @@ import { holdWithFollowUp } from "./follow-up.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { holdIssue } from "./hold.mjs";
 import { idleAlert } from "./idle.mjs";
+import { keepLeftovers } from "./kept.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { noteOf, pendingFor, readPending, settleMarks } from "./pending.mjs";
+import { pickQueue } from "./pick-queue.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import {
   busyWith,
@@ -225,21 +227,25 @@ function choose(options) {
 // GitHub's API budget cannot pay for is busy, and so is one whose read runs
 // past the pick's own limit, `deadline` (deadline.mjs): the next tick picks.
 // `ranOut` says when that limit passed, and reask then skips the tick too.
-// `read` and `held` are the tests' seams.
+// The read itself is pick-queue.mjs pickQueue's, which reads the whole
+// Project only when GitHub changed since the repository's last snapshot or
+// the queue has work. `held` is the tests' seam, and `seams` are pickQueue's.
 export function pickRead(
   { queue, repository, dir, preview, todoLimit, mergeLimit, flow, deadline },
-  { read = readQueue, held = heldElsewhere } = {},
+  { held = heldElsewhere, ...seams } = {},
 ) {
   const busy = (reason) => ({ state: "busy", issue: null, reason });
   const late = (error) => {
     const ranOut = new Date(error.deadline).toISOString();
     return { ...busy(error.message), ranOut };
   };
-  const picked = () => {
-    const query = { queue, repository, dir, apply: !preview, flow, deadline };
-    const { classified, verdicts } = read(query);
+  const decide = ({ classified, verdicts }) => {
     const seen = { classified, verdicts, held: held(process.cwd()), preview };
     return pickFrom(queue, { ...seen, todoLimit, mergeLimit });
+  };
+  const picked = () => {
+    const query = { queue, repository, dir, apply: !preview, flow, deadline, decide };
+    return pickQueue(query, seams);
   };
   return unlessLate(() => unlessShort(picked, busy), late);
 }
@@ -290,8 +296,9 @@ function pickCommand(options) {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
   }
   // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
-  // pick.json.
-  const { waiting: _waiting, ranOut: _ranOut, ...shown } = picked;
+  // pick.json. `unchangedSince` names the saved snapshot a fire that found
+  // nothing read.
+  const { waiting: _waiting, ranOut: _ranOut, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -684,11 +691,14 @@ export function tickCommand({ dir }) {
 }
 
 // A queue never discards a stage's work. A stage that stopped with edits in
-// the checkout keeps them as a commit on its own issue branch. Then every
-// commit of that branch that only the checkout holds, the stage's own
-// included, goes to GitHub (publish.mjs publishBranch), so the work outlives
-// the run and the next switch to the branch finds it level with GitHub. A red
-// test of the test-first build stays off the branch, on a kept/ branch.
+// the checkout has them kept as a commit on a pushed kept/ branch, apart from
+// the issue's branch, which keeps its tip: the next run redoes the cut-off
+// task from the start of its step plan, and the pull request shows only
+// finished tasks (kept.mjs, #88). The checkout is then clean. Every commit of
+// the issue's branch that only the checkout holds goes to GitHub too
+// (publish.mjs publishBranch), so the work outlives the run and the next
+// switch to the branch finds it level with GitHub. A red test of the
+// test-first build stays off the branch, on a kept/ branch of its own.
 // Returns `kept`, the commit that saved the leftovers and the branch that
 // holds it on GitHub, or null, and `published`, what publishBranch did, or
 // null when the checkout is not on the issue's branch.
@@ -703,12 +713,10 @@ function keepWork(repo, step) {
     }
     return { kept: null, published: null };
   }
-  if (dirty) {
-    run("git", ["add", "-A"], repo);
-    run("git", ["commit", "-q", "-m", `Keep the unfinished work on #${step.issue} after ${step.owner} stopped`], repo);
-  }
-  const published = publishBranch(repo, { branch, issue: step.issue, create: dirty });
-  const kept = dirty ? { sha: published.sha, branch: published.kept || branch } : null;
+  // The leftovers go first: the kept commit sits on the stage's own commits,
+  // so they reach GitHub with it even when the push of the branch fails.
+  const kept = dirty ? keepLeftovers(repo, { issue: step.issue, owner: step.owner }) : null;
+  const published = publishBranch(repo, { branch, issue: step.issue });
   return { kept, published };
 }
 

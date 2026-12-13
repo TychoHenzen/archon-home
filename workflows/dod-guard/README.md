@@ -108,9 +108,12 @@ tick picks beside a worker that is still going.
 (`setupSkips`), not as failed. A busy day's failed runs list only the runs
 that really failed.
 
-The PBIs are the GitHub issues themselves. No queue keeps a copy or a state
-store: every step re-reads the Project with dod-guard's `closure.mjs` and
-queue classifier, and a run's only memory is its own step history. The
+The PBIs are the GitHub issues themselves. No queue keeps a state store:
+every step that acts re-reads the Project with dod-guard's `closure.mjs` and
+queue classifier, and a run's only memory is its own step history. The one
+copy is the last Project snapshot of each repository, which a pick that
+finds nothing to do reads instead of GitHub while GitHub shows no change
+(see "What a fire reads from GitHub" below). The
 root's GitHub state alone decides which queue holds it, so no two queues ever
 take the same root:
 
@@ -269,6 +272,28 @@ has that commit kept on a `kept/` branch the same way, and the next test-first
 start begins from GitHub's copy. Nothing force-pushes, and old `kept/`
 branches stay until someone deletes them.
 
+The half-done edits of a stage that stopped go to a `kept/` branch too, never
+onto the issue's branch (`archon-pbi/scripts/kept.mjs`). Before 2026-12-12
+`settle` committed them on the issue's branch. The next run's step plan, which
+is written against the last finished commit, then found its own task already
+half carried out and reported a plan defect, which sent a correct plan back to
+refinement or to the owner (CardCleaner #538). Now `settle` commits the edits
+on a new `kept/<issue>-<commit>` branch, pushes it, reads it back from GitHub,
+and only then puts the checkout back at its commit, so the edits are never
+discarded and the next stage starts from a clean checkout. The issue's branch
+keeps its tip, and the pull request shows only finished tasks. The stop's
+report names the branch and its commit. An edit inside a submodule or a
+nested repository is in no commit of the issue's repository, so it stays in
+the checkout, and then `settle` fails and names it, which keeps the stop from
+being reported as saved. The next run redoes the cut-off task from the start
+of its step plan, and nothing continues it from the kept edits.
+A branch that an earlier queue run left a kept commit on, as its newest commit
+or its newest few, gets one commit on top that undoes them when a build starts
+(`kept-undo.mjs undo`, from the `plans` node of pbi-step and from the start
+of the plain and the test-first build), after the commits went to a `kept/`
+branch of their own. It is a commit on top, because nothing force-pushes an
+issue's branch. A kept commit that finished work sits above is left alone.
+
 An In Progress root first has its owner named from the handoff, the pull
 request, its review, its threads and its checks. A script (`assess.mjs`)
 applies `commands/assess.md`'s rules to that read. The assessment session runs
@@ -375,9 +400,10 @@ write-off pull request #124 that held the queue for hours. A step that
 follows the resolver's direction or the owner's answer counts as a new
 attempt, so it never counts as the same stage advancing the root twice in a
 row. When a stage stops with uncommitted work, the workflow first commits that
-work and pushes it to the issue's own branch, together with any commits the
-stage made there and did not push (or to a `kept/` branch, as described
-above, when GitHub's copy of the branch has moved on too).
+work on a pushed `kept/` branch, apart from the issue's own branch, and then
+pushes the commits the stage made on the issue's branch and did not push (or
+puts them on a `kept/` branch, as described above, when GitHub's copy of the
+branch has moved on too).
 
 A hold comment quotes why, cut to a few hundred characters, and says no
 question is asked. The reason is what the resolver said the next run should
@@ -425,8 +451,8 @@ A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
 resumes the run and routes the same root again. `limit.mjs` finds the stop in
 the run's own log, counting only failures since the run last started or
-resumed. Its leftovers are still kept as a commit, so the resumed stages start
-from a clean checkout, its commits are on GitHub before Archon runs it again,
+resumed. Its leftovers are still kept, as a commit on a `kept/` branch, so the
+resumed stages start from a clean checkout, its commits are on GitHub before Archon runs it again,
 and its discoveries post when the resumed run closes.
 
 Only the merge queue applies dod-guard's closure plan, which closes delivered
@@ -618,8 +644,9 @@ two builds in its next-ticket step:
   runs the gates and commits. Last, `plain-cli.mjs finish` checks that the
   session left the branch checked out, clean and ahead of its base, and
   pushes the branch. If the session left uncommitted changes, finish blocks
-  the root and leaves the changes untouched, so the next build starts with
-  them in place. When the session commits and then stops blocked, finish
+  the root and leaves the changes untouched, and `settle` then keeps them on
+  a `kept/` branch (see the pbi queues section above), so the next build
+  starts from the branch's last commit. When the session commits and then stops blocked, finish
   never runs, so `settle` pushes those commits at the stop, and the next
   build's start pushes any that are still only on the local branch before it
   checks the branch out, or puts them on a `kept/` branch when GitHub's copy
@@ -1008,6 +1035,48 @@ housekeeping issue collects a day's records at a time.
 `pbi:github.com/<owner>/<repo>:metrics`, 86400 seconds and no worktree
 isolation, since it reads GitHub and Archon and no checkout.
 
+### What a fire reads from GitHub
+
+GitHub gives the owner's token 5,000 charged requests an hour, shared by every
+queue and every agent session. A whole Project snapshot is about 200
+requests, and on 2026-12-02 three queue runs failed when the fires ran the
+budget out. Since 2026-12-07 dod-guard's snapshot sends each read with the
+ETag GitHub last answered, and an unchanged page comes back as a 304 that
+GitHub does not charge. A fire still made those 200 requests, though, and
+in the day to 2026-12-10, 317 of the 420 fires that found nothing to do read
+a Project whose every page GitHub confirmed unchanged since the last
+snapshot.
+
+So `pick` (`archon-pbi/scripts/pick-queue.mjs` `pickQueue`) first asks GitHub
+one GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and
+pull request update, the last push and the branch count, and each linked
+Project's last update and item count. When the answer matches the one saved
+with the repository's last snapshot, on the same local date and less than
+two hours ago, the pick decides from that snapshot. A fire that finds
+nothing to do ends there, after the budget check, that query and the
+preflight's `gh repo view`, however large the Project. The build queue's
+sweep of parked issues (`reask`) then reads the same snapshot: a park that
+waits for an issue the snapshot holds takes that issue's state from it, so
+only a wait on another repository's issue or on a pull request costs one
+read each fire. A fire that finds
+work, or that GitHub changed under, reads the whole Project before it acts
+and saves it for the repository's next fire of any queue. The merge queue
+also reads the whole Project while the saved snapshot holds closes to apply.
+The snapshots live in `archon-pbi/snapshots` under `LOCALAPPDATA`,
+`XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_SNAPSHOT_CACHE` names;
+`PBI_SNAPSHOT_CACHE=off` makes every fire read the whole Project.
+
+Every script that reads GitHub through `archon-shared/scripts/gh-read.mjs` or
+`gh-budget.mjs`, and every closure snapshot, counts its requests
+(`archon-shared/scripts/gh-tally.mjs`). When it exits, each such script adds
+one line to `github-reads.jsonl` in its run's artifacts folder: the requests
+GitHub charges, and the free ones (a 304 and the `rate_limit` read). A closure
+snapshot that fails reports none of its requests, so its line marks it
+`uncounted` and the daily review says its count is short. A script
+a test started adds none. daily-review
+sums them per binding. Reads an agent session makes, and those of a
+dod-guard script other than the closure snapshot, are not counted.
+
 ### The workflows
 
 Every loop body is its own workflow, because the Archon editor shows a loop or
@@ -1040,8 +1109,10 @@ through a shared queue block, and why review-pr's own steps sit in
 `pbi-step`. A block's commands live in its own `commands/` folder, because
 Archon resolves a command from the folder of the workflow that uses it, and a
 folder may hold only one workflow file. The scripts the queues share live in
-`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs`, `ready.mjs` and
-`handoff.mjs` read GitHub, `discoveries.mjs` writes and reads the discoveries comment, and
+`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs`, `pick-queue.mjs`,
+`closure-run.mjs` (whose snapshot reads `snapshot.mjs` counts), `ready.mjs`
+and `handoff.mjs` read GitHub, `discoveries.mjs`
+writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call.
 
 `ledger.mjs` is no queue's step. It answers, for one repository, whether
@@ -1272,7 +1343,11 @@ archon workflow run daily-review --input pick_only=true
 
 `collect` reads every run of the window, every failed run nothing has picked
 up, every parked issue on the repositories the bindings serve, and every
-binding, into `daily-review/digest.json` in the run's artifacts. With
+binding, into `daily-review/digest.json` in the run's artifacts. Each
+workflow and binding's row, and the digest as a whole for every fire a
+binding started, gives the GitHub requests the runs' scripts counted
+(`githubReads`): over the window and in its busiest hour, against the
+5,000 an hour GitHub allows (see "What a fire reads from GitHub"). With
 `pick_only=true` the run stops there. One fresh session on the strong tier
 reads the digest and `archon-daily-review/policy.md`, finds why runs failed
 and why issues are parked, and writes `decisions.json`. It writes nothing

@@ -40,8 +40,9 @@ test("finish pushes the session's commits and says how far the branch is ahead",
   assert.match(out.summary, new RegExp(`^${BRANCH} is pushed at ${head.slice(0, 8)}, 1 commit ahead of ${run.base}\\.$`, "u"));
 });
 
-// A queue never discards dirty work: settle keeps the leftovers on the
-// branch, and the next run's session starts from them.
+// A queue never discards dirty work: settle keeps the leftovers on a kept/
+// branch (kept.mjs), and the next run's session redoes the work from the
+// branch's last commit.
 test("finish stops on uncommitted paths and leaves them where they are", (t) => {
   const run = started(t);
   writeFileSync(join(run.repo, "half.js"), "export {};\n");

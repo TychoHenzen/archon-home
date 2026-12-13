@@ -197,7 +197,7 @@ test("a parked root with its own branch is in flight, and the build queue starts
     ...snapshot,
     items: [item(5, "In Progress"), item(6, "Todo")],
     issues: [
-      { ...issue(5), body: REFINED_BODY, comments },
+      { ...issue(5), title: "Sort the boxes", body: REFINED_BODY, comments },
       { ...issue(6), body: REFINED_BODY },
     ],
     branches,
@@ -207,6 +207,15 @@ test("a parked root with its own branch is in flight, and the build queue starts
   assert.deepEqual([five.kind, five.unfinishedBranch, five.inFlight, six.inFlight], ["hold", false, "codex/5-boxes", ""]);
   const picked = pickRoot("build", parked, new Map());
   assert.equal(picked.issue, null);
+  // The queue alert reads the root in flight's title and park as they stand, not out of the reason.
+  assert.deepEqual(picked.holding, {
+    issue: 5,
+    title: "Sort the boxes",
+    branch: "codex/5-boxes",
+    park: { blocked: "Spec questions for #5", unblocksWhen: "the owner answers" },
+    others: [],
+  });
+  assert.equal(six.park, undefined);
   assert.equal(
     picked.reason,
     "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is parked: Spec questions for #5; unblocks when: the owner answers",

@@ -277,9 +277,18 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
   if (!behind) {
     return idle;
   }
-  // `holder` is the first root in flight, which the alert names up front.
-  const [holder] = inFlightRoots(groups);
-  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holder: holder.rootIssueNumber };
+  // `holding` is the first root in flight as the alert tells it (idle.mjs
+  // alertText): its issue, title, branch and newest park, and the other
+  // roots in flight.
+  const [holder, ...others] = inFlightRoots(groups);
+  const holding = {
+    issue: holder.rootIssueNumber,
+    title: holder.title ?? "",
+    branch: holder.inFlight,
+    park: holder.park ?? null,
+    others: others.map(({ rootIssueNumber }) => rootIssueNumber),
+  };
+  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holding };
 }
 
 // The roots waiting for the refine and build queues to start them. `build`
@@ -614,9 +623,9 @@ export function paragraphs(text, fallback = "") {
   );
 }
 
-// `kept` is the commit that saved what the stage left uncommitted, or null.
-// Leftovers park the root whatever the stage reported: the next root needs a
-// clean checkout, and only a person can tell work from debris.
+// `kept` is the commit that saved what the stage left uncommitted and the
+// kept/ branch that holds it (kept.mjs), or null. Leftovers park the root
+// whatever the stage reported: only a person can tell work from debris.
 export function settle(step, history, kept = null) {
   const stage = openingStageName(step.owner);
   if (kept) {
@@ -627,7 +636,7 @@ export function settle(step, history, kept = null) {
     return {
       park: true,
       blocked: `${left}${reason}`,
-      unblocks_when: "Someone reviews that commit and keeps or reverts it.",
+      unblocks_when: "Someone reads that commit and decides what to keep.",
     };
   }
   if (step.outcome === "blocked") {
