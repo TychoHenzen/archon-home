@@ -518,6 +518,12 @@ function statusCommand({ dir, repo }) {
 
 // Checks every example is closed, the checkout is clean and origin holds its
 // head. Like status, it always prints a result for the step to read.
+//
+// A queue never discards a stage's work (pbi.mjs keepWork, #88), so a stop
+// here leaves the checkout as it is: settle puts uncommitted paths on a kept/
+// branch and publishes the branch's commits, as after the plain build. Only
+// the example loop discards, and only a turn's own try or a red test that
+// never went green.
 function finishCommand({ dir, repo }) {
   const print = (outcome, blocked, unblocksWhen, summary = blocked) =>
     JSON.stringify({ outcome, blocked, unblocks_when: unblocksWhen, summary });
@@ -532,13 +538,15 @@ function finishCommand({ dir, repo }) {
   try {
     const dirty = changedPaths(repo);
     if (dirty.length > 0) {
-      discard(repo, `origin/${state.branch}`);
-      return print("blocked", `#${state.issue}'s build left uncommitted paths: ${someOf(dirty)}.`, "Someone reads the run's log.");
+      return print(
+        "blocked",
+        `#${state.issue}'s build left uncommitted paths: ${someOf(dirty)}.`,
+        "Someone reads the kept edits that the stop's report names, if any of them is wanted.",
+      );
     }
     const head = pushed(repo, state.branch);
     return print("ready", "", "", `${state.branch} is pushed at ${head.slice(0, 8)} with every example covered.`);
   } catch (error) {
-    discard(repo, `origin/${state.branch}`);
     return print(
       "blocked",
       `#${state.issue}'s build could not finish: ${error.message}`,
