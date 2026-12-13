@@ -364,8 +364,17 @@ comment of its own beside the hold, and removes any such comment an earlier
 hold left. The build queue's next run releases the hold once, with a "Trying
 again" comment that quotes the whole reason, and then removes the comment
 beside the hold, so the reason is on the issue once. The root's queue then
-tries it again, and a session that reads the issue's comments reads all of
-the advice. If it stops again, it is held as stuck, with its whole reason
+tries it again, and the first step that works on the root, whichever stage it
+runs, gets the whole reason as its direction (`retry.mjs`), once, after any
+answer from the owner. No stage command reads the issue's comments for it.
+The direction says the reason was written when the issue was held, and tells
+the step to check it against GitHub first. On an In Progress root it sends
+the choice of the next stage to the assess session, as a follow-up does. The
+"Trying again" comment keeps its `pbi-retry` marker, which turns from
+pending to used once the step is recorded, and its `pbi-hold retried` marker,
+which makes the next hold a stuck one. A note from before the `pbi-retry`
+marker was added, or one a person wrote, is never handed on. If it stops
+again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
 hold comment; the Pipeline page lists it as stuck.
 
