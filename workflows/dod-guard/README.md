@@ -1310,8 +1310,12 @@ most `limit` (10 by default) of them write:
   and its worktree loses nothing by the worktree cleanup's checks. A run its
   binding started that failed before it picked an issue holds no work, so
   any later completed run of that binding finished it, even one that found
-  nothing to do. A queue run that failed after its pick is listed with the
-  issue it picked, and only a later run that worked that issue finishes it.
+  nothing to do. So does a queue run that moved every issue it took on and
+  then failed at its next pick: nothing it holds is left to resume. A queue
+  run that failed after its pick, on an issue that still held work, is listed
+  with the issue it picked, and only a later run that worked that issue
+  finishes it. A manual run with no issue is finished only by a later run of
+  the same workflow on the same repository.
 - **file** opens a Backlog issue for a workflow or repository defect, on a
   repository a binding serves or this pack's own. A key it filed before is
   never filed again.
