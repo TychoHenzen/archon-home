@@ -2,7 +2,8 @@
 // once, also after a run died holding it.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, utimesSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readFileSync, utimesSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { breakStale, withLock } from "./copy-lock.mjs";
@@ -96,4 +97,118 @@ test("waiters on one stale lock work one at a time", async (t) => {
   }
   assert.equal(readFileSync(log, "utf8"), "in\nin\nin\n");
   assert.equal(existsSync(lock), false);
+});
+
+const REFUSALS = {
+  EPERM: "operation not permitted",
+  EACCES: "permission denied",
+  EBUSY: "resource busy or locked",
+};
+
+// Makes mkdir of `folder` fail with `code` the first `times` times, as Windows
+// does while another process removes the folder, and work as usual after.
+// Returns the list that each mkdir of `folder` adds its answer to.
+function refuseMkdir(t, folder, code, times) {
+  const real = fs.mkdirSync;
+  const asked = [];
+  fs.mkdirSync = (path, ...rest) => {
+    if (path !== folder) {
+      return real(path, ...rest);
+    }
+    asked.push(asked.length < times ? code : "made");
+    if (asked.length <= times) {
+      const message = `${code}: ${REFUSALS[code]}, mkdir '${path}'`;
+      throw Object.assign(new Error(message), { code, path, syscall: "mkdir" });
+    }
+    return real(path, ...rest);
+  };
+  // withLock reads mkdirSync as a named import, which only follows `fs` once
+  // the builtin's exports are synced.
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.mkdirSync = real;
+    syncBuiltinESMExports();
+  });
+  return asked;
+}
+
+// E1 and E2: Windows refuses the lock folder for a moment while another
+// process removes it, and the waiter tries again.
+for (const code of Object.keys(REFUSALS)) {
+  test(`a first ${code} answer for the lock folder is waited out`, (t) => {
+    const lock = lockIn(t);
+    const asked = refuseMkdir(t, lock, code, 1);
+    const held = [];
+    const result = withLock(lock, () => {
+      held.push(existsSync(lock));
+      return "ran";
+    });
+    assert.equal(result, "ran");
+    assert.deepEqual(asked, [code, "made"]);
+    assert.deepEqual(held, [true], "the work ran once, holding the lock");
+    assert.equal(existsSync(lock), false);
+  });
+}
+
+// E3: a refusal that never clears is no busy lock, so the wait ends with it.
+test("an EPERM answer that never clears ends the wait with its own error", (t) => {
+  const lock = lockIn(t);
+  const asked = refuseMkdir(t, lock, "EPERM", Infinity);
+  // Each look at the clock is a minute later, so the three-minute wait
+  // limit passes after a few looks.
+  let at = Date.now();
+  const now = () => (at += 60_000);
+  let ran = false;
+  assert.throws(
+    () =>
+      withLock(lock, () => {
+        ran = true;
+      }, { now }),
+    (error) => {
+      assert.equal(error.code, "EPERM");
+      assert.match(error.message, /EPERM: operation not permitted, mkdir/u);
+      assert.ok(error.message.includes(lock), error.message);
+      assert.doesNotMatch(error.message, /another queue run/u);
+      return true;
+    },
+  );
+  assert.ok(asked.length > 1, "the waiter tried again before it stopped");
+  assert.equal(ran, false);
+  assert.equal(existsSync(lock), false);
+});
+
+// The break folder is removed by the waiter that held it, as the lock is by
+// the waiter that broke it, so mkdir of it can fail the same way.
+test("a first EPERM answer for the break folder is waited out", (t) => {
+  const lock = lockIn(t, 20 * 60_000);
+  const asked = refuseMkdir(t, `${lock}.break`, "EPERM", 1);
+  assert.equal(withLock(lock, () => "ran", { waitMs: 60_000 }), "ran");
+  assert.deepEqual(asked, ["EPERM", "made"]);
+  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(`${lock}.break`), false);
+});
+
+test("an EACCES answer for the break folder that never clears ends the wait", (t) => {
+  const lock = lockIn(t, 20 * 60_000);
+  refuseMkdir(t, `${lock}.break`, "EACCES", Infinity);
+  let at = Date.now();
+  const now = () => (at += 60_000);
+  assert.throws(
+    () => withLock(lock, () => "ran", { now }),
+    /EACCES: permission denied, mkdir .*update\.lock\.break/u,
+  );
+  assert.equal(existsSync(lock), true, "the stale lock stays");
+});
+
+test("an error that is no race still throws with its message", (t) => {
+  const lock = join(scratch(t, "lock-"), "missing", "update.lock");
+  let ran = false;
+  assert.throws(
+    () =>
+      withLock(lock, () => {
+        ran = true;
+      }),
+    /ENOENT: no such file or directory, mkdir .*update\.lock/u,
+  );
+  assert.equal(ran, false);
 });
