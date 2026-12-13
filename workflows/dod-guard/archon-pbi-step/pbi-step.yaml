@@ -109,7 +109,13 @@ nodes:
     when: "$route.output.action == 'assess'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository         --issue=$route.output.issue --build=$route.output.build         --answer=$route.output.answer --follow-up=$route.output.follow_up --chose=$route.output.chose
+      issue=$route.output.issue
+      build=$route.output.build
+      answer=$route.output.answer
+      follow_up=$route.output.follow_up
+      chose=$route.output.chose
+      node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository \
+        --issue="$issue" --build="$build" --answer="$answer" --follow-up="$follow_up" --chose="$chose"
     output_format:
       type: object
       properties:
@@ -230,8 +236,10 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch=$pick.output.branch \
-        --issue=$pick.output.issue --repo="$(pwd)"
+      branch=$pick.output.branch
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch="$branch" \
+        --issue="$issue" --repo="$(pwd)"
 
   # The plan path's refinement. In a spec queue a root that already has step
   # plans keeps it too, since route gives that root the plan flow (spec.mjs).
@@ -362,23 +370,27 @@ nodes:
     when: "$start.output.outcome == 'ready'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/kept-undo.mjs" undo --branch=$start.output.branch \
-        --issue=$pick.output.issue --repo="$(pwd)"
+      issue=$pick.output.issue
+      branch=$start.output.branch
+      tasks=$start.output.tasks
+      node "$PACK_DIR/archon-pbi/scripts/kept-undo.mjs" undo --branch="$branch" \
+        --issue="$issue" --repo="$(pwd)"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" tasks \
-        --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue" \
-        --repository=$INPUTS.repository --issue=$pick.output.issue \
-        --branch=$start.output.branch --tasks=$start.output.tasks
+        --dir="$ARTIFACTS_DIR/pbi/tasks/$issue" \
+        --repository=$INPUTS.repository --issue="$issue" \
+        --branch="$branch" --tasks="$tasks"
 
   # One pbi-task per iteration: the next task's session on its tier,
   # until no task is left to run. until_bash substitutes a node output
-  # shell-quoted even inside double quotes, so the issue number stays outside them.
+  # shell-quoted even inside double quotes, so the issue number goes into a
+  # variable first and the variable is quoted.
   - id: tasks
     depends_on: [plans]
     loop_group:
       max_iterations: 60
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" left --dir="$ARTIFACTS_DIR/pbi/tasks/"$pick.output.issue'
+      until_bash: 'issue=$pick.output.issue; node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" left --dir="$ARTIFACTS_DIR/pbi/tasks/$issue"'
       nodes:
         - id: task
           include: pbi-task
@@ -390,7 +402,8 @@ nodes:
   - id: task-state
     depends_on: [tasks]
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" status --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue"
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" status --dir="$ARTIFACTS_DIR/pbi/tasks/$issue"
     output_format:
       type: object
       properties:
@@ -437,8 +450,9 @@ nodes:
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" start --repository=$INPUTS.repository \
-        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" --repo="$(pwd)"
+        --issue="$issue" --dir="$ARTIFACTS_DIR/pbi/tdd/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -461,7 +475,7 @@ nodes:
     loop_group:
       max_iterations: 400
       on_exhausted: complete
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" left --dir="$ARTIFACTS_DIR/pbi/tdd/"$pick.output.issue'
+      until_bash: 'issue=$pick.output.issue; node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" left --dir="$ARTIFACTS_DIR/pbi/tdd/$issue"'
       nodes:
         - id: example
           include: pbi-tdd-example
@@ -487,7 +501,8 @@ nodes:
     trigger_rule: one_success
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" status --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" --repo="$(pwd)"
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" status --dir="$ARTIFACTS_DIR/pbi/tdd/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -505,7 +520,8 @@ nodes:
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" \
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/tdd/$issue" \
         --repo="$(pwd)"
     output_format:
       type: object
@@ -525,8 +541,9 @@ nodes:
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'plain'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" start --repository=$INPUTS.repository \
-        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/plain/$pick.output.issue" --repo="$(pwd)"
+        --issue="$issue" --dir="$ARTIFACTS_DIR/pbi/plain/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -571,7 +588,8 @@ nodes:
     when: "$implement.output.outcome == 'advanced'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/plain/$pick.output.issue" \
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/plain/$issue" \
         --repo="$(pwd)"
     output_format:
       type: object
@@ -598,8 +616,9 @@ nodes:
     when: "$pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" start --repository=$INPUTS.repository \
-        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/render/$pick.output.issue" --repo="$(pwd)"
+        --issue="$issue" --dir="$ARTIFACTS_DIR/pbi/render/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -787,8 +806,9 @@ nodes:
     timeout: 5400000
     bash: |
       set -euo pipefail
+      pr=$pick.output.pull_request
       node "$PACK_DIR/archon-pbi/scripts/complete.mjs" run --repository=$INPUTS.repository \
-        --pr=$pick.output.pull_request --head="$(git rev-parse HEAD)"
+        --pr="$pr" --head="$(git rev-parse HEAD)"
     output_format:
       type: object
       properties:
@@ -857,9 +877,11 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'review-pr'"
     bash: |
+      pr=$pick.output.pull_request
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/review.mjs" prep \
-        --repository=$INPUTS.repository --pr=$pick.output.pull_request \
-        --issue=$pick.output.issue --repo="$(pwd)" \
+        --repository=$INPUTS.repository --pr="$pr" \
+        --issue="$issue" --repo="$(pwd)" \
         --registry="$ARTIFACTS_DIR/plugins.json" --root="$ARTIFACTS_DIR/pbi/review"
     output_format:
       type: object
@@ -894,7 +916,8 @@ nodes:
   - id: review-batches
     depends_on: [review-plan]
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir=$review-prep.output.dir
+      dir=$review-prep.output.dir
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir="$dir"
 
   # Answer and judge, one pbi-review-judge per round: one correction round,
   # for the lenses whose answers or result were refused.
@@ -904,7 +927,7 @@ nodes:
       max_iterations: 2
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" judge-left --dir=$review-prep.output.dir'
+      until_bash: 'dir=$review-prep.output.dir; node "$PACK_DIR/archon-pbi/scripts/review.mjs" judge-left --dir="$dir"'
       nodes:
         - id: judge-round
           include: pbi-review-judge
@@ -920,7 +943,7 @@ nodes:
       max_iterations: 2
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" build-left --dir=$review-prep.output.dir'
+      until_bash: 'dir=$review-prep.output.dir; node "$PACK_DIR/archon-pbi/scripts/review.mjs" build-left --dir="$dir"'
       nodes:
         - id: merge-round
           include: pbi-review-merge
