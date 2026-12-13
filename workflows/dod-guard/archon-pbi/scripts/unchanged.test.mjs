@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { stuckPark, waitPark } from "./ask.mjs";
+import { stuckPark, waitPark } from "./parks.mjs";
 import { pickFrom } from "./pbi-pick.mjs";
 import { pickQueue } from "./pick-queue.mjs";
 import { classify } from "./queue.mjs";

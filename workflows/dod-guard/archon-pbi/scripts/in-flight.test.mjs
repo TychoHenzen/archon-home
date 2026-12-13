@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { heldPark, stuckPark, UNASKED, waitingPark, waitPark } from "./ask.mjs";
+import { heldPark, stuckPark, UNASKED, waitingPark, waitPark } from "./parks.mjs";
 import { classify } from "./queue.mjs";
 import { pickRoot } from "./route.mjs";
 import { issue, item, REPO } from "./testing/fake-project.mjs";

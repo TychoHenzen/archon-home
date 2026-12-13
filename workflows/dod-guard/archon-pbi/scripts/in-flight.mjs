@@ -3,7 +3,7 @@
 // branch, whether only a person ends its wait, what the queue alert tells the
 // owner about it, and the issues it waits for. queue.mjs classify reads these.
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { awaitedOf } from "./ask.mjs";
+import { awaitedOf } from "./parks.mjs";
 import { planOfPark } from "./reask.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");

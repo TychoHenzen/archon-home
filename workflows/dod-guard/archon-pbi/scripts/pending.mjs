@@ -7,13 +7,7 @@
 // later step follows them again.
 
 import { isNotFound } from "../../archon-shared/scripts/gh-read.mjs";
-import {
-  askGh,
-  issueComments,
-  markUsed,
-  pendingAnswer,
-  usedBody,
-} from "./ask.mjs";
+import { askGh, issueComments, markUsed, pendingAnswer, usedBody } from "./answers.mjs";
 import { pendingFollowUp, usedFollowUp } from "./follow-up.mjs";
 import { markRead, pendingReplies } from "./reply.mjs";
 import { oneLine } from "./route.mjs";

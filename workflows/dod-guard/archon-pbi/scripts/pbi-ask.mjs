@@ -1,7 +1,7 @@
 // The nodes that put a question to the owner and record the answer: pbi-ask's
 // own nodes, and the gate that pbi-step runs after refine-spec.
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { headed, issueTitle, postAnswer } from "./ask.mjs";
+import { headed, issueTitle, postAnswer } from "./answers.mjs";
 import { issueOf } from "./pbi-io.mjs";
 import { questionsShown, recordAnswers, specGate } from "./questions.mjs";
 import { oneLine } from "./route.mjs";

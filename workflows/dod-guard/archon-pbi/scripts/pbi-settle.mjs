@@ -4,7 +4,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { askOwner, issueOpen } from "./ask.mjs";
+import { askOwner } from "./ask.mjs";
+import { issueOpen } from "./answers.mjs";
 import { changedPaths, run } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { holdWithFollowUp } from "./follow-up.mjs";

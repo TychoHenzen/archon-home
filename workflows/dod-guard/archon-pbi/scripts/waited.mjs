@@ -4,7 +4,7 @@
 // parks. The snapshot the pick read already holds the Project's issues, and
 // it is as current as GitHub: the pick reads the Project again once any
 // issue changes (unchanged.mjs).
-import { refTarget } from "./ask.mjs";
+import { refTarget } from "./parks.mjs";
 
 const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 

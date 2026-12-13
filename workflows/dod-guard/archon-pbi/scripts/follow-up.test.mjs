@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { awaitedOf } from "./ask.mjs";
+import { awaitedOf } from "./parks.mjs";
 import { followed } from "./pending.mjs";
 import { fakeIssue, parksOn } from "./testing/fake-issue.mjs";
 import {
