@@ -8,9 +8,9 @@ import { letGo } from "./checkout.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { holdIssue } from "./hold.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
-import { readJson, writeJson } from "./pbi-io.mjs";
+import { historyOf, readJson, writeJson } from "./pbi-io.mjs";
 import { handoffReader } from "./pbi-route.mjs";
-import { historyOf, readQueue } from "./queue.mjs";
+import { readQueue } from "./queue.mjs";
 import { capped, routeRoot } from "./route.mjs";
 
 // A run whose last route was not stop either used every step it had or

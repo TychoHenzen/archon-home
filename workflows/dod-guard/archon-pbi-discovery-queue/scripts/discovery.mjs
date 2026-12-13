@@ -23,8 +23,9 @@ import {
   runProcess,
   unmarkIssue,
 } from "../../archon-pbi/scripts/discoveries.mjs";
-import { busyWith, classify, liveRuns, snapshot } from "../../archon-pbi/scripts/queue.mjs";
+import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
+import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
 import {
   createIssue,
   ghJson,

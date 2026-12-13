@@ -11,9 +11,9 @@ import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { idleAlert } from "./idle.mjs";
 import { writeJson } from "./pbi-io.mjs";
 import { pickQueue } from "./pick-queue.mjs";
-import { busyWith, heldElsewhere, liveRuns } from "./queue.mjs";
 import { pushProblem } from "./repository.mjs";
 import { mergeGate, ownersOf, pickRoot, refineGate } from "./route.mjs";
+import { busyWith, heldElsewhere, liveRuns } from "./runs.mjs";
 import { flowOf } from "./spec.mjs";
 
 // review-pr scans with quality-guard, so a missing or disabled one would stop
