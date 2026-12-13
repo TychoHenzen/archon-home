@@ -143,7 +143,7 @@ function sweepOne(step, { repository, cwd }, deps) {
     return retryHold(step, repository, deps);
   }
   if (step.act === "wait") {
-    if (deps.isOpen(repository, step.on)) {
+    if (step.open ?? deps.isOpen(repository, step.on)) {
       return { key: "waiting" };
     }
     unpark(deps, repository, number);
@@ -175,6 +175,7 @@ export const BUDGET_MS = 8 * 60_000;
 
 // Does each planned park's act: asks a question again, or unparks it when the
 // owner's answer came after its park; leaves a wait while its issue is open
+// (its `open`, waited.mjs, else GitHub's answer)
 // and unparks it once that closes; releases a first quiet hold with a note
 // and leaves a stuck one; releases any other park with a note. The
 // snapshot keeps no comment authors, so the answer is read as the build step

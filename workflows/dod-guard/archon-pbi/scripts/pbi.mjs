@@ -21,6 +21,7 @@ import { keepLeftovers } from "./kept.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { noteOf, pendingFor, readPending, settleMarks } from "./pending.mjs";
+import { pickQueue } from "./pick-queue.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import {
   busyWith,
@@ -213,21 +214,25 @@ function choose(options) {
 // GitHub's API budget cannot pay for is busy, and so is one whose read runs
 // past the pick's own limit, `deadline` (deadline.mjs): the next tick picks.
 // `ranOut` says when that limit passed, and reask then skips the tick too.
-// `read` and `held` are the tests' seams.
+// The read itself is pick-queue.mjs pickQueue's, which reads the whole
+// Project only when GitHub changed since the repository's last snapshot or
+// the queue has work. `held` is the tests' seam, and `seams` are pickQueue's.
 export function pickRead(
   { queue, repository, dir, preview, todoLimit, mergeLimit, flow, deadline },
-  { read = readQueue, held = heldElsewhere } = {},
+  { held = heldElsewhere, ...seams } = {},
 ) {
   const busy = (reason) => ({ state: "busy", issue: null, reason });
   const late = (error) => {
     const ranOut = new Date(error.deadline).toISOString();
     return { ...busy(error.message), ranOut };
   };
-  const picked = () => {
-    const query = { queue, repository, dir, apply: !preview, flow, deadline };
-    const { classified, verdicts } = read(query);
+  const decide = ({ classified, verdicts }) => {
     const seen = { classified, verdicts, held: held(process.cwd()), preview };
     return pickFrom(queue, { ...seen, todoLimit, mergeLimit });
+  };
+  const picked = () => {
+    const query = { queue, repository, dir, apply: !preview, flow, deadline, decide };
+    return pickQueue(query, seams);
   };
   return unlessLate(() => unlessShort(picked, busy), late);
 }
@@ -278,8 +283,9 @@ function pickCommand(options) {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
   }
   // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
-  // pick.json.
-  const { waiting: _waiting, ranOut: _ranOut, ...shown } = picked;
+  // pick.json. `unchangedSince` names the saved snapshot a fire that found
+  // nothing read.
+  const { waiting: _waiting, ranOut: _ranOut, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 

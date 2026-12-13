@@ -49,6 +49,65 @@ Run the script tests from this folder:
 node --test archon-*/scripts/*.test.mjs
 ```
 
+## Checking a branch
+
+Archon reads a workflow's dry-run fixtures (`fixtures/*.stubs.yaml`) from the
+pack installed under `~/.archon/workflows/dod-guard`, not from this
+repository's `workflows/` folder, and `archon workflow test` takes no
+`--workflow-source`. So in a
+branch worktree `archon workflow test pbi-build-queue` runs the installed
+pack's fixtures: a new fixture file on the branch is never run, and a stage
+that sees those pass believes its own pass. `archon workflow test
+./archon-pbi-build-queue` only prints "No fixtures found". Every
+`archon workflow test <name>` below checks the installed pack, which is right
+after an install and wrong on a branch.
+
+To run a branch's own fixtures and validator, run this from this folder:
+
+```bash
+node archon-shared/scripts/pack-check.mjs fixtures
+node archon-shared/scripts/pack-check.mjs fixtures --only=pbi-build-queue
+node archon-shared/scripts/pack-check.mjs validate
+node archon-shared/scripts/pack-check.mjs all
+```
+
+`fixtures` runs every fixture of this folder, or the ones of the workflow
+`--only` names. `validate` runs `archon validate workflows --workflow-source`
+on this folder, which checks each workflow, its includes' inputs and its node
+references. `all` runs both and reports both. Each command exits 1 when its
+check fails.
+
+The script copies this folder, uncommitted files included, into a temporary
+Archon home as that home's only pack, adds the claude provider there with
+`archon provider add claude` (Archon loads no workflow without it, and the add
+downloads it from github.com/coleam00/Archon, so it needs the network), and
+runs Archon with `ARCHON_HOME` set to that home. Your own `~/.archon` is not
+read or written, and no fixture exists only in the installed pack, so the
+result is the branch's alone. The home is deleted afterwards. `--home=<dir>`
+uses a folder of your choosing and keeps it, which saves the download on the
+next run. Every run empties `<dir>/workflows`, so the script marks a home it
+made (a `.pack-check-home` file) and refuses a `<dir>` whose `workflows` folder
+holds files and has no mark, with nothing deleted. Give `--home` a new or empty
+folder, never your own `~/.archon`.
+
+The validator needs bun on PATH, because Archon warns about each script node
+that runs on bun when it is missing, and the check fails on those warnings. The
+validator fails on any error and on any warning that no issue owns. A
+warning an open issue owns is listed in
+`archon-shared/scripts/validator-owned.json` and does not fail the check: today
+that is issue #123's bare session and resolver outputs. Delete an entry when
+its issue clears the warning, which the check tells you when it happens. Do not
+add an entry for a new warning: assign the output to a variable and quote the
+variable (`var=$node.output.field`, then `"$var"`), as the validator's hint
+says.
+
+CI runs `fixtures` and `validate` in the `test` job after the script tests, on
+Archon 0.18.0, the release the owner runs, downloaded from the public releases
+of coleam00/Archon and checked against its SHA-256, with bun set up by
+`oven-sh/setup-bun`. No check waits on a machine
+only the owner has. A pull request that breaks a fixture, an include's inputs
+or a node reference, or adds a warning no issue owns, fails the required check.
+
 ## The pbi queues
 
 Three workflows deliver the PBIs on the repository's linked GitHub Project
@@ -61,9 +120,12 @@ archon workflow run pbi-build-queue --branch pbi-build/run
 archon workflow run pbi-merge-queue --branch pbi-merge/run
 ```
 
-The PBIs are the GitHub issues themselves. No queue keeps a copy or a state
-store: every step re-reads the Project with dod-guard's `closure.mjs` and
-queue classifier, and a run's only memory is its own step history. The
+The PBIs are the GitHub issues themselves. No queue keeps a state store:
+every step that acts re-reads the Project with dod-guard's `closure.mjs` and
+queue classifier, and a run's only memory is its own step history. The one
+copy is the last Project snapshot of each repository, which a pick that
+finds nothing to do reads instead of GitHub while GitHub shows no change
+(see "What a fire reads from GitHub" below). The
 root's GitHub state alone decides which queue holds it, so no two queues ever
 take the same root:
 
@@ -118,9 +180,14 @@ question waits for, because holding that Todo root back too would leave both
 roots waiting forever. A root in flight that waits for the owner's answer to
 a question holds no Todo root back, because only the owner can end that
 wait. On 2026-12-09 and 2026-12-10 the write-off build queue stood idle for
-five and six hours behind one such question. The queue now starts one Todo
-root beside a root that waits for an answer. If that second root comes to
-wait as well, two roots are in flight and no third starts, so at most two
+five and six hours behind one such question. Since then, the queue starts
+one Todo root beside a root that waits for an answer. A root that the
+workflow stopped trying after two stops also holds no Todo root back, and the
+queue starts one Todo root beside it, because the workflow's hold comment on
+that root stays until someone deletes it. On 2026-12-12 write-off issue #142
+stopped twice on timeouts, and eight ready Todo roots waited behind it
+overnight. If the Todo root the queue started beside a waiting root also
+comes to wait, two roots are in flight and no third starts, so at most two
 branches are ever half built. Before 2026-12-04 a parked root did not count
 as in flight, because dod-guard's classifier checked whether a root was
 parked before it checked for a pushed branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
@@ -365,6 +432,15 @@ tries it again, and a session that reads the issue's comments reads all of
 the advice. If it stops again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
 hold comment; the Pipeline page lists it as stuck.
+
+A stop caused by a timeout does not use up the root's one retry, because a
+timeout usually says nothing about the issue. On 2026-12-12 write-off issue
+#142 was left stuck after a smoke check ran past 20 minutes and a listing of
+Claude's plugins then ran past its own limit, and neither stop had anything
+to do with #142. The workflow now retries a root after each timeout, up to
+three times. If the root times out a fourth time, the workflow holds it as
+stuck, because a root that keeps timing out is probably doing so through its
+own work, such as a test it added that hangs.
 
 A real question parks the root and a separate `pbi-ask` run puts it in
 Archon's attention queue (`archon workflow attention`, or the web console).
@@ -995,6 +1071,48 @@ housekeeping issue collects a day's records at a time.
 `pbi:github.com/<owner>/<repo>:metrics`, 86400 seconds and no worktree
 isolation, since it reads GitHub and Archon and no checkout.
 
+### What a fire reads from GitHub
+
+GitHub gives the owner's token 5,000 charged requests an hour, shared by every
+queue and every agent session. A whole Project snapshot is about 200
+requests, and on 2026-12-02 three queue runs failed when the fires ran the
+budget out. Since 2026-12-07 dod-guard's snapshot sends each read with the
+ETag GitHub last answered, and an unchanged page comes back as a 304 that
+GitHub does not charge. A fire still made those 200 requests, though, and
+in the day to 2026-12-10, 317 of the 420 fires that found nothing to do read
+a Project whose every page GitHub confirmed unchanged since the last
+snapshot.
+
+So `pick` (`archon-pbi/scripts/pick-queue.mjs` `pickQueue`) first asks GitHub
+one GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and
+pull request update, the last push and the branch count, and each linked
+Project's last update and item count. When the answer matches the one saved
+with the repository's last snapshot, on the same local date and less than
+two hours ago, the pick decides from that snapshot. A fire that finds
+nothing to do ends there, after the budget check, that query and the
+preflight's `gh repo view`, however large the Project. The build queue's
+sweep of parked issues (`reask`) then reads the same snapshot: a park that
+waits for an issue the snapshot holds takes that issue's state from it, so
+only a wait on another repository's issue or on a pull request costs one
+read each fire. A fire that finds
+work, or that GitHub changed under, reads the whole Project before it acts
+and saves it for the repository's next fire of any queue. The merge queue
+also reads the whole Project while the saved snapshot holds closes to apply.
+The snapshots live in `archon-pbi/snapshots` under `LOCALAPPDATA`,
+`XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_SNAPSHOT_CACHE` names;
+`PBI_SNAPSHOT_CACHE=off` makes every fire read the whole Project.
+
+Every script that reads GitHub through `archon-shared/scripts/gh-read.mjs` or
+`gh-budget.mjs`, and every closure snapshot, counts its requests
+(`archon-shared/scripts/gh-tally.mjs`). When it exits, each such script adds
+one line to `github-reads.jsonl` in its run's artifacts folder: the requests
+GitHub charges, and the free ones (a 304 and the `rate_limit` read). A closure
+snapshot that fails reports none of its requests, so its line marks it
+`uncounted` and the daily review says its count is short. A script
+a test started adds none. daily-review
+sums them per binding. Reads an agent session makes, and those of a
+dod-guard script other than the closure snapshot, are not counted.
+
 ### The workflows
 
 Every loop body is its own workflow, because the Archon editor shows a loop or
@@ -1027,8 +1145,10 @@ through a shared queue block, and why review-pr's own steps sit in
 `pbi-step`. A block's commands live in its own `commands/` folder, because
 Archon resolves a command from the folder of the workflow that uses it, and a
 folder may hold only one workflow file. The scripts the queues share live in
-`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs`, `ready.mjs` and
-`handoff.mjs` read GitHub, `discoveries.mjs` writes and reads the discoveries comment, and
+`archon-pbi/scripts/`: `route.mjs` decides, `queue.mjs`, `pick-queue.mjs`,
+`closure-run.mjs` (whose snapshot reads `snapshot.mjs` counts), `ready.mjs`
+and `handoff.mjs` read GitHub, `discoveries.mjs`
+writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call.
 
 `ledger.mjs` is no queue's step. It answers, for one repository, whether
@@ -1070,6 +1190,10 @@ archon workflow test pbi-queue-alert
 archon workflow test pbi-metrics
 archon workflow test pbi-metrics-test-value
 ```
+
+These run the installed pack's fixtures. On a branch, run
+`node archon-shared/scripts/pack-check.mjs fixtures --only=<name>` instead
+(see "Checking a branch" above).
 
 ## worktree-cleanup
 
@@ -1247,6 +1371,9 @@ there.
 archon workflow test worktree-cleanup
 ```
 
+On a branch, use `pack-check.mjs fixtures --only=worktree-cleanup` (see
+"Checking a branch" above).
+
 ## daily-review
 
 Once a day, from a timer binding on this repository's checkout, it reviews
@@ -1259,7 +1386,11 @@ archon workflow run daily-review --input pick_only=true
 
 `collect` reads every run of the window, every failed run nothing has picked
 up, every parked issue on the repositories the bindings serve, and every
-binding, into `daily-review/digest.json` in the run's artifacts. With
+binding, into `daily-review/digest.json` in the run's artifacts. Each
+workflow and binding's row, and the digest as a whole for every fire a
+binding started, gives the GitHub requests the runs' scripts counted
+(`githubReads`): over the window and in its busiest hour, against the
+5,000 an hour GitHub allows (see "What a fire reads from GitHub"). With
 `pick_only=true` the run stops there. One fresh session on the strong tier
 reads the digest and `archon-daily-review/policy.md`, finds why runs failed
 and why issues are parked, and writes `decisions.json`. It writes nothing
@@ -1298,6 +1429,9 @@ run's result.
 ```bash
 archon workflow test daily-review
 ```
+
+On a branch, use `pack-check.mjs fixtures --only=daily-review` (see
+"Checking a branch" above).
 
 ## quick-pbi
 
@@ -1386,6 +1520,9 @@ Backlog issue in a spec repository, which is left to the refine queue:
 archon workflow test quick-pbi
 ```
 
+On a branch, use `pack-check.mjs fixtures --only=quick-pbi` (see "Checking a
+branch" above).
+
 The simulator runs one pass of each loop even when a stubbed question is
 answered, so a question shows in a fixture only as the pause.
 
@@ -1448,8 +1585,9 @@ or lesson that breaks this format, and names each problem. It writes no
 lesson whose rows are all confounded. The report is the run's output and
 `contrast.md` in its artifacts. A lesson is never turned into an edit; the
 maintainer makes any change by hand. `archon workflow test skill-debug`
-dry-runs the scoring mode and shows that without a stage no node of the
-contrastive mode runs.
+(on a branch, `pack-check.mjs fixtures --only=skill-debug`) dry-runs the
+scoring mode and shows that without a stage no node of the contrastive mode
+runs.
 
 ## skill-migrate
 

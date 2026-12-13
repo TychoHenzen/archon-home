@@ -57,7 +57,12 @@ inputs:
       the refine queue when the repository runs the spec flow. Empty starts
       from the request in the run's message.
 
-returns: { node: report, outcome: queued }
+# Both outcomes end the run's job: queued is true once a delivery queue holds
+# the issue, and false when the run stopped earlier, with the report saying
+# where and why to the person who started it. Neither is a stop that needs
+# `archon workflow attention`, so both are listed in ends (the validator's
+# "starts no step on the item" warning).
+returns: { node: report, outcome: queued, ends: [succeeded, failed] }
 
 model: small
 
@@ -102,8 +107,11 @@ nodes:
     depends_on: [preflight, interview]
     trigger_rule: none_failed_min_one_success
     bash: |
+      repository=$preflight.output.repository
+      given=$preflight.output.issue
+      flow=$preflight.output.flow
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" file --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --repository=$preflight.output.repository --given=$preflight.output.issue --flow=$preflight.output.flow
+        --repository="$repository" --given="$given" --flow="$flow"
     output_format:
       type: object
       properties:
@@ -134,8 +142,10 @@ nodes:
     depends_on: [refinement]
     when: "$refinement.output.state == 'blocked'"
     bash: |
+      repository=$preflight.output.repository
+      issue=$file.output.issue
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" park --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --repository=$preflight.output.repository --issue=$file.output.issue
+        --repository="$repository" --issue="$issue"
 
   # A refinement that reached Todo lifts the park an earlier blocked refinement
   # left, such as the refine queue's, so the build queue can take the issue.
@@ -143,8 +153,10 @@ nodes:
     depends_on: [refinement]
     when: "$refinement.output.state == 'done'"
     bash: |
+      repository=$preflight.output.repository
+      issue=$file.output.issue
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" release \
-        --repository=$preflight.output.repository --issue=$file.output.issue
+        --repository="$repository" --issue="$issue"
     output_format:
       type: object
       properties:

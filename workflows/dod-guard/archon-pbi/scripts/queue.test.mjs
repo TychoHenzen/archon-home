@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { UNASKED, waitingPark, waitPark } from "./ask.mjs";
+import { UNASKED, heldPark, stuckPark, waitingPark, waitPark } from "./ask.mjs";
 import { busyWith, classify, heldElsewhere, readinessOf, worktreeBranches } from "./queue.mjs";
 import { pickRoot, routeRoot, waitingRoots } from "./route.mjs";
 import { specQuestion } from "./spec.mjs";
@@ -197,7 +197,7 @@ test("a parked root with its own branch is in flight, and the build queue starts
     ...snapshot,
     items: [item(5, "In Progress"), item(6, "Todo")],
     issues: [
-      { ...issue(5), body: REFINED_BODY, comments },
+      { ...issue(5), title: "Sort the boxes", body: REFINED_BODY, comments },
       { ...issue(6), body: REFINED_BODY },
     ],
     branches,
@@ -207,6 +207,15 @@ test("a parked root with its own branch is in flight, and the build queue starts
   assert.deepEqual([five.kind, five.unfinishedBranch, five.inFlight, six.inFlight], ["hold", false, "codex/5-boxes", ""]);
   const picked = pickRoot("build", parked, new Map());
   assert.equal(picked.issue, null);
+  // The queue alert reads the root in flight's title and park as they stand, not out of the reason.
+  assert.deepEqual(picked.holding, {
+    issue: 5,
+    title: "Sort the boxes",
+    branch: "codex/5-boxes",
+    park: { blocked: "Spec questions for #5", unblocksWhen: "the owner answers" },
+    others: [],
+  });
+  assert.equal(six.park, undefined);
   assert.equal(
     picked.reason,
     "Todo roots wait while #5 is in flight on codex/5-boxes with no pull request. #5 waits because issue #5 is parked: Spec questions for #5; unblocks when: the owner answers",
@@ -240,6 +249,19 @@ test("a root in flight whose newest park asks the owner is marked asking, and on
 
   const onIssue = classify(taken([park(70, { blocked: "Which colour should the boxes be?", unblocksWhen: UNASKED })]));
   assert.equal(onIssue.groups[0].asking, true);
+
+  // write-off #142 on 2026-12-12: the workflow gave up on a root after two
+  // stops, and only a person deleting that hold ends the wait.
+  const gaveUp = stuckPark("it timed out");
+  const stuck = classify(taken([park(70, { blocked: gaveUp.blocked, unblocksWhen: gaveUp.unblocks_when })]));
+  assert.equal(stuck.groups[0].asking, true);
+  assert.equal(pickRoot("build", stuck, new Map()).issue, 6);
+
+  // A first hold is retried by the next build run, so it still holds.
+  const first = heldPark("it timed out");
+  const retried = classify(taken([park(70, { blocked: first.blocked, unblocksWhen: first.unblocks_when })]));
+  assert.equal(retried.groups[0].asking, false);
+  assert.equal(pickRoot("build", retried, new Map()).issue, null);
 
   // A hold that asks no one keeps every Todo root waiting, as before.
   const other = classify(taken([park(70, { blocked: "Spec questions for #5", unblocksWhen: "the owner answers" })]));
