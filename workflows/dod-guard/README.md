@@ -49,6 +49,65 @@ Run the script tests from this folder:
 node --test archon-*/scripts/*.test.mjs
 ```
 
+## Checking a branch
+
+Archon reads a workflow's dry-run fixtures (`fixtures/*.stubs.yaml`) from the
+pack installed under `~/.archon/workflows/dod-guard`, not from this
+repository's `workflows/` folder, and `archon workflow test` takes no
+`--workflow-source`. So in a
+branch worktree `archon workflow test pbi-build-queue` runs the installed
+pack's fixtures: a new fixture file on the branch is never run, and a stage
+that sees those pass believes its own pass. `archon workflow test
+./archon-pbi-build-queue` only prints "No fixtures found". Every
+`archon workflow test <name>` below checks the installed pack, which is right
+after an install and wrong on a branch.
+
+To run a branch's own fixtures and validator, run this from this folder:
+
+```bash
+node archon-shared/scripts/pack-check.mjs fixtures
+node archon-shared/scripts/pack-check.mjs fixtures --only=pbi-build-queue
+node archon-shared/scripts/pack-check.mjs validate
+node archon-shared/scripts/pack-check.mjs all
+```
+
+`fixtures` runs every fixture of this folder, or the ones of the workflow
+`--only` names. `validate` runs `archon validate workflows --workflow-source`
+on this folder, which checks each workflow, its includes' inputs and its node
+references. `all` runs both and reports both. Each command exits 1 when its
+check fails.
+
+The script copies this folder, uncommitted files included, into a temporary
+Archon home as that home's only pack, adds the claude provider there with
+`archon provider add claude` (Archon loads no workflow without it, and the add
+downloads it from github.com/coleam00/Archon, so it needs the network), and
+runs Archon with `ARCHON_HOME` set to that home. Your own `~/.archon` is not
+read or written, and no fixture exists only in the installed pack, so the
+result is the branch's alone. The home is deleted afterwards. `--home=<dir>`
+uses a folder of your choosing and keeps it, which saves the download on the
+next run. Every run empties `<dir>/workflows`, so the script marks a home it
+made (a `.pack-check-home` file) and refuses a `<dir>` whose `workflows` folder
+holds files and has no mark, with nothing deleted. Give `--home` a new or empty
+folder, never your own `~/.archon`.
+
+The validator needs bun on PATH, because Archon warns about each script node
+that runs on bun when it is missing, and the check fails on those warnings. The
+validator fails on any error and on any warning that no issue owns. A
+warning an open issue owns is listed in
+`archon-shared/scripts/validator-owned.json` and does not fail the check: today
+that is issue #123's bare session and resolver outputs. Delete an entry when
+its issue clears the warning, which the check tells you when it happens. Do not
+add an entry for a new warning: assign the output to a variable and quote the
+variable (`var=$node.output.field`, then `"$var"`), as the validator's hint
+says.
+
+CI runs `fixtures` and `validate` in the `test` job after the script tests, on
+Archon 0.18.0, the release the owner runs, downloaded from the public releases
+of coleam00/Archon and checked against its SHA-256, with bun set up by
+`oven-sh/setup-bun`. No check waits on a machine
+only the owner has. A pull request that breaks a fixture, an include's inputs
+or a node reference, or adds a warning no issue owns, fails the required check.
+
 ## The pbi queues
 
 Three workflows deliver the PBIs on the repository's linked GitHub Project
@@ -1114,6 +1173,10 @@ archon workflow test pbi-metrics
 archon workflow test pbi-metrics-test-value
 ```
 
+These run the installed pack's fixtures. On a branch, run
+`node archon-shared/scripts/pack-check.mjs fixtures --only=<name>` instead
+(see "Checking a branch" above).
+
 ## worktree-cleanup
 
 Every removal Archon makes outside a failed setup is a plain
@@ -1290,6 +1353,9 @@ there.
 archon workflow test worktree-cleanup
 ```
 
+On a branch, use `pack-check.mjs fixtures --only=worktree-cleanup` (see
+"Checking a branch" above).
+
 ## daily-review
 
 Once a day, from a timer binding on this repository's checkout, it reviews
@@ -1345,6 +1411,9 @@ run's result.
 ```bash
 archon workflow test daily-review
 ```
+
+On a branch, use `pack-check.mjs fixtures --only=daily-review` (see
+"Checking a branch" above).
 
 ## quick-pbi
 
@@ -1433,6 +1502,9 @@ Backlog issue in a spec repository, which is left to the refine queue:
 archon workflow test quick-pbi
 ```
 
+On a branch, use `pack-check.mjs fixtures --only=quick-pbi` (see "Checking a
+branch" above).
+
 The simulator runs one pass of each loop even when a stubbed question is
 answered, so a question shows in a fixture only as the pause.
 
@@ -1495,8 +1567,9 @@ or lesson that breaks this format, and names each problem. It writes no
 lesson whose rows are all confounded. The report is the run's output and
 `contrast.md` in its artifacts. A lesson is never turned into an edit; the
 maintainer makes any change by hand. `archon workflow test skill-debug`
-dry-runs the scoring mode and shows that without a stage no node of the
-contrastive mode runs.
+(on a branch, `pack-check.mjs fixtures --only=skill-debug`) dry-runs the
+scoring mode and shows that without a stage no node of the contrastive mode
+runs.
 
 ## skill-migrate
 
