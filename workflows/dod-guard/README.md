@@ -180,9 +180,14 @@ question waits for, because holding that Todo root back too would leave both
 roots waiting forever. A root in flight that waits for the owner's answer to
 a question holds no Todo root back, because only the owner can end that
 wait. On 2026-12-09 and 2026-12-10 the write-off build queue stood idle for
-five and six hours behind one such question. The queue now starts one Todo
-root beside a root that waits for an answer. If that second root comes to
-wait as well, two roots are in flight and no third starts, so at most two
+five and six hours behind one such question. Since then, the queue starts
+one Todo root beside a root that waits for an answer. A root that the
+workflow stopped trying after two stops also holds no Todo root back, and the
+queue starts one Todo root beside it, because the workflow's hold comment on
+that root stays until someone deletes it. On 2026-12-12 write-off issue #142
+stopped twice on timeouts, and eight ready Todo roots waited behind it
+overnight. If the Todo root the queue started beside a waiting root also
+comes to wait, two roots are in flight and no third starts, so at most two
 branches are ever half built. Before 2026-12-04 a parked root did not count
 as in flight, because dod-guard's classifier checked whether a root was
 parked before it checked for a pushed branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
@@ -427,6 +432,15 @@ tries it again, and a session that reads the issue's comments reads all of
 the advice. If it stops again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
 hold comment; the Pipeline page lists it as stuck.
+
+A stop caused by a timeout does not use up the root's one retry, because a
+timeout usually says nothing about the issue. On 2026-12-12 write-off issue
+#142 was left stuck after a smoke check ran past 20 minutes and a listing of
+Claude's plugins then ran past its own limit, and neither stop had anything
+to do with #142. The workflow now retries a root after each timeout, up to
+three times. If the root times out a fourth time, the workflow holds it as
+stuck, because a root that keeps timing out is probably doing so through its
+own work, such as a test it added that hangs.
 
 A real question parks the root and a separate `pbi-ask` run puts it in
 Archon's attention queue (`archon workflow attention`, or the web console).

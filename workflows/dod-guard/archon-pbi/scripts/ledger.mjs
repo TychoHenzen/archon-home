@@ -409,8 +409,8 @@ function rootState(group, context) {
     const hold = holdOf(parks.at(-1).blocked);
     if (hold) {
       return hold.stuck
-        ? { state: "stuck", queue: null, detail: `stopped twice, so the workflow stopped trying: ${hold.reason}` }
-        : { state: "queued", queue: null, detail: `held once; the build queue's next run tries it again: ${hold.reason}` };
+        ? { state: "stuck", queue: null, detail: `stopped again after its retry, so the workflow stopped trying: ${hold.reason}` }
+        : { state: "queued", queue: null, detail: `held; the build queue's next run tries it again: ${hold.reason}` };
     }
     // A wait asks no one on purpose: the build queue's reask lifts it once
     // the issue it names closes.
