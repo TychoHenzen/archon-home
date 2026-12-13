@@ -15,12 +15,23 @@ returns: settle
 
 nodes:
   # The previous pass's questions and the person's reply go into the
-  # transcript every later pass reads. Both are empty on the first pass.
+  # transcript every later pass reads. Both are empty on the first pass. They
+  # reach node through two files, never its command line: either can outgrow
+  # Windows's limit of 32,767 characters. Each is assigned to a variable first
+  # and printf quotes it, so a large one that Archon spills to a file is not
+  # word-split.
   - id: round
     bash: |
+      set -euo pipefail
+      asked=$LOOP_PREV.settle.output.questions
+      answer=$LOOP_PREV.ask.output.text
+      dir="$ARTIFACTS_DIR/quick-pbi"
+      mkdir -p "$dir"
+      printf '%s' "$asked" > "$dir/interview-asked.txt"
+      printf '%s' "$answer" > "$dir/interview-answer.txt"
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" round --stage=interview --cap=2 \
-        --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --asked=$LOOP_PREV.settle.output.questions --answer=$LOOP_PREV.ask.output.text
+        --dir="$dir" \
+        --asked-file="$dir/interview-asked.txt" --answer-file="$dir/interview-answer.txt"
     output_format:
       type: object
       properties:

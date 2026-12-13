@@ -159,8 +159,9 @@ export function waitedFor(groups) {
 }
 
 // Whether the roots in flight hold the build queue's Todo roots back. One
-// root in flight that waits for the owner's answer holds nothing back
-// (queue.mjs classify `asking`): only the owner ends that wait, and on
+// root in flight that waits for the owner's answer, or that the workflow
+// stopped trying after two stops, holds nothing back
+// (queue.mjs classify `asking`): only a person ends that wait, and on
 // 2026-12-09 and 2026-12-10 write-off's build queue stood idle for five and
 // six hours behind one question while refined Todo roots waited (owner,
 // 2026-12-11). The root started beside it is In Progress, which the queue

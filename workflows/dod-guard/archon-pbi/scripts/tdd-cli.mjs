@@ -6,10 +6,8 @@
 // Every check leaves the checkout clean: a turn that passes is committed, and
 // one that fails is thrown away. Settle would otherwise commit and push the
 // leftovers as unfinished work, untested.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import process from "node:process";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
@@ -45,6 +43,7 @@ import {
   tail,
   testCounts,
 } from "./tdd-checks.mjs";
+import { exec, gatesFail, godot, RanOut } from "./tdd-gates.mjs";
 import {
   pathsOutside,
   pathsUnder,
@@ -60,16 +59,6 @@ const statePath = (dir) => join(dir, "state.json");
 // the words it names are the issue's own.
 const issuePath = (dir) => join(dir, "issue.md");
 const issueText = (dir) => (existsSync(issuePath(dir)) ? readFileSync(issuePath(dir), "utf8") : "");
-
-// One profile command, `[program, args]`, judged by its exit code alone.
-function exec(repo, [program, args]) {
-  const command = program === "node" ? process.execPath : program;
-  const result = spawnSync(command, args, { cwd: repo, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
-  const output = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}`;
-  return { ok: result.status === 0, output };
-}
-
-const godot = () => process.env.GODOT || undefined;
 
 function profileOf(repository) {
   const profile = Object.hasOwn(PROFILES, repository) ? PROFILES[repository] : null;
@@ -157,7 +146,7 @@ function settled(dir, repo) {
 
 // The next turn, and its brief in a file of its own, so the role's session
 // reads this turn's brief and never one it read before.
-function nextCommand({ dir, repo }) {
+export function nextCommand({ dir, repo }) {
   const state = settled(dir, repo);
   const next = nextTurn(state);
   let brief = "";
@@ -173,10 +162,7 @@ function nextCommand({ dir, repo }) {
 const wrong = (detail) => ({ outcome: "wrong", detail });
 const trait = (id) => new RegExp(`Trait\\(\\s*"Example"\\s*,\\s*"${id}"\\s*\\)`, "u");
 
-function run(repo, command) {
-  const result = exec(repo, command);
-  return { ...testCounts(result.output), output: result.output };
-}
+const counted =({ output }) => ({ ...testCounts(output), output });
 
 // The tester's case turn: only the test folders changed, at most one case
 // more than before, a reason for every existing test line the turn changed,
@@ -184,7 +170,7 @@ function run(repo, command) {
 // must be the issue's own. A red test is committed, never pushed: it goes
 // out with the change that makes it pass. Its `Red` trailer keeps settle from
 // publishing it to the issue branch if the stage stops first (publish.mjs).
-function redCheck({ dir, repo, profile, state, turn, said }) {
+function redCheck({ dir, repo, profile, state, turn, said, run }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return wrong("the tester changed nothing.");
@@ -216,16 +202,16 @@ function redCheck({ dir, repo, profile, state, turn, said }) {
   // No formatting here: on a test that names a type the code lacks, the
   // formatter's style fixes drop the using that type needs, because they
   // cannot see a use for it. The green check formats once the code compiles.
-  const build = exec(repo, profile.compile);
+  const build = run(repo, profile.compile, profile.limit);
   const scene = scenes[0] ?? "";
   let all = null;
   let own = null;
   let smoke = null;
   if (build.ok) {
-    all = run(repo, profile.unit);
-    own = run(repo, profile.unitOf(turn.id));
+    all = counted(run(repo, profile.unit, profile.limit));
+    own = counted(run(repo, profile.unitOf(turn.id), profile.limit));
     if (smokeChanged) {
-      const result = exec(repo, profile.smoke(godot()));
+      const result = run(repo, profile.smoke(godot()), profile.limit);
       smoke = { failing: failingSmoke(result.output), output: result.output };
     }
   }
@@ -270,17 +256,6 @@ function coveredCheck({ repo, state, turn }) {
   }
 }
 
-// Formats, then runs CI's required jobs in order. Returns the first failure, or "".
-function gatesFail(repo, profile) {
-  for (const command of [profile.format, ...profile.gates(godot())]) {
-    const result = exec(repo, command);
-    if (!result.ok) {
-      return `${command[0]} ${command[1].slice(0, 2).join(" ")} failed: ${tail(result.output)}`;
-    }
-  }
-  return "";
-}
-
 // The tester's frame turn: nothing changed, and the repository has a render
 // check to show the example. The implementer's next turn builds it.
 function frameCheck({ dir, repo, repository, state, turn, said }) {
@@ -302,7 +277,7 @@ function frameCheck({ dir, repo, repository, state, turn, said }) {
 // still fails, or { recorded, note } for the commit. A record that changed
 // no saved file leaves the gate's failure as it was. A record that failed
 // is news only when the tester named words, so the build meant to keep it.
-function recordAgain({ repo, profile, state, turn, failed }) {
+function recordAgain({ repo, profile, state, turn, failed, run }) {
   if (!profile.record || !profile.saved) {
     return { failed };
   }
@@ -310,7 +285,7 @@ function recordAgain({ repo, profile, state, turn, failed }) {
   // Read after the gates, which format first and so may rewrite files the
   // implementer never touched: only what the record itself changes is its.
   const before = new Set(changedPaths(repo));
-  const result = exec(repo, profile.record);
+  const result = run(repo, profile.record, profile.limit);
   if (!result.ok) {
     const [program, args] = profile.record;
     const why = `The build could not record the saved files again from the new code, because ${program} ${args.join(" ")} failed: ${tail(result.output, 600)}`;
@@ -325,11 +300,17 @@ function recordAgain({ repo, profile, state, turn, failed }) {
   if (refused) {
     return { failed: refused.detail };
   }
-  const again = gatesFail(repo, profile);
+  const again = gatesFail(repo, profile, run);
   if (again) {
     return { failed: `with ${recorded.join(", ")} recorded again from the new code, ${again}` };
   }
   return { recorded, note: recordedNote({ recorded, words, issue: state.issue }) };
+}
+
+// {} when every gate passes, else recordAgain's answer for the gate's failure.
+function afterGates(args) {
+  const failed = gatesFail(args.repo, args.profile, args.run);
+  return failed ? recordAgain({ ...args, failed }) : {};
 }
 
 // The implementer's turn: the tests and the saved files untouched, every gate
@@ -338,7 +319,7 @@ function recordAgain({ repo, profile, state, turn, failed }) {
 // ([subject, body]) and pushed, and the turn ends in `verdict`. A commit that
 // carries recorded files opens its body with their names and the issue's
 // words that call for the change.
-function implemented({ repo, profile, state, turn }, message, verdict) {
+function implemented({ repo, profile, state, turn, run }, message, verdict) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return wrong("the implementer changed nothing.");
@@ -350,8 +331,7 @@ function implemented({ repo, profile, state, turn }, message, verdict) {
         "Leave a saved expected-output file alone too: when the issue calls for what it holds to change, the build records it again from your code.",
     );
   }
-  const failed = gatesFail(repo, profile);
-  const record = failed ? recordAgain({ repo, profile, state, turn, failed }) : {};
+  const record = afterGates({ repo, profile, state, turn, run });
   if (record.failed) {
     return wrong(record.failed);
   }
@@ -401,7 +381,7 @@ function sceneCount(repo, filter) {
 // or the change is thrown away and the green code stays. Judged from the
 // checkout, so a turn that declared "unchanged" but changed files is judged
 // the same.
-function refactorCheck({ repo, profile, state, said }) {
+function refactorCheck({ repo, profile, state, said, run }) {
   const changed = changedPaths(repo);
   if (changed.length === 0) {
     return { outcome: "unchanged", detail: oneLine(said.summary, 400) || "the refactorer changed nothing." };
@@ -414,7 +394,7 @@ function refactorCheck({ repo, profile, state, said }) {
       return kept;
     }
   }
-  const failed = gatesFail(repo, profile);
+  const failed = gatesFail(repo, profile, run);
   if (failed) {
     return wrong(`the refactor broke a gate: ${failed}`);
   }
@@ -448,8 +428,8 @@ function declared(result) {
   return { outcome: "done", summary: "the session ended without declaring a result" };
 }
 
-function verdictOf({ dir, repo, repository, profile, state, turn, said }) {
-  const args = { dir, repo, repository, profile, state, turn, said };
+function verdictOf({ dir, repo, repository, profile, state, turn, said, run }) {
+  const args = { dir, repo, repository, profile, state, turn, said, run };
   if (turn.role === "refactor") {
     return refactorCheck(args);
   }
@@ -468,9 +448,25 @@ function verdictOf({ dir, repo, repository, profile, state, turn, said }) {
   return said.outcome === "frame" ? frameCheck(args) : redCheck(args);
 }
 
+// The turn's verdict. A command that ran out of time (RanOut) ends the turn at
+// once as wrong, wherever in the check it ran, so a hung gate is never
+// recorded again or counted.
+function judged(args) {
+  try {
+    return verdictOf(args);
+  } catch (error) {
+    if (error instanceof RanOut) {
+      return wrong(error.message);
+    }
+    throw error;
+  }
+}
+
 // Judges the turn the state has pending against `profile`, the
-// repository's test-first commands, and returns the verdict.
-export function checkTurn({ dir, repo, repository, profile, result }) {
+// repository's test-first commands, and returns the verdict. `run` runs each
+// command (exec, unless a test says how each ends without running it).
+export function checkTurn(args) {
+  const { dir, repo, repository, profile, result, run = exec } = args;
   const state = readJson(statePath(dir));
   const turn = nextTurn(state);
   if (turn.state !== "run" || state.pending?.role !== turn.role || state.pending?.id !== turn.id) {
@@ -479,7 +475,7 @@ export function checkTurn({ dir, repo, repository, profile, result }) {
   // A commit the session made, though its rules forbid one, becomes a change
   // in the tree again, so the checks below see all of its work.
   git(repo, ["reset", "-q", state.pending.base]);
-  const verdict = verdictOf({ dir, repo, repository, profile, state, turn, said: declared(result) });
+  const verdict = judged({ ...args, run, state, turn, said: declared(result) });
   if (["wrong", "blocked", "handback"].includes(verdict.outcome)) {
     discard(repo, state.pending.base);
   }
@@ -493,8 +489,11 @@ export function checkTurn({ dir, repo, repository, profile, result }) {
   return { id: turn.id, role: turn.role, outcome: verdict.outcome, detail: verdict.detail };
 }
 
-function checkCommand({ dir, repo, repository, result }) {
-  return JSON.stringify(checkTurn({ dir, repo, repository, profile: profileOf(repository), result }));
+// The check node's command: the verdict of checkTurn against the repository's
+// profile, as JSON.
+export function checkCommand({ repository, ...args }) {
+  const profile = profileOf(repository);
+  return JSON.stringify(checkTurn({ ...args, repository, profile }));
 }
 
 // The example loop's until_bash: exit 0 once no turn is left to run.

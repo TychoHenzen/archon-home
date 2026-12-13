@@ -19,11 +19,20 @@ inputs:
 returns: settle
 
 nodes:
+  # The previous pass's questions and the person's reply reach node through
+  # two files, never its command line (see quick-pbi-interview's round).
   - id: round
     bash: |
+      set -euo pipefail
+      asked=$LOOP_PREV.settle.output.questions
+      answer=$LOOP_PREV.ask.output.text
+      dir="$ARTIFACTS_DIR/quick-pbi"
+      mkdir -p "$dir"
+      printf '%s' "$asked" > "$dir/refine-asked.txt"
+      printf '%s' "$answer" > "$dir/refine-answer.txt"
       node "$PACK_DIR/archon-quick-pbi/scripts/quick.mjs" round --stage=refine --cap=1 \
-        --dir="$ARTIFACTS_DIR/quick-pbi" \
-        --asked=$LOOP_PREV.settle.output.questions --answer=$LOOP_PREV.ask.output.text
+        --dir="$dir" \
+        --asked-file="$dir/refine-asked.txt" --answer-file="$dir/refine-answer.txt"
     output_format:
       type: object
       properties:

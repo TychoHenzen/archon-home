@@ -44,8 +44,10 @@ test("E1 with a tdd build: every turn of the build gets the direction", () => {
 
 test("a pending follow-up sends assess to its session, which reads it", () => {
   const step = read(STEP);
-  const flag = "--follow-up=$route.output.follow_up";
-  assert.ok(nodeOf(step, "assess-read").includes(flag));
+  // route's follow-up is assigned to a variable, which the flag quotes.
+  const assessRead = nodeOf(step, "assess-read");
+  assert.match(assessRead, /\n\s+follow_up=\$route\.output\.follow_up\n/u);
+  assert.ok(assessRead.includes('--follow-up="$follow_up"'));
   const session = nodeOf(step, "assess-session");
   assert.ok(session.includes('note: "$route.output.note"'));
   const calls = [];
