@@ -101,6 +101,13 @@ export const HELD = "The workflow held this issue without asking anyone and trie
 export const STUCK = "The workflow stopped trying this issue after it stopped twice: ";
 export const RETRIED = "<!-- pbi-hold retried -->";
 
+// Whether the reason in a retry note still waits for the first step that
+// works on the issue. RETRIED stays whatever this says, since it is what
+// makes the next hold a stuck one. retry.mjs hands the reason on.
+export const RETRY_STATE = /<!-- pbi-retry state=(pending|used) -->/u;
+export const retryState = (state) => `<!-- pbi-retry state=${state} -->`;
+export const BECAUSE = "It was held because:";
+
 export function heldPark(reason) {
   return {
     blocked: `${HELD}${clipped(oneLine(reason, "the stop gave no reason"))}`,
@@ -128,12 +135,17 @@ export function holdOf(blocked) {
 }
 
 // The note reask posts when it releases a hold, so the issue keeps why it
-// was held and the next hold knows the one retry is spent.
+// was held and the next hold knows the one retry is spent. Its reason is what
+// the resolver said the next run should try, so the first step that works on
+// the issue after it is handed that reason as its direction (retry.mjs). A
+// note with no reason has nothing to hand on, so it starts out used.
 export function retryNote(reason) {
+  const said = oneLine(reason);
   return [
     "## Trying again",
+    retryState(said ? "pending" : "used"),
     "The workflow held this issue once and now tries it again. If it stops again, it stays held, and still asks no one.",
-    `It was held because: ${oneLine(reason, "not stated")}`,
+    `${BECAUSE} ${said || "not stated"}`,
     RETRIED,
   ].join("\n\n") + "\n";
 }

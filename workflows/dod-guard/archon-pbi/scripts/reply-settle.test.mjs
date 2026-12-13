@@ -40,7 +40,8 @@ test("only a refine step gets the replies, with the owner's words", () => {
   const said = "Also, the title is wrong\\. Fix it\\. Fix the plan\\.";
   assert.match(noted.note, new RegExp(`${words}${said}$`, "u"));
   const none = noteOf({ answer: null, followUp: null }, "");
-  assert.deepEqual(none, { note: "", answer: 0, follow_up: 0, replies: 0 });
+  const ids = { answer: 0, follow_up: 0, retry_note: 0, replies: 0 };
+  assert.deepEqual(none, { note: "", ...ids });
 });
 
 test("settle records the replies only once a refine step advanced", () => {
