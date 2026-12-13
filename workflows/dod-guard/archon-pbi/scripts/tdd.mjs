@@ -64,7 +64,7 @@ const UNIT = ["test", "UnitTests/WriteOff.UnitTests.csproj", "-c", "Release", "-
 // Archon failed the run and the next run threw the turn's work away as a
 // failed try. A command's own limit turns a hang into a judged try instead.
 // The check node's limit in pbi-tdd-example.yaml must stay above the most
-// commands one check runs times this (tdd-gates.test.mjs says so).
+// commands one check runs times this (tdd-cli.test.mjs measures that count).
 // ASSUMPTION: 30 minutes is about three times the 10 minutes the implementer's
 // own unit-test run took on a busy machine, so it ends a hang without
 // cutting off a slow run.

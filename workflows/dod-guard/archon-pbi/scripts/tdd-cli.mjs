@@ -43,7 +43,7 @@ import {
   tail,
   testCounts,
 } from "./tdd-checks.mjs";
-import { exec, gatesFail, godot } from "./tdd-gates.mjs";
+import { exec, gatesFail, godot, RanOut } from "./tdd-gates.mjs";
 import {
   pathsOutside,
   pathsUnder,
@@ -162,12 +162,7 @@ export function nextCommand({ dir, repo }) {
 const wrong = (detail) => ({ outcome: "wrong", detail });
 const trait = (id) => new RegExp(`Trait\\(\\s*"Example"\\s*,\\s*"${id}"\\s*\\)`, "u");
 
-// A test run's result with its counts read from the output. `run` is the
-// check's command runner (exec, unless a test replaced it).
-function counted(run, repo, command, limit) {
-  const result = run(repo, command, limit);
-  return { ...testCounts(result.output), output: result.output, ranOut: result.ranOut };
-}
+const counted =({ output }) => ({ ...testCounts(output), output });
 
 // The tester's case turn: only the test folders changed, at most one case
 // more than before, a reason for every existing test line the turn changed,
@@ -207,30 +202,16 @@ function redCheck({ dir, repo, profile, state, turn, said, run }) {
   // No formatting here: on a test that names a type the code lacks, the
   // formatter's style fixes drop the using that type needs, because they
   // cannot see a use for it. The green check formats once the code compiles.
-  // A command that outlives the profile's limit is stopped, and the turn is
-  // wrong with that command's last output, as a gate's hang is.
   const build = run(repo, profile.compile, profile.limit);
-  if (build.ranOut) {
-    return wrong(build.ranOut);
-  }
   const scene = scenes[0] ?? "";
   let all = null;
   let own = null;
   let smoke = null;
   if (build.ok) {
-    all = counted(run, repo, profile.unit, profile.limit);
-    if (all.ranOut) {
-      return wrong(all.ranOut);
-    }
-    own = counted(run, repo, profile.unitOf(turn.id), profile.limit);
-    if (own.ranOut) {
-      return wrong(own.ranOut);
-    }
+    all = counted(run(repo, profile.unit, profile.limit));
+    own = counted(run(repo, profile.unitOf(turn.id), profile.limit));
     if (smokeChanged) {
       const result = run(repo, profile.smoke(godot()), profile.limit);
-      if (result.ranOut) {
-        return wrong(result.ranOut);
-      }
       smoke = { failing: failingSmoke(result.output), output: result.output };
     }
   }
@@ -296,9 +277,6 @@ function frameCheck({ dir, repo, repository, state, turn, said }) {
 // still fails, or { recorded, note } for the commit. A record that changed
 // no saved file leaves the gate's failure as it was. A record that failed
 // is news only when the tester named words, so the build meant to keep it.
-// The record command runs through `run` under the profile's limit, as every
-// command of a check does, and one that runs out of time is always news: its
-// code is the implementer's, so the try is told it hung.
 function recordAgain({ repo, profile, state, turn, failed, run }) {
   if (!profile.record || !profile.saved) {
     return { failed };
@@ -308,9 +286,6 @@ function recordAgain({ repo, profile, state, turn, failed, run }) {
   // implementer never touched: only what the record itself changes is its.
   const before = new Set(changedPaths(repo));
   const result = run(repo, profile.record, profile.limit);
-  if (result.ranOut) {
-    return { failed: `${failed}\n${result.ranOut}` };
-  }
   if (!result.ok) {
     const [program, args] = profile.record;
     const why = `The build could not record the saved files again from the new code, because ${program} ${args.join(" ")} failed: ${tail(result.output, 600)}`;
@@ -332,6 +307,12 @@ function recordAgain({ repo, profile, state, turn, failed, run }) {
   return { recorded, note: recordedNote({ recorded, words, issue: state.issue }) };
 }
 
+// {} when every gate passes, else recordAgain's answer for the gate's failure.
+function afterGates(args) {
+  const failed = gatesFail(args.repo, args.profile, args.run);
+  return failed ? recordAgain({ ...args, failed }) : {};
+}
+
 // The implementer's turn: the tests and the saved files untouched, every gate
 // green, with the saved files recorded again from the new code where the
 // issue calls for that. Then the change is committed with `message`
@@ -350,18 +331,7 @@ function implemented({ repo, profile, state, turn, run }, message, verdict) {
         "Leave a saved expected-output file alone too: when the issue calls for what it holds to change, the build records it again from your code.",
     );
   }
-  // ASSUMPTION: a gate that ran out of time is a hang, not a failure the
-  // saved files could explain, so the turn is wrong at once and the record
-  // command never runs after it (the E2 hang test in tdd-cli.test.mjs says
-  // the gates after a hung one do not run).
-  let hung = false;
-  const watched = (...args) => {
-    const result = run(...args);
-    hung ||= Boolean(result.ranOut);
-    return result;
-  };
-  const failed = gatesFail(repo, profile, watched);
-  const record = failed ? (hung ? { failed } : recordAgain({ repo, profile, state, turn, failed, run })) : {};
+  const record = afterGates({ repo, profile, state, turn, run });
   if (record.failed) {
     return wrong(record.failed);
   }
@@ -474,11 +444,25 @@ function verdictOf({ dir, repo, repository, profile, state, turn, said, run }) {
   return said.outcome === "frame" ? frameCheck(args) : redCheck(args);
 }
 
+// The turn's verdict. A command that ran out of time (RanOut) ends the turn at
+// once as wrong, wherever in the check it ran, so a hung gate is never
+// recorded again or counted.
+function judged(args) {
+  try {
+    return verdictOf(args);
+  } catch (error) {
+    if (error instanceof RanOut) {
+      return wrong(error.message);
+    }
+    throw error;
+  }
+}
+
 // Judges the turn the state has pending against `profile`, the
 // repository's test-first commands, and returns the verdict. `run` runs each
-// command of the profile (exec, which stops a command at its limit). A test
-// replaces it to say how each command ends without running it.
-export function checkTurn({ dir, repo, repository, profile, result, run = exec }) {
+// command (exec, unless a test says how each ends without running it).
+export function checkTurn(args) {
+  const { dir, repo, repository, profile, result, run = exec } = args;
   const state = readJson(statePath(dir));
   const turn = nextTurn(state);
   if (turn.state !== "run" || state.pending?.role !== turn.role || state.pending?.id !== turn.id) {
@@ -487,7 +471,7 @@ export function checkTurn({ dir, repo, repository, profile, result, run = exec }
   // A commit the session made, though its rules forbid one, becomes a change
   // in the tree again, so the checks below see all of its work.
   git(repo, ["reset", "-q", state.pending.base]);
-  const verdict = verdictOf({ dir, repo, repository, profile, state, turn, said: declared(result), run });
+  const verdict = judged({ ...args, run, state, turn, said: declared(result) });
   if (["wrong", "blocked", "handback"].includes(verdict.outcome)) {
     discard(repo, state.pending.base);
   }
@@ -503,8 +487,9 @@ export function checkTurn({ dir, repo, repository, profile, result, run = exec }
 
 // The check node's command: the verdict of checkTurn against the repository's
 // profile, as JSON.
-export function checkCommand({ dir, repo, repository, result, run = exec }) {
-  return JSON.stringify(checkTurn({ dir, repo, repository, profile: profileOf(repository), result, run }));
+export function checkCommand({ repository, ...args }) {
+  const profile = profileOf(repository);
+  return JSON.stringify(checkTurn({ ...args, repository, profile }));
 }
 
 // The example loop's until_bash: exit 0 once no turn is left to run.

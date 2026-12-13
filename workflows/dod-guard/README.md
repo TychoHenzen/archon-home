@@ -691,9 +691,13 @@ ordinary path. The test-first build runs these steps:
    that runs past it is stopped, and the turn is wrong with a reason that
    names the command, says it ran out of time and after how long, and shows
    the last lines of its output, so the role's next try is told why. The
-   check node's own limit in `pbi-tdd-example.yaml` is 2 hours 15 minutes,
-   above four commands at their limits, so Archon never ends a check that is
-   still within them. Before 2026-12-11 the node had 20 minutes for all of a
+   check node's own limit in `pbi-tdd-example.yaml` is 4 hours 45 minutes,
+   above nine commands at their limits (an implementer's formatter and
+   gates, the record command, then the formatter and gates again), so
+   Archon never ends a check that is still within them. A command that runs
+   out of time is ended together with every process it started, so a test
+   host or Godot does not keep running into the next try. Before 2026-12-11
+   the node had 20 minutes for all of a
    turn's gates together. On a busy machine the gates of write-off #141's E7
    took longer, Archon failed the run, and the next run threw the turn's
    work away as a failed try. That happened twice, after turns of 61 and 29

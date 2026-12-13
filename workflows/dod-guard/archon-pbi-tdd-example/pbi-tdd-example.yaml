@@ -143,18 +143,20 @@ nodes:
   # run. The gates took 82 seconds on a one-test write-off branch, and that
   # time grows with the branch. Each command has a limit of its own
   # (GATE_LIMIT_MS in archon-pbi/scripts/tdd.mjs, 30 minutes), and one that
-  # hangs ends as a wrong turn with its last output. So this node's limit
-  # sits above four of them, 2 hours, plus a quarter hour for the git work
-  # around them, and Archon never ends a check that is still within its
-  # commands' limits.
+  # hangs ends as a wrong turn with its last output. The most commands one
+  # check runs is nine: an implementer's formatter and three gates, the
+  # command that records saved files again, then the formatter and the gates
+  # once more. So this node's limit sits above nine of them, 4 hours 30
+  # minutes, plus a quarter hour for the git work around them, and Archon
+  # never ends a check that is still within its commands' limits.
   # On 2026-12-11 the node had 20 minutes in all, and write-off #141's E7
   # lost two implementer turns to it, because Archon then fails the run and
-  # the next run throws the turn's work away. tdd-gates.test.mjs holds this
-  # number above that sum.
+  # the next run throws the turn's work away. tdd-cli.test.mjs measures the
+  # most commands one check runs and holds this number above that many.
   - id: check
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
-    timeout: 8100000
+    timeout: 17100000
     bash: |
       set -euo pipefail
       result=$attempt.output
