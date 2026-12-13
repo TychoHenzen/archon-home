@@ -355,8 +355,14 @@ function build(t, current) {
   return { repo, dir };
 }
 
-const said = (outcome, extra = {}) => `--result=${JSON.stringify({ outcome, summary: `${outcome} said`, ...extra })}`;
-const check = ({ repo, dir }, result) => cli(["check", `--dir=${dir}`, `--repo=${repo}`, "--repository=TychoHenzen/write-off", result], repo);
+const said = (outcome, extra = {}) => JSON.stringify({ outcome, summary: `${outcome} said`, ...extra });
+// The check node writes the turn's output to the state folder and passes its
+// path, never the output itself.
+function check({ repo, dir }, result) {
+  const file = join(dir, "attempt.json");
+  writeFileSync(file, result);
+  return cli(["check", `--dir=${dir}`, `--repo=${repo}`, "--repository=TychoHenzen/write-off", `--result=${file}`], repo);
+}
 const saved = (dir) => JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
 
 // A session's rules forbid commits. One it makes anyway is judged as a
@@ -413,6 +419,26 @@ test("a test handed back is thrown away with its red commit, and the tester writ
   assert.deepEqual([verdict.role, verdict.outcome, verdict.detail], ["implement", "handback", "handback said"]);
   assert.equal(git(run.repo, ["rev-parse", "HEAD"]), pushedHead, "the red commit is gone");
   assert.deepEqual([roleOf(saved(run.dir)), saved(run.dir).turn.tries.length], ["test", 1]);
+});
+
+// E5: check reads the turn's output from the state folder, not its command
+// line, so an implementer's turn over 40,000 characters (Windows refuses a
+// command line over 32,767) is still judged on what it declared.
+test("check judges a 40,000-character turn from a file", (t) => {
+  const run = build(t, state());
+  const pushedHead = git(run.repo, ["rev-parse", "HEAD"]);
+  mkdirSync(join(run.repo, "UnitTests"));
+  writeFileSync(join(run.repo, "UnitTests", "BoxTests.cs"), "// a red test\n");
+  commitAll(run.repo, "Test E1: one box (#5)");
+  writeFileSync(join(run.dir, "state.json"), JSON.stringify(turn(state(), "red", git(run.repo, ["rev-parse", "HEAD"]))));
+  assert.equal(cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo).role, "implement");
+  const summary = "The test asks for a box the generator cannot make, so I hand it back. ".repeat(600).trim();
+  const long = said("handback", { summary });
+  assert.ok(long.length > 40_000);
+  const verdict = check(run, long);
+  assert.deepEqual([verdict.role, verdict.outcome], ["implement", "handback"]);
+  assert.ok(verdict.detail.startsWith("The test asks for a box the generator cannot make"));
+  assert.equal(git(run.repo, ["rev-parse", "HEAD"]), pushedHead, "the red commit is gone");
 });
 
 test("covered pushes an empty commit whose trailer closes the example", (t) => {

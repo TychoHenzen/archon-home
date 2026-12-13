@@ -141,15 +141,21 @@ nodes:
   # refactorer's checks run every CI gate, which took 82 seconds on a
   # one-test write-off branch, and that time grows with the branch, so the
   # node gets 20 minutes instead of Archon's default of five.
+  #
+  # The turn's output reaches node through a file in the turn-state folder,
+  # never its command line, where a long one outgrows Windows's limit of
+  # 32,767 characters.
   - id: check
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
     timeout: 1200000
     bash: |
       set -euo pipefail
+      dir=$INPUTS.dir
       result=$attempt.output
-      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" check --dir=$INPUTS.dir \
-        --repo="$(pwd)" --repository=$INPUTS.repository --result="$result"
+      printf '%s' "$result" > "$dir/attempt.json"
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" check --dir="$dir" \
+        --repo="$(pwd)" --repository=$INPUTS.repository --result="$dir/attempt.json"
     output_format:
       type: object
       properties:

@@ -431,10 +431,14 @@ function refactorCheck({ repo, profile, state, said }) {
 }
 
 // A session's declaration, or a stand-in when it ended without one: the
-// checkout is judged the same either way.
+// checkout is judged the same either way. `result` names the file that holds
+// the session's output, which the check node writes to the run's folder.
 function declared(result) {
+  // A missing file is the workflow's fault and fails loudly; only the
+  // session's own text may be empty or broken.
+  const text = readFileSync(result, "utf8");
   try {
-    const parsed = JSON.parse(result);
+    const parsed = JSON.parse(text);
     if (parsed && typeof parsed.outcome === "string") {
       return parsed;
     }
