@@ -66,6 +66,32 @@ export function serverFailed(status, read, said) {
   );
 }
 
+// What a read that gave up on a network failure says: a TLS handshake timeout, an unexpected EOF, a
+// refused connection, or GitHub's own "Something went wrong while executing your query", on the first
+// try and on every retry. GitHub never said whether the token can read the repository or the Project link
+// is there, so the message gives no advice about either. The last of these answers, so it is listed with
+// the network although GitHub did answer: it passes on its own the same way.
+export function networkFailed(read, said) {
+  return (
+    `GitHub could not be reached while ${read}, on the first try and on every retry (${said}); ` +
+    "the failure passes on its own, so the next run can try again"
+  );
+}
+
+// What a read that failed on every try says when the failure is one the retry above asks again on, or ""
+// when it is not. The retry and this message read one list (dod-guard's snapshot-retry.mjs), so a read
+// that was retried never ends in advice about a token or a Project link that works. A 502, 503 or 504
+// keeps serverFailed's message, and every other passing failure gets networkFailed's. `reply` looks like
+// spawnSync's, or is the error execFileSync throws. `read` and `said` are for the message, as in
+// serverFailed.
+export function outlastedRetries(reply, read, said) {
+  const status = serverFailure(reply);
+  if (status) {
+    return serverFailed(status, read, said);
+  }
+  return isTransientFailure(failureText(reply)) ? networkFailed(read, said) : "";
+}
+
 // The gh subcommands that only ever read, whatever group they belong to: `gh issue list`, `gh repo
 // view`, `gh pr checks`. Every `gh search` reads too.
 const READ_VERBS = new Set(["list", "view", "checks", "status", "diff"]);

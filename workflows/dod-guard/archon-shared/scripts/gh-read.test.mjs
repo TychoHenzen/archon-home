@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ghCalls, isGhRead, isNotFound, retryingGhReads, retryingReads, serverFailure } from "./gh-read.mjs";
+import {
+  ghCalls,
+  isGhRead,
+  isNotFound,
+  networkFailed,
+  outlastedRetries,
+  retryingGhReads,
+  retryingReads,
+  serverFailed,
+  serverFailure,
+} from "./gh-read.mjs";
 
 const PAUSES = [2000, 8000];
 const ANSWER = { status: 0, stdout: "TychoHenzen/dod-guard\n", stderr: "" };
@@ -171,4 +181,49 @@ test("only a 502, 503 or 504 on stderr counts as GitHub's server failing", () =>
   assert.equal(serverFailure(failed("HTTP 403: Resource not accessible by personal access token\n")), "");
   assert.equal(serverFailure(failed(TLS_TIMEOUT.stderr)), "");
   assert.equal(serverFailure(failed("", '{"title":"gh: Server Error (HTTP 502)"}\n')), "");
+});
+
+test("outlastedRetries names GitHub's server for a 502, 503 or 504 and the network for every other passing failure", () => {
+  const failed = (stderr, stdout = "") => ({ status: 1, stdout, stderr });
+  const read = "gh read the repository";
+  const said = "gh repo view: said";
+
+  assert.equal(
+    outlastedRetries(failed("gh: Server Error (HTTP 502)\n"), read, said),
+    serverFailed("502", read, said),
+  );
+  const network = [
+    TLS_TIMEOUT.stderr,
+    'Post "https://api.github.com/graphql": unexpected EOF\n',
+    "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n",
+    "Something went wrong while executing your query. Please try again later.\n",
+  ];
+  for (const stderr of network) {
+    const message = outlastedRetries(failed(stderr), read, said);
+
+    assert.equal(message, networkFailed(read, said));
+    assert.match(message, /^GitHub could not be reached while gh read the repository, on the first try and on every retry \(gh repo view: said\)/u);
+    assert.match(message, /the next run can try again/u);
+    assert.doesNotMatch(message, /token|Project/iu);
+  }
+  assert.equal(
+    outlastedRetries({ status: null, stdout: "", stderr: "", error: new Error("spawnSync gh unexpected EOF") }, read, said),
+    networkFailed(read, said),
+  );
+});
+
+test("outlastedRetries says nothing for a failure the retry does not ask again on", () => {
+  const failed = (stderr, stdout = "") => ({ status: 1, stdout, stderr });
+  const refused = [
+    failed("gh: Server Error (HTTP 500)\n"),
+    failed("HTTP 401: Bad credentials\n"),
+    failed("HTTP 403: Resource not accessible by personal access token\n"),
+    failed("HTTP 404: Not Found\n"),
+    failed(""),
+    failed("", '{"title":"gh: Server Error (HTTP 502)"}\n'),
+    failed("", "TLS handshake timeout quoted by an answer\n"),
+  ];
+  for (const reply of refused) {
+    assert.equal(outlastedRetries(reply, "gh read the repository", "said"), "");
+  }
 });
