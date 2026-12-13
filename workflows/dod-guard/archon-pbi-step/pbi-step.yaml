@@ -177,13 +177,25 @@ nodes:
   # An owner this queue never runs means GitHub's facts and assess disagree,
   # and a review-pr pick on a reviewed pull request would be a second review:
   # fit turns either into a blocked step, which goes to the resolver.
+  #
+  # Like settle, it hands assess's choice to node through a file, never its
+  # command line: a session's long reason outgrows Windows's limit of 32,767
+  # characters. The output is assigned before printf reads it, so a large one
+  # that Archon spills to a file is not word-split, and every short field is
+  # assigned and quoted the same way.
   - id: fit
     depends_on: [route, assess]
     when: "$route.output.action == 'assess'"
     bash: |
+      set -euo pipefail
+      assessed=$assess.output
+      issue=$route.output.issue
+      reviewed=$route.output.reviewed
+      build=$route.output.build
+      printf '%s' "$assessed" > "$ARTIFACTS_DIR/pbi/assessed.json"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" fit --queue=$INPUTS.queue \
-        --issue=$route.output.issue --reviewed=$route.output.reviewed --build=$route.output.build \
-        --assess=$assess.output
+        --issue="$issue" --reviewed="$reviewed" --build="$build" \
+        --assess="$ARTIFACTS_DIR/pbi/assessed.json"
     output_format: *assessed
 
   - id: pick
@@ -701,15 +713,19 @@ nodes:
       required: [gate]
 
   # Checks the frames and the verdict, comments the verdict on the issue,
-  # and removes the base's worktree whatever happened.
+  # and removes the base's worktree whatever happened. The two sessions'
+  # output reaches node through a file (see fit): a long verdict outgrows a
+  # command line.
   - id: render-finish
     depends_on: [look-result]
     when: "$look-result.output.gate == 'ready'"
     bash: |
       set -euo pipefail
       sessions=$look-result.output
-      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/render/$pick.output.issue" \
-        --sessions="$sessions"
+      issue=$pick.output.issue
+      printf '%s' "$sessions" > "$ARTIFACTS_DIR/pbi/render-sessions.json"
+      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/render/$issue" \
+        --sessions="$ARTIFACTS_DIR/pbi/render-sessions.json"
     output_format:
       type: object
       properties:
@@ -936,9 +952,15 @@ nodes:
     # checkout's own gate: without a branch, review-prep never ran, the
     # join reads null, and the root parks.
     when: "$pick.output.owner == 'review-pr' && $pick.output.branch != ''"
+    # post reads prep's output from a file (see fit). When prep never ran its
+    # output is empty, and so is the file.
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" post --prep=$review-prep.output \
-        --repository=$INPUTS.repository --pr=$pick.output.pull_request
+      set -euo pipefail
+      prepped=$review-prep.output
+      pr=$pick.output.pull_request
+      printf '%s' "$prepped" > "$ARTIFACTS_DIR/pbi/review-prep.json"
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" post --prep="$ARTIFACTS_DIR/pbi/review-prep.json" \
+        --repository=$INPUTS.repository --pr="$pr"
     output_format: *stage
 
   # Joins the stage that ran into the one step settle records. It has
@@ -1088,11 +1110,16 @@ nodes:
 
   # Archon fails any node that reads a failed node's output, so act cannot
   # read resolve's. This copies the answer to a file only when resolve
-  # finished; it is skipped when resolve failed.
+  # finished; it is skipped when resolve failed. The answer is assigned before
+  # printf reads it and printf quotes it, as in settle: bare, a long answer
+  # that Archon spills to a file is word-split, so its runs of spaces shrink
+  # and its `*` expands.
   - id: keep-resolve
     depends_on: [resolve]
     bash: |
-      printf '%s' $resolve.output > "$ARTIFACTS_DIR/pbi/resolved.json"
+      set -euo pipefail
+      resolved=$resolve.output
+      printf '%s' "$resolved" > "$ARTIFACTS_DIR/pbi/resolved.json"
 
   # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
   # route, a wait on an open issue holds the root without a question and

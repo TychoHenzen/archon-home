@@ -164,6 +164,14 @@ function taskRepo(t) {
 
 const done = JSON.stringify({ outcome: "done", summary: "change a" });
 
+// Writes an attempt's report where the record node puts it, in the task
+// folder, and returns its path.
+function attempt(dir, report = done) {
+  const file = join(dir, "attempt.json");
+  writeFileSync(file, report);
+  return file;
+}
+
 test("record commits the files the plan names and marks the task done", (t) => {
   const { repo, dir } = taskRepo(t);
   writeFileSync(join(repo, "a.txt"), "two\n");
@@ -173,12 +181,28 @@ test("record commits the files the plan names and marks the task done", (t) => {
     `--repo=${repo}`,
     "--task=task-1",
     "--model=small",
-    `--result=${done}`,
+    `--result=${attempt(dir)}`,
   ]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "fix: change a (#3)");
   assert.equal(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).tasks[0].done, true);
+});
+
+// E4: record reads the attempt's report from the task folder, not its command
+// line, so a 40,000-character report still records the task's result.
+test("record records a 40,000-character report in a file", (t) => {
+  const { repo, dir } = taskRepo(t);
+  writeFileSync(join(repo, "a.txt"), "two\n");
+  const summary = "Changed a.txt and checked the gate after every edit. ".repeat(800).trim();
+  const file = attempt(dir, JSON.stringify({ outcome: "done", summary }));
+  assert.ok(readFileSync(file, "utf8").length > 40_000);
+  const result = pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${file}`]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).outcome, "done");
+  const [task] = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).tasks;
+  assert.deepEqual([task.done, task.attempts[0].summary], [true, summary]);
+  assert.equal(git(repo, ["log", "-1", "--format=%s"]), "fix: change a (#3)");
 });
 
 test("record commits a move and a delete the worker already staged", (t) => {
@@ -194,7 +218,7 @@ test("record commits a move and a delete the worker already staged", (t) => {
     `--repo=${repo}`,
     "--task=task-1",
     "--model=small",
-    `--result=${done}`,
+    `--result=${attempt(dir)}`,
   ]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
@@ -211,7 +235,7 @@ test("record fails an attempt that touched a path the plan does not name and com
     `--repo=${repo}`,
     "--task=task-1",
     "--model=small",
-    `--result=${done}`,
+    `--result=${attempt(dir)}`,
   ]);
   assert.equal(JSON.parse(result.stdout).outcome, "failed");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
@@ -222,7 +246,7 @@ test("record fails an attempt that touched a path the plan does not name and com
 test("record drops a refused attempt's edits once a repeat makes it a plan defect", (t) => {
   const { repo, dir } = taskRepo(t);
   const record = () =>
-    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${done}`]);
+    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${attempt(dir)}`]);
   writeFileSync(join(repo, "a.txt"), "two\n");
   writeFileSync(join(repo, "stray.txt"), "x\n");
   assert.equal(JSON.parse(record().stdout).outcome, "failed");
@@ -238,7 +262,7 @@ test("record puts back a submodule a refused attempt moved once a repeat makes i
   const assets = addAssets(t, repo);
   const recorded = git(join(repo, "Assets"), ["rev-parse", "HEAD"]);
   const record = () =>
-    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${done}`]);
+    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${attempt(dir)}`]);
   moveAssets(repo, assets, "two\n");
   writeFileSync(join(repo, "Assets", "stray.txt"), "x\n");
   assert.equal(JSON.parse(record().stdout).outcome, "failed");
@@ -448,18 +472,42 @@ test("changedPaths reports both sides of a staged rename and each untracked file
   assert.deepEqual(changedPaths(repo).sort(), ["loose.txt", "new.txt", "old.txt"]);
 });
 
-const assessed = (owner) =>
-  JSON.stringify({ owner, pull_request: 7, branch: "codex/5-x", finding_ids: "", reason: "reviewed and clean" });
+// Writes assess's choice where the fit node puts it, in the run's folder, and
+// returns its path.
+function assessed(cwd, owner, reason = "reviewed and clean") {
+  const file = join(cwd, "assessed.json");
+  writeFileSync(file, JSON.stringify({ owner, pull_request: 7, branch: "codex/5-x", finding_ids: "", reason }));
+  return file;
+}
 
 test("fit passes on an owner the queue runs and blocks one it never runs", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const inMerge = pbi(["fit", "--queue=merge", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd);
+  const inMerge = pbi(["fit", "--queue=merge", "--issue=5", `--assess=${assessed(cwd, "complete-pr")}`], cwd);
   assert.equal(inMerge.status, 0, inMerge.stderr);
   assert.equal(JSON.parse(inMerge.stdout).owner, "complete-pr");
-  const inBuild = JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd).stdout);
+  const inBuild = JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--assess=${assessed(cwd, "complete-pr")}`], cwd).stdout);
   assert.equal(inBuild.owner, "blocked");
   assert.equal(inBuild.pull_request, 7);
   assert.match(inBuild.blocked, /picked the merge stage, which the build queue never runs\. Its reason: reviewed and clean/u);
+});
+
+// E1: fit reads assess's choice from the run's folder, not its command line,
+// so a choice with a 40,000-character reason (Windows refuses a command line
+// over 32,767 characters) still gets its decision.
+test("fit decides on a 40,000-character assessment in a file", (t) => {
+  const cwd = scratch(t, "pbi-fit-long-");
+  const reason = "The reviewer found the build still failing on the render check. ".repeat(640).trim();
+  const file = assessed(cwd, "complete-pr", reason);
+  assert.ok(readFileSync(file, "utf8").length > 40_000);
+  const inMerge = pbi(["fit", "--queue=merge", "--issue=5", `--assess=${file}`], cwd);
+  assert.equal(inMerge.status, 0, inMerge.stderr);
+  const kept = JSON.parse(inMerge.stdout);
+  assert.deepEqual([kept.owner, kept.reason], ["complete-pr", reason]);
+  const inBuild = pbi(["fit", "--queue=build", "--issue=5", `--assess=${file}`], cwd);
+  assert.equal(inBuild.status, 0, inBuild.stderr);
+  const refused = JSON.parse(inBuild.stdout);
+  assert.equal(refused.owner, "blocked");
+  assert.ok(refused.blocked.endsWith(`Its reason: ${reason}`));
 });
 
 // The owner wants one review, one fix pass, then the merge: a root whose pull
@@ -469,7 +517,7 @@ test("fit passes on an owner the queue runs and blocks one it never runs", (t) =
 // build never runs again: the merge queue takes the root from there.
 test("fit refuses a spec build on a root whose pull request is open", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const fit = (build) => JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--build=${build}`, `--assess=${assessed("next-ticket")}`], cwd).stdout);
+  const fit = (build) => JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--build=${build}`, `--assess=${assessed(cwd, "next-ticket")}`], cwd).stdout);
   for (const build of ["tdd", "plain"]) {
     const again = fit(build);
     assert.equal(again.owner, "blocked", build);
@@ -481,7 +529,7 @@ test("fit refuses a spec build on a root whose pull request is open", (t) => {
 test("fit refuses a second review on a reviewed pull request and lets complete-pr through", (t) => {
   const cwd = scratch(t, "pbi-fit-");
   const fit = (queue, owner, reviewed) =>
-    JSON.parse(pbi(["fit", `--queue=${queue}`, "--issue=5", `--reviewed=${reviewed}`, `--assess=${assessed(owner)}`], cwd).stdout);
+    JSON.parse(pbi(["fit", `--queue=${queue}`, "--issue=5", `--reviewed=${reviewed}`, `--assess=${assessed(cwd, owner)}`], cwd).stdout);
   assert.equal(fit("merge", "complete-pr", true).owner, "complete-pr");
   for (const queue of ["build", "merge"]) {
     const again = fit(queue, "review-pr", true);
