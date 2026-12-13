@@ -50,6 +50,28 @@ export function idleRun({ queue, binding, at, roots = [] }) {
   return queueRun({ queue, binding, at, status: "completed", nodes });
 }
 
+// A run that moved on the issues in `roots`, then failed while it picked its
+// next root: its report names the last of them as picked, and the loop's pick
+// shows the failure of that second pick, not a root. Every root it took had
+// moved on, so nothing it holds is left unfinished.
+export function failedAtPick({ queue, at, roots }) {
+  const pass = roots.length + 1;
+  const nodes = [
+    preflight(),
+    failedNode(
+      "roots",
+      `Loop-group node 'roots' failed at iteration ${pass}: 'pick'`,
+    ),
+    movedOn(roots),
+    failedNode(
+      "roots.pick",
+      "Bash node 'pick' failed [exit 2]: pbi.mjs: " +
+        "archon workflow status failed:",
+    ),
+  ];
+  return queueRun({ queue, at, status: "failed", nodes });
+}
+
 // A run that picked `issue` after it moved on the issues in `earlier`, then
 // failed on it in `stage`, and whose close then failed too, so no top-level
 // node names the issue.
