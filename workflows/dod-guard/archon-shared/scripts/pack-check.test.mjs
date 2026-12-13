@@ -83,11 +83,14 @@ test("readReport reads the validator's JSON and refuses anything else", () => {
   assert.throws(() => readReport("{}"), /no results/u);
 });
 
-test("the owned list in the pack is well formed and names only issue 123", () => {
+// The list is empty while no open issue owns a warning.
+test("the owned list in the pack is well formed", () => {
   const owned = readOwned();
-  assert.ok(owned.length > 0);
-  assert.deepEqual([...new Set(owned.map((entry) => entry.issue))], [123]);
-  const keys = owned.map((entry) => `${entry.workflow}/${entry.node}/${entry.kind}`);
+  for (const { issue, kind } of owned) {
+    assert.ok(Number.isInteger(issue) && issue > 0, `issue ${issue}`);
+    assert.ok(["bare", "quoted"].includes(kind), `kind ${kind}`);
+  }
+  const keys = owned.map((e) => `${e.workflow}/${e.node}/${e.kind}`);
   assert.equal(new Set(keys).size, keys.length, "an entry is listed twice");
 });
 

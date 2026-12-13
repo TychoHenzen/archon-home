@@ -1,52 +1,19 @@
 // The render finish node reads the render sessions' output from a file in the
 // run's folder (archon-home #123), so an output over 40,000 characters never
 // fails the run with "Argument list too long" (Windows refuses a command line
-// over 32,767 characters). The test runs the node's own bash text from the
-// workflow (testing/nodes.mjs).
+// over 32,767 characters). The tests run the node's own bash text from the
+// workflow (testing/nodes.mjs), the second with a fake gh (testing/fake-gh).
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  commitAll,
-  git,
-  initRepo,
-} from "../../archon-shared/scripts/testing.mjs";
-import { artifacts, over40k, STEP } from "./testing/long-output.mjs";
-import { runNode, spilled } from "./testing/nodes.mjs";
+import { commentOf } from "./render.mjs";
+import { fakeGh } from "./testing/fake-gh.mjs";
+import { over40k } from "./testing/long-output.mjs";
+import { renderFrames, renderRun } from "./testing/render-run.mjs";
 
 // E6
 test("render finish answers from 40,000 characters of sessions", (t) => {
-  const repo = initRepo(t, "node-render-");
-  writeFileSync(join(repo, "a.txt"), "one\n");
-  commitAll(repo);
-  const dir = artifacts(t, "pbi/render/7");
-  const state = {
-    issue: 7,
-    repository: "o/r",
-    repo,
-    head: git(repo, ["rev-parse", "HEAD"]),
-    baseDir: join(dir, "base"),
-    toolDir: join(dir, "tool"),
-    examples: [],
-  };
-  const stateFile = join(dir, "pbi", "render", "7", "state.json");
-  writeFileSync(stateFile, JSON.stringify(state));
-  const finish = (sessions) => {
-    const gated = JSON.stringify({ gate: "ready", ...sessions });
-    const run = runNode({
-      file: STEP,
-      id: "render-finish",
-      dir,
-      cwd: repo,
-      substitutions: {
-        "$look-result.output": spilled(gated, join(dir, "sessions.txt")),
-        "$pick.output.issue": "7",
-      },
-    });
-    assert.equal(run.status, 0, run.stderr);
-    return JSON.parse(run.stdout);
-  };
+  const { finish } = renderRun(t);
   const blocked = over40k(
     "The game would not start on the base, so no frame was rendered. ",
   );
@@ -58,9 +25,7 @@ test("render finish answers from 40,000 characters of sessions", (t) => {
   );
   // The sessions are read whole, and the check goes on to the frames, which
   // this run never rendered.
-  const summary = over40k(
-    "The show session rendered every shot of every example. ",
-  );
+  const summary = over40k("The show session rendered every shot. ");
   const looked = finish({
     show: { outcome: "advanced", summary },
     look: { examples: [], summary },
@@ -68,4 +33,34 @@ test("render finish answers from 40,000 characters of sessions", (t) => {
   assert.equal(looked.outcome, "blocked");
   const why = "The show session never rendered any frames.";
   assert.equal(looked.blocked, `#7's render check stopped: ${why}`);
+});
+
+// E6, through to the comment on the issue
+test("render finish posts its verdict from long sessions", (t) => {
+  const { folder, state, finish } = renderRun(t);
+  renderFrames(folder);
+  const gh = fakeGh(folder);
+  const summary = over40k("The show session rendered every shot. ");
+  const reason = "The long verdict is on screen in the start shot.";
+  const shown = { id: "E1", verdict: "shown", shots: ["start"], reason };
+  const done = finish(
+    {
+      show: { outcome: "advanced", summary },
+      look: { examples: [shown], summary },
+    },
+    gh.env,
+  );
+  assert.deepEqual(
+    [done.outcome, done.summary],
+    ["ready", "The rendered frames show E1. The verdict is on #7."],
+  );
+  const [call, ...others] = gh.calls();
+  assert.equal(others.length, 0, "the verdict is commented once");
+  const file = join(folder, "comment.md");
+  const args = ["issue", "comment", "7", "--repo", "o/r", "--body-file", file];
+  assert.deepEqual(call.args, args);
+  const { base, head, branch } = state;
+  const verdict = { passed: true, problems: [], results: [shown] };
+  const text = commentOf({ verdict, dir: folder, base, head, branch });
+  assert.equal(call.files["--body-file"], `${text}\n`);
 });

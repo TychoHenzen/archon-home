@@ -20,16 +20,19 @@ import { fileURLToPath } from "node:url";
 // The workflow pack: the folder that holds every archon-* folder.
 export const PACK = fileURLToPath(new URL("../../../", import.meta.url));
 
-const slash = (path) => path.replaceAll("\\", "/");
+export const slash = (path) => path.replaceAll("\\", "/");
 
-const read = (file) => readFileSync(join(PACK, file), "utf8").replaceAll("\r\n", "\n");
+const read = (file) =>
+  readFileSync(join(PACK, file), "utf8").replaceAll("\r\n", "\n");
 
 // The lines of the top-level node `id` in a workflow's text, up to the next.
 export function yamlNode(file, id) {
   const lines = read(file).split("\n");
   const start = lines.indexOf(`  - id: ${id}`);
   assert.notEqual(start, -1, `${file} has no node ${id}`);
-  const end = lines.findIndex((line, at) => at > start && /^ {2}- id: /u.test(line));
+  const end = lines.findIndex(
+    (line, at) => at > start && /^ {2}- id: /u.test(line),
+  );
   return lines.slice(start, end === -1 ? undefined : end).join("\n");
 }
 
@@ -62,7 +65,8 @@ export function spilled(text, file) {
 // Git's bash where the machine has it, because a bare `bash` on a Windows
 // machine can be the one that starts the Linux subsystem.
 function bashPath() {
-  const git = join(process.env.ProgramFiles ?? "C:/Program Files", "Git", "bin", "bash.exe");
+  const files = process.env.ProgramFiles ?? "C:/Program Files";
+  const git = join(files, "Git", "bin", "bash.exe");
   return process.platform === "win32" && existsSync(git) ? git : "bash";
 }
 
@@ -70,17 +74,23 @@ const REFERENCE = /\$(?:[A-Za-z][\w-]*\.output(?:\.\w+)*|INPUTS\.\w+)/gu;
 
 // Runs node `id` of `file` with `substitutions`, which maps every reference
 // in its script to the shell text that stands for it. `dir` is the run's
-// artifacts folder. The result is spawnSync's.
-export function runNode({ file, id, substitutions, dir, cwd = dir }) {
-  return runScript({ script: bashOf(file, id), substitutions, dir, cwd });
+// artifacts folder, and `env` adds to the script's environment. The result
+// is spawnSync's.
+export function runNode({ file, id, ...rest }) {
+  return runScript({ script: bashOf(file, id), ...rest });
 }
 
 // The same for a script's text.
-export function runScript({ script, substitutions, dir, cwd = dir }) {
+export function runScript({ script, substitutions, dir, cwd = dir, env = {} }) {
   for (const reference of new Set(script.match(REFERENCE))) {
-    assert.ok(Object.hasOwn(substitutions, reference), `${reference} in a script the test did not substitute`);
+    assert.ok(
+      Object.hasOwn(substitutions, reference),
+      `${reference} in a script the test did not substitute`,
+    );
   }
-  const filled = script.replace(REFERENCE, (reference) => substitutions[reference]);
-  const env = { ...process.env, PACK_DIR: slash(PACK), ARTIFACTS_DIR: slash(dir) };
-  return spawnSync(bashPath(), ["-s"], { input: filled, cwd, env, encoding: "utf8", maxBuffer: 1 << 26 });
+  const filled = script.replace(REFERENCE, (ref) => substitutions[ref]);
+  const paths = { PACK_DIR: slash(PACK), ARTIFACTS_DIR: slash(dir) };
+  const run = { ...process.env, ...paths, ...env };
+  const options = { input: filled, cwd, env: run, encoding: "utf8" };
+  return spawnSync(bashPath(), ["-s"], { ...options, maxBuffer: 1 << 26 });
 }
