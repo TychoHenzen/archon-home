@@ -1,0 +1,30 @@
+{
+  "description": "Validator warnings that another open issue owns, so they do not fail the check in pack-check.mjs. Each entry covers one warning from archon validate workflows with the same workflow, node and kind (bare: an unquoted $node.output, quoted: a $node.output inside quotes). Delete an entry when its issue clears the warning. The check prints the entries that no warning uses any more.",
+  "owned": [
+    { "issue": 123, "workflow": "pbi-build-queue", "node": "root__fit", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-build-queue", "node": "root__keep-resolve", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-build-queue", "node": "root__render-finish", "kind": "quoted" },
+    { "issue": 123, "workflow": "pbi-build-queue", "node": "root__review", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-build-queue", "node": "task__record", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-merge-queue", "node": "root__fit", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-merge-queue", "node": "root__keep-resolve", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-merge-queue", "node": "root__render-finish", "kind": "quoted" },
+    { "issue": 123, "workflow": "pbi-merge-queue", "node": "root__review", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-merge-queue", "node": "task__record", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-refine-queue", "node": "root__fit", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-refine-queue", "node": "root__keep-resolve", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-refine-queue", "node": "root__render-finish", "kind": "quoted" },
+    { "issue": 123, "workflow": "pbi-refine-queue", "node": "root__review", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-refine-queue", "node": "task__record", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-step", "node": "fit", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-step", "node": "keep-resolve", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-step", "node": "render-finish", "kind": "quoted" },
+    { "issue": 123, "workflow": "pbi-step", "node": "review", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-step", "node": "task__record", "kind": "bare" },
+    { "issue": 123, "workflow": "pbi-task", "node": "record", "kind": "bare" },
+    { "issue": 123, "workflow": "quick-pbi-interview", "node": "settle", "kind": "bare" },
+    { "issue": 123, "workflow": "quick-pbi-refine", "node": "settle", "kind": "bare" },
+    { "issue": 123, "workflow": "quick-pbi", "node": "pass__settle", "kind": "bare" },
+    { "issue": 123, "workflow": "quick-pbi", "node": "talk__settle", "kind": "bare" }
+  ]
+}
