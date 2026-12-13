@@ -32,7 +32,7 @@ const LIVE = new Set(["running", "pending", "paused"]);
 const SILENT = new Set(["preview", "busy"]);
 
 // ASSUMPTION: a queue run writes pick.json to <output_root>/artifacts/runs/<id>/pbi/
-// (pbi.mjs pickCommand), which is where Archon puts $ARTIFACTS_DIR.
+// (pbi-pick.mjs pickCommand), which is where Archon puts $ARTIFACTS_DIR.
 export function pickOf(run) {
   const path = run.output_root ? join(run.output_root, "artifacts", "runs", run.id, "pbi", "pick.json") : "";
   try {

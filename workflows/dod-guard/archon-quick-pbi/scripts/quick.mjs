@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import process from "node:process";
 import { holdIssue } from "../../archon-pbi/scripts/hold.mjs";
-import { preflight } from "../../archon-pbi/scripts/pbi.mjs";
+import { preflight } from "../../archon-pbi/scripts/pbi-pick.mjs";
 import { readQueue } from "../../archon-pbi/scripts/queue.mjs";
 import { oneLine, queueOf } from "../../archon-pbi/scripts/route.mjs";
 import { flowOf } from "../../archon-pbi/scripts/spec.mjs";

@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { checkoutReady } from "../../archon-pbi/scripts/checkout.mjs";
 import {
   discoveriesOf,
   editComment,
@@ -22,7 +23,6 @@ import {
   runProcess,
   unmarkIssue,
 } from "../../archon-pbi/scripts/discoveries.mjs";
-import { checkoutReady } from "../../archon-pbi/scripts/pbi.mjs";
 import { busyWith, classify, liveRuns, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
 import {

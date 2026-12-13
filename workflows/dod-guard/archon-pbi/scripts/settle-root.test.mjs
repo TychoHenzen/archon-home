@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { settleRoot } from "./pbi.mjs";
+import { settleRoot } from "./pbi-close.mjs";
 import { fakeIssue, parksOn } from "./testing/fake-issue.mjs";
 
 // Root 3 still waits in Backlog, so the refine queue's fresh route still

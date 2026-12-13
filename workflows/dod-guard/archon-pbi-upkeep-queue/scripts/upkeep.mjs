@@ -14,8 +14,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { checkoutReady } from "../../archon-pbi/scripts/checkout.mjs";
 import { listComments, postComment, runProcess, TRUSTED_AUTHORS } from "../../archon-pbi/scripts/discoveries.mjs";
-import { checkoutReady } from "../../archon-pbi/scripts/pbi.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/queue.mjs";
 import {
   createIssue,

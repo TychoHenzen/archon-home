@@ -41,7 +41,7 @@ export function sweepSnapshot(
   return take({ queue: "build", repository, dir, apply: false });
 }
 
-// Why reask skips a tick whose pick ran out of time (pbi.mjs pickRead's
+// Why reask skips a tick whose pick ran out of time (pbi-pick.mjs pickRead's
 // `ranOut`), or "". That pick saved no whole snapshot, and a read of the
 // Project of reask's own would add load to the machine that made the pick
 // run out. The next tick sweeps again. `chosen` is the pick.json that pick

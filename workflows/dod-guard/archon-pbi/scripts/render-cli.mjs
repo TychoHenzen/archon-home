@@ -17,8 +17,8 @@ import { join, resolve } from "node:path";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { git, issueNumber, someOf } from "./build-start.mjs";
+import { changedPaths } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
-import { changedPaths } from "./pbi.mjs";
 import {
   BASE_PREFIX,
   commentOf,

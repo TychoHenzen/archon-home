@@ -6,7 +6,7 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { stuckPark, waitPark } from "./ask.mjs";
-import { pickFrom } from "./pbi.mjs";
+import { pickFrom } from "./pbi-pick.mjs";
 import { pickQueue } from "./pick-queue.mjs";
 import { classify } from "./queue.mjs";
 import { reaskPlan, sweep } from "./reask.mjs";
@@ -185,7 +185,7 @@ function sweptAfter(hub, dir) {
 }
 
 // Every fire's preflight names the repository with one `gh repo view`
-// (pbi.mjs repositoryOf), whatever the Project holds.
+// (repository.mjs repositoryOf), whatever the Project holds.
 const PREFLIGHT_READS = 1;
 
 test("an idle fire of each queue makes as many GitHub reads on a Project of 25 issues as on one of 100, and at most 10", (t) => {

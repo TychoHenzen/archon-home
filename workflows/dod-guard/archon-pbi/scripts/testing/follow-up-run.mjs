@@ -6,7 +6,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actCommand, routeOf } from "../pbi.mjs";
+import { routeOf } from "../pbi-route.mjs";
+import { actCommand } from "../pbi-settle.mjs";
 import { readPending } from "../pending.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "../reask.mjs";
 
