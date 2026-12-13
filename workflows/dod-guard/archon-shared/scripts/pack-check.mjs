@@ -14,7 +14,7 @@
 // that another issue owns do not fail the check, any other warning and any
 // error does.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -160,13 +160,34 @@ function addProvider(home, run, env, pause) {
   }
 }
 
+// The file that marks a home this script made. Every run empties the home's
+// workflows folder, so it does that only where the marker says an earlier run
+// of this script made the folder, never in an Archon home a maintainer uses.
+export const HOME_MARKER = ".pack-check-home";
+
+// Empties the home's workflows folder and marks the home as the script's own.
+// A folder with files in it and no marker was not made by this script, so it
+// is refused untouched: the files in it may be installed packs.
+function claimWorkflows(home) {
+  const workflows = join(home, "workflows");
+  const held = existsSync(workflows) ? readdirSync(workflows) : [];
+  if (held.length > 0 && !existsSync(join(home, HOME_MARKER))) {
+    throw new Error(
+      `${workflows} holds ${held.join(", ")}, which pack-check.mjs did not make, so it is left as it is. ` +
+        "Give --home a new or empty folder, or leave --home out.",
+    );
+  }
+  rmSync(workflows, { recursive: true, force: true });
+  mkdirSync(workflows, { recursive: true });
+  writeFileSync(join(home, HOME_MARKER), "Made by archon-shared/scripts/pack-check.mjs, which empties workflows/ here on every run.\n");
+}
+
 // A home that holds a copy of `pack` as its only workflows, and the provider.
 // A `home` that already has the provider keeps it, so CI sets it up once for
 // both checks. Returns the folder to give archon as ARCHON_HOME.
 export function prepareHome({ pack = PACK, home, run = realRun, env = process.env, pause = sleep }) {
   const target = join(home, "workflows", basename(pack));
-  rmSync(join(home, "workflows"), { recursive: true, force: true });
-  mkdirSync(join(home, "workflows"), { recursive: true });
+  claimWorkflows(home);
   cpSync(pack, target, { recursive: true, filter: (source) => basename(source) !== ".git" });
   if (!existsSync(join(home, "plugins", PROVIDER))) {
     addProvider(home, run, env, pause);

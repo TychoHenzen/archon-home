@@ -85,9 +85,14 @@ runs Archon with `ARCHON_HOME` set to that home. Your own `~/.archon` is not
 read or written, and no fixture exists only in the installed pack, so the
 result is the branch's alone. The home is deleted afterwards. `--home=<dir>`
 uses a folder of your choosing and keeps it, which saves the download on the
-next run.
+next run. Every run empties `<dir>/workflows`, so the script marks a home it
+made (a `.pack-check-home` file) and refuses a `<dir>` whose `workflows` folder
+holds files and has no mark, with nothing deleted. Give `--home` a new or empty
+folder, never your own `~/.archon`.
 
-The validator fails on any error and on any warning that no issue owns. A
+The validator needs bun on PATH, because Archon warns about each script node
+that runs on bun when it is missing, and the check fails on those warnings. The
+validator fails on any error and on any warning that no issue owns. A
 warning an open issue owns is listed in
 `archon-shared/scripts/validator-owned.json` and does not fail the check: today
 that is issue #123's bare session and resolver outputs. Delete an entry when
@@ -98,7 +103,8 @@ says.
 
 CI runs `fixtures` and `validate` in the `test` job after the script tests, on
 Archon 0.18.0, the release the owner runs, downloaded from the public releases
-of coleam00/Archon and checked against its SHA-256. No check waits on a machine
+of coleam00/Archon and checked against its SHA-256, with bun set up by
+`oven-sh/setup-bun`. No check waits on a machine
 only the owner has. A pull request that breaks a fixture, an include's inputs
 or a node reference, or adds a warning no issue owns, fails the required check.
 

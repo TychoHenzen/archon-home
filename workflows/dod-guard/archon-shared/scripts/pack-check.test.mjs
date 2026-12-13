@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkFixtures, checkValidator, describe, judge, kindOf, prepareHome, readOwned, readReport } from "./pack-check.mjs";
+import { checkFixtures, checkValidator, describe, HOME_MARKER, judge, kindOf, prepareHome, readOwned, readReport } from "./pack-check.mjs";
 import { scratch } from "./testing.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -132,9 +132,10 @@ function fakeArchon({ validate = `{"results":[]}`, status = 0 } = {}) {
 test("fixtures run in a home that holds this checkout's pack and nothing else", (t) => {
   const { pack, root } = checkout(t);
   const archon = fakeArchon();
-  // A fixture that exists only in an older copy must not reach the run.
+  // A fixture that exists only in an older copy, in a home an earlier run
+  // made, must not reach the run.
   const home = join(root, "home");
-  mkdirSync(join(home, "workflows", "dod-guard", "archon-one", "fixtures"), { recursive: true });
+  prepareHome({ pack, home, run: archon.run, env: {} });
   writeFileSync(join(home, "workflows", "dod-guard", "archon-one", "fixtures", "installed-only.stubs.yaml"), "x");
   const result = checkFixtures({ pack, home, run: archon.run, env: {} });
   assert.deepEqual(result, { out: "3 passed, 0 failed", code: 0 });
@@ -163,6 +164,36 @@ test("the provider is added once into a home that has none, and a home that has 
   assert.equal(added.length, 1);
   assert.deepEqual(added[0].args, ["provider", "add", "claude"]);
   assert.equal(added[0].home, home);
+});
+
+test("a home whose workflows the script did not make is refused and left as it was", (t) => {
+  const { pack, root } = checkout(t);
+  const archon = fakeArchon();
+  const ownedFile = join(root, "owned.json");
+  writeFileSync(ownedFile, JSON.stringify({ owned: [] }));
+  const home = join(root, "archon-home");
+  mkdirSync(join(home, "workflows", "other-pack"), { recursive: true });
+  writeFileSync(join(home, "workflows", "other-pack", "keep.yaml"), "name: keep\n");
+  const options = { pack, home, ownedFile, run: archon.run, env: {} };
+  assert.throws(() => prepareHome(options), /other-pack/u);
+  assert.throws(() => checkFixtures(options), /did not make/u);
+  assert.throws(() => checkValidator(options), /did not make/u);
+  assert.equal(readFileSync(join(home, "workflows", "other-pack", "keep.yaml"), "utf8"), "name: keep\n");
+  assert.equal(existsSync(join(home, HOME_MARKER)), false);
+  assert.equal(archon.calls.length, 0);
+});
+
+test("a home with no workflows yet, or an empty workflows folder, is taken and marked", (t) => {
+  const { pack, root } = checkout(t);
+  const archon = fakeArchon();
+  const fresh = join(root, "fresh");
+  prepareHome({ pack, home: fresh, run: archon.run, env: {} });
+  assert.equal(existsSync(join(fresh, HOME_MARKER)), true);
+  const empty = join(root, "empty");
+  mkdirSync(join(empty, "workflows"), { recursive: true });
+  prepareHome({ pack, home: empty, run: archon.run, env: {} });
+  assert.equal(existsSync(join(empty, "workflows", "dod-guard", "archon-one", "one.yaml")), true);
+  assert.equal(existsSync(join(empty, HOME_MARKER)), true);
 });
 
 test("a provider that cannot be added is tried three times, then stops the check with archon's own words", (t) => {
@@ -231,13 +262,69 @@ test("a validator reply that is not a report fails the check and says why", (t) 
 
 // CI is where these checks matter: a pull request that breaks a fixture, an
 // include's inputs or a node reference has to fail the required `test` job,
-// and the job has to stay on a runner GitHub provides.
-test("Keeps: ci.yml runs the fixtures and the validator in the required test job on windows-latest", () => {
-  const ci = readFileSync(join(HERE, "..", "..", "..", "..", ".github", "workflows", "ci.yml"), "utf8").replaceAll("\r\n", "\n");
+// and the job has to stay on a runner GitHub provides. ciProblems reads the
+// job's text by its indentation, so a commented-out line is not a step, and
+// it names whatever would keep the job green without running the checks.
+const readCi = () => readFileSync(join(HERE, "..", "..", "..", "..", ".github", "workflows", "ci.yml"), "utf8").replaceAll("\r\n", "\n");
+const packCheckRun = (command) => new RegExp(`^ {8}run: node archon-shared/scripts/pack-check\\.mjs ${command}(?: |$)`, "mu");
+const SKIPS = /^ {8}(?:if|continue-on-error):/mu;
+
+function ciProblems(ci) {
   const job = ci.slice(ci.indexOf("\n  test:\n"));
-  assert.match(job, /\n {4}name: test\n/u);
-  assert.match(job, /\n {4}runs-on: windows-latest\n/u);
-  assert.match(job, /archon-shared\/scripts\/pack-check\.mjs fixtures/u);
-  assert.match(job, /archon-shared\/scripts\/pack-check\.mjs validate/u);
-  assert.doesNotMatch(job, /runs-on: *\[?[^\n]*self-hosted/u);
+  const [header, ...steps] = job.split("\n      - ").map((part, index) => (index === 0 ? part : `        ${part}`));
+  const problems = [];
+  if (!/\n {4}name: test\n/u.test(header)) {
+    problems.push("the job is not named test");
+  }
+  if (!/\n {4}runs-on: windows-latest\n/u.test(header) || /self-hosted/u.test(header)) {
+    problems.push("the job does not run on windows-latest");
+  }
+  if (/^ {4}(?:if|continue-on-error):/mu.test(header)) {
+    problems.push("the job can be skipped or allowed to fail");
+  }
+  const at = {};
+  for (const command of ["fixtures", "validate"]) {
+    at[command] = steps.findIndex((step) => packCheckRun(command).test(step));
+    if (at[command] < 0) {
+      problems.push(`no step runs pack-check.mjs ${command}`);
+    } else if (SKIPS.test(steps[at[command]])) {
+      problems.push(`the ${command} step can be skipped or allowed to fail`);
+    }
+  }
+  // The validator reports every bun script node as a warning when bun is not
+  // on PATH, and a runner has no bun of its own.
+  const bun = steps.findIndex((step) => /^ {8}uses: oven-sh\/setup-bun@/mu.test(step));
+  if (bun < 0 || SKIPS.test(steps[bun]) || bun > at.validate) {
+    problems.push("no step puts bun on PATH before the validator");
+  }
+  return problems;
+}
+
+test("Keeps: ci.yml runs the fixtures and the validator in the required test job on windows-latest", () => {
+  assert.deepEqual(ciProblems(readCi()), []);
+});
+
+test("the ci.yml guard sees a fixtures or validate step that is commented out, skipped or allowed to fail", () => {
+  const ci = readCi();
+  const fixturesRun = "        run: node archon-shared/scripts/pack-check.mjs fixtures";
+  const validateStep = "      - name: Validate the workflows\n";
+  const bunStep = "      - uses: oven-sh/setup-bun@";
+  const runsOn = "    runs-on: windows-latest\n";
+  for (const piece of [fixturesRun, validateStep, bunStep, runsOn]) {
+    assert.equal(ci.split(piece).length, 2, `ci.yml holds ${JSON.stringify(piece)} once`);
+  }
+  const commentOut = (from) => ci.slice(0, ci.indexOf(from)) + ci.slice(ci.indexOf(from)).replace(/^(?=.)/gmu, "# ");
+  const mutations = {
+    "fixtures run line commented out": ci.replace(fixturesRun, `        # ${fixturesRun.trimStart()}`),
+    "validate step commented out": commentOut(validateStep),
+    "validate step under if: false": ci.replace(validateStep, `${validateStep}        if: false\n`),
+    "validate step allowed to fail": ci.replace(validateStep, `${validateStep}        continue-on-error: true\n`),
+    "job under if: false": ci.replace(runsOn, `${runsOn}    if: false\n`),
+    "job on a self-hosted runner": ci.replace(runsOn, "    runs-on: [self-hosted, windows]\n"),
+    "bun step removed": ci.replace(bunStep, "      - uses: actions/cache@"),
+  };
+  for (const [what, changed] of Object.entries(mutations)) {
+    assert.notEqual(changed, ci, `the change for ${what} took effect`);
+    assert.notDeepEqual(ciProblems(changed), [], what);
+  }
 });

@@ -726,8 +726,9 @@ nodes:
     when: "$look-result.output.gate == 'ready'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       sessions=$look-result.output
-      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/render/$pick.output.issue" \
+      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/render/$issue" \
         --sessions="$sessions"
     output_format:
       type: object

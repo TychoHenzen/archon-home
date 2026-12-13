@@ -69,6 +69,10 @@ jobs:
             "https://github.com/coleam00/Archon/releases/download/v${ARCHON_VERSION}/archon-windows-x64.exe"
           (cd "$bin" && echo "${ARCHON_SHA256}  archon.exe" | sha256sum --check)
           cygpath -w "$bin" >> "$GITHUB_PATH"
+      # Workflow script nodes with `runtime: bun` need bun on PATH. Without it
+      # the validator warns about each one, and the warnings no issue owns fail
+      # the check below. The runner image has no bun.
+      - uses: oven-sh/setup-bun@v2
       # Archon finds a workflow's fixtures in the pack installed under its
       # home, never in the checkout, so a plain `archon workflow test` would
       # run whatever is installed. pack-check.mjs gives Archon a home that
