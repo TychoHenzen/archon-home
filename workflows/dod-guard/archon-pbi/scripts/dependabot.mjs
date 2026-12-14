@@ -13,6 +13,11 @@
 // parks it, so taking it would fail again on every tick, and dependabot
 // rebases a conflict itself.
 //
+// A pull request complete-pr stops on gets a comment that says why and names
+// the head it stopped at. Later ticks pass over it until that head changes,
+// so one stuck bump never holds the newer ones back, and the comment tells
+// the owner.
+//
 // Every process goes through `run(file, args, options)`, which returns
 // { status, stdout, stderr, timedOut }, so the tests drive it offline.
 import { spawnSync } from "node:child_process";
@@ -26,7 +31,13 @@ const REPOSITORY = /^[A-Za-z0-9][\w-]*\/[A-Za-z0-9][\w.-]*$/u;
 const SYNCED = /verified sync head ([0-9a-f]{40})/u;
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 const PENDING = new Set(["PENDING", "EXPECTED"]);
-const FIELDS = "number,title,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup,createdAt";
+const FIELDS = "number,title,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup,createdAt,comments";
+const STOP_MARK = "<!-- archon-dependabot-stop";
+const STOPPED_AT = /<!-- archon-dependabot-stop ([0-9a-f]{40}) -->/gu;
+// ASSUMPTION: complete-pr's own wait for the required checks is 30 minutes,
+// so 35 lets it finish, and two calls (a sync, then the merge) stay inside
+// the node's 75-minute timeout, so a stop always gets its comment.
+const MERGE_WAIT_MS = 35 * 60 * 1000;
 
 const helper = () => dodGuardPath("skills", "complete-pr", "scripts", "complete-pr.mjs");
 
@@ -48,10 +59,19 @@ function checkResult(check) {
   return PASSED.has(verdict) ? "passed" : "failed";
 }
 
+// The heads an earlier tick's stop comment named on `pull`.
+function stoppedHeads(pull) {
+  const bodies = (pull.comments ?? []).map(({ body }) => String(body ?? ""));
+  return new Set(bodies.flatMap((body) => [...body.matchAll(STOPPED_AT)].map((match) => match[1])));
+}
+
 // Why `pull` cannot be merged on this tick, or "" when it can.
 export function notReady(pull) {
   if (pull.isDraft) {
     return "it is a draft";
+  }
+  if (stoppedHeads(pull).has(pull.headRefOid)) {
+    return "complete-pr stopped on its current head, as its comment says";
   }
   if (pull.mergeable === "CONFLICTING" || pull.mergeStateStatus === "DIRTY") {
     return "it conflicts with its base, which dependabot rebases itself";
@@ -97,13 +117,31 @@ function listPulls(run, repository) {
 
 function merge(run, { repository, pull, head }) {
   const args = [helper(), repository, String(pull), "--pushed-head", head, "--no-linked-issue"];
-  const { status, stdout, stderr, timedOut } = run(process.execPath, args);
+  const { status, stdout, stderr, timedOut } = run(process.execPath, args, { timeout: MERGE_WAIT_MS });
   const report = jsonOf(stdout);
   if (status === 0 && report) {
     return { merged: true, report };
   }
   const code = timedOut ? "timeout" : (report?.code ?? "unknown");
-  return { merged: false, code, message: oneLine(report?.message ?? stderr, `exit ${status}`) };
+  return { merged: false, code, message: oneLine(report?.message ?? stderr, `exit ${status}`), head };
+}
+
+// The comment a stop leaves, at the head complete-pr last trusted.
+function stopComment({ code, message, head }) {
+  return [
+    `${STOP_MARK} ${head} -->`,
+    `The merge queue stopped on this pull request at ${head.slice(0, 7)}, because complete-pr ended with ${code}: ${message}`,
+    "",
+    "The queue passes over it until its head changes, for example when dependabot rebases it or someone pushes a fix.",
+  ].join("\n");
+}
+
+// A comment that cannot be posted leaves the stop in the output only, and the
+// next tick tries the pull request again.
+function leaveStop(run, repository, pull, result) {
+  const args = ["pr", "comment", String(pull), "-R", repository, "--body", stopComment(result)];
+  const { status, stderr } = run("gh", args);
+  return status === 0 ? "" : ` The stop comment could not be posted: ${oneLine(stderr, `exit ${status}`)}`;
 }
 
 // complete-pr syncs a branch that is behind its base once, then stops with
@@ -135,7 +173,9 @@ export function mergeDependabot({ repository, pickOnly = "false", run }) {
     const sha = String(result.report.mergeCommitSha ?? "").slice(0, 7);
     return { outcome: "merged", pull: pull.number, reason: `merged ${named}${sha ? ` as ${sha}` : ""}`, skipped };
   }
-  return { outcome: "stopped", pull: pull.number, reason: `complete-pr stopped on ${named} with ${result.code}: ${result.message}`, skipped };
+  const unposted = leaveStop(run, repository, pull.number, result);
+  const reason = `complete-pr stopped on ${named} with ${result.code}: ${result.message}${unposted}`;
+  return { outcome: "stopped", pull: pull.number, reason, skipped };
 }
 
 function spawn(file, args, { timeout } = {}) {

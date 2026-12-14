@@ -121,6 +121,9 @@ nodes:
   # takes one. Issue work keeps priority, a run still merges one thing, and
   # a busy pick skips this too. It takes the oldest whose checks have all
   # passed, with no review-pr, and leaves a red or conflicting one alone.
+  # One complete-pr stops on gets a comment naming its head, and later
+  # ticks pass over it until that head changes. close and report wait for
+  # this node, so a run ends only once its merge has.
   # complete-pr waits up to 30 minutes for the required checks, and twice
   # when it first syncs a branch behind its base, so the node gets 75.
   - id: dependabot
@@ -169,7 +172,7 @@ nodes:
   # runs it once preflight passed, whatever pick and steps did, and skips
   # it when preflight failed, since no root was taken.
   - id: close
-    depends_on: [preflight, pick, steps]
+    depends_on: [preflight, pick, steps, dependabot]
     trigger_rule: one_success
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi" --max-steps=10
@@ -192,7 +195,7 @@ nodes:
   # the run worked on. A run that found nothing to do also deletes its
   # Project snapshots here (pbi.mjs dropIdle).
   - id: report
-    depends_on: [preflight, close]
+    depends_on: [preflight, close, dependabot]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" report --dir="$ARTIFACTS_DIR/pbi"

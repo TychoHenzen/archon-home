@@ -80,11 +80,35 @@ test("a branch behind its base is synced by complete-pr and then merged at the s
   assert.deepEqual(calls.at(-1), ["complete-pr.mjs", "o/r", "161", "--pushed-head", SYNCED, "--no-linked-issue"]);
 });
 
-test("a complete-pr stop is reported, not thrown, so the run still ends normally", () => {
-  const { run } = runner([pull(161, "2026-12-07")], [stop("required_check_failed", "lint failed")]);
+test("a complete-pr stop is reported, not thrown, and leaves a comment naming the head it stopped at", () => {
+  const bodies = [];
+  const { run: inner, calls } = runner([pull(161, "2026-12-07")], [stop("merge_timeout", "did not merge in time")]);
+  const run = (file, args, options) => {
+    if (args[1] === "comment") bodies.push(args.at(-1));
+    return inner(file, args, options);
+  };
   const result = mergeDependabot({ repository: "o/r", run });
   assert.equal(result.outcome, "stopped");
-  assert.equal(result.reason, "complete-pr stopped on #161 (Bump thing 161) with required_check_failed: lint failed");
+  assert.equal(result.reason, "complete-pr stopped on #161 (Bump thing 161) with merge_timeout: did not merge in time");
+  assert.deepEqual(calls.at(-1), ["gh", "pr", "comment", "161", "-R", "o/r"]);
+  assert.match(bodies[0], new RegExp(`^<!-- archon-dependabot-stop ${HEAD} -->\\n`, "u"));
+  assert.match(bodies[0], /complete-pr ended with merge_timeout: did not merge in time/u);
+});
+
+test("a pull request stopped on at its current head is passed over until the head changes", () => {
+  const comments = [{ body: `<!-- archon-dependabot-stop ${HEAD} -->\nThe merge queue stopped.` }];
+  assert.equal(notReady(pull(1, "2026-12-01", { comments })), "complete-pr stopped on its current head, as its comment says");
+  assert.equal(notReady(pull(1, "2026-12-01", { comments, headRefOid: SYNCED })), "");
+  const { pull: chosen, skipped } = choose([pull(1, "2026-12-01", { comments }), pull(2, "2026-12-02")]);
+  assert.equal(chosen.number, 2);
+  assert.equal(skipped[0].pull, 1);
+});
+
+test("a stop comment that cannot be posted is named in the reason", () => {
+  const { run: inner } = runner([pull(161, "2026-12-07")], [stop("merge_timeout", "slow")]);
+  const run = (file, args, options) =>
+    args[1] === "comment" ? { status: 1, stdout: "", stderr: "HTTP 403", timedOut: false } : inner(file, args, options);
+  assert.match(mergeDependabot({ repository: "o/r", run }).reason, /The stop comment could not be posted: HTTP 403$/u);
 });
 
 test("a pick-only run names the pull request it would merge and runs no merge", () => {

@@ -159,7 +159,10 @@ required checks and merges at the verified head. It runs no review-pr,
 because a version bump has no PBI to review against, so the required checks
 are its whole gate. A dependabot pull request with a failed check stays open
 for the owner, and one that conflicts with its base waits for dependabot to
-rebase it. Issue work keeps priority, so a repository with roots waiting
+rebase it. When complete-pr stops on one, the node leaves a comment on it
+that says why and names the head it stopped at, and later runs pass over it
+until that head changes, so one stuck bump never holds the newer ones back.
+Issue work keeps priority, so a repository with roots waiting
 merges no dependabot pull request until they clear.
 
 A run starts with `preflight`, then runs `pick`, the `steps` loop and
