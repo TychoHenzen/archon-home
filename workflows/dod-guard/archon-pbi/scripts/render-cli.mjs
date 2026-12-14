@@ -184,6 +184,9 @@ function verdictFor(state, dir, look) {
   return { verdict: judge({ kind: state.kind, examples: state.examples, verdicts: look.examples, pairs }) };
 }
 
+// `sessions` names the file that holds the show and look sessions' output,
+// which the finish node writes to the run's folder: a long output outgrows a
+// Windows command line (32,767 characters).
 function finishCommand({ dir, sessions }) {
   if (!existsSync(statePath(dir))) {
     return print("blocked", "The render check never started.", "The start step's message says what to fix.");
@@ -191,7 +194,7 @@ function finishCommand({ dir, sessions }) {
   const state = readState(dir);
   const again = "Someone fixes what the message names, then the queue runs the build again.";
   try {
-    const { show, look } = JSON.parse(sessions || "{}");
+    const { show, look } = JSON.parse(readFileSync(sessions, "utf8") || "{}");
     if (show?.outcome !== "advanced") {
       return print("blocked", show?.blocked || "The show session did not render the examples.", show?.unblocks_when || again);
     }

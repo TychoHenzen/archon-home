@@ -95,8 +95,9 @@ nodes:
   - id: collect
     depends_on: [preflight]
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" collect \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/discovery" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/discovery" \
         --workflow=pbi-discovery-queue --pick-only="${INPUTS_PICK_ONLY:-false}" \
         --limit="${INPUTS_LIMIT:-20}" --waiting-limit="${INPUTS_WAITING_LIMIT:-16}"
     output_format:
@@ -141,8 +142,9 @@ nodes:
     depends_on: [preflight, decide]
     when: "$decide.output.outcome == 'written'"
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" apply \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/discovery"
+        --repository="$repository" --dir="$ARTIFACTS_DIR/discovery"
     output_format:
       type: object
       properties:

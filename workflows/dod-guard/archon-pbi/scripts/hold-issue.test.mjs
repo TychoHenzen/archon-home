@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { adviceBody, adviceOn } from "./advice.mjs";
-import { holdOf, retryNote } from "./ask.mjs";
+import { STUCK_TIMEOUT, TIMEOUT_RETRIES, holdOf, retryNote } from "./ask.mjs";
 import { holdIssue } from "./hold.mjs";
 import { fakeIssue, parksOn, post } from "./testing/fake-issue.mjs";
 
@@ -82,4 +82,37 @@ test("a failed write beside the hold leaves the issue held and says so", () => {
     `held, but an earlier hold's whole reason stayed: ${said}; ` +
       `the whole reason was not posted beside the hold: ${said}`,
   );
+});
+
+// write-off #142 on 2026-12-12: a smoke check ran past 20 minutes, then a
+// listing of Claude's plugins ran past its limit, and the issue was left
+// stuck though neither stop had to do with it (owner, 2026-12-13).
+test("a stop on a timeout is held for a retry without spending the one retry, until its own retries run out", () => {
+  const TIMEOUT = "Step check of the build queue's run failed on #57: Bash node 'check' timed out after 1200000ms.";
+  const held = (hub, reason) => {
+    assert.equal(hold(hub, reason).ok, true);
+    return holdOf(parksOn(hub).at(-1).blocked).stuck;
+  };
+  // A timeout after the one retry is spent is still retried.
+  const spent = fakeIssue();
+  post(spent, retryNote("it stopped"));
+  assert.equal(held(spent, TIMEOUT), false);
+
+  // A timeout's retry note leaves the one retry for a stop of another kind.
+  const timedOut = fakeIssue();
+  post(timedOut, retryNote(TIMEOUT));
+  assert.equal(held(timedOut, SHORT), false);
+
+  // After TIMEOUT_RETRIES retries the next timeout leaves the issue stuck.
+  const after = (retries) => {
+    const hub = fakeIssue();
+    for (let retry = 0; retry < retries; retry += 1) {
+      post(hub, retryNote(TIMEOUT));
+    }
+    return hub;
+  };
+  assert.equal(held(after(TIMEOUT_RETRIES - 1), TIMEOUT), false);
+  const hanging = after(TIMEOUT_RETRIES);
+  assert.equal(held(hanging, TIMEOUT), true);
+  assert.ok(parksOn(hanging).at(-1).blocked.startsWith(STUCK_TIMEOUT));
 });

@@ -233,10 +233,10 @@ test("an issue the workflow held is queued for its one retry, then stuck", () =>
   const groups = [group(7, "hold")];
   const held = rowOf(read({ groups, issues: [{ number: 7, title: "Seven", comments: [parked(heldPark("it stopped").blocked)] }] }), 7);
   assert.equal(held.state, "queued");
-  assert.equal(held.detail, "held once; the build queue's next run tries it again: it stopped");
+  assert.equal(held.detail, "held; the build queue's next run tries it again: it stopped");
   const stuck = rowOf(read({ groups, issues: [{ number: 7, title: "Seven", comments: [parked(stuckPark("it stopped").blocked)] }] }), 7);
   assert.equal(stuck.state, "stuck");
-  assert.equal(stuck.detail, "stopped twice, so the workflow stopped trying: it stopped");
+  assert.equal(stuck.detail, "stopped again after its retry, so the workflow stopped trying: it stopped");
 });
 
 test("an issue no queue will take is stuck, with the reason", () => {

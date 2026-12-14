@@ -116,8 +116,8 @@ test("a tick that held ready work back for two hours starts one alert in the mai
   assert.equal(
     message,
     "The build queue of o/r has started no new issue for 2 hours. 9 Todo issues wait behind #5 (Sort the boxes), which is half built and stopped.\n\n" +
-      "The workflow tried #5 twice, stopped both times, and no longer retries it. " +
-      "It recorded the second stop as: \"Step build of the build queue's run failed on #5: it timed out.\"\n\n" +
+      "The workflow tried #5 again after it stopped, it stopped again, and the workflow no longer retries it. " +
+      "It recorded the last stop as: \"Step build of the build queue's run failed on #5: it timed out.\"\n\n" +
       "To get the queue moving, fix what stopped #5 and delete the workflow's hold comment on https://github.com/o/r/issues/5. " +
       "The next build run then continues #5, and the waiting issues start after it. " +
       "If #5 should not be built at all, close it and the queue moves on without it.\n\n" +
@@ -173,7 +173,7 @@ test("the alert says why the issue in front stopped and what releases it, for ea
   assert.match(look, /^Look at https:\/\/github\.com\/o\/r\/issues\/7 /u);
 
   const held = "The workflow held this issue without asking anyone and tries it again on the next run: it timed out";
-  assert.match(told({ blocked: held, unblocksWhen: "x" })[1], /tries it once more on the next build run.* It recorded the stop as: "it timed out"$/u);
+  assert.match(told({ blocked: held, unblocksWhen: "x" })[1], /tries it again on the next build run.* It recorded the stop as: "it timed out"$/u);
   assert.match(told({ blocked: held, unblocksWhen: "x" })[2], /^Nothing is needed from you yet\. /u);
 
   const asked = told({ blocked: "The workflow is waiting for your answer to this question: Which box?", unblocksWhen: "x" });
