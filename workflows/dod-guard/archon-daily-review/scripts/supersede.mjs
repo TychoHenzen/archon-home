@@ -1,7 +1,7 @@
 // Which later run replaces a failed run, so that nobody would resume the
 // failed one. review.mjs gives that run as the failed run's stale reason.
 import {
-  bindingOf, failedAtPick, idleOf, issueOf, issuesOf, says,
+  bindingOf, holdsNoRoot, idleOf, issueOf, issuesOf, says,
 } from "./run-nodes.mjs";
 
 // ASSUMPTION: a queue run that picked a root and stopped because it was held
@@ -17,10 +17,8 @@ const HELD = /"reason":"#\d+ is held/u;
 // root's line.
 const projectLine = (run) => `${run.workflow_name}|${run.codebase_id ?? ""}`;
 const issueLine = (run, issue) => `${projectLine(run)}|${issue}`;
-// A run holds no root when it failed before its first pick, or when it moved
-// every root it took on and then failed at its next pick. Its line is its
-// binding's, whatever root its report names last.
-const holdsNoRoot = (run) => !issueOf(run) || failedAtPick(run);
+// A run that holds no root is on its binding's line, whatever root its report
+// names last.
 const lineOf = (run) =>
   holdsNoRoot(run)
     ? (bindingOf(run) ?? projectLine(run))

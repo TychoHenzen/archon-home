@@ -54,7 +54,7 @@ export function idleRun({ queue, binding, at, roots = [] }) {
 // next root: its report names the last of them as picked, and the loop's pick
 // shows the failure of that second pick, not a root. Every root it took had
 // moved on, so nothing it holds is left unfinished.
-export function failedAtPick({ queue, at, roots }) {
+export function failedAtPick({ queue, binding, at, roots }) {
   const pass = roots.length + 1;
   const nodes = [
     preflight(),
@@ -69,13 +69,15 @@ export function failedAtPick({ queue, at, roots }) {
         "archon workflow status failed:",
     ),
   ];
-  return queueRun({ queue, at, status: "failed", nodes });
+  return queueRun({ queue, binding, at, status: "failed", nodes });
 }
 
 // A run that picked `issue` after it moved on the issues in `earlier`, then
 // failed on it in `stage`, and whose close then failed too, so no top-level
 // node names the issue.
-export function failedOnRoot({ queue, at, issue, stage, earlier = [] }) {
+export function failedOnRoot({
+  queue, binding, at, issue, stage, earlier = [],
+}) {
   const pass = earlier.length + 1;
   const nodes = [
     preflight(),
@@ -100,5 +102,5 @@ export function failedOnRoot({ queue, at, issue, stage, earlier = [] }) {
         "closure snapshot read failed",
     ),
   ];
-  return queueRun({ queue, at, status: "failed", nodes });
+  return queueRun({ queue, binding, at, status: "failed", nodes });
 }

@@ -63,6 +63,11 @@ export function issueOf(run) {
   return null;
 }
 
+// A run holds no root when it failed before its first pick, or when it moved
+// every root it took on and then failed at its next pick: nothing it holds is
+// left to resume, whatever root its report names last.
+export const holdsNoRoot = (run) => !issueOf(run) || failedAtPick(run);
+
 // Every issue a run worked on: issueOf's, and each root a queue run that
 // takes several roots lists in its report.
 export function issuesOf(run) {
