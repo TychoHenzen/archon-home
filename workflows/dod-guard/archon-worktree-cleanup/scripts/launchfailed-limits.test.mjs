@@ -1,10 +1,10 @@
 // What the launch-failed pass leaves alone, and how it reports git's failures.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { runGit } from "./cleanup.mjs";
+import { NO_GIT_ENTRY, runGit } from "./cleanup.mjs";
 import { removeLeftBehind } from "./launchfailed.mjs";
 import {
   branches,
@@ -85,5 +85,19 @@ test("a removal git refuses fails the report and the worktree stays", (t) => {
   assert.equal(report.failed.length, 1);
   const [{ error }] = report.failed;
   assert.match(error, /git worktree remove failed: fatal: Permission denied/u);
+  assert.equal(existsSync(wt.path), true);
+});
+
+test("a locked folder that lost its .git entry stays and is listed, not failed", (t) => {
+  const p = remoteProject(t);
+  const wt = left(p, "0d56c2fb");
+  rmSync(join(wt.path, ".git"));
+  const { archon } = fakeArchon({ [p.repo]: failed("0d56c2fb") });
+
+  const report = removeLeftBehind({ archon, git: runGit });
+
+  assert.deepEqual([report.removed, report.failed], [[], []]);
+  assert.equal(report.kept.length, 1);
+  assert.equal(report.kept[0].reason, NO_GIT_ENTRY);
   assert.equal(existsSync(wt.path), true);
 });

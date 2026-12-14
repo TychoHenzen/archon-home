@@ -12,6 +12,7 @@ import {
   GIT_ATTEMPTS,
   gitEnv,
   keepReason,
+  LATE,
   PASSES,
   readMergedPass,
   readReports,
@@ -238,6 +239,24 @@ test("a merged sweep removes what is safe, keeps what is not, and says why", (t)
   assert.deepEqual(report.failed, []);
   assert.equal(existsSync(done.path), false);
   assert.equal(existsSync(join(unpushed.path, "Assets", "b.txt")), true);
+});
+
+test("a worktree git first refuses on the second pass is left for the next run, not failed", (t) => {
+  const p = project(t);
+  const done = worktree(p, "archon/task-done");
+  const late = worktree(p, "archon/task-late");
+  // Archon skips `late` on the first pass (its run had not ended) and tries it on the second.
+  const first = fakeArchon(p.repo, [done]);
+  const second = fakeArchon(p.repo, [done, late]);
+  let pass = 0;
+  const archon = (args) => (pass++ === 0 ? first : second).archon(args);
+
+  const report = sweep(PASSES.merged, { includeClosed: false }, { archon, git: runGit });
+
+  assert.deepEqual(report.cleaned, ["archon/task-done"]);
+  assert.deepEqual(report.failed, []);
+  assert.deepEqual(report.skipped.at(-1), { branch: "archon/task-late", reason: LATE });
+  assert.equal(existsSync(join(late.path, "Assets", "a.txt")), true);
 });
 
 test("an age sweep removes an idle worktree git refused for its submodules and skips a dirty one", (t) => {
