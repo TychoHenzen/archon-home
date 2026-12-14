@@ -97,8 +97,9 @@ nodes:
     # A pick that runs out after the apply keeps what it applied.
     timeout: 600000
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=merge --workflow=pbi-merge-queue \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/pbi" \
         --pick-only="${INPUTS_PICK_ONLY:-false}" --flow="${INPUTS_FLOW:-plan}" \
         --registry="$ARTIFACTS_DIR/plugins.json"
     output_format:
