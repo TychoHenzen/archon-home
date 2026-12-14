@@ -159,8 +159,9 @@ export function waitedFor(groups) {
 }
 
 // Whether the roots in flight hold the build queue's Todo roots back. One
-// root in flight that waits for the owner's answer holds nothing back
-// (queue.mjs classify `asking`): only the owner ends that wait, and on
+// root in flight that waits for the owner's answer, or that the workflow
+// stopped trying after two stops, holds nothing back
+// (queue.mjs classify `asking`): only a person ends that wait, and on
 // 2026-12-09 and 2026-12-10 write-off's build queue stood idle for five and
 // six hours behind one question while refined Todo roots waited (owner,
 // 2026-12-11). The root started beside it is In Progress, which the queue
@@ -277,9 +278,18 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
   if (!behind) {
     return idle;
   }
-  // `holder` is the first root in flight, which the alert names up front.
-  const [holder] = inFlightRoots(groups);
-  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holder: holder.rootIssueNumber };
+  // `holding` is the first root in flight as the alert tells it (idle.mjs
+  // alertText): its issue, title, branch and newest park, and the other
+  // roots in flight.
+  const [holder, ...others] = inFlightRoots(groups);
+  const holding = {
+    issue: holder.rootIssueNumber,
+    title: holder.title ?? "",
+    branch: holder.inFlight,
+    park: holder.park ?? null,
+    others: others.map(({ rootIssueNumber }) => rootIssueNumber),
+  };
+  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holding };
 }
 
 // The roots waiting for the refine and build queues to start them. `build`

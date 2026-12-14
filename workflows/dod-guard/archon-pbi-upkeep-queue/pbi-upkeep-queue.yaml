@@ -58,6 +58,7 @@ nodes:
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" preflight --dir="$ARTIFACTS_DIR/upkeep"
     output_format:
       type: object
@@ -70,8 +71,9 @@ nodes:
   - id: collect
     depends_on: [preflight]
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" collect \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/upkeep" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/upkeep" \
         --workflow=pbi-upkeep-queue --pick-only="${INPUTS_PICK_ONLY:-false}" \
         --limit="${INPUTS_LIMIT:-10}"
     output_format:
@@ -88,8 +90,9 @@ nodes:
     depends_on: [preflight, collect]
     when: "$collect.output.state == 'ready'"
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" file \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/upkeep"
+        --repository="$repository" --dir="$ARTIFACTS_DIR/upkeep"
     output_format:
       type: object
       properties:

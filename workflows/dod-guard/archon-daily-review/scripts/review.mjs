@@ -18,6 +18,7 @@ import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } fr
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
+import { READS_FILE, readTally } from "../../archon-shared/scripts/gh-tally.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import {
@@ -31,11 +32,13 @@ import {
 import {
   bindingOf,
   depth,
+  holdsNoRoot,
   idleOf,
   issueOf,
   says,
   topNodes,
 } from "./run-nodes.mjs";
+import { listingRun, runsOfWindow } from "./run-window.mjs";
 import { supersededBy } from "./supersede.mjs";
 import { isTransient } from "./transient.mjs";
 import { isWorkflowRecord } from "./workflow-record.mjs";
@@ -46,9 +49,6 @@ const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "pa
 const WORKFLOW = "daily-review";
 const TRIGGERS = join(homedir(), ".archon", "triggers");
 const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
-// The listing has no date filter, so collect reads this many of the newest
-// runs and says in the digest when the window held more.
-const RUN_LIMIT = 400;
 const OPEN_LIMIT = 200;
 const HOUR_MS = 3_600_000;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
@@ -167,9 +167,67 @@ function heaviestNodes(runs, top = 5) {
     }));
 }
 
+// The lines a run's scripts left in its reads file (gh-tally.mjs), under its
+// artifacts folder, or null when it left none.
+export function readsOf(run) {
+  return run.output_root ? readTally(join(run.output_root, "artifacts", "runs", run.id, READS_FILE)) : null;
+}
+
+const hourOf = (at) => `${new Date(at).toISOString().slice(0, 13)}:00Z`;
+
+// The GitHub requests `runs` made, as their scripts counted them
+// (gh-tally.mjs): `day` over the window and `busiestHour` in its busiest
+// UTC clock hour, the one starting at `hour`, both of the requests GitHub
+// charges to the hourly budget of 5000. `free` counts the ones it does not
+// charge (a 304 Not Modified answer and the rate_limit read), `uncounted`
+// the closure snapshots that failed and reported none of theirs, so `day`
+// and `busiestHour` are short by those, and `unrecorded` the runs that left
+// no reads file, such as runs from before runs counted their reads. Given
+// `digestHour`, the digest's busiest hour, `inBusiestHour` gives the
+// requests charged in it. `read` gives a run's lines (readsOf).
+export function githubReads(runs, read = readsOf, digestHour) {
+  const { hours, total } = tallied(runs, read);
+  const reads = { ...total, ...busiest(hours) };
+  if (digestHour !== undefined) {
+    reads.inBusiestHour = hours.get(digestHour) ?? 0;
+  }
+  return reads;
+}
+
+// What githubReads adds up over `runs`, with the charged requests of each
+// UTC clock hour in `hours`.
+function tallied(runs, read) {
+  const hours = new Map();
+  const total = { day: 0, free: 0, uncounted: 0, unrecorded: 0 };
+  for (const lines of runs.map((run) => read(run))) {
+    total.unrecorded += lines === null ? 1 : 0;
+    for (const { at, charged, free, uncounted = 0 } of lines ?? []) {
+      total.day += charged;
+      total.free += free;
+      total.uncounted += uncounted;
+      hours.set(hourOf(at), (hours.get(hourOf(at)) ?? 0) + charged);
+    }
+  }
+  return { hours, total };
+}
+
+// The hour of `hours` with the most charged requests, the earliest of
+// equals, or a null hour when none was charged.
+function busiest(hours) {
+  let top = { busiestHour: 0, hour: null };
+  const ordered = [...hours].sort(([a], [b]) => a.localeCompare(b));
+  for (const [hour, charged] of ordered) {
+    if (charged > top.busiestHour) {
+      top = { busiestHour: charged, hour };
+    }
+  }
+  return top;
+}
+
 // One row per workflow and binding: how often it fired, how often it found
-// nothing to do, and where its time went.
-export function workflowStats(runs) {
+// nothing to do, where its time went, and the GitHub reads it made, in the
+// digest's busiest hour too when `digestHour` names it.
+export function workflowStats(runs, read = readsOf, digestHour) {
   const groups = new Map();
   for (const run of runs) {
     const key = `${run.workflow_name}|${bindingOf(run) ?? ""}`;
@@ -200,6 +258,7 @@ export function workflowStats(runs) {
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
         slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
+        githubReads: githubReads(group, read, digestHour),
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
         costUsd: dollars(costUsd),
@@ -213,14 +272,22 @@ export function workflowStats(runs) {
 // kind is a fact apply can check again before it abandons the run.
 export function staleOf(run, { runs, bindings, installed, issueState }) {
   const later = supersededBy(run, runs);
-  if (later) return { kind: "superseded", reason: `a later run on the same work completed (${later})` };
-  if (issueState?.state === "closed") return { kind: "issue-closed", reason: `its issue #${issueState.number} is closed` };
+  if (later) {
+    const reason = `a later run on the same work completed (${later})`;
+    return { kind: "superseded", reason };
+  }
+  if (issueState?.state === "closed") {
+    const reason = `its issue #${issueState.number} is closed`;
+    return { kind: "issue-closed", reason };
+  }
   const binding = bindingOf(run);
-  if (binding && !issueOf(run) && !bindings.includes(binding)) {
-    return { kind: "binding-removed", reason: `the binding that started it, ${binding}, no longer exists` };
+  if (binding && holdsNoRoot(run) && !bindings.includes(binding)) {
+    const reason = `the binding that started it, ${binding}, no longer exists`;
+    return { kind: "binding-removed", reason };
   }
   if (!installed.includes(run.workflow_name)) {
-    return { kind: "workflow-removed", reason: `its workflow ${run.workflow_name} is no longer installed` };
+    const reason = `its workflow ${run.workflow_name} is no longer installed`;
+    return { kind: "workflow-removed", reason };
   }
   return null;
 }
@@ -412,10 +479,10 @@ export const runRepository = (projects, bindings) => (run) =>
 
 // --- collect ---
 
-export function gather({ run, git, triggersDir, packDir, now, hours, self }) {
+export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf }) {
   const since = now - hours * HOUR_MS;
   const listing = (extra, limit) => archonJson(run, ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)]).runs;
-  const newest = listing([], RUN_LIMIT);
+  const { runs: newest, complete } = runsOfWindow((limit) => listing([], limit), { now, since });
   const listed = newest.filter(({ id }) => id !== self);
   const recent = listed.filter((r) => Date.parse(r.started_at) >= since);
   const bindings = readBindings(git, triggersDir);
@@ -428,16 +495,20 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self }) {
     return { ...entry, stale: staleOf(r, { ...known, issueState }), issueState, worktree: worktreeState(git, r.working_path) };
   });
   const failures = recent.filter(({ status }) => status === "failed").map((r) => runEntry(r, now, repositoryOfRun));
+  // Every fire a trigger binding started, the queues' included.
+  const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
   return {
     window: {
       from: new Date(since).toISOString(),
       to: new Date(now).toISOString(),
       hours,
-      complete: newest.length < RUN_LIMIT || Date.parse(newest.at(-1).started_at) < since,
+      complete,
+      runsRead: newest.length,
     },
     writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
     bindings,
-    workflows: workflowStats(recent),
+    workflows: workflowStats(recent, read, fired.hour),
+    githubReads: fired,
     failures,
     failureGroups: failureGroups([...failures, ...open]),
     open,
@@ -451,6 +522,28 @@ function whole(value, name, { min, max }) {
     throw new Error(`--${name} must be a whole number from ${min} to ${max}, not ${value}`);
   }
   return number;
+}
+
+// What collect says of a window whose start the reads did not reach.
+const cutNote = ({ complete, runsRead }) =>
+  complete ? "" : `; only the newest ${runsRead} runs were read`;
+
+// What collect tells the workflow about a digest: whether a session should go
+// on, and the counts its one-line reason reports.
+export function collected(digest, preview = false) {
+  const counts = {
+    runs: digest.workflows.reduce((sum, row) => sum + row.runs, 0),
+    failed: digest.failures.length,
+    open: digest.open.length,
+    parks: digest.parks.length,
+  };
+  const nothing = counts.runs === 0 && counts.open === 0 && counts.parks === 0;
+  const reason =
+    `${counts.runs} runs in the last ${digest.window.hours} hours ` +
+    `(${counts.failed} failed), ${counts.open} failed runs nothing ` +
+    `picked up, ${counts.parks} parked issues${cutNote(digest.window)}`;
+  const state = nothing ? "quiet" : preview ? "preview" : "ready";
+  return { state, reason, ...counts };
 }
 
 function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly = "false" }) {
@@ -467,18 +560,9 @@ function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly
   if (busy.length > 0) {
     chosen = { state: "busy", reason: `${WORKFLOW} is already running (${busy.map(({ id }) => id).join(", ")})`, runs: 0, failed: 0, open: 0, parks: 0 };
   } else {
-    const digest = { ...gather({ run: runProcess, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now(), hours: span, self }), limit: max };
+    const digest = { ...gather({ run: listingRun, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now(), hours: span, self }), limit: max };
     writeJson(files.digest(dir), digest);
-    const counts = {
-      runs: digest.workflows.reduce((sum, row) => sum + row.runs, 0),
-      failed: digest.failures.length,
-      open: digest.open.length,
-      parks: digest.parks.length,
-    };
-    const nothing = counts.runs === 0 && counts.open === 0 && counts.parks === 0;
-    const partial = digest.window.complete ? "" : `; only the newest ${RUN_LIMIT} runs were read`;
-    const reason = `${counts.runs} runs in the last ${span} hours (${counts.failed} failed), ${counts.open} failed runs nothing picked up, ${counts.parks} parked issues${partial}`;
-    chosen = { state: nothing ? "quiet" : preview ? "preview" : "ready", reason, ...counts };
+    chosen = collected(digest, preview);
   }
   writeJson(files.collected(dir), chosen);
   return JSON.stringify(chosen);

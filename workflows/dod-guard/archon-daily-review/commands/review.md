@@ -13,7 +13,7 @@ decides everything below.
 before this session:
 
 - `window`: the hours reviewed. `complete: false` means only the newest
-  runs were read.
+  `runsRead` runs were read.
 - `limit` is the largest number of writes the script will make based on
   your decisions.
 - `writable` lists the repositories an issue may be filed on. One of them
@@ -31,12 +31,25 @@ before this session:
   available, so a binding with many of them is short of memory. `slowSkips`
   counts the runs that gave up a tick because the pick ran out of its own
   time limit before it finished reading the Project, so a binding with many
-  of them shares a machine too busy to read in time. A node that waits on a
+  of them shares a machine too busy to read in time.
+  `githubReads` gives the GitHub requests the row's runs counted: `day`
+  over the window, `busiestHour` in its busiest UTC clock hour (the one
+  starting at `hour`), both of the requests GitHub charges to the owner's
+  5,000 an hour, and `inBusiestHour` in the digest's busiest hour (the
+  top-level `githubReads.hour`). `free` counts the ones GitHub does not
+  charge, `uncounted` the Project snapshots that failed part way and so
+  reported none of their requests, which makes `day` and the hourly counts
+  short by those, and `unrecorded` the runs that left no count, such as
+  runs from before the count began. With
+  `window.complete: false` they cover only the runs read. A node that waits on a
   person is left out of `heaviest`. An entry with `totalMinutes: null` is a
   loop. Archon keeps only the last pass of a loop for each child, so the
   child entries record only part of what the loop cost, and the loop's own
   entry holds the rest. Read the loop's YAML to work out which of its nodes
   account for that cost.
+- `githubReads` gives the same numbers for every run a trigger binding
+  started, so `busiestHour` is what the fires took from the hourly budget
+  in the window's busiest hour.
 - `failures`: every run in the window that failed, with its failed node and
   error. A run with no failed node has `node: null` and the error Archon
   recorded on the run. `nodeStarted` tells the two such kinds apart:

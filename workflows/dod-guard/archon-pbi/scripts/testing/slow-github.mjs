@@ -5,8 +5,8 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fullSnapshot, GITHUB } from "../closure-run.mjs";
 import { pickRead } from "../pbi.mjs";
-import { readQueue } from "../queue.mjs";
 import { project, REPO } from "./fake-project.mjs";
 
 const clock = (ms) => new Date(ms).toISOString().slice(11, 16);
@@ -60,12 +60,21 @@ export function github({ state = project(), slow = [], closes = [] } = {}) {
   return { ran, reads };
 }
 
-// A pick of `queue` through the real read, readQueue, against `reads`.
+// A pick of `queue` through the real read (pick-queue.mjs pickQueue and
+// closure-run.mjs fullSnapshot), against `reads`. It has no saved snapshot to
+// reuse, as a fire that has work has none, so it reads the whole Project.
 export function pickOf(queue, dir, { reads, deadline, preview = false }) {
   const limits = { todoLimit: 8, mergeLimit: 3, flow: "plan", deadline };
   const options = { queue, repository: REPO, dir, preview, ...limits };
-  const read = (query) => readQueue(query, reads);
-  return pickRead(options, { read, held: () => new Map() });
+  const github = { ...GITHUB, ...reads };
+  const seams = {
+    store: "",
+    limits: github.limits,
+    take: (query) => fullSnapshot(query, github),
+    readPulls: github.pulls(REPO),
+    held: () => new Map(),
+  };
+  return pickRead(options, seams);
 }
 
 // What pick writes to pick.json, which close and reask read after it.

@@ -15,7 +15,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { liveRuns, mainCheckout, recentRuns, startRun, statusRuns } from "./ask.mjs";
+import { holdOf, liveRuns, mainCheckout, recentRuns, startRun, statusRuns } from "./ask.mjs";
+import { planOfPark } from "./reask.mjs";
 
 export const ALERT_WORKFLOW = "pbi-queue-alert";
 const HOUR = 3600 * 1000;
@@ -90,21 +91,101 @@ export function alerted(runs, { repository, queue }, since) {
   );
 }
 
-// What the owner reads in Archon. `reason` is the pick's, which names the
-// root or the gate that holds the work back, and `holder` is the first root
-// in flight (route.mjs pickRoot), absent on a pick saved before picks named
-// it. The text is three paragraphs, because the console shows a message's
-// first paragraph as its headline and folds the rest: as one paragraph, the
-// headline of write-off's alert on 2026-12-11 ended before why #141 waited.
-export function alertText({ repository, queue, waiting, since, now, reason, holder }) {
-  const hours = Math.floor((now - Date.parse(since)) / HOUR);
-  const who = holder ? `, because #${holder} has a half-built branch and is stopped` : "";
+const TITLE_SHOWN = 70;
+const titled = (title) => {
+  const text = String(title ?? "").replace(/\s+/gu, " ").trim();
+  return text.length > TITLE_SHOWN ? `${text.slice(0, TITLE_SHOWN).replace(/\s+\S*$/u, "")}...` : text;
+};
+const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+
+// Why the root in flight stopped and what ends its stop, one paragraph each.
+// `park` is the root's newest park, read the way the build queue's reask
+// reads it (reask.mjs planOfPark), or null when the issue has none; `reason`
+// is the pick's own status line, quoted only then.
+// ASSUMPTION: the repository is on github.com, as closure-run.mjs GITHUB has
+// it, so the issue's page is at this address.
+function stopOf({ issue, branch, park }, repository, reason) {
+  const root = `#${issue}`;
+  const page = `https://github.com/${repository}/issues/${issue}`;
+  const dropped = `If ${root} should not be built at all, close it and the queue moves on without it.`;
+  if (!park) {
+    return [
+      `${root} has a pushed branch (${branch}) with no pull request, and no comment on the issue says why it stopped. ` +
+        `The queue's own status line reads: "${reason}"`,
+      `Look at ${page} to see what holds it. ${dropped}`,
+    ];
+  }
+  const plan = planOfPark(park);
+  if (plan.act === "keep") {
+    return [
+      `The workflow tried ${root} again after it stopped, it stopped again, and the workflow no longer retries it. ` +
+        `It recorded the last stop as: "${holdOf(park.blocked).reason}"`,
+      `To get the queue moving, fix what stopped ${root} and delete the workflow's hold comment on ${page}. ` +
+        `The next build run then continues ${root}, and the waiting issues start after it. ${dropped}`,
+    ];
+  }
+  if (plan.act === "retry") {
+    return [
+      `The workflow held ${root} after a stop and tries it again on the next build run, so this may clear on its own. ` +
+        `It recorded the stop as: "${plan.reason}"`,
+      `Nothing is needed from you yet. If that try stops too, ${root} stays held until someone fixes what stopped it ` +
+        `and deletes the workflow's hold comment on ${page}.`,
+    ];
+  }
+  if (plan.act === "ask") {
+    return [
+      `${root} waits for your answer to this question: "${plan.question}"`,
+      `Your answer releases ${root}. The question is in Archon's attention queue beside this alert, ` +
+        `or on ${page} if it was asked there.`,
+    ];
+  }
+  if (plan.act === "wait") {
+    return [
+      `${root} waits for ${plan.on} to close.`,
+      `The build queue releases ${root} on its next run after ${plan.on} closes. ` +
+        `Deleting the workflow's wait comment on ${page} releases it sooner.`,
+    ];
+  }
   return [
-    `The ${queue} queue of ${repository} has started no new issue for ${hours} hours${who}. ` +
-      `${waiting} Todo issues are ready for it.`,
-    `Every run in that time said: ${reason}`,
-    "The queue releases nothing on its own. Mark this as seen once you have looked; " +
-      "it comes back after a few hours if the queue is still held.",
+    `${root} is parked with this note: "${park.blocked}"`,
+    park.unblocksWhen ? `The note says what releases it: "${park.unblocksWhen}" ${dropped}` : `Look at ${page}. ${dropped}`,
+  ];
+}
+
+// What the owner reads in Archon. `holding` is the first root in flight as
+// the pick tells it (route.mjs pickRoot), absent on a pick saved before
+// picks carried it, and `reason` is the pick's status line, which the text
+// quotes only when nothing better says why the root stopped. The alert used
+// to quote that line whole. For write-off #142 on 2026-12-12 it read "Todo
+// roots wait while #142 is in flight on ... #142 waits because issue #142 is
+// parked: The workflow stopped trying this issue after it stopped twice:
+// Step root__resolve of the build queue's run failed on #142: Node ...",
+// five scripts' wording one inside the other, and the owner could not tell
+// what had happened or what to do (owner, 2026-12-12). So the text says, in
+// this order, what is held and behind which issue, why that issue stopped,
+// and what releases it. Each is a paragraph, because the console shows a
+// message's first paragraph as its headline and folds the rest.
+export function alertText({ repository, queue, waiting, since, now, reason, holding }) {
+  const hours = Math.floor((now - Date.parse(since)) / HOUR);
+  const opening = `The ${queue} queue of ${repository} has started no new issue for ${count(hours, "hour")}.`;
+  const closing =
+    "This alert changes nothing by itself. Mark it as seen once you have looked; " +
+    "it comes back after a few hours if the queue is still held.";
+  if (!holding) {
+    return [
+      `${opening} ${count(waiting, "Todo issue")} ${waiting === 1 ? "is" : "are"} ready for it.`,
+      `The queue's own status line reads: "${reason}"`,
+      closing,
+    ].join("\n\n");
+  }
+  const title = titled(holding.title);
+  const others = (holding.others ?? []).map((issue) => `#${issue}`);
+  const too = others.length > 0 ? ` ${others.join(" and ")} ${others.length === 1 ? "is" : "are"} half built too.` : "";
+  return [
+    `${opening} ${count(waiting, "Todo issue")} ${waiting === 1 ? "waits" : "wait"} behind ` +
+      `#${holding.issue}${title ? ` (${title})` : ""}, which is half built and stopped.${too}`,
+    ...stopOf(holding, repository, reason),
+    closing,
   ].join("\n\n");
 }
 
@@ -134,8 +215,8 @@ export function idleAlert({ queue, workflow, repository, picked, cwd }, deps = D
   if (alerted(runs, { repository, queue }, since)) {
     return "";
   }
-  const { waiting, reason, holder } = picked;
-  const message = alertText({ repository, queue, waiting, since, now, reason, holder });
+  const { waiting, reason, holding } = picked;
+  const message = alertText({ repository, queue, waiting, since, now, reason, holding });
   deps.start(ALERT_WORKFLOW, [`repository=${repository}`, `queue=${queue}`, `message=${message}`], folder);
   return message;
 }

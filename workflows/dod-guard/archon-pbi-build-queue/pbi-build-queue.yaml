@@ -82,6 +82,7 @@ nodes:
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=build
     output_format:
       type: object
@@ -109,8 +110,9 @@ nodes:
     # tick busy, so it has 2 left to report before this one (deadline.mjs).
     timeout: 600000
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=build --workflow=pbi-build-queue \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/pbi" \
         --pick-only="${INPUTS_PICK_ONLY:-false}" --merge-limit="${INPUTS_MERGE_LIMIT:-3}" \
         --flow="${INPUTS_FLOW:-plan}" --registry="$ARTIFACTS_DIR/plugins.json"
     output_format:
@@ -140,8 +142,9 @@ nodes:
     trigger_rule: one_success
     timeout: 600000
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" reask --workflow=pbi-build-queue \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi/reask" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/pbi/reask" \
         --picked="$ARTIFACTS_DIR/pbi/annotated.json" --chosen="$ARTIFACTS_DIR/pbi/pick.json" \
         --pick-only="${INPUTS_PICK_ONLY:-false}"
     output_format:

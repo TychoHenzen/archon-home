@@ -43,6 +43,11 @@ function lastPickOf(run) {
   return /"state":\s*"picked"/u.test(pick) && positive(issue) ? issue : null;
 }
 
+// Whether the run failed in its last pick, taking no root. Every root it took
+// before had moved on, because a pass that fails after its pick leaves that
+// pick showing the root it took, so none of its roots is left to resume.
+export const failedAtPick = (run) => loopPickOf(run)?.state === "failed";
+
 // The issue a run worked on: its input, the root a queue run's last pick
 // took, or the first issue a top-level node reported (a queue's pick, or the
 // last root a queue run took).
@@ -57,6 +62,11 @@ export function issueOf(run) {
   }
   return null;
 }
+
+// A run holds no root when it failed before its first pick, or when it moved
+// every root it took on and then failed at its next pick: nothing it holds is
+// left to resume, whatever root its report names last.
+export const holdsNoRoot = (run) => !issueOf(run) || failedAtPick(run);
 
 // Every issue a run worked on: issueOf's, and each root a queue run that
 // takes several roots lists in its report.

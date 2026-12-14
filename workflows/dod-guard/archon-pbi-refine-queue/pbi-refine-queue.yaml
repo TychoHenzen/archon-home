@@ -91,6 +91,7 @@ nodes:
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=refine
     output_format:
       type: object
@@ -114,8 +115,9 @@ nodes:
     # tick busy, so it has 2 left to report before this one (deadline.mjs).
     timeout: 600000
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/pbi" \
         --pick-only="${INPUTS_PICK_ONLY:-false}" --todo-limit="${INPUTS_TODO_LIMIT:-8}" \
         --flow="${INPUTS_FLOW:-plan}"
     output_format:

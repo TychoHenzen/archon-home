@@ -21,6 +21,7 @@ import { keepLeftovers } from "./kept.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { noteOf, pendingFor, readPending, settleMarks } from "./pending.mjs";
+import { pickQueue } from "./pick-queue.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import {
   busyWith,
@@ -213,21 +214,25 @@ function choose(options) {
 // GitHub's API budget cannot pay for is busy, and so is one whose read runs
 // past the pick's own limit, `deadline` (deadline.mjs): the next tick picks.
 // `ranOut` says when that limit passed, and reask then skips the tick too.
-// `read` and `held` are the tests' seams.
+// The read itself is pick-queue.mjs pickQueue's, which reads the whole
+// Project only when GitHub changed since the repository's last snapshot or
+// the queue has work. `held` is the tests' seam, and `seams` are pickQueue's.
 export function pickRead(
   { queue, repository, dir, preview, todoLimit, mergeLimit, flow, deadline },
-  { read = readQueue, held = heldElsewhere } = {},
+  { held = heldElsewhere, ...seams } = {},
 ) {
   const busy = (reason) => ({ state: "busy", issue: null, reason });
   const late = (error) => {
     const ranOut = new Date(error.deadline).toISOString();
     return { ...busy(error.message), ranOut };
   };
-  const picked = () => {
-    const query = { queue, repository, dir, apply: !preview, flow, deadline };
-    const { classified, verdicts } = read(query);
+  const decide = ({ classified, verdicts }) => {
     const seen = { classified, verdicts, held: held(process.cwd()), preview };
     return pickFrom(queue, { ...seen, todoLimit, mergeLimit });
+  };
+  const picked = () => {
+    const query = { queue, repository, dir, apply: !preview, flow, deadline, decide };
+    return pickQueue(query, seams);
   };
   return unlessLate(() => unlessShort(picked, busy), late);
 }
@@ -278,8 +283,9 @@ function pickCommand(options) {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
   }
   // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
-  // pick.json.
-  const { waiting: _waiting, ranOut: _ranOut, ...shown } = picked;
+  // pick.json. `unchangedSince` names the saved snapshot a fire that found
+  // nothing read.
+  const { waiting: _waiting, ranOut: _ranOut, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -371,8 +377,10 @@ function reroutesOf(dir) {
 // assess picks among every In Progress owner; the queue runs only its own.
 // A pull request gets one review: `reviewed` is route's word that it has it,
 // and then review-pr is refused in every queue, whatever assess read.
+// `assess` names the file that holds assess's choice, not the choice: a long
+// one outgrows a Windows command line (32,767 characters).
 function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
-  const picked = JSON.parse(assess);
+  const picked = readJson(assess);
   if (picked.owner === "review-pr" && String(reviewed) === "true") {
     return JSON.stringify({ ...picked, owner: "blocked", ...secondReview(issueOf(issue), picked.pull_request) });
   }
@@ -848,9 +856,11 @@ function commitTask({ repo, state, task, plan }) {
 
 // The worker never commits (its agent file says so); this commits what it
 // changed once the plan's file list accounts for every path.
+// `result` names the file that holds the attempt's report, which a long one
+// keeps off the command line.
 function recordCommand({ dir, repo, task, model, result }) {
   const state = readJson(statePath(dir));
-  const { outcome, summary } = JSON.parse(result);
+  const { outcome, summary } = readJson(result);
   const plan = join(dir, `${task}.md`);
   const { problem, stray } = outcome === "done" ? commitTask({ repo, state, task, plan }) : { problem: "", stray: [] };
   const recorded = recordAttempt(state, { task, model, outcome, summary, problem, stray });

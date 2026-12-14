@@ -137,13 +137,31 @@ function inFlightBranch({ rootIssueNumber, kind }, branches, closed) {
   return own ? String(own.name) : "";
 }
 
-// Whether the root's newest park is a question for the owner, asked through
-// Archon or on the issue itself (reask.mjs planOfPark). Only the owner's
-// answer ends such a wait, so the build queue starts one more Todo root
-// beside it (route.mjs heldByFlight).
+// Whether only a person ends the root's wait: its newest park is a question
+// for the owner, asked through Archon or on the issue itself, or the hold
+// the workflow leaves after the root stopped twice, which stays until
+// someone deletes it (reask.mjs planOfPark "ask" and "keep"). No run of any
+// queue ends such a wait, so the build queue starts one more Todo root
+// beside it (route.mjs heldByFlight). A stuck hold counted as an ordinary
+// root in flight until 2026-12-13: write-off #142 stopped twice on
+// timeouts on 2026-12-12, and eight refined Todo roots waited behind it
+// through the night while the queue alert was all that told the owner.
 function asksOwner(root) {
   const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
-  return park !== undefined && planOfPark(park).act === "ask";
+  return park !== undefined && ["ask", "keep"].includes(planOfPark(park).act);
+}
+
+// What the queue alert tells the owner about a root in flight (idle.mjs
+// alertText): the issue's title, and its newest park as the issue's comment
+// holds it, or null when no park says why the root stopped. The pick's
+// `reason` carries the same park wrapped in the classifier's and the
+// route's own words, which read as a status line and not as a message.
+function flightFacts(root) {
+  const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
+  return {
+    title: String(root?.issue?.title ?? root?.title ?? ""),
+    park: park ? { blocked: String(park.blocked ?? ""), unblocksWhen: String(park.unblocksWhen ?? "") } : null,
+  };
 }
 
 const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
@@ -204,8 +222,9 @@ function aheadOf(group, members, line, freed, summarize) {
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
 // marks a Todo root that nothing but its own unfinished branch holds,
 // `inFlight` names the branch of a root in flight, or is "", `asking`
-// says whether a root in flight waits for the owner's answer, and `awaits`
-// lists the issues a root in flight waits for (route.mjs). `members` lists
+// says whether only a person ends a root in flight's wait (asksOwner), `title` and
+// `park` are what the queue alert says of a root in flight (flightFacts), and
+// `awaits` lists the issues a root in flight waits for (route.mjs). `members` lists
 // the group's issues, its root first. `ahead` says why the refine queue may
 // take a held Backlog root (aheadOf), or is "".
 // `repository` decides whether a spec is built test first or plain; a
@@ -253,6 +272,7 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
         inFlight,
         asking: inFlight !== "" && asksOwner(root),
+        ...(inFlight ? flightFacts(root) : {}),
         awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
         members,
         ahead: aheadOf(group, members, line, freed, summarize),

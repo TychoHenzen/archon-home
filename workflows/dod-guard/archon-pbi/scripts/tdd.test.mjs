@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { test } from "node:test";
+import { commitAll, git, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { branchName } from "./build-start.mjs";
 import { examplesFrom } from "./spec.mjs";
 import {
@@ -23,6 +21,7 @@ import {
   nextTurn,
   recordTurn,
 } from "./tdd.mjs";
+import { build, check, cli, CLI, said, saved } from "./testing/tdd-cli.mjs";
 
 const body = (examples) => `<!-- archon:spec kind=feature -->\n\n## Request\n\nBoxes.\n\n## Examples\n\n${examples}\n\n## Acceptance criteria\n\n- [ ] E1: one box\n`;
 const TWO = "### E1: one box\n\n- Observe: one box shows\n\n### E2: two boxes\n\n- Observe: two boxes show";
@@ -300,22 +299,6 @@ test("branchName follows next-ticket's codex/<n>-<slug> under 64 characters", ()
   assert.equal(branchName(24, "!!!"), "codex/24-spec");
 });
 
-const CLI = fileURLToPath(new URL("./tdd-cli.mjs", import.meta.url));
-// The cycle limit's note goes through gh, so no command here may reach
-// GitHub: gh finds no login and an unreachable host, and the note fails.
-const GH_HOME = mkdtempSync(join(tmpdir(), "tdd-gh-"));
-after(() => rmSync(GH_HOME, { recursive: true, force: true }));
-const OFFLINE = Object.fromEntries(
-  Object.entries({ ...process.env, GH_CONFIG_DIR: GH_HOME, GH_HOST: "github.invalid" }).filter(
-    ([key]) => !["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"].includes(key.toUpperCase()),
-  ),
-);
-const cli = (args, cwd) => {
-  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: OFFLINE });
-  assert.equal(result.status, 0, result.stderr);
-  return JSON.parse(result.stdout);
-};
-
 // The step reads status and finish on every spec build, so both report a
 // build that never started instead of failing the step.
 test("status and finish report a build whose start was blocked", (t) => {
@@ -337,27 +320,6 @@ test("left keeps the example loop going only while a turn is left to run", (t) =
   assert.equal(left(state()), 1);
   assert.equal(left(turn(state(), "blocked")), 0, "a blocked example ends the loop");
 });
-
-// A checkout whose branch is on a bare origin, and a state folder, at the
-// turn `current` describes.
-function build(t, current) {
-  const origin = scratch(t, "tdd-origin-");
-  git(origin, ["init", "-q", "--bare"]);
-  const repo = initRepo(t, "tdd-check-");
-  writeFileSync(join(repo, "README.md"), "boxes\n");
-  commitAll(repo);
-  git(repo, ["switch", "-q", "-c", BRANCH]);
-  git(repo, ["remote", "add", "origin", origin]);
-  git(repo, ["push", "-q", "-u", "origin", BRANCH]);
-  const dir = scratch(t, "tdd-state-");
-  mkdirSync(join(dir, "turns"));
-  writeFileSync(join(dir, "state.json"), JSON.stringify(current));
-  return { repo, dir };
-}
-
-const said = (outcome, extra = {}) => `--result=${JSON.stringify({ outcome, summary: `${outcome} said`, ...extra })}`;
-const check = ({ repo, dir }, result) => cli(["check", `--dir=${dir}`, `--repo=${repo}`, "--repository=TychoHenzen/write-off", result], repo);
-const saved = (dir) => JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
 
 // A session's rules forbid commits. One it makes anyway is judged as a
 // change in the tree and thrown away with the rest of the turn.
@@ -401,18 +363,43 @@ test("the tester may remove an old test the issue makes wrong, once it says why"
   assert.match(reasoned.detail, /^the test does not compile, for a reason other than a missing name/u, "the removal itself is accepted");
 });
 
-test("a test handed back is thrown away with its red commit, and the tester writes another", (t) => {
+// The tester's red test is committed and the implementer's turn is next. The
+// implementer hands the test back, with `extra` in its report, and the check
+// throws the red commit away.
+function handBack(t, extra = {}) {
   const run = build(t, state());
   const pushedHead = git(run.repo, ["rev-parse", "HEAD"]);
   mkdirSync(join(run.repo, "UnitTests"));
   writeFileSync(join(run.repo, "UnitTests", "BoxTests.cs"), "// a red test\n");
   commitAll(run.repo, "Test E1: one box (#5)");
-  writeFileSync(join(run.dir, "state.json"), JSON.stringify(turn(state(), "red", git(run.repo, ["rev-parse", "HEAD"]))));
-  assert.equal(cli(["next", `--dir=${run.dir}`, `--repo=${run.repo}`], run.repo).role, "implement");
-  const verdict = check(run, said("handback"));
+  const red = turn(state(), "red", git(run.repo, ["rev-parse", "HEAD"]));
+  writeFileSync(join(run.dir, "state.json"), JSON.stringify(red));
+  const next = ["next", `--dir=${run.dir}`, `--repo=${run.repo}`];
+  assert.equal(cli(next, run.repo).role, "implement");
+  const verdict = check(run, said("handback", extra));
+  const head = git(run.repo, ["rev-parse", "HEAD"]);
+  assert.equal(head, pushedHead, "the red commit is gone");
+  return { run, verdict };
+}
+
+test("a test handed back is thrown away with its red commit, and the tester writes another", (t) => {
+  const { run, verdict } = handBack(t);
   assert.deepEqual([verdict.role, verdict.outcome, verdict.detail], ["implement", "handback", "handback said"]);
-  assert.equal(git(run.repo, ["rev-parse", "HEAD"]), pushedHead, "the red commit is gone");
   assert.deepEqual([roleOf(saved(run.dir)), saved(run.dir).turn.tries.length], ["test", 1]);
+});
+
+// E5: check reads the turn's output from the state folder, not its command
+// line, so an implementer's turn over 40,000 characters (Windows refuses a
+// command line over 32,767) is still judged on what it declared.
+test("check judges a 40,000-character turn from a file", (t) => {
+  const sentence =
+    "The test asks for a box the generator cannot make, so I hand it back. ";
+  const summary = sentence.repeat(600).trim();
+  assert.ok(said("handback", { summary }).length > 40_000);
+  const { verdict } = handBack(t, { summary });
+  assert.deepEqual([verdict.role, verdict.outcome], ["implement", "handback"]);
+  const start = "The test asks for a box the generator cannot make";
+  assert.ok(verdict.detail.startsWith(start));
 });
 
 test("covered pushes an empty commit whose trailer closes the example", (t) => {
