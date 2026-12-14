@@ -150,6 +150,18 @@ ordinary proof and its guarded merge helper directly, and syncs a branch that
 fell behind its base once. When the proof classifies a ticket as structured,
 or refuses it, the ticket still goes to a complete-pr session.
 
+Dependabot's pull requests link no issue, so no root stands for them and
+`pick` never takes one. When a merge queue run's `pick` finds no root, its
+`dependabot` node (`dependabot.mjs`) merges one of them instead: the oldest
+whose checks have all passed, through complete-pr's helper with
+`--no-linked-issue`, which syncs a branch behind its base, waits for the
+required checks and merges at the verified head. It runs no review-pr,
+because a version bump has no PBI to review against, so the required checks
+are its whole gate. A dependabot pull request with a failed check stays open
+for the owner, and one that conflicts with its base waits for dependabot to
+rebase it. Issue work keeps priority, so a repository with roots waiting
+merges no dependabot pull request until they clear.
+
 A run starts with `preflight`, then runs `pick`, the `steps` loop and
 `close` once for each root it takes, and ends with `report`. `preflight`
 pins the run to dod-guard's master (see the top of this file), then checks the
@@ -1125,7 +1137,8 @@ what one run of it does:
 
 | Workflow | One run of it is |
 | --- | --- |
-| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-refine-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-merge-queue` | preflight, then one root picked, stepped and closed, or with no root one dependabot pull request merged, then report |
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task: the project's npm dependencies installed first, then the task on its ladder's tier |

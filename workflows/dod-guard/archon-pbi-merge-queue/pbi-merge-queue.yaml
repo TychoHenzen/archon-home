@@ -23,6 +23,11 @@ description: |
   action, asks the owner through a separate pbi-ask run. The queue run itself
   never pauses.
 
+  Dependabot's pull requests link no issue, so no root stands for them. A
+  run whose pick finds no root merges the oldest of them whose checks have
+  all passed instead, with no review, and leaves a red or conflicting one
+  for the owner.
+
   A run takes one root and then ends, and its result lists that root. The
   trigger's next fire takes the next root, so every root starts in a fresh
   run with the pack and dod-guard's code as they are at that moment.
@@ -34,8 +39,9 @@ description: |
   request end to end (/quick-pbi).
 
   Run with: archon workflow run pbi-merge-queue --branch pbi-merge/run
-  Add --input pick_only=true to see which root the run would take, with no
-  step run, no closure plan applied, and nothing written on GitHub.
+  Add --input pick_only=true to see which root, or with none which
+  dependabot pull request, the run would take, with no step run, no
+  closure plan applied, and nothing written on GitHub.
 
 inputs:
   pick_only:
@@ -109,6 +115,30 @@ nodes:
         issue: { type: [integer, 'null'] }
         reason: { type: string }
       required: [state, issue, reason]
+
+  # A tick whose pick found no root merges one of dependabot's pull
+  # requests instead (dependabot.mjs): they link no issue, so pick never
+  # takes one. Issue work keeps priority, a run still merges one thing, and
+  # a busy pick skips this too. It takes the oldest whose checks have all
+  # passed, with no review-pr, and leaves a red or conflicting one alone.
+  # complete-pr waits up to 30 minutes for the required checks, and twice
+  # when it first syncs a branch behind its base, so the node gets 75.
+  - id: dependabot
+    depends_on: [pick]
+    when: "$pick.output.state == 'idle'"
+    timeout: 4500000
+    bash: |
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi/scripts/dependabot.mjs" merge --repository="$repository" \
+        --pick-only="${INPUTS_PICK_ONLY:-false}"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [none, preview, merged, stopped] }
+        pull: { type: [integer, 'null'] }
+        reason: { type: string }
+        skipped: { type: array }
+      required: [outcome, pull, reason, skipped]
 
   # One iteration is one owner on the held root. pbi-step returns its
   # route, and "stop" (the root moved on, is held, or is complete) ends
