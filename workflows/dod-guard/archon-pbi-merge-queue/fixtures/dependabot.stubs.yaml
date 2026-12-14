@@ -1,0 +1,8 @@
+# No root waits for this queue, so no step runs, and the dependabot node
+# merges the oldest dependabot pull request whose checks have all passed,
+# after one whose checks failed.
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: idle, issue: null, reason: "no root waits for the merge queue" }
+dependabot: { outcome: merged, pull: 161, reason: "merged #161 (Bump xunit) as abc1234", skipped: [{ pull: 150, why: "its checks failed: lint" }] }
+close: { parked: false, issue: null, reason: "idle: no root waits for the merge queue", problem: "", steps: [] }
+report: { state: idle, issue: null, reason: "idle: no root waits for the merge queue", roots: [] }
