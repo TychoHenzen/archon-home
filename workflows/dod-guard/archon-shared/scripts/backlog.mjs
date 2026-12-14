@@ -93,18 +93,17 @@ export function createIssue(run, { repository, title, body, labels = [], scratch
 }
 
 // The repository's one linked Project, or a throw naming why there is none.
-// The script only reads, so a passing GitHub failure runs it again. When
-// the lookup still failed on every try with one, GitHub's server answering
-// 502, 503 or 504 or a network failure, the throw says so and leaves the
-// Project link alone, because GitHub never said whether there is one.
-// `retry` holds the tests' pauses.
+// The script only reads, so a passing GitHub failure runs it again. If every
+// try failed that way, the throw says so and leaves the Project link alone,
+// because GitHub never said whether there is one. `retry` holds test pauses.
 export function linkedProject(run, repository, retry = {}) {
   const script = dodGuardPath("skills", "complete-pr", "scripts", "linked-project.mjs");
   const reply = retryingReads(run, retry)(process.execPath, [script, `--repository=${repository}`]);
   if (reply.status === 0) {
     return JSON.parse(reply.stdout).project;
   }
-  const outlasted = outlastedRetries(reply, `the run looked up ${repository}'s linked GitHub Project`, replyLine(reply));
+  const read = `the run looked up ${repository}'s linked GitHub Project`;
+  const outlasted = outlastedRetries(reply, read, replyLine(reply));
   if (outlasted) {
     throw new Error(outlasted);
   }
