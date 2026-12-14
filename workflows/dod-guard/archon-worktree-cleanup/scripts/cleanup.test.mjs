@@ -493,6 +493,8 @@ test("the run's result holds each node's saved report, and null for a node that 
   assert.deepEqual(readReports(dir), none);
   saveReport(dir, REPORTS.runs, { removed: [], bytes: 0 });
   assert.deepEqual(readReports(dir), { ...none, runs: { removed: [], bytes: 0 } });
-  saveReport(dir, REPORTS.launchFailed, { removed: [], kept: [], failed: [] });
-  assert.deepEqual(readReports(dir), { ...none, launchFailed: { removed: [], kept: [], failed: [] }, runs: { removed: [], bytes: 0 } });
+  const pass = { removed: [], kept: [], failed: [] };
+  saveReport(dir, REPORTS.launchFailed, pass);
+  const runs = { removed: [], bytes: 0 };
+  assert.deepEqual(readReports(dir), { ...none, launchFailed: pass, runs });
 });

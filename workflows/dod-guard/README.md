@@ -1099,7 +1099,9 @@ locked worktree. On 2026-12-11 six of these stayed on disk in CardCleaner and
 write-off. The `launch-failed` node runs after the cleanup and takes, in every
 registered repository, each worktree locked with that note. It asks Archon
 what became of the run that the folder's name names: Archon names the folder
-`task-<workflow>-<first 8 digits of the run id>`. A worktree whose run failed,
+`task-<workflow>-<first 8 digits of the run id>`. It asks from the repository
+that holds the worktree, because Archon finds a run by those 8 digits only among
+the runs of the project it is asked from. A worktree whose run failed,
 was cancelled, or has no record goes, together with the branch Archon made for
 it, when it holds nothing a person would miss: the worktree clean, every
 submodule clean, no stash in a submodule, and every commit of the worktree and

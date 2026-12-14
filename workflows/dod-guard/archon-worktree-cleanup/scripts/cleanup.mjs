@@ -319,7 +319,7 @@ function submoduleLoss(git, dir, name) {
 
 // Why this worktree must stay, or null when removing it loses nothing. A
 // locked worktree stays, unless `lockAllowed` accepts the reason it is locked
-// for (launchfailed.mjs allows the lock Archon puts on while it builds one).
+// for (launchfailed-settle.mjs allows the lock Archon puts on while it builds).
 export function keepReason(git, { repo, path }, { lockAllowed = () => false } = {}) {
   if (!isAbsolute(repo) || !isAbsolute(path) || !existsSync(path)) {
     return `${path} is not a worktree folder on this machine`;
