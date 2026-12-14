@@ -21,60 +21,7 @@ import {
   saveReport,
   sweep,
 } from "./cleanup.mjs";
-
-// Local submodule URLs need the file protocol, and commits need an identity.
-Object.assign(process.env, {
-  GIT_CONFIG_COUNT: "2",
-  GIT_CONFIG_KEY_0: "protocol.file.allow",
-  GIT_CONFIG_VALUE_0: "always",
-  GIT_CONFIG_KEY_1: "core.autocrlf",
-  GIT_CONFIG_VALUE_1: "false",
-  GIT_AUTHOR_NAME: "t",
-  GIT_AUTHOR_EMAIL: "t@example.invalid",
-  GIT_COMMITTER_NAME: "t",
-  GIT_COMMITTER_EMAIL: "t@example.invalid",
-});
-
-// A superproject whose Assets submodule comes from a bare remote, as a Godot
-// project keeps its assets.
-function project(t) {
-  const root = scratch(t, "wt-cleanup-");
-  const sub = join(root, "sub");
-  mkdirSync(sub);
-  git(sub, ["init", "-q", "-b", "main"]);
-  writeFileSync(join(sub, "a.txt"), "a\n");
-  git(sub, ["add", "-A"]);
-  git(sub, ["commit", "-q", "-m", "sub"]);
-  const remote = join(root, "sub.git");
-  git(root, ["clone", "-q", "--bare", sub, remote]);
-  const repo = join(root, "super");
-  mkdirSync(repo);
-  git(repo, ["init", "-q", "-b", "main"]);
-  git(repo, ["submodule", "add", "-q", remote, "Assets"]);
-  writeFileSync(join(repo, "x.txt"), "x\n");
-  git(repo, ["add", "-A"]);
-  git(repo, ["commit", "-q", "-m", "super"]);
-  return { root, repo };
-}
-
-// A linked worktree with its submodules initialized, as Archon creates one.
-function worktree({ root, repo }, branch) {
-  const path = join(root, branch);
-  git(repo, ["worktree", "add", "-q", "-b", branch, path]);
-  git(path, ["submodule", "update", "-q", "--init", "--recursive"]);
-  return { branch, repo, path };
-}
-
-// A submodule commit that exists only in this worktree, recorded by the
-// superproject so the worktree itself is clean.
-function commitOnNoRemote({ path }) {
-  const assets = join(path, "Assets");
-  writeFileSync(join(assets, "b.txt"), "b\n");
-  git(assets, ["add", "-A"]);
-  git(assets, ["commit", "-q", "-m", "local only"]);
-  git(path, ["add", "Assets"]);
-  git(path, ["commit", "-q", "-m", "bump"]);
-}
+import { commitOnNoRemote, project, worktree } from "./testing/repos.mjs";
 
 const plainRemove = (repo, path) => spawnSync("git", ["-C", repo, "worktree", "remove", path], { encoding: "utf8" });
 
@@ -542,7 +489,12 @@ test("a git that fails for any other reason runs once", () => {
 
 test("the run's result holds each node's saved report, and null for a node that saved none", (t) => {
   const dir = join(scratch(t, "wt-report-"), "worktree-cleanup");
-  assert.deepEqual(readReports(dir), { worktrees: null, runs: null, safeDirectories: null });
+  const none = { worktrees: null, launchFailed: null, runs: null, safeDirectories: null };
+  assert.deepEqual(readReports(dir), none);
   saveReport(dir, REPORTS.runs, { removed: [], bytes: 0 });
-  assert.deepEqual(readReports(dir), { worktrees: null, runs: { removed: [], bytes: 0 }, safeDirectories: null });
+  assert.deepEqual(readReports(dir), { ...none, runs: { removed: [], bytes: 0 } });
+  const pass = { removed: [], kept: [], failed: [] };
+  saveReport(dir, REPORTS.launchFailed, pass);
+  const runs = { removed: [], bytes: 0 };
+  assert.deepEqual(readReports(dir), { ...none, launchFailed: pass, runs });
 });
