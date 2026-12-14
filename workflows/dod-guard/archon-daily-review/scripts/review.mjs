@@ -32,6 +32,7 @@ import {
 import {
   bindingOf,
   depth,
+  holdsNoRoot,
   idleOf,
   issueOf,
   says,
@@ -271,14 +272,22 @@ export function workflowStats(runs, read = readsOf, digestHour) {
 // kind is a fact apply can check again before it abandons the run.
 export function staleOf(run, { runs, bindings, installed, issueState }) {
   const later = supersededBy(run, runs);
-  if (later) return { kind: "superseded", reason: `a later run on the same work completed (${later})` };
-  if (issueState?.state === "closed") return { kind: "issue-closed", reason: `its issue #${issueState.number} is closed` };
+  if (later) {
+    const reason = `a later run on the same work completed (${later})`;
+    return { kind: "superseded", reason };
+  }
+  if (issueState?.state === "closed") {
+    const reason = `its issue #${issueState.number} is closed`;
+    return { kind: "issue-closed", reason };
+  }
   const binding = bindingOf(run);
-  if (binding && !issueOf(run) && !bindings.includes(binding)) {
-    return { kind: "binding-removed", reason: `the binding that started it, ${binding}, no longer exists` };
+  if (binding && holdsNoRoot(run) && !bindings.includes(binding)) {
+    const reason = `the binding that started it, ${binding}, no longer exists`;
+    return { kind: "binding-removed", reason };
   }
   if (!installed.includes(run.workflow_name)) {
-    return { kind: "workflow-removed", reason: `its workflow ${run.workflow_name} is no longer installed` };
+    const reason = `its workflow ${run.workflow_name} is no longer installed`;
+    return { kind: "workflow-removed", reason };
   }
   return null;
 }
