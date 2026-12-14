@@ -50,11 +50,15 @@ the new one.
 
 Archon freezes a run's copy of the pack without taking any lock, so a run
 that starts during a fast-forward could freeze some old files and some new
-ones. Each fast-forward records when it wrote files in
-`~/.archon/pack-sync/windows.jsonl`. A run whose copy Archon captured inside
-one of those windows stops in its preflight before it reads anything else,
-and the next tick captures the pack again. That stop is the only way
-pack-sync fails a run.
+ones. Each fast-forward records in `~/.archon/pack-sync/windows.jsonl` when
+it wrote files, with a fingerprint of the pack's files just before and just
+after. When Archon captured a run's copy within a minute of such a write, the
+run fingerprints its own copy, and if the copy matches neither side it stops
+in its preflight before it reads anything else. The next tick captures the
+pack again. The check compares contents rather than times because Archon
+shares one copy among every run whose pack is the same, so a clean copy
+captured just after a write must pass. That stop is the only way pack-sync
+fails a run.
 
 pack-sync leaves `~/.archon` alone when a fast-forward could lose work in it:
 uncommitted changes to tracked files, another branch, or commits GitHub's
