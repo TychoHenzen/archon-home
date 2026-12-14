@@ -193,7 +193,7 @@ test("the shared runner runs a command that is not gh once", () => {
   assert.equal(calls.length, 1);
 });
 
-test("the shared runner caps a command's output at 64 MiB unless a script asks for more", () => {
+test("the shared runner caps output at 64 MiB unless asked for more", () => {
   const limits = [];
   const spawn = (_command, _args, { maxBuffer }) => {
     limits.push(maxBuffer);

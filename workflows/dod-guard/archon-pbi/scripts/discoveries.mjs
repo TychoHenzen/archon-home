@@ -182,11 +182,15 @@ export function parseRef(ref) {
 // The scripts hand this one runner to their reads and their writes alike, so
 // it asks again only a gh call gh-read.mjs knows as a read, after a failure
 // that passes on its own. A write, and any command that is not gh, runs once.
-// `maxBuffer` is the most output a command may print before it is cut off, 64
-// MiB unless a script reads more, as the daily review's run listing does.
+// `maxBuffer` caps a command's output, 64 MiB unless a script reads more.
 // `spawn`, `pauses` and `pause` are the tests' seams.
-export function processRunner({ spawn = spawnSync, maxBuffer = 64 * 1024 * 1024, ...retry } = {}) {
-  const once = (command, args) => spawn(command, args, { encoding: "utf8", windowsHide: true, maxBuffer });
+export function processRunner({
+  spawn = spawnSync,
+  maxBuffer = 64 * 1024 * 1024,
+  ...retry
+} = {}) {
+  const once = (command, args) =>
+    spawn(command, args, { encoding: "utf8", windowsHide: true, maxBuffer });
   return retryingGhReads(once, retry);
 }
 
