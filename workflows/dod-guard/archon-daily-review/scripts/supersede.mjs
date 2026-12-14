@@ -9,12 +9,10 @@ import {
 // work on the root, so it supersedes no earlier run.
 const HELD = /"reason":"#\d+ is held/u;
 
-// Runs on the same line of work: the same workflow on the same issue of the
-// same project, or the same binding (or workflow and project) when a run has
-// no root. codebase_id is the run's Archon project, so two repositories'
-// issues of one number are two lines, and so are two repositories' manual
-// runs of one workflow. A queue run that took several roots is on each
-// root's line.
+// A line of work is a workflow on an issue of a project, or the binding (or
+// workflow and project) of a run with no root. codebase_id is the Archon
+// project, so two repositories' issues of one number, and their manual runs
+// of one workflow, are separate lines. A run with several roots is on each.
 const projectLine = (run) => `${run.workflow_name}|${run.codebase_id ?? ""}`;
 const issueLine = (run, issue) => `${projectLine(run)}|${issue}`;
 // A run that holds no root is on its binding's line, whatever root its report

@@ -2,9 +2,9 @@
 // and the later run that replaces each, as the daily review lists them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { failedAtPick, failedOnRoot } from "./testing/failed-queue-runs.mjs";
 import {
-  closed, failedAtPick, failedNode, failedOnRoot, idleRun, nothingTaken,
-  preflight, queueRun, report,
+  closed, failedNode, idleRun, nothingTaken, preflight, queueRun, report,
 } from "./testing/queue-runs.mjs";
 import {
   cancelled, listed, project, PROJECT, replacedBy, reviewed,
