@@ -37,6 +37,36 @@ start by hand and the script tests. Their command prompts name that path directl
 change both. Those runs use whatever branch the checkout has out, so keep it
 on `master`.
 
+This pack is kept current too. Every queue run loads its workflows from
+`~/.archon`, which is a checkout of archon-home, and nothing used to update
+that checkout, so on 2026-12-14 it was 44 commits behind and none of the
+fixes the archon-home merge queue had merged were running. Now each pbi
+queue's preflight runs `archon-pbi/scripts/pack-sync.mjs sync` right after it
+pins dod-guard. The script fetches archon-home's main and fast-forwards
+`~/.archon` to it. A run syncs at most once every ten minutes and never while
+another run is syncing, so a merged change goes live within a tick or two. The run that updates the
+pack still runs on the copy Archon froze when it started, and later runs get
+the new one.
+
+Archon freezes a run's copy of the pack without taking any lock, so a run
+that starts during a fast-forward could freeze some old files and some new
+ones. Each fast-forward records in `~/.archon/pack-sync/windows.jsonl` when
+it wrote files, with a fingerprint of the pack's files just before and just
+after. When Archon captured a run's copy within a minute of such a write, the
+run fingerprints its own copy, and if the copy matches neither side it stops
+in its preflight before it reads anything else. The next tick captures the
+pack again. The check compares contents rather than times because Archon
+shares one copy among every run whose pack is the same, so a clean copy
+captured just after a write must pass. That stop is the only way pack-sync
+fails a run.
+
+pack-sync leaves `~/.archon` alone when a fast-forward could lose work in it:
+uncommitted changes to tracked files, another branch, or commits GitHub's
+main lacks. The queues go on running on the pack as it is. Once the pack has
+been stuck for two hours, a `pbi-queue-alert` run tells you why, and it comes
+back every eight hours while the pack stays stuck. So edit the pack in a
+worktree, never in `~/.archon` itself.
+
 Each workflow is the Archon form of the dod-guard skill of the same name. The
 skill stays the one source of the method. Archon supplies fresh read-only
 sessions, scripts that check their output, multi-select forms for a

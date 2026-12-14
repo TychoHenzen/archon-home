@@ -78,6 +78,7 @@ nodes:
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" preflight --dir="$ARTIFACTS_DIR/discovery"
     output_format:
       type: object
