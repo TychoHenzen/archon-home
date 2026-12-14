@@ -1,23 +1,26 @@
 // Which later run replaces a failed run, so that nobody would resume the
 // failed one. review.mjs gives that run as the failed run's stale reason.
-import { bindingOf, idleOf, issueOf, issuesOf, says } from "./run-nodes.mjs";
+import {
+  bindingOf, holdsNoRoot, idleOf, issueOf, issuesOf, says,
+} from "./run-nodes.mjs";
 
 // ASSUMPTION: a queue run that picked a root and stopped because it was held
 // (parked or blocked) reports "#<n> is held" as its reason. Such a run did no
 // work on the root, so it supersedes no earlier run.
 const HELD = /"reason":"#\d+ is held/u;
 
-// Runs on the same line of work: the same workflow on the same issue of the
-// same project, or the same binding (or workflow) when a run has no issue.
-// codebase_id is the run's Archon project, so two repositories' issues of one
-// number are two lines. A queue run that took several roots is on each
-// root's line.
-const issueLine = (run, issue) =>
-  `${run.workflow_name}|${run.codebase_id ?? ""}|${issue}`;
-const lineOf = (run) => {
-  const issue = issueOf(run);
-  return issue ? issueLine(run, issue) : (bindingOf(run) ?? run.workflow_name);
-};
+// A line of work is a workflow on an issue of a project, or the binding (or
+// workflow and project) of a run with no root. codebase_id is the Archon
+// project, so two repositories' issues of one number, and their manual runs
+// of one workflow, are separate lines. A run with several roots is on each.
+const projectLine = (run) => `${run.workflow_name}|${run.codebase_id ?? ""}`;
+const issueLine = (run, issue) => `${projectLine(run)}|${issue}`;
+// A run that holds no root is on its binding's line, whatever root its report
+// names last.
+const lineOf = (run) =>
+  holdsNoRoot(run)
+    ? (bindingOf(run) ?? projectLine(run))
+    : issueLine(run, issueOf(run));
 const didWork = (run) => run.status === "completed" && !idleOf(run);
 // The lines a completed run did its work on: none for an idle fire, and none
 // for the root a pick stopped on at once because it was held. A queue run
@@ -42,13 +45,13 @@ const workedLines = (run) => {
 // The first later run that replaces this one, or null. A failed run with one
 // is not the run anyone would resume. A run on an issue is replaced only by a
 // later run on its line that did its work. A run a binding started that holds
-// no issue failed before its pick, so it holds no work, and the binding's
-// next completed run repeated that pick: idle, busy, held or worked, it
-// replaces the run.
+// no root failed before its pick, or at a pick after every root it took had
+// moved on, so it holds no work, and the binding's next completed run
+// repeated that pick: idle, busy, held or worked, it replaces the run.
 export function supersededBy(run, runs) {
   const line = lineOf(run);
   const started = Date.parse(run.started_at);
-  const binding = issueOf(run) ? null : bindingOf(run);
+  const binding = holdsNoRoot(run) ? bindingOf(run) : null;
   const replaces = binding
     ? (other) => other.status === "completed" && bindingOf(other) === binding
     : (other) => workedLines(other).includes(line);

@@ -19,7 +19,7 @@ import {
 import { sweepSnapshot } from "./reask-tick.mjs";
 import { pushFailure, pushProblem, repositoryProblem } from "./repository.mjs";
 import { stepOf } from "./step.mjs";
-import { newState, planOf } from "./tasks.mjs";
+import { pbi, pbiFit, record, taskRepo } from "./testing/pbi-cli.mjs";
 
 const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
 
@@ -146,35 +146,10 @@ test("stepOf records a plan defect from the task loop or from finish", () => {
   assert.equal(fromFinish.outcome, "plan-defect");
 });
 
-function pbi(args, cwd) {
-  return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8" });
-}
-
-function taskRepo(t) {
-  const repo = initRepo(t, "pbi-");
-  writeFileSync(join(repo, "a.txt"), "one\n");
-  commitAll(repo);
-  git(repo, ["switch", "-q", "-c", "codex/3-x"]);
-  const dir = scratch(t, "pbi-tasks-");
-  writeFileSync(join(dir, "task-1.md"), "## Step plan: task-1\nCommit: fix: change a (#3)\nFile: a.txt\n");
-  const state = newState({ issue: 3, branch: "codex/3-x", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  writeFileSync(join(dir, "state.json"), JSON.stringify(state));
-  return { repo, dir };
-}
-
-const done = JSON.stringify({ outcome: "done", summary: "change a" });
-
 test("record commits the files the plan names and marks the task done", (t) => {
   const { repo, dir } = taskRepo(t);
   writeFileSync(join(repo, "a.txt"), "two\n");
-  const result = pbi([
-    "record",
-    `--dir=${dir}`,
-    `--repo=${repo}`,
-    "--task=task-1",
-    "--model=small",
-    `--result=${done}`,
-  ]);
+  const result = record(repo, dir);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "fix: change a (#3)");
@@ -188,14 +163,7 @@ test("record commits a move and a delete the worker already staged", (t) => {
   writeFileSync(join(dir, "task-1.md"), "## Step plan: task-1\nFile: a.txt\nFile: b.txt\nFile: gone.txt\n");
   git(repo, ["mv", "a.txt", "b.txt"]);
   git(repo, ["rm", "-q", "gone.txt"]);
-  const result = pbi([
-    "record",
-    `--dir=${dir}`,
-    `--repo=${repo}`,
-    "--task=task-1",
-    "--model=small",
-    `--result=${done}`,
-  ]);
+  const result = record(repo, dir);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
   assert.equal(git(repo, ["ls-files"]), "b.txt");
@@ -205,14 +173,7 @@ test("record fails an attempt that touched a path the plan does not name and com
   const { repo, dir } = taskRepo(t);
   writeFileSync(join(repo, "a.txt"), "two\n");
   writeFileSync(join(repo, "stray.txt"), "x\n");
-  const result = pbi([
-    "record",
-    `--dir=${dir}`,
-    `--repo=${repo}`,
-    "--task=task-1",
-    "--model=small",
-    `--result=${done}`,
-  ]);
+  const result = record(repo, dir);
   assert.equal(JSON.parse(result.stdout).outcome, "failed");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
   const next = JSON.parse(pbi(["next", `--dir=${dir}`]).stdout);
@@ -221,12 +182,10 @@ test("record fails an attempt that touched a path the plan does not name and com
 
 test("record drops a refused attempt's edits once a repeat makes it a plan defect", (t) => {
   const { repo, dir } = taskRepo(t);
-  const record = () =>
-    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${done}`]);
   writeFileSync(join(repo, "a.txt"), "two\n");
   writeFileSync(join(repo, "stray.txt"), "x\n");
-  assert.equal(JSON.parse(record().stdout).outcome, "failed");
-  const second = record();
+  assert.equal(JSON.parse(record(repo, dir).stdout).outcome, "failed");
+  const second = record(repo, dir);
   assert.equal(JSON.parse(second.stdout).outcome, "plan-defect", second.stderr);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "init");
@@ -237,12 +196,10 @@ test("record puts back a submodule a refused attempt moved once a repeat makes i
   const { repo, dir } = taskRepo(t);
   const assets = addAssets(t, repo);
   const recorded = git(join(repo, "Assets"), ["rev-parse", "HEAD"]);
-  const record = () =>
-    pbi(["record", `--dir=${dir}`, `--repo=${repo}`, "--task=task-1", "--model=small", `--result=${done}`]);
   moveAssets(repo, assets, "two\n");
   writeFileSync(join(repo, "Assets", "stray.txt"), "x\n");
-  assert.equal(JSON.parse(record().stdout).outcome, "failed");
-  const second = record();
+  assert.equal(JSON.parse(record(repo, dir).stdout).outcome, "failed");
+  const second = record(repo, dir);
   assert.equal(JSON.parse(second.stdout).outcome, "plan-defect", second.stderr);
   assert.equal(git(join(repo, "Assets"), ["rev-parse", "HEAD"]), recorded);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
@@ -448,15 +405,13 @@ test("changedPaths reports both sides of a staged rename and each untracked file
   assert.deepEqual(changedPaths(repo).sort(), ["loose.txt", "new.txt", "old.txt"]);
 });
 
-const assessed = (owner) =>
-  JSON.stringify({ owner, pull_request: 7, branch: "codex/5-x", finding_ids: "", reason: "reviewed and clean" });
-
 test("fit passes on an owner the queue runs and blocks one it never runs", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const inMerge = pbi(["fit", "--queue=merge", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd);
+  const inMerge = pbiFit(cwd, "complete-pr", ["--queue=merge"]);
   assert.equal(inMerge.status, 0, inMerge.stderr);
   assert.equal(JSON.parse(inMerge.stdout).owner, "complete-pr");
-  const inBuild = JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd).stdout);
+  const build = pbiFit(cwd, "complete-pr", ["--queue=build"]);
+  const inBuild = JSON.parse(build.stdout);
   assert.equal(inBuild.owner, "blocked");
   assert.equal(inBuild.pull_request, 7);
   assert.match(inBuild.blocked, /picked the merge stage, which the build queue never runs\. Its reason: reviewed and clean/u);
@@ -469,7 +424,10 @@ test("fit passes on an owner the queue runs and blocks one it never runs", (t) =
 // build never runs again: the merge queue takes the root from there.
 test("fit refuses a spec build on a root whose pull request is open", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const fit = (build) => JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--build=${build}`, `--assess=${assessed("next-ticket")}`], cwd).stdout);
+  const fit = (build) => {
+    const flags = ["--queue=build", `--build=${build}`];
+    return JSON.parse(pbiFit(cwd, "next-ticket", flags).stdout);
+  };
   for (const build of ["tdd", "plain"]) {
     const again = fit(build);
     assert.equal(again.owner, "blocked", build);
@@ -480,8 +438,10 @@ test("fit refuses a spec build on a root whose pull request is open", (t) => {
 
 test("fit refuses a second review on a reviewed pull request and lets complete-pr through", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const fit = (queue, owner, reviewed) =>
-    JSON.parse(pbi(["fit", `--queue=${queue}`, "--issue=5", `--reviewed=${reviewed}`, `--assess=${assessed(owner)}`], cwd).stdout);
+  const fit = (queue, owner, reviewed) => {
+    const flags = [`--queue=${queue}`, `--reviewed=${reviewed}`];
+    return JSON.parse(pbiFit(cwd, owner, flags).stdout);
+  };
   assert.equal(fit("merge", "complete-pr", true).owner, "complete-pr");
   for (const queue of ["build", "merge"]) {
     const again = fit(queue, "review-pr", true);

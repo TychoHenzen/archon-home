@@ -99,7 +99,39 @@ export function unaskedPark(question) {
 // stays until someone deletes it.
 export const HELD = "The workflow held this issue without asking anyone and tries it again on the next run: ";
 export const STUCK = "The workflow stopped trying this issue after it stopped twice: ";
+// The same last hold, for a root whose retries after timeouts ran out (TIMEOUT_RETRIES).
+export const STUCK_TIMEOUT = "The workflow stopped trying this issue after its steps kept timing out: ";
 export const RETRIED = "<!-- pbi-hold retried -->";
+
+// A stop on a timeout says nothing about the issue, so its retry does not
+// spend the one retry above (owner, 2026-12-13). Write-off #142 was left
+// stuck on 2026-12-12 after a smoke check ran past 20 minutes and then a
+// listing of Claude's plugins ran past its limit, and neither had to do
+// with #142. Its retry note carries TIMED_OUT in place of RETRIED.
+export const TIMED_OUT = "<!-- pbi-hold timed out -->";
+// ASSUMPTION: three retries outlast a passing fault, and a root that still
+// times out after them does so because of its own work, such as a test it
+// added that hangs. Without a limit such a root would be retried on every
+// build run for ever.
+export const TIMEOUT_RETRIES = 3;
+
+// ASSUMPTION: a stop names its timeout in these words. Archon writes "timed
+// out after <n>ms" for a node and "(timed out)" for a provider command it
+// killed, and scripts here write "timeout". A reason that only mentions a
+// timeout costs at most TIMEOUT_RETRIES more tries.
+export const isTimeout = (reason) => /\btimed out\b|\btimeout\b/iu.test(String(reason ?? ""));
+
+// Which hold a stop gets: `stuck` when the root is not tried again, and
+// `timeouts` as the count of retries a timeout already had when that is
+// why. `comments` are the issue's, with the retry notes of earlier holds.
+export function holdKind(reason, comments) {
+  const has = (mark) => comments.filter(({ body }) => String(body).includes(mark)).length;
+  if (isTimeout(reason)) {
+    const timeouts = has(TIMED_OUT);
+    return timeouts >= TIMEOUT_RETRIES ? { stuck: true, timeouts } : { stuck: false };
+  }
+  return { stuck: has(RETRIED) > 0 };
+}
 
 export function heldPark(reason) {
   return {
@@ -110,9 +142,9 @@ export function heldPark(reason) {
   };
 }
 
-export function stuckPark(reason) {
+export function stuckPark(reason, { timeouts = 0 } = {}) {
   return {
-    blocked: `${STUCK}${clipped(oneLine(reason, "the stop gave no reason"))}`,
+    blocked: `${timeouts > 0 ? STUCK_TIMEOUT : STUCK}${clipped(oneLine(reason, "the stop gave no reason"))}`,
     unblocks_when:
       "Someone removes what stopped it and deletes this comment. Its queue then picks it up again. No question is asked.",
   };
@@ -124,17 +156,22 @@ export function holdOf(blocked) {
   if (blocked.startsWith(HELD)) {
     return { stuck: false, reason: blocked.slice(HELD.length) };
   }
-  return blocked.startsWith(STUCK) ? { stuck: true, reason: blocked.slice(STUCK.length) } : null;
+  const last = [STUCK, STUCK_TIMEOUT].find((opening) => blocked.startsWith(opening));
+  return last ? { stuck: true, reason: blocked.slice(last.length) } : null;
 }
 
 // The note reask posts when it releases a hold, so the issue keeps why it
 // was held and the next hold knows the one retry is spent.
 export function retryNote(reason) {
+  const timeout = isTimeout(reason);
   return [
     "## Trying again",
-    "The workflow held this issue once and now tries it again. If it stops again, it stays held, and still asks no one.",
+    timeout
+      ? "The workflow held this issue because a step timed out, and now tries it again. " +
+        `A timeout does not count as one of the issue's two tries, but after ${TIMEOUT_RETRIES} such retries it stays held, and still asks no one.`
+      : "The workflow held this issue once and now tries it again. If it stops again, it stays held, and still asks no one.",
     `It was held because: ${oneLine(reason, "not stated")}`,
-    RETRIED,
+    timeout ? TIMED_OUT : RETRIED,
   ].join("\n\n") + "\n";
 }
 

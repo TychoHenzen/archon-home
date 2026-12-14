@@ -1,36 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linkedProject } from "./backlog.mjs";
+import * as fixture from "./testing/project-lookup.mjs";
 
-const PAUSES = [2000, 8000];
-const REPOSITORY = "TychoHenzen/CardCleaner";
-const PROJECT = { ownerLogin: "TychoHenzen", number: 7, title: "Board" };
-const LINKED = {
-  status: 0,
-  stdout: `${JSON.stringify({ outcome: "resolved", project: PROJECT })}\n`,
-  stderr: "",
-};
-const failedWith = (said) => ({
-  status: 2,
-  stdout: "",
-  stderr:
-    "linked-project failed: graphql repository.projectsV2: gh failed: " +
-    `${said}\n`,
-});
-
-// linked-project.mjs as a runner that gives the replies in order, and a
-// pause that records each wait.
-function lookup(...replies) {
-  const calls = [];
-  const waits = [];
-  const run = (...call) => {
-    calls.push(call);
-    return replies[calls.length - 1];
-  };
-  const retry = { pauses: PAUSES, pause: (ms) => waits.push(ms) };
-  const find = () => linkedProject(run, REPOSITORY, retry);
-  return { calls, waits, find };
-}
+const { LINKED, PAUSES, PROJECT, REPOSITORY, failedWith, lookup } = fixture;
 
 test(
   "a Project lookup that GitHub's server fails with 502 on every try says " +

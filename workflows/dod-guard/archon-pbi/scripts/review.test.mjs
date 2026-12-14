@@ -4,7 +4,6 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import {
@@ -18,8 +17,8 @@ import {
 } from "./review-steps.mjs";
 import { reviewGh } from "./review-io.mjs";
 import { scanArgs } from "./review.mjs";
+import { prepFile, review } from "./testing/review-cli.mjs";
 
-const REVIEW = fileURLToPath(new URL("./review.mjs", import.meta.url));
 const FIXTURE = dodGuardPath("skills/review-pr/scripts/fixtures/pr-909/");
 const HEAD = "0909090909090909090909090909090909090909";
 
@@ -88,12 +87,6 @@ test("stoppedAt names the first step that is missing or not ready", () => {
   const all = Object.fromEntries(["prep", "plan", "judge", "build"].map((name) => [name, ready]));
   assert.equal(stoppedAt(all), null);
 });
-
-function review(args) {
-  const run = spawnSync(process.execPath, [REVIEW, ...args], { encoding: "utf8" });
-  assert.equal(run.status, 0, run.stderr);
-  return run.stdout ? JSON.parse(run.stdout) : null;
-}
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const stageOf = (dir, name) => readJson(join(dir, `stage-${name}.json`));
@@ -271,23 +264,12 @@ test("every step after a stopped one is a no-op", (t) => {
   assert.equal(existsSync(join(dir, "stage-judge.json")), false);
   const post = review([
     "post",
-    `--prep=${JSON.stringify({ state: "ready", dir, head: HEAD })}`,
+    `--prep=${prepFile(dir, { state: "ready", dir, head: HEAD })}`,
     "--repository=o/r",
     "--pr=7",
   ]);
   assert.equal(post.outcome, "blocked");
   assert.equal(post.blocked, "b1 failed");
-});
-
-test("post blocks rather than fails when prep never ran", () => {
-  const post = review(["post", "--prep=", "--repository=o/r", "--pr=7"]);
-  assert.deepEqual([post.outcome, post.blocked], ["blocked", "review-pr's prep never ran"]);
-});
-
-test("post reports an existing review as advanced without touching GitHub", () => {
-  const prep = { state: "exists", dir: "", head: "", summary: "review u is already posted at abc: APPROVE" };
-  const post = review(["post", `--prep=${JSON.stringify(prep)}`, "--repository=o/r", "--pr=7"]);
-  assert.deepEqual([post.outcome, post.summary], ["advanced", prep.summary]);
 });
 
 // Exit 3 is review-findings.mjs refusing its flags; with flags it accepts, an

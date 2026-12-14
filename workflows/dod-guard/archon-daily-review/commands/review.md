@@ -13,7 +13,7 @@ decides everything below.
 before this session:
 
 - `window`: the hours reviewed. `complete: false` means only the newest
-  runs were read.
+  `runsRead` runs were read.
 - `limit` is the largest number of writes the script will make based on
   your decisions.
 - `writable` lists the repositories an issue may be filed on. One of them

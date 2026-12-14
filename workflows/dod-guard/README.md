@@ -49,6 +49,65 @@ Run the script tests from this folder:
 node --test archon-*/scripts/*.test.mjs
 ```
 
+## Checking a branch
+
+Archon reads a workflow's dry-run fixtures (`fixtures/*.stubs.yaml`) from the
+pack installed under `~/.archon/workflows/dod-guard`, not from this
+repository's `workflows/` folder, and `archon workflow test` takes no
+`--workflow-source`. So in a
+branch worktree `archon workflow test pbi-build-queue` runs the installed
+pack's fixtures: a new fixture file on the branch is never run, and a stage
+that sees those pass believes its own pass. `archon workflow test
+./archon-pbi-build-queue` only prints "No fixtures found". Every
+`archon workflow test <name>` below checks the installed pack, which is right
+after an install and wrong on a branch.
+
+To run a branch's own fixtures and validator, run this from this folder:
+
+```bash
+node archon-shared/scripts/pack-check.mjs fixtures
+node archon-shared/scripts/pack-check.mjs fixtures --only=pbi-build-queue
+node archon-shared/scripts/pack-check.mjs validate
+node archon-shared/scripts/pack-check.mjs all
+```
+
+`fixtures` runs every fixture of this folder, or the ones of the workflow
+`--only` names. `validate` runs `archon validate workflows --workflow-source`
+on this folder, which checks each workflow, its includes' inputs and its node
+references. `all` runs both and reports both. Each command exits 1 when its
+check fails.
+
+The script copies this folder, uncommitted files included, into a temporary
+Archon home as that home's only pack, adds the claude provider there with
+`archon provider add claude` (Archon loads no workflow without it, and the add
+downloads it from github.com/coleam00/Archon, so it needs the network), and
+runs Archon with `ARCHON_HOME` set to that home. Your own `~/.archon` is not
+read or written, and no fixture exists only in the installed pack, so the
+result is the branch's alone. The home is deleted afterwards. `--home=<dir>`
+uses a folder of your choosing and keeps it, which saves the download on the
+next run. Every run empties `<dir>/workflows`, so the script marks a home it
+made (a `.pack-check-home` file) and refuses a `<dir>` whose `workflows` folder
+holds files and has no mark, with nothing deleted. Give `--home` a new or empty
+folder, never your own `~/.archon`.
+
+The validator needs bun on PATH, because Archon warns about each script node
+that runs on bun when it is missing, and the check fails on those warnings. The
+validator fails on any error and on any warning that no issue owns. A
+warning an open issue owns is listed in
+`archon-shared/scripts/validator-owned.json` and does not fail the check: today
+the list is empty. Delete an entry when
+its issue clears the warning, which the check tells you when it happens. Do not
+add an entry for a new warning: assign the output to a variable and quote the
+variable (`var=$node.output.field`, then `"$var"`), as the validator's hint
+says.
+
+CI runs `fixtures` and `validate` in the `test` job after the script tests, on
+Archon 0.18.0, the release the owner runs, downloaded from the public releases
+of coleam00/Archon and checked against its SHA-256, with bun set up by
+`oven-sh/setup-bun`. No check waits on a machine
+only the owner has. A pull request that breaks a fixture, an include's inputs
+or a node reference, or adds a warning no issue owns, fails the required check.
+
 ## The pbi queues
 
 Three workflows deliver the PBIs on the repository's linked GitHub Project
@@ -169,9 +228,14 @@ question waits for, because holding that Todo root back too would leave both
 roots waiting forever. A root in flight that waits for the owner's answer to
 a question holds no Todo root back, because only the owner can end that
 wait. On 2026-12-09 and 2026-12-10 the write-off build queue stood idle for
-five and six hours behind one such question. The queue now starts one Todo
-root beside a root that waits for an answer. If that second root comes to
-wait as well, two roots are in flight and no third starts, so at most two
+five and six hours behind one such question. Since then, the queue starts
+one Todo root beside a root that waits for an answer. A root that the
+workflow stopped trying after two stops also holds no Todo root back, and the
+queue starts one Todo root beside it, because the workflow's hold comment on
+that root stays until someone deletes it. On 2026-12-12 write-off issue #142
+stopped twice on timeouts, and eight ready Todo roots waited behind it
+overnight. If the Todo root the queue started beside a waiting root also
+comes to wait, two roots are in flight and no third starts, so at most two
 branches are ever half built. Before 2026-12-04 a parked root did not count
 as in flight, because dod-guard's classifier checked whether a root was
 parked before it checked for a pushed branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
@@ -416,6 +480,15 @@ tries it again, and a session that reads the issue's comments reads all of
 the advice. If it stops again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
 hold comment; the Pipeline page lists it as stuck.
+
+A stop caused by a timeout does not use up the root's one retry, because a
+timeout usually says nothing about the issue. On 2026-12-12 write-off issue
+#142 was left stuck after a smoke check ran past 20 minutes and a listing of
+Claude's plugins then ran past its own limit, and neither stop had anything
+to do with #142. The workflow now retries a root after each timeout, up to
+three times. If the root times out a fourth time, the workflow holds it as
+stuck, because a root that keeps timing out is probably doing so through its
+own work, such as a test it added that hangs.
 
 A real question parks the root and a separate `pbi-ask` run puts it in
 Archon's attention queue (`archon workflow attention`, or the web console).
@@ -735,6 +808,24 @@ ordinary path. The test-first build runs these steps:
      smoke scenes and every gate is green, and then pushes it. Before
      2026-12-07 the refactorer could not touch a test, so it had to skip
      any rename that the tests call.
+
+   Every command a check runs, the formatter, each CI gate and the
+   tester's build and test runs, has a time limit of its own
+   (`GATE_LIMIT_MS` in `archon-pbi/scripts/tdd.mjs`, 30 minutes). A command
+   that runs past it is stopped, and the turn is wrong with a reason that
+   names the command, says it ran out of time and after how long, and shows
+   the last lines of its output, so the role's next try is told why. The
+   check node's own limit in `pbi-tdd-example.yaml` is 4 hours 45 minutes,
+   above nine commands at their limits (an implementer's formatter and
+   gates, the record command, then the formatter and gates again), so
+   Archon never ends a check that is still within them. A command that runs
+   out of time is ended together with every process it started, so a test
+   host or Godot does not keep running into the next try. Before 2026-12-11
+   the node had 20 minutes for all of a
+   turn's gates together. On a busy machine the gates of write-off #141's E7
+   took longer, Archon failed the run, and the next run threw the turn's
+   work away as a failed try. That happened twice, after turns of 61 and 29
+   minutes, and the issue was parked.
 
    The tester and the implementer each get three tries per turn in their
    own session, and each try is told why the last one was thrown away. A
@@ -1155,6 +1246,10 @@ archon workflow test pbi-metrics
 archon workflow test pbi-metrics-test-value
 ```
 
+These run the installed pack's fixtures. On a branch, run
+`node archon-shared/scripts/pack-check.mjs fixtures --only=<name>` instead
+(see "Checking a branch" above).
+
 ## worktree-cleanup
 
 Every removal Archon makes outside a failed setup is a plain
@@ -1331,6 +1426,9 @@ there.
 archon workflow test worktree-cleanup
 ```
 
+On a branch, use `pack-check.mjs fixtures --only=worktree-cleanup` (see
+"Checking a branch" above).
+
 ## daily-review
 
 Once a day, from a timer binding on this repository's checkout, it reviews
@@ -1365,8 +1463,12 @@ most `limit` (10 by default) of them write:
   and its worktree loses nothing by the worktree cleanup's checks. A run its
   binding started that failed before it picked an issue holds no work, so
   any later completed run of that binding finished it, even one that found
-  nothing to do. A queue run that failed after its pick is listed with the
-  issue it picked, and only a later run that worked that issue finishes it.
+  nothing to do. So does a queue run that moved every issue it took on and
+  then failed at its next pick: nothing it holds is left to resume. A queue
+  run that failed after its pick, on an issue that still held work, is listed
+  with the issue it picked, and only a later run that worked that issue
+  finishes it. A manual run with no issue is finished only by a later run of
+  the same workflow on the same repository.
 - **file** opens a Backlog issue for a workflow or repository defect, on a
   repository a binding serves or this pack's own. A key it filed before is
   never filed again.
@@ -1393,6 +1495,9 @@ abandon. The fixtures of each queue's tick cover it (`gave-up-timeout` and
 ```bash
 archon workflow test daily-review
 ```
+
+On a branch, use `pack-check.mjs fixtures --only=daily-review` (see
+"Checking a branch" above).
 
 ## quick-pbi
 
@@ -1481,6 +1586,9 @@ Backlog issue in a spec repository, which is left to the refine queue:
 archon workflow test quick-pbi
 ```
 
+On a branch, use `pack-check.mjs fixtures --only=quick-pbi` (see "Checking a
+branch" above).
+
 The simulator runs one pass of each loop even when a stubbed question is
 answered, so a question shows in a fixture only as the pause.
 
@@ -1543,8 +1651,9 @@ or lesson that breaks this format, and names each problem. It writes no
 lesson whose rows are all confounded. The report is the run's output and
 `contrast.md` in its artifacts. A lesson is never turned into an edit; the
 maintainer makes any change by hand. `archon workflow test skill-debug`
-dry-runs the scoring mode and shows that without a stage no node of the
-contrastive mode runs.
+(on a branch, `pack-check.mjs fixtures --only=skill-debug`) dry-runs the
+scoring mode and shows that without a stage no node of the contrastive mode
+runs.
 
 ## skill-migrate
 

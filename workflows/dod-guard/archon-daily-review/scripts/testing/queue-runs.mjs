@@ -15,7 +15,7 @@ export const failedNode = (nodeId, error) =>
 export const preflight = () => shows("preflight", { repository: "o/r" });
 export const report = ({ state, issue = null, reason, roots = [] }) =>
   shows("report", { state, issue, reason, roots });
-const loopPick = ({ state, issue = null, reason = "Backlog" }) =>
+export const loopPick = ({ state, issue = null, reason = "Backlog" }) =>
   shows("roots.pick", { state, issue, reason });
 // What a close of the loop of roots shows once it holds no root.
 export const closed = (nodeId, reason) =>
@@ -30,7 +30,7 @@ export const closed = (nodeId, reason) =>
   });
 const NO_ROOT = "the run took no root; its log says why";
 export const nothingTaken = () => report({ state: "none", reason: NO_ROOT });
-const movedOn = (roots) => {
+export const movedOn = (roots) => {
   const issue = roots.at(-1);
   const reason = `#${issue} moved on`;
   return report({ state: "picked", issue, reason, roots });
@@ -50,33 +50,3 @@ export function idleRun({ queue, binding, at, roots = [] }) {
   return queueRun({ queue, binding, at, status: "completed", nodes });
 }
 
-// A run that picked `issue` after it moved on the issues in `earlier`, then
-// failed on it in `stage`, and whose close then failed too, so no top-level
-// node names the issue.
-export function failedOnRoot({ queue, at, issue, stage, earlier = [] }) {
-  const pass = earlier.length + 1;
-  const nodes = [
-    preflight(),
-    failedNode(
-      "roots",
-      `Loop-group node 'roots' failed at iteration ${pass}: 'steps'`,
-    ),
-    earlier.length > 0 ? movedOn(earlier) : nothingTaken(),
-    loopPick({ state: "picked", issue }),
-    failedNode(
-      "roots.steps",
-      `Loop-group node 'steps' failed at iteration 1: '${stage}'`,
-    ),
-    failedNode(
-      `roots.steps.${stage}`,
-      `Node '${stage}' failed: provider reported transient: ` +
-        "API Error: Can't reach the API server",
-    ),
-    failedNode(
-      "roots.close",
-      "Bash node 'close' failed [exit 2]: closure snapshot failed: " +
-        "closure snapshot read failed",
-    ),
-  ];
-  return queueRun({ queue, at, status: "failed", nodes });
-}
