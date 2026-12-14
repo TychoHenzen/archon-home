@@ -52,6 +52,10 @@ nodes:
   # The digest, or why there is none: another live run of this review. A
   # quiet day with no runs, no failed run and no park needs no session.
   - id: collect
+    # Twice Archon's default of five minutes: collect lists up to 4400 runs at
+    # 5 to 60 ms each (run-window.mjs), and reads the open runs, the parked
+    # issues and the bindings besides.
+    timeout: 600000
     bash: |
       node "$PACK_DIR/archon-daily-review/scripts/review.mjs" collect --dir="$ARTIFACTS_DIR/daily-review" \
         --hours="${INPUTS_HOURS:-24}" --limit="${INPUTS_LIMIT:-10}" --pick-only="${INPUTS_PICK_ONLY:-false}"
