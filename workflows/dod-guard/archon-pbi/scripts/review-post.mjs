@@ -1,7 +1,7 @@
 // review-pr steps 6 and 7 as pbi-step's last review node: post the review
 // once, label each inline comment with its GH-<id>, and fold the whole review
 // into one stage result.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { at, findings, gh, readJson, readStage, writeJson } from "./review-io.mjs";
 import { oneLine, STAGES, stoppedAt } from "./review-steps.mjs";
 
@@ -79,9 +79,15 @@ function result(outcome, summary, blocked = "") {
   return JSON.stringify({ outcome, blocked, unblocks_when: blocked ? RELEASE : "", summary });
 }
 
-// The review stage's one result for pbi-step's step join.
-export function post({ prep: prepOut = "", repository, pr }) {
-  // A prep node that never ran substitutes as empty text.
+// The review stage's one result for pbi-step's step join. `prep` names the
+// file that holds prep's output, which the review node writes to the run's
+// folder: a long output outgrows a Windows command line (32,767 characters).
+export function post({ prep, repository, pr }) {
+  if (!prep) {
+    throw new Error("missing --prep");
+  }
+  // A prep node that never ran substitutes as empty text, so its file is empty.
+  const prepOut = readFileSync(prep, "utf8");
   const prepped =
     prepOut.trim() === "" ? { state: "blocked", blocked: "review-pr's prep never ran" } : JSON.parse(prepOut);
   if (prepped.state === "exists") {

@@ -119,19 +119,54 @@ test("preflight in a folder with no GitHub remote says so, and the report ends t
 
 test("round and settle keep the transcript across passes and settle the last pass", (t) => {
   const dir = scratch(t, "quick-pbi-round-");
-  const first = JSON.parse(quick("round", "--stage=interview", "--cap=1", `--dir=${dir}`, "--asked=", "--answer=").stdout);
+  const asked = join(dir, "asked.txt");
+  const answer = join(dir, "answer.txt");
+  writeFileSync(asked, "");
+  writeFileSync(answer, "");
+  const first = JSON.parse(quick("round", "--stage=interview", "--cap=1", `--dir=${dir}`, `--asked-file=${asked}`, `--answer-file=${answer}`).stdout);
   assert.deepEqual(first, { answers: 0, final: false, transcript: "" });
-  const second = quick("round", "--stage=interview", "--cap=1", `--dir=${dir}`, "--asked=1. Which?", "--answer=1A");
+  writeFileSync(asked, "1. Which?");
+  writeFileSync(answer, "1A");
+  const second = quick("round", "--stage=interview", "--cap=1", `--dir=${dir}`, `--asked-file=${asked}`, `--answer-file=${answer}`);
   const round = JSON.parse(second.stdout);
   assert.deepEqual([round.answers, round.final], [1, true]);
   assert.match(readFileSync(round.transcript, "utf8"), /## Round 1\n\n### Questions\n\n1\. Which\?\n\n### Answer\n\n1A/u);
   const pbi = join(dir, "pbi.md");
-  const result = JSON.stringify({ state: "done", questions: "", blocked: "", summary: "settled" });
+  const result = join(dir, "interview-result.json");
+  writeFileSync(result, JSON.stringify({ state: "done", questions: "", blocked: "", summary: "settled" }));
   const settle = () => quick("settle", "--stage=interview", `--dir=${dir}`, "--final=true", `--result=${result}`, `--pbi=${pbi}`);
   assert.equal(JSON.parse(settle().stdout).blocked, "The interview finished, but it wrote no PBI file.");
   writeFileSync(pbi, "# Add dark mode\n\n## Idea\n\nA dark theme.\n\n## Context\n\n### Request\n\n> dark mode\n");
   assert.equal(settle().status, 0);
   assert.equal(JSON.parse(readFileSync(join(dir, "interview.json"), "utf8")).state, "done");
+});
+
+// Windows refuses a command line over 32,767 characters, and nothing bounds
+// the questions a pass writes or the reply a person types, so round reads
+// both from files.
+test("round keeps questions and a reply over 40,000 characters, with spaces and a glob, byte for byte", (t) => {
+  const dir = scratch(t, "quick-pbi-round-long-");
+  const questions = `1. Which store?   *   (keep the spaces)\n${"Why? ".repeat(9000)}`;
+  const reply = `1A  *  ${"yes   no ".repeat(6000)}`;
+  assert.ok(questions.length > 40000 && reply.length > 40000);
+  const asked = join(dir, "asked.txt");
+  const answer = join(dir, "answer.txt");
+  writeFileSync(asked, questions);
+  writeFileSync(answer, reply);
+  const result = quick("round", "--stage=interview", "--cap=2", `--dir=${dir}`, `--asked-file=${asked}`, `--answer-file=${answer}`);
+  assert.equal(result.status, 0, result.stderr);
+  const round = JSON.parse(result.stdout);
+  assert.deepEqual([round.answers, round.final], [1, false]);
+  const transcript = readFileSync(round.transcript, "utf8");
+  assert.ok(transcript.includes(questions.trim()));
+  assert.ok(transcript.includes(reply.trim()));
+});
+
+test("round stops on a named file that does not exist rather than reading it as an empty reply", (t) => {
+  const dir = scratch(t, "quick-pbi-round-missing-");
+  const result = quick("round", "--stage=interview", "--cap=2", `--dir=${dir}`, `--asked-file=${join(dir, "none.txt")}`);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /none\.txt/u);
 });
 
 test("preflight refuses an issue input that is not an issue number before it reads anything", () => {

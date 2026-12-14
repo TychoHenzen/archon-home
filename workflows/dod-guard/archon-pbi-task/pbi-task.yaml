@@ -123,8 +123,17 @@ nodes:
   - id: record
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
+    # The attempt's report reaches node through a file in the task folder,
+    # never its command line: a long report outgrows Windows's limit of
+    # 32,767 characters. The output is assigned before printf reads it, so a
+    # large one that Archon spills to a file is not word-split.
     bash: |
       set -euo pipefail
+      dir=$INPUTS.dir
+      task=$next.output.task
+      model=$next.output.model
+      report=$attempt.output
+      printf '%s' "$report" > "$dir/attempt.json"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" record \
-        --dir=$INPUTS.dir --repo="$(pwd)" \
-        --task=$next.output.task --model=$next.output.model --result=$attempt.output
+        --dir="$dir" --repo="$(pwd)" \
+        --task="$task" --model="$model" --result="$dir/attempt.json"

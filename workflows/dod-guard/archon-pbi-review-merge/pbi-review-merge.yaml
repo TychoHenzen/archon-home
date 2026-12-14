@@ -60,4 +60,5 @@ nodes:
     trigger_rule: all_done
     when: "$merge-plan.output.state != 'halt'"
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" build --dir=$INPUTS.dir --merged=$merge-plan.output.state
+      merged=$merge-plan.output.state
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" build --dir=$INPUTS.dir --merged="$merged"
