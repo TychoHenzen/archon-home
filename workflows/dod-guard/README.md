@@ -133,8 +133,8 @@ failed with nothing done and left a locked, half-built worktree behind
 
 - The **tick** is the run the binding starts, under the queue's own name
   (`pbi-build-queue`). It sets `worktree: enabled: false` and
-  `mutates_checkout: false`, so Archon builds no worktree for it, whatever
-  `isolation` the binding asks for, and it runs in the repository's own
+  `mutates_checkout: false`, so Archon builds no worktree for it when its
+  binding asks isolation `default`, and it runs in the repository's own
   checkout, which it only reads. It pins dod-guard, checks the repository and
   runs `pick`. A tick that picks nothing (idle, busy, or short of API budget
   or memory) ends there, and costs no worktree.
@@ -164,8 +164,10 @@ did not start. `pick` counts a live worker as its queue at work, so no second
 tick picks beside a worker that is still going.
 
 `daily-review` counts such a tick as completed and as a setup skip
-(`setupSkips`), not as failed. A busy day's failed runs list only the runs
-that really failed.
+(`setupSkips`), not as failed. The worker run Archon failed while it built
+its worktree, with no node started, is also kept out of the failed runs and
+counted as a setup skip on its own row. A busy day's failed runs list only
+the runs that really failed.
 
 The PBIs are the GitHub issues themselves. No queue keeps a state store:
 every step that acts re-reads the Project with dod-guard's `closure.mjs` and
@@ -1047,8 +1049,9 @@ otherwise. Archon keeps the latest record per metric and subject, and deletes
 a record with the run that returned it. So start `pbi-metrics` more often
 than the install's retention days, once a day for example.
 
-Each record names the refine, build and merge queue runs that worked its
-issue, and the page's known cost is the cost of those runs. They are read
+Each record names the queue runs that worked its issue, each tick and its
+worker run (`pbi-build-queue` and `pbi-build-work`, for one), and the page's
+known cost is the cost of those runs. They are read
 from Archon's run listing: the `roots` in a run's report, or the issue its
 pick took while the run is still going. A run that Archon has deleted
 names nothing any more, so the cost of work older than the retention days
@@ -1080,9 +1083,18 @@ which the pbi queues do not keep.
 Each queue runs from its own binding in `~/.archon/triggers/`. Give each
 queue its own resource, capacity 1 and overlap `skip`, so a queue never runs
 beside itself while the three queues run side by side on different roots. A
-binding may keep `isolation: worktree`: the tick's own `worktree: enabled:
-false` takes precedence, so Archon builds none for it and builds one for the
-worker only. `pick` also goes idle when another live run of the same
+tick's binding must ask `isolation: default`, not `worktree`: the tick's own
+`worktree: enabled: false` does not outrank the binding's isolation. Archon
+0.19.0 refuses to start such a binding ("Workflow 'pbi-build-queue' requires
+in-place execution."), so every fire of it fails and none runs. On 2026-12-14
+a probe workflow with `worktree: enabled: false` was fired through two
+bindings in a throwaway Archon home: with `isolation: default` it ran in the
+repository's own checkout and `git worktree list` showed no new entry, and
+with `isolation: worktree` no run started. Archon builds the worker's
+worktree itself, whatever the binding says. `daily-review` puts a `problem`
+on the binding of a queue that runs in place when it asks `worktree`, and the
+trigger files of the owner's existing queue bindings have to change from
+`worktree` to `default` before this pack is installed. `pick` also goes idle when another live run of the same
 queue exists, which covers a run started by hand. For example:
 
 ```json
@@ -1101,7 +1113,7 @@ queue exists, which covers a run started by hand. For example:
       "cwd": "<the repository's checkout>",
       "workflowName": "pbi-build-queue",
       "inputs": {},
-      "isolation": { "kind": "worktree" }
+      "isolation": { "kind": "default" }
     }
   },
   "schedule": { "intervalSeconds": 1800, "runAtLoad": false }

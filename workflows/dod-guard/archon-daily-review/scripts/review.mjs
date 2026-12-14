@@ -20,7 +20,12 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
 import { READS_FILE, readTally } from "../../archon-shared/scripts/gh-tally.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
-import { NO_WORKTREE } from "../../archon-shared/scripts/worker.mjs";
+import {
+  isWorker,
+  NO_WORKTREE,
+  refusedIsolation,
+  setupError,
+} from "../../archon-shared/scripts/worker.mjs";
 import { keepReason, runGit, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import {
   actionProblems,
@@ -111,6 +116,20 @@ export function failureOf(run) {
   if (node) return { node: node.nodeId, error: clip(node.error ?? node.outputPreview, 600), nodeStarted };
   return { node: null, error: clip(run.metadata?.error, 600), nodeStarted };
 }
+
+// A worker run that Archon failed while it built the worker's worktree, in
+// one of the two ways that give up a tick (worker.mjs). The tick that started
+// it ended completed and says so, and no node of the worker ran, so the owner
+// has nothing to fix: it is a setup skip, not a failure.
+export const gaveUpForWorktree = (run) =>
+  run.status === "failed" &&
+  isWorker(run.workflow_name) &&
+  !failureOf(run).nodeStarted &&
+  setupError(run.metadata?.error) !== "";
+
+// A run that gave up its tick for its worktree: the tick that says so, or the
+// worker run Archon failed while building it.
+const setupSkip = (run) => says(run, SETUP_SKIP) || gaveUpForWorktree(run);
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -256,7 +275,7 @@ export function workflowStats(runs, read = readsOf, digestHour) {
         binding,
         runs: group.length,
         completed: count("completed"),
-        failed: count("failed"),
+        failed: count("failed") - group.filter(gaveUpForWorktree).length,
         cancelled: count("cancelled"),
         live: group.filter((run) => LIVE.has(run.status)).length,
         idle,
@@ -264,7 +283,7 @@ export function workflowStats(runs, read = readsOf, digestHour) {
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
         slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
-        setupSkips: group.filter((run) => says(run, SETUP_SKIP)).length,
+        setupSkips: group.filter(setupSkip).length,
         githubReads: githubReads(group, read, digestHour),
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
@@ -448,6 +467,8 @@ export function readBindings(git, dir) {
       try {
         const { binding, schedule } = readJson(join(dir, name));
         const launch = binding.launch ?? {};
+        const isolation = launch.isolation?.kind ?? "default";
+        const refused = refusedIsolation(launch.workflowName, isolation);
         return {
           id: binding.bindingId,
           workflow: launch.workflowName,
@@ -456,9 +477,10 @@ export function readBindings(git, dir) {
           intervalSeconds: schedule?.intervalSeconds ?? null,
           capacity: binding.capacity,
           overlap: binding.overlap,
-          isolation: launch.isolation?.kind ?? "default",
+          isolation,
           inputs: launch.inputs ?? {},
           resource: binding.resource,
+          ...(refused ? { problem: refused } : {}),
         };
       } catch (error) {
         return { id: name, problem: `unreadable: ${error.message}` };
@@ -496,12 +518,18 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
   const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
   const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
-  const open = listing(["--open"], OPEN_LIMIT).map((r) => {
+  const openRuns = listing(["--open"], OPEN_LIMIT);
+  const open = openRuns.map((r) => {
     const entry = runEntry(r, now, repositoryOfRun);
     const issueState = entry.issue && REPOSITORY.test(entry.project ?? "") ? itemState(run, entry.project, entry.issue) : null;
     return { ...entry, stale: staleOf(r, { ...known, issueState }), issueState, worktree: worktreeState(git, r.working_path) };
   });
-  const failures = recent.filter(({ status }) => status === "failed").map((r) => runEntry(r, now, repositoryOfRun));
+  const failed = recent.filter(
+    (r) => r.status === "failed" && !gaveUpForWorktree(r),
+  );
+  const failures = failed.map((r) => runEntry(r, now, repositoryOfRun));
+  const gaveUp = new Set(openRuns.filter(gaveUpForWorktree).map((r) => r.id));
+  const stillOpen = open.filter(({ id }) => !gaveUp.has(id));
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
   return {
@@ -517,7 +545,7 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
     workflows: workflowStats(recent, read, fired.hour),
     githubReads: fired,
     failures,
-    failureGroups: failureGroups([...failures, ...open]),
+    failureGroups: failureGroups([...failures, ...stillOpen]),
     open,
     parks: bound.flatMap((repository) => parkedIn(run, repository, listed)),
   };

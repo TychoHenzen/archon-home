@@ -1,10 +1,12 @@
 # The worker's preflight failed, which the missing preflight stub stands for:
 # the adopted pick passed but the worker's worktree is not usable, so the
-# steps are skipped rather than failed. close and report still run and say
-# the root was chosen and left as it was.
+# steps are skipped rather than failed. close and report still run, and say
+# the root was chosen and left as it was: no step ran, so close parks nothing
+# (pbi.mjs settleRoot). The close stub is the real close's output on that
+# run's log, which settle-root.test.mjs compares it with.
 fixture:
   expect: failed
   fail-node: [preflight]
 pick: { state: picked, issue: 5, reason: "Todo" }
-close: { parked: false, issue: 5, reason: "#5 stays as it was", problem: "", steps: [] }
-report: { state: picked, issue: 5, reason: "#5 stays as it was", roots: [5] }
+close: {"discoveries":0,"parked":false,"issue":5,"reason":"the worker's preflight failed before any step ran: gh api failed: HTTP 502; #5 stays as it was","released":"","steps":[]}
+report: { state: picked, issue: 5, reason: "the worker's preflight failed before any step ran: gh api failed: HTTP 502; #5 stays as it was", roots: [5] }

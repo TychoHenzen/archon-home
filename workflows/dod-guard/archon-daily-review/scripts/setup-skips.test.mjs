@@ -91,3 +91,72 @@ test("the digest lists a worktree that failed to build as a failed run, and a ti
   const [row] = digest.workflows;
   assert.deepEqual([row.runs, row.completed, row.failed, row.setupSkips], [2, 1, 1, 1]);
 });
+
+// A worker run is not a queue tick: Archon fails it while it builds the
+// worker's worktree, and the tick that started it ends completed
+// (GH-4909726975).
+const AT = "2026-12-12T20:00:00Z";
+const WORKER_A = "33333333-3333-4333-8333-333333333333";
+const WORKER_B = "44444444-4444-4444-8444-444444444444";
+const WORKER_C = "55555555-5555-4555-8555-555555555555";
+const WORKER_D = "66666666-6666-4666-8666-666666666666";
+
+function failedWorker(id, error, workflow = "pbi-build-work") {
+  return {
+    ...run({ status: "failed", workflow, binding: null, at: AT }),
+    id,
+    metadata: {
+      inputs: {},
+      error: `**Error:** ${error}`,
+      stop_reason: { reason: "launch_failed" },
+    },
+  };
+}
+
+function digestOf(t, runs) {
+  const listing = "archon workflow runs --all --json --verbose";
+  const workflows = [{ name: "pbi-build-work" }, { name: "pbi-merge-work" }];
+  const archon = fakeRun([
+    [`${listing} --open`, ok({ runs: [] })],
+    [listing, ok({ runs })],
+    ["archon workflow list --json", ok({ workflows })],
+    ["archon project list --json", ok({ projects: [] })],
+  ]);
+  const absent = join(scratch(t, "review-worker-"), NO_NODES);
+  const where = { triggersDir: absent, packDir: absent };
+  const when = { now: NOW, hours: 24, self: "daily-review-run" };
+  return gather({ run: archon.fn, git: runGit, ...where, ...when });
+}
+
+test("a worker that gave up for its worktree is no failure", (t) => {
+  const timeout = failedWorker(WORKER_A, TIMEOUT);
+  const submodule = failedWorker(WORKER_B, SUBMODULE);
+  const digest = digestOf(t, [timeout, submodule]);
+
+  assert.deepEqual(digest.failures, []);
+  assert.deepEqual(digest.failureGroups, []);
+  const [row] = digest.workflows;
+  const counts = [row.workflow, row.runs, row.failed, row.setupSkips];
+  assert.deepEqual(counts, ["pbi-build-work", 2, 0, 2]);
+});
+
+test("a worker that failed another way is still a failure", (t) => {
+  const diskFull = failedWorker(WORKER_C, "No space left on device");
+  const afterNodes = {
+    ...failedWorker(WORKER_D, TIMEOUT, "pbi-merge-work"),
+    nodes: [
+      node("preflight", { state: "completed" }),
+      node("steps", { state: "failed" }),
+    ],
+  };
+  const digest = digestOf(t, [diskFull, afterNodes]);
+
+  const listed = digest.failures.map(({ id }) => id).sort();
+  assert.deepEqual(listed, [diskFull.id, afterNodes.id]);
+  const rows = digest.workflows.map((row) => [row.workflow, row.failed]);
+  assert.deepEqual(rows.sort(), [
+    ["pbi-build-work", 1],
+    ["pbi-merge-work", 1],
+  ]);
+  assert.deepEqual(digest.workflows.map((row) => row.setupSkips), [0, 0]);
+});

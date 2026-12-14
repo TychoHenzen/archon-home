@@ -82,6 +82,8 @@ concrete change, quoting the numbers:
 - A model tier that keeps failing a node and retrying on the next tier is a
   cost: name the node and the tier that succeeded.
 - Capacity, overlap and isolation follow the work: say so when one does not.
+  A binding with a `problem` is one Archon refuses to start, so report it
+  first, with the problem as written.
 - The fires should stay well under GitHub's 5,000 charged requests an hour.
   Report the digest's `githubReads.busiestHour` and its `hour` in every
   review. When it passes 2,500, name the bindings whose rows have the

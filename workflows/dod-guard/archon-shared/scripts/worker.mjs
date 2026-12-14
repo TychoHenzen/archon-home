@@ -11,6 +11,15 @@
 // pick finds work, the tick starts a worker run, which is the old queue run
 // from its steps on, and Archon builds that run's worktree. A tick whose
 // worker's worktree cannot be built ends completed (work.mjs).
+//
+// The tick's binding must ask isolation "default": Archon 0.19.0 refuses to
+// start a binding whose isolation is "worktree" for a workflow that sets
+// `worktree: enabled: false` ("Workflow '<name>' requires in-place
+// execution."), so the workflow's own setting does not outrank the binding's.
+// Run on 2026-12-14 on a probe workflow: isolation "default" ran in the
+// repository's own checkout and added no worktree entry, and isolation
+// "worktree" ran nothing. daily-review reads each binding for it
+// (refusedIsolation).
 
 // The queue workflow each worker run belongs to. A worker is live work of its
 // queue, so a pick that finds one running is busy, as it is for a live tick.
@@ -22,6 +31,28 @@ export const WORKERS = {
 };
 
 export const workerOf = (workflow) => WORKERS[workflow] ?? null;
+
+// The queue workflows that run in place with no worktree of their own: every
+// tick, and the upkeep queue, which has no worker.
+export const IN_PLACE = [...Object.keys(WORKERS), "pbi-upkeep-queue"];
+
+// Why Archon refuses to start a binding that asks `isolation` for `workflow`,
+// or "" when it starts. A workflow that runs in place needs isolation other
+// than "worktree".
+export function refusedIsolation(workflow, isolation) {
+  if (!IN_PLACE.includes(workflow) || isolation !== "worktree") {
+    return "";
+  }
+  const refusal = `Workflow '${workflow}' requires in-place execution`;
+  return (
+    `Archon refuses every fire of this binding ("${refusal}"): ` +
+    `${workflow} runs in place, so its binding's isolation must be ` +
+    `"default", not "worktree"`
+  );
+}
+
+// Whether `workflow` is the name of a queue's worker run.
+export const isWorker = (workflow) => Object.values(WORKERS).includes(workflow);
 
 // Every workflow name that counts as a run of `workflow`'s queue: the tick and
 // its worker.

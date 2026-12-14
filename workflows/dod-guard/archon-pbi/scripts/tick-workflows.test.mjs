@@ -9,7 +9,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { WORKERS } from "../../archon-shared/scripts/worker.mjs";
+import {
+  IN_PLACE,
+  refusedIsolation,
+  WORKERS,
+} from "../../archon-shared/scripts/worker.mjs";
 
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(join(PACK, path), "utf8").replaceAll("\r\n", "\n");
@@ -38,8 +42,10 @@ function nodeOf(text, id) {
 const idsOf = (text) => [...text.matchAll(/^ {2}- id: (\S+)$/gmu)].map(([, id]) => id);
 
 // E1: with no worktree on the tick, an idle fire has nothing for Archon to build.
-// Archon takes a binding's isolation setting second to a workflow's own, so this
-// holds for the owner's bindings, which ask for a worktree per run.
+// That holds only for a binding that asks isolation "default": Archon 0.19.0
+// refuses to start a binding that asks "worktree" for a workflow whose
+// `worktree: enabled` is false (README "Timer bindings"; worker.mjs
+// refusedIsolation), so the README's example binding is held to it below.
 for (const tick of [...TICKS, ...NO_WORKER]) {
   test(`${tick.name} builds no worktree, and does not count as one that changes the checkout`, () => {
     const text = textOf(tick);
@@ -130,4 +136,33 @@ test("the plugin lists every tick and every worker, so Archon finds a worker by 
   for (const { name, folder } of [...TICKS, ...NO_WORKER]) {
     assert.equal(entrypoints[name], `${folder}/${name}.yaml`);
   }
+});
+
+// E1, the binding's side: Archon 0.19.0 refuses to start a binding whose
+// isolation is "worktree" for a workflow that sets `worktree: enabled: false`,
+// so the tick's own setting does not outrank the binding's. The README's
+// example binding of a queue tick therefore asks isolation "default"
+// (GH-4909726997).
+test("the README's example tick binding asks isolation default", () => {
+  const readme = read("README.md");
+  const json = /```json\n([\s\S]*?)\n```/gu;
+  const blocks = [...readme.matchAll(json)].map(([, text]) => text);
+  const ticks = blocks.filter((text) => text.includes('"pbi-build-queue"'));
+  assert.equal(ticks.length, 1);
+  assert.equal(JSON.parse(ticks[0]).binding.launch.isolation.kind, "default");
+  assert.match(readme, /must ask `isolation: default`, not `worktree`/u);
+  assert.match(readme, /requires\nin-place execution/u);
+});
+
+test("IN_PLACE names exactly the workflows that run in place", () => {
+  const ticks = [...TICKS, ...NO_WORKER].map(({ name }) => name).sort();
+  assert.deepEqual([...IN_PLACE].sort(), ticks);
+});
+
+test("refusedIsolation refuses worktree for a queue that runs in place", () => {
+  const refusal = refusedIsolation("pbi-refine-queue", "worktree");
+  assert.match(refusal, /requires in-place execution/u);
+  assert.equal(refusedIsolation("pbi-refine-queue", "default"), "");
+  assert.equal(refusedIsolation("pbi-metrics", "worktree"), "");
+  assert.equal(refusedIsolation("pbi-build-work", "worktree"), "");
 });
