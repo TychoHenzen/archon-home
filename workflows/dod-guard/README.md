@@ -37,6 +37,36 @@ start by hand and the script tests. Their command prompts name that path directl
 change both. Those runs use whatever branch the checkout has out, so keep it
 on `master`.
 
+This pack is kept current too. Every queue run loads its workflows from
+`~/.archon`, which is a checkout of archon-home, and nothing used to update
+that checkout, so on 2026-12-14 it was 44 commits behind and none of the
+fixes the archon-home merge queue had merged were running. Now each pbi
+queue's preflight runs `archon-pbi/scripts/pack-sync.mjs sync` right after it
+pins dod-guard. The script fetches archon-home's main and fast-forwards
+`~/.archon` to it. A run syncs at most once every ten minutes and never while
+another run is syncing, so a merged change goes live within a tick or two. The run that updates the
+pack still runs on the copy Archon froze when it started, and later runs get
+the new one.
+
+Archon freezes a run's copy of the pack without taking any lock, so a run
+that starts during a fast-forward could freeze some old files and some new
+ones. Each fast-forward records in `~/.archon/pack-sync/windows.jsonl` when
+it wrote files, with a fingerprint of the pack's files just before and just
+after. When Archon captured a run's copy within a minute of such a write, the
+run fingerprints its own copy, and if the copy matches neither side it stops
+in its preflight before it reads anything else. The next tick captures the
+pack again. The check compares contents rather than times because Archon
+shares one copy among every run whose pack is the same, so a clean copy
+captured just after a write must pass. That stop is the only way pack-sync
+fails a run.
+
+pack-sync leaves `~/.archon` alone when a fast-forward could lose work in it:
+uncommitted changes to tracked files, another branch, or commits GitHub's
+main lacks. The queues go on running on the pack as it is. Once the pack has
+been stuck for two hours, a `pbi-queue-alert` run tells you why, and it comes
+back every eight hours while the pack stays stuck. So edit the pack in a
+worktree, never in `~/.archon` itself.
+
 Each workflow is the Archon form of the dod-guard skill of the same name. The
 skill stays the one source of the method. Archon supplies fresh read-only
 sessions, scripts that check their output, multi-select forms for a
@@ -1315,6 +1345,31 @@ The folder is no longer a worktree, so it does not fail the run. The script
 leaves it for a person to remove, because the script cannot tell whether its
 files are work that no commit holds.
 
+Archon also leaves behind a worktree whose setup failed. While Archon builds a
+worktree it locks it with the note `archon: worktree setup in progress`, and a
+run that fails during the build, when the workspace times out or the Assets
+checkout takes too long, leaves the lock on. Archon keeps no record of such a
+worktree, so neither of its cleanups lists it, and git refuses to remove a
+locked worktree. On 2026-12-11 six of these stayed on disk in CardCleaner and
+write-off. The `launch-failed` node runs after the cleanup and takes, in every
+registered repository, each worktree locked with that note. It asks Archon
+what became of the run that the folder's name names: Archon names the folder
+`task-<workflow>-<first 8 digits of the run id>`. It asks from the repository
+that holds the worktree, because Archon finds a run by those 8 digits only among
+the runs of the project it is asked from. A worktree whose run failed,
+was cancelled, or has no record goes, together with the branch Archon made for
+it, when it holds nothing a person would miss: the worktree clean, every
+submodule clean, no stash in a submodule, and every commit of the worktree and
+of its submodules on a remote. The same checks keep any other worktree, and the
+report lists it under `kept` with the reason. A worktree whose run is pending,
+running or paused is never removed. Neither is one whose run Archon could not
+answer for, whose run completed, or whose folder name names no run, and the
+report gives that as the reason. A lock set any other way is never touched. The
+node's report has `removed` with each worktree's branch, path and run, `kept`,
+and `failed`. The run fails only when git refuses a removal, when the branch
+could not be deleted after its worktree was, or when git cannot list a
+repository's worktrees.
+
 Archon checks a worktree before it removes it: the merged cleanup asks git and
 GitHub whether the branch merged, and a pass lists the project's worktrees.
 Archon's merged cleanup checks every registered project, whichever checkout
@@ -1339,7 +1394,8 @@ cannot save that file, it lists the error under `failed` in the `merged` part
 with no branch and fails, because the next run would compare against an older
 file. The report of what both cleanups did is still saved.
 
-The report has one part per cleanup, `merged` and `stale`. The run fails only
+The report of the `cleanup` node has one part per cleanup, `merged` and
+`stale`. The `launch-failed` node saves its own. The `cleanup` run fails only
 when a removal fails for some other reason, when a check error repeats, when
 the script cannot save its check errors, or when the script cannot read
 Archon's output. When one of the script's own git
@@ -1423,8 +1479,8 @@ entries, all but 8 of them for folders that were gone, and a cleanup run
 failed with `unable to access '.../.gitconfig': Permission denied` because
 its git read the file while Archon was rewriting it.
 
-The `safe-directories` node runs after the worktree cleanup, whatever the
-cleanup's outcome. It removes every entry that names a folder under
+The `safe-directories` node runs after the worktree cleanup and the
+`launch-failed` node, whatever their outcome. It removes every entry that names a folder under
 `~/.archon/workspaces/<owner>/<project>/worktrees/` that no longer exists. It
 removes them all with one `git config --global --unset-all safe.directory`
 call, whose pattern names each stale entry exactly, because every config
@@ -1445,10 +1501,10 @@ To count the entries that would go, without removing any:
 node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/safedirs.mjs run --dry-run=true
 ```
 
-The `report` node returns the three reports as the run's result: `worktrees`
-from the cleanup, `runs` from the prune, and `safeDirectories` from the
-safe.directory prune. A node that stopped before it saved its report is null
-there.
+The `report` node returns the four reports as the run's result: `worktrees`
+from the cleanup, `launchFailed` from the `launch-failed` node, `runs` from the
+prune, and `safeDirectories` from the safe.directory prune. A node that stopped
+before it saved its report is null there.
 
 ```bash
 archon workflow test worktree-cleanup

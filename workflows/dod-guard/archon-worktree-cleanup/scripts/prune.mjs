@@ -35,7 +35,7 @@ const RUN_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 // looks at every such run once a day before that. A finished run a live run
 // has already adopted keeps its folder (claimedRuns).
 const FINISHED = new Set(["completed", "failed", "cancelled"]);
-const LIVE = new Set(["pending", "running", "paused"]);
+export const LIVE = new Set(["pending", "running", "paused"]);
 
 // ASSUMPTION: Node's readdir marks every Windows reparse point as a link, not
 // only symlinks and junctions, since libuv types a directory entry from its
