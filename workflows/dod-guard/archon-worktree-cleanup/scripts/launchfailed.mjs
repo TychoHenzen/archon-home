@@ -24,6 +24,7 @@ import {
 } from "./cleanup.mjs";
 import { registeredRepos } from "./launchfailed-archon.mjs";
 import { settle, setupLock } from "./launchfailed-settle.mjs";
+import { failureSentence } from "./failures.mjs";
 
 const lockedBySetup = ({ lockReason }) =>
   lockReason !== null && setupLock(lockReason);
@@ -52,8 +53,8 @@ runCli({
     run: (args) => {
       const report = removeLeftBehind();
       if (args.dir) saveReport(args.dir, REPORTS.launchFailed, report);
-      const code = report.failed.length > 0 ? 1 : 0;
-      return { out: JSON.stringify(report, null, 2), code };
+      const err = failureSentence(report.failed, ["locked worktree", "locked worktrees"]);
+      return { out: JSON.stringify(report, null, 2), code: err ? 1 : 0, err };
     },
   },
 });

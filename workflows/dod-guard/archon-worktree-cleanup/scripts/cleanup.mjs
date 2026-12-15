@@ -22,6 +22,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { CHECK_HISTORY, gitAnswer, isCheckError, judgeRepeats, readHistory, writeHistory } from "./checks.mjs";
+import { failureSentence } from "./failures.mjs";
 
 const FAILED = /^\s*Failed: (\S+) (\(|\u2014 )(.*)$/u;
 const SUBMODULES =
@@ -539,7 +540,9 @@ runCli({
         history: CHECK_HISTORY,
       });
       if (args.dir) saveReport(args.dir, REPORTS.worktrees, report);
-      return { out: JSON.stringify(report, null, 2), code: exitCode(report) };
+      const failed = Object.values(report).flatMap((pass) => pass.failed);
+      const err = failureSentence(failed, ["worktree", "worktrees"]);
+      return { out: JSON.stringify(report, null, 2), code: exitCode(report), err };
     },
     report: (args) => {
       if (!args.dir) throw new Error("report needs --dir");
