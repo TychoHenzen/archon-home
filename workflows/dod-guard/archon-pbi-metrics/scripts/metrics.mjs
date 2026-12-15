@@ -25,6 +25,7 @@ import process from "node:process";
 import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
+import { queueNames, WORKERS } from "../../archon-shared/scripts/worker.mjs";
 import { repositoryOf } from "../../archon-pbi/scripts/repository.mjs";
 
 const DAY_MS = 86_400_000;
@@ -38,8 +39,11 @@ const PULL_LIMIT = 1000;
 // retention days (the queues' timers start about 150 a day per repository).
 const RUN_LIMIT = 3000;
 const BIG = 1 << 30;
-// The queues whose runs work issues; each run's outputs name them.
-const QUEUE_WORKFLOWS = new Set(["pbi-refine-queue", "pbi-build-queue", "pbi-merge-queue"]);
+// Every queue's tick and its worker run (worker.mjs), the one list of their
+// names. The worker's run does the queue's sessions, so it counts as well as
+// the tick. Each run's outputs name the issues it worked, and a run that names
+// none (the discovery queue's) counts for no issue.
+const QUEUE_WORKFLOWS = new Set(Object.keys(WORKERS).flatMap(queueNames));
 // The node that judges, in archon-metrics-test-value-judge and in the
 // fan-out that launches it. Archon reads which model ran it.
 const JUDGE_NODE = "judge";

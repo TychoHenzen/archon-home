@@ -43,3 +43,10 @@ test("Keeps: the sweep after a pick in time goes on to its snapshot", (t) => {
     assert.equal(lateSweep(chosen), "");
   }
 });
+
+test("after a pick that lost its connection the sweep skips", (t) => {
+  const dir = scratch(t, "pbi-offline-sweep-");
+  const reason = "The connection to GitHub was lost";
+  const chosen = writePick(dir, { queue: "build", state: "busy", issue: null, reason, offline: true });
+  assert.equal(lateSweep(chosen), reason);
+});

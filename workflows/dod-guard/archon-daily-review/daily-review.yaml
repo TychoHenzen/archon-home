@@ -49,9 +49,23 @@ returns: report
 model: small
 
 nodes:
+  # Ends once GitHub answers, so a run that starts in an outage waits for the
+  # connection instead of failing (archon-shared/scripts/network.mjs), up to 12
+  # hours. The nodes after it keep their own shorter limits.
+  - id: online
+    timeout: 46800000
+    mutates_checkout: false
+    bash: |
+      node "$PACK_DIR/archon-shared/scripts/network.mjs" wait
+
   # The digest, or why there is none: another live run of this review. A
   # quiet day with no runs, no failed run and no park needs no session.
   - id: collect
+    depends_on: [online]
+    # Twice Archon's default of five minutes: collect lists up to 4400 runs at
+    # 5 to 60 ms each (run-window.mjs), and reads the open runs, the parked
+    # issues and the bindings besides.
+    timeout: 600000
     bash: |
       node "$PACK_DIR/archon-daily-review/scripts/review.mjs" collect --dir="$ARTIFACTS_DIR/daily-review" \
         --hours="${INPUTS_HOURS:-24}" --limit="${INPUTS_LIMIT:-10}" --pick-only="${INPUTS_PICK_ONLY:-false}"
@@ -73,14 +87,14 @@ nodes:
     depends_on: [collect]
     when: "$collect.output.state == 'ready'"
     command: review
-    # Every AI node here waits out a provider outage of about seven minutes:
+    # Every AI node here waits out a provider outage of about half an hour:
     # Archon's own default retries twice, 3 and 6 seconds apart, and in
     # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
-    # memory to start claude both outlasted that and failed whole runs. Four
-    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
     # node, a writer too, after a transient failure, so a longer wait
     # changes only when the next attempt starts.
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: large
     context: fresh
     mutates_checkout: false

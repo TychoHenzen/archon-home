@@ -5,9 +5,11 @@
 import { mkdirSync, rmSync, statSync } from "node:fs";
 
 // ASSUMPTION: an update holds the lock for seconds and a first clone for
-// about a minute, so a lock older than ten minutes is a dead run's, and a
-// run that waited three minutes stops before its node's five-minute timeout.
-const LOCK_TIMES = { waitMs: 3 * 60_000, staleMs: 10 * 60_000 };
+// about a minute, and on a connection that hangs at most eight (network.mjs
+// GIT_MS, twice), so a lock older than ten minutes is a dead run's. An hour
+// outlasts a dozen runs that each hang once. The nodes that take the lock have
+// a timeout far longer (network.test.mjs).
+const LOCK_TIMES = { waitMs: 60 * 60_000, staleMs: 10 * 60_000 };
 
 const pause = (ms) =>
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

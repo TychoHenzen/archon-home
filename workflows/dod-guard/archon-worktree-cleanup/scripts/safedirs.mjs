@@ -25,6 +25,7 @@ import process from "node:process";
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { REPORTS, runGit, saveReport } from "./cleanup.mjs";
 import { WORKSPACES } from "./prune.mjs";
+import { failureSentence } from "./failures.mjs";
 
 // Windows refuses a command line past 32,767 characters, and git's own
 // arguments and the quoting need some of it.
@@ -179,7 +180,8 @@ runCli({
     run: (args) => {
       const report = pruneSafeDirectories({ dryRun: flagOption(args["dry-run"] ?? "false", "--dry-run") });
       if (args.dir) saveReport(args.dir, REPORTS.safeDirectories, report);
-      return { out: JSON.stringify(report, null, 2), code: report.failed.length > 0 ? 1 : 0 };
+      const err = failureSentence(report.failed, ["safe.directory check", "safe.directory checks"]);
+      return { out: JSON.stringify(report, null, 2), code: err ? 1 : 0, err };
     },
   },
 });

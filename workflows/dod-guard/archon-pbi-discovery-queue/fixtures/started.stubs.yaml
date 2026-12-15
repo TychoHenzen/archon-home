@@ -1,0 +1,10 @@
+# Keeps: a tick whose collect found records starts pbi-discovery-work, whose
+# worktree Archon builds then, and ends once that worktree is built. The
+# session, the checks and the writes are the worker's (see
+# ../../archon-pbi-discovery-work/fixtures).
+fixture:
+  reached: [collect, work, report]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+collect: { state: ready, count: 3, reason: "3 of the 3 waiting" }
+work: { outcome: started, run: run-w1, reason: "worker run run-w1 decides them in a worktree of its own" }
+report: { state: ready, reason: "3 of the 3 waiting; worker run run-w1 decides them in a worktree of its own", filed: [], tracked: [], dropped: [], summary: "" }

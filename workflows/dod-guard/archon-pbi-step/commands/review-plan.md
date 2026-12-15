@@ -8,6 +8,9 @@ The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
 master on GitHub as it was when the run started. Read every dod-guard
 skill, agent, standard and script from there.
 
+Direction for this step (empty means none; follow it as the stage rules'
+"Direction" says): $INPUTS.note
+
 Your brief is the file `brief.json` in `$INPUTS.dir`. It names the pull
 request, its base and head, the slots file, the diff, the violations file, the
 PBI and its sub-issues, and the governing instruction files. Read each one.

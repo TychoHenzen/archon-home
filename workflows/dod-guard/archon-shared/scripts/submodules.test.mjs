@@ -79,3 +79,13 @@ test("both are no-ops in a repository without submodules", (t) => {
   discardSubmodules(repo);
   assert.equal(git(repo, ["status", "--porcelain"]), "");
 });
+
+// `git submodule` takes seconds on Windows even when it finds nothing to do,
+// so a checkout with no `.gitmodules` never reaches it. A folder that is no
+// repository makes any git call fail, which shows none was made.
+test("both start no git where the checkout tracks no .gitmodules", (t) => {
+  const folder = scratch(t, "sub-no-git-");
+  assert.throws(() => git(folder, ["submodule", "update"]), /not a git repository/u);
+  syncSubmodules(folder);
+  discardSubmodules(folder);
+});
