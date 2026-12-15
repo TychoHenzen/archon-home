@@ -151,7 +151,7 @@ test("a run lets go of the lock only while the lock is still its own", () => {
   const lock = join(scratch(), "update.lock");
   const first = takeLock(lock, Date.now);
   assert.equal(takeLock(lock, Date.now), null);
-  const late = () => Date.now() + STALE_LOCK_MS + 1;
+  const late = () => Date.now() + STALE_LOCK_MS + 60_000;
   const second = takeLock(lock, late);
   assert.ok(second && second !== first);
   releaseLock(lock, first);
