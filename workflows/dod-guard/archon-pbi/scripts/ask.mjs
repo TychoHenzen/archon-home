@@ -325,9 +325,10 @@ export function statusOf(stdout) {
 }
 
 // Starts a detached run of `workflow` in `folder` with `inputs`, each a
-// `name=value` string, and returns its id.
-export function startRun(workflow, inputs, folder) {
-  const args = ["workflow", "run", workflow, "--detach", "--json"];
+// `name=value` string, and returns its id. `extra` is more command-line
+// options, such as the `--branch` a worker's worktree is built on.
+export function startRun(workflow, inputs, folder, extra = []) {
+  const args = ["workflow", "run", workflow, "--detach", "--json", ...extra];
   const env = Object.fromEntries(Object.entries(process.env).filter(ownVariable));
   const result = spawnSync("archon", [...args, ...inputs.flatMap((input) => ["--input", input])], {
     cwd: folder,

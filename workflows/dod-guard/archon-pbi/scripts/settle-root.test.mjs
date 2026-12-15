@@ -3,12 +3,21 @@
 // afresh.
 
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import process from "node:process";
 import { test } from "node:test";
-import { scratch } from "../../archon-shared/scripts/testing.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  commitAll,
+  initRepo,
+  scratch,
+} from "../../archon-shared/scripts/testing.mjs";
 import { settleRoot } from "./pbi.mjs";
 import { fakeIssue, parksOn } from "./testing/fake-issue.mjs";
+
+const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
 
 // Root 3 still waits in Backlog, so the refine queue's fresh route still
 // sends it to refinement.
@@ -53,4 +62,89 @@ test("close parks a root its steps left in the queue", (t) => {
     assert.equal(parks.length, 1);
     assert.ok(parks[0].includes(fields.reason), parks[0]);
   }
+});
+
+// A worker whose preflight failed ran no step: its worktree was not usable, or
+// a read it makes failed. That says nothing about the root, so close leaves it
+// unparked for the next tick (GH-4909726993).
+const PREFLIGHT_FAILED = {
+  node: "preflight",
+  error: "gh api failed: HTTP 502\nstack line",
+};
+const ROOT = {
+  queue: "refine",
+  repository: "o/r",
+  past: [],
+  number: 3,
+  limit: null,
+  max: 3,
+};
+
+test("close leaves a root unparked when the worker's preflight failed", (t) => {
+  const dir = scratch(t, "pbi-settle-preflight-");
+  const issue = fakeIssue();
+  const seams = {
+    queueOf: () => assert.fail("the queue is not read when no step ran"),
+    parks: issue.deps,
+    failedOf: () => PREFLIGHT_FAILED,
+  };
+  const { code, fields } = settleRoot({ ...ROOT, dir }, seams);
+  assert.deepEqual([code, fields.parked, fields.issue], [0, false, 3]);
+  assert.equal(
+    fields.reason,
+    "the worker's preflight failed before any step ran: " +
+      "gh api failed: HTTP 502; #3 stays as it was",
+  );
+  assert.deepEqual(parksOn(issue), []);
+});
+
+test("close still parks a root whose failed node is a step", (t) => {
+  const dir = scratch(t, "pbi-settle-step-");
+  const issue = fakeIssue();
+  const failedOf = () => ({ node: "root__route", error: "boom" });
+  const seams = { queueOf, parks: issue.deps, failedOf };
+  const { code, fields } = settleRoot({ ...ROOT, dir }, seams);
+  assert.deepEqual([code, fields.parked], [0, true]);
+  assert.match(fields.reason, /^Step root__route of the refine queue's run /u);
+  assert.match(fields.reason, /failed on #3: boom\./u);
+  assert.equal(parksOn(issue).length, 1);
+});
+
+// The real close, run on the run log of a worker whose preflight failed,
+// prints what the fixture's close stub says (the stub is that output, pasted).
+function closeSays(t, queue) {
+  const repo = initRepo(t, "pbi-close-preflight-");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  commitAll(repo);
+  const dir = scratch(t, "pbi-close-preflight-dir-");
+  const logs = scratch(t, "pbi-close-preflight-logs-");
+  const events = [
+    { type: "workflow_start", workflow_name: `pbi-${queue}-work` },
+    { type: "node_error", step: "preflight", error: "gh api failed: HTTP 502" },
+  ];
+  const log = events.map((event) => `${JSON.stringify(event)}\n`).join("");
+  writeFileSync(join(logs, "run-1.jsonl"), log);
+  const pick = { queue, repository: "o/r", state: "picked", issue: 5 };
+  const picked = JSON.stringify({ ...pick, reason: "Todo" });
+  writeFileSync(join(dir, "pick.json"), picked);
+  const env = { ...process.env, LOG_DIR: logs, WORKFLOW_ID: "run-1" };
+  const args = [PBI, "close", `--dir=${dir}`, "--max-steps=10"];
+  const options = { cwd: repo, encoding: "utf8", env };
+  const result = spawnSync(process.execPath, args, options);
+  assert.equal(result.status, 0, result.stderr);
+  const stubs = "fixtures/preflight-failed.stubs.yaml";
+  const fixture = `../../archon-pbi-${queue}-work/${stubs}`;
+  const url = new URL(fixture, import.meta.url);
+  const stub = readFileSync(fileURLToPath(url), "utf8");
+  const line = stub.split(/\r?\n/u).find((text) => text.startsWith("close: "));
+  const said = JSON.parse(line.slice("close: ".length));
+  assert.deepEqual(JSON.parse(result.stdout), said);
+}
+
+test("close says what the refine worker's fixture stub says", (t) => {
+  closeSays(t, "refine");
+});
+
+test("close says what the merge worker's fixture stub says", (t) => {
+  closeSays(t, "merge");
 });

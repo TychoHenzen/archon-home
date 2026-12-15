@@ -1,0 +1,129 @@
+name: pbi-discovery-work
+description: |
+  The work of one pbi-discovery-queue tick that found records to decide: its
+  worktree is moved to the default branch, one fresh session decides every
+  record, and a script checks the decisions and writes them. pbi-discovery-queue
+  starts this run itself, once its collect has found records, so that Archon
+  builds a worktree (and the Assets submodule) only for a tick that has
+  something to decide, since the session reads the code the records are
+  checked against (archon-shared/scripts/worker.mjs).
+
+  Use when: pbi-discovery-queue starts it, with the tick's run folder as `source`.
+  NOT for: running by hand; start pbi-discovery-queue instead.
+
+inputs:
+  source:
+    description: The run folder of the pbi-discovery-queue tick that found the records, which this run copies.
+
+returns: report
+
+model: small
+
+nodes:
+  # The tick's run folder, copied into this run's own: collected.json and
+  # queue.json under discovery/, and the dod-guard pin. A tick that found no
+  # record, or a source that is this run's own folder, fails the run here,
+  # before any session.
+  - id: collect
+    bash: |
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" adopt --source="${INPUTS_SOURCE:-}" --dir="$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [ready] }
+        count: { type: integer }
+        reason: { type: string }
+      required: [state, count, reason]
+
+  # A token that can read the repository, a worktree of the run's own and a
+  # clean checkout, as every pbi queue checks. The pin step keeps the tick's
+  # dod-guard export, since the folder it copied holds the tick's pin.
+  - id: preflight
+    depends_on: [collect]
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" preflight --dir="$ARTIFACTS_DIR/discovery"
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+        dod_guard: { type: string }
+      required: [repository, dod_guard]
+
+  # The worker's worktree is detached at the default branch, so the session
+  # reads the code the records are checked against, and its commit goes into
+  # queue.json beside the records.
+  - id: base
+    depends_on: [preflight]
+    bash: |
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" base --dir="$ARTIFACTS_DIR/discovery"
+    output_format:
+      type: object
+      properties:
+        branch: { type: string }
+        sha: { type: string }
+      required: [branch, sha]
+
+  # One fresh session reads the queue and the policy and writes
+  # decisions.json. It writes nothing on GitHub.
+  - id: decide
+    depends_on: [preflight, base]
+    command: decide
+    # Every AI node here waits out a provider outage of about seven minutes:
+    # Archon's own default retries twice, 3 and 6 seconds apart, and in
+    # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
+    # memory to start claude both outlasted that and failed whole runs. Four
+    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # node, a writer too, after a transient failure, so a longer wait
+    # changes only when the next attempt starts.
+    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    settingSources: [project]
+    with:
+      dod_guard: "$preflight.output.dod_guard"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  # Checks every decision, then files, tracks and writes back. A check that
+  # fails writes nothing, and every record waits for the next run.
+  - id: apply
+    depends_on: [preflight, decide]
+    when: "$decide.output.outcome == 'written'"
+    bash: |
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" apply \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/discovery"
+    output_format:
+      type: object
+      properties:
+        filed: { type: array }
+        tracked: { type: array }
+        dropped: { type: array }
+        summary: { type: string }
+      required: [filed, tracked, dropped, summary]
+
+  # Reads the files collect and apply wrote, not their outputs: Archon
+  # refuses a reference to a failed node's output.
+  - id: report
+    depends_on: [collect, base, decide, apply]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" report --dir="$ARTIFACTS_DIR/discovery"
+    output_format:
+      type: object
+      properties:
+        state: { type: string }
+        reason: { type: string }
+        filed: { type: array }
+        tracked: { type: array }
+        dropped: { type: array }
+        summary: { type: string }
+      required: [state, reason, filed, tracked, dropped, summary]

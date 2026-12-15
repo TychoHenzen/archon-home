@@ -13,9 +13,9 @@ description: |
   first delivery pull request opened and merged when one of them merged. A
   pull request closed without merging is abandoned, whoever closed it.
 
-  Each record names the refine, build and merge queue runs that picked its
-  issue and that Archon still holds, so the Metrics page's known cost is
-  theirs. Archon deletes runs after the install's retention days, so a record
+  Each record names the queue runs that picked its issue and that Archon
+  still holds, each tick and its worker run, so the Metrics page's known cost
+  is theirs. Archon deletes runs after the install's retention days, so a record
   about older work names fewer runs or none, and its cost reads low.
 
   The queues keep no record of their own: every run reads the pull requests

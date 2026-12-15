@@ -31,7 +31,12 @@ before this session:
   available, so a binding with many of them is short of memory. `slowSkips`
   counts the runs that gave up a tick because the pick ran out of its own
   time limit before it finished reading the Project, so a binding with many
-  of them shares a machine too busy to read in time.
+  of them shares a machine too busy to read in time. `setupSkips` counts the
+  runs that chose a root and then gave up the tick because Archon could not
+  build the worktree of the run that does the work (a git that timed out, or
+  an Assets submodule checkout that failed). Such a run is completed, not
+  failed, and the root it chose was left as it was, so a binding with many
+  of them has a slow disk, CPU or network, which is no workflow defect.
   `githubReads` gives the GitHub requests the row's runs counted: `day`
   over the window, `busiestHour` in its busiest UTC clock hour (the one
   starting at `hour`), both of the requests GitHub charges to the owner's

@@ -31,12 +31,23 @@ description: |
   records wait in their comments, and a later run decides them, drops and
   tracks included.
 
+  This run is the tick: it reads GitHub from the repository's own checkout and
+  builds no worktree, so a tick that finds nothing to decide costs none. Once
+  collect has found records, the tick starts pbi-discovery-work, which moves a
+  worktree of its own to the default branch, decides the records and writes
+  the decisions, and ends. When Archon cannot build that worktree, because its
+  git was slow ("Timed out creating workspace") or its submodule checkout
+  failed ("Submodule initialization failed"), the tick removes what was half
+  built and ends completed, as busy, saying so; every record waits for the
+  next tick. Any other failure to build, such as no disk space, fails the run.
+  While the worker works, the next tick finds the queue busy.
+
   Use when: a repository uses the pbi queues, usually from a timer binding
   after them that fires once a day. NOT for: capturing a new idea by hand
   (/add-backlog-idea or quick-pbi), or refining what it files
   (pbi-refine-queue does that).
 
-  Run with: archon workflow run pbi-discovery-queue --branch pbi-discovery/run
+  Run with: archon workflow run pbi-discovery-queue
   Add --input pick_only=true to see which records the run would decide,
   with nothing written on GitHub.
 
@@ -63,23 +74,36 @@ returns: report
 
 model: small
 
+
+# The tick builds no worktree: it only reads GitHub and starts the worker run
+# that does the work, and Archon builds that run's worktree. A tick runs in
+# the repository's own checkout, and every tick of every queue of the
+# repository does, so, as for pbi-ask, none may count as one that changes
+# files there: Archon cancels a run that changes files in a checkout another
+# live run is in. No node here changes a file in the checkout.
+worktree:
+  enabled: false
+
+mutates_checkout: false
+
 nodes:
-  # A token that can read the repository, a worktree of the run's own and a
-  # clean checkout, as every pbi queue checks, and the linked Project a
-  # filed discovery goes to. No push: this queue writes only issues. A filing
-  # in dod-guard's or archon-home's repository reads that one's Project in
-  # apply, before the first write.
+  # A token that can read the repository, and the linked Project a filed
+  # discovery goes to. There is no worktree to check: the worker run that
+  # decides the records proves its own (pbi-discovery-work). No push: this
+  # queue writes only issues. A filing in dod-guard's or archon-home's
+  # repository reads that one's Project in apply, before the first write.
   # It first pins the run to dod-guard's master on GitHub as it is now
   # (dod-guard-copy.mjs): every script and session of the run reads that
   # export, so a merged dod-guard fix needs no manual pull, and a run keeps
-  # its export to its end. A queue copy that cannot be brought to master, or
-  # a GitHub that cannot be read, stops the run here, before any session.
+  # its export to its end, the worker too, which copies the pin. A queue copy
+  # that cannot be brought to master, or a GitHub that cannot be read, stops
+  # the run here, before any session.
   - id: preflight
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
-      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" preflight --dir="$ARTIFACTS_DIR/discovery"
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" preflight --dir="$ARTIFACTS_DIR/discovery" --in-place=true
     output_format:
       type: object
       properties:
@@ -89,9 +113,7 @@ nodes:
 
   # The records this run decides, or why there are none: another live run of
   # this queue, waiting_limit roots or more already waiting for the refine
-  # and build queues, or no record waiting. Ready detaches the worktree at
-  # the default branch, so the session reads the code the records are
-  # checked against, and names the open combined housekeeping issue in
+  # and build queues, or no record waiting. Ready names the open combined housekeeping issue in
   # queue.json.
   - id: collect
     depends_on: [preflight]
@@ -109,56 +131,34 @@ nodes:
         reason: { type: string }
       required: [state, count, reason]
 
-  # One fresh session reads the queue and the policy and writes
-  # decisions.json. It writes nothing on GitHub.
-  - id: decide
+  # The worker run that decides the records, and the only place the run asks
+  # Archon for a worktree. It starts pbi-discovery-work in the repository's
+  # checkout with its own branch and waits until Archon has built that run's
+  # worktree, 15 minutes at most (work.mjs), and then the tick is done. When
+  # Archon cannot build the worktree in one of the two ways that give up a
+  # tick, this node still succeeds and says "gave-up", after removing what was
+  # half built. The node's timeout is the wait plus the cleanup.
+  - id: work
     depends_on: [preflight, collect]
     when: "$collect.output.state == 'ready'"
-    command: decide
-    # Every AI node here waits out a provider outage of about seven minutes:
-    # Archon's own default retries twice, 3 and 6 seconds apart, and in
-    # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
-    # memory to start claude both outlasted that and failed whole runs. Four
-    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
-    # node, a writer too, after a transient failure, so a longer wait
-    # changes only when the next attempt starts.
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
-    model: medium
-    context: fresh
-    mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
-    settingSources: [project]
-    with:
-      dod_guard: "$preflight.output.dod_guard"
-    output_format:
-      type: object
-      properties:
-        outcome: { type: string, enum: [written, blocked] }
-        summary: { type: string, pattern: '\S' }
-      required: [outcome, summary]
-
-  # Checks every decision, then files, tracks and writes back. A check that
-  # fails writes nothing, and every record waits for the next run.
-  - id: apply
-    depends_on: [preflight, decide]
-    when: "$decide.output.outcome == 'written'"
+    timeout: 1200000
     bash: |
-      repository=$preflight.output.repository
-      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" apply \
-        --repository="$repository" --dir="$ARTIFACTS_DIR/discovery"
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" work --workflow=pbi-discovery-queue \
+        --dir="$ARTIFACTS_DIR/discovery" --source="$ARTIFACTS_DIR"
     output_format:
       type: object
       properties:
-        filed: { type: array }
-        tracked: { type: array }
-        dropped: { type: array }
-        summary: { type: string }
-      required: [filed, tracked, dropped, summary]
+        outcome: { type: string, enum: [started, gave-up] }
+        run: { type: string }
+        reason: { type: string }
+      required: [outcome, run, reason]
 
-  # Reads the files collect and apply wrote, not their outputs: Archon
-  # refuses a reference to a failed node's output.
+  # Reads the files collect and work wrote, not their outputs: Archon
+  # refuses a reference to a failed node's output. A tick that gave up for
+  # its worktree reports busy with that reason, which daily-review counts
+  # apart from a failure.
   - id: report
-    depends_on: [preflight, collect, decide, apply]
+    depends_on: [preflight, collect, work]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" report --dir="$ARTIFACTS_DIR/discovery"
