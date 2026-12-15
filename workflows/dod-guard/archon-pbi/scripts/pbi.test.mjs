@@ -799,8 +799,8 @@ test("pick refuses to run outside an Archon run", (t) => {
   assert.equal(outside.status, 2);
   assert.match(outside.stderr, /WORKFLOW_ID is not set/u);
   assert.equal(existsSync(join(cwd, "pick.json")), false);
-  // memory.json is written right after the pick asks PowerShell for the headroom, so none means the
-  // pick refused before it started one, and this test waits on no live PowerShell (#142).
+  // memory.json is written right after the pick asks PowerShell for the
+  // headroom, so none means the pick refused before it started one (#142).
   assert.equal(existsSync(join(cwd, "memory.json")), false);
   const unknown = spawnSync(process.execPath, [PBI, "pick", "--queue=ship"], { cwd, encoding: "utf8", env });
   assert.match(unknown.stderr, /unknown queue ship/u);

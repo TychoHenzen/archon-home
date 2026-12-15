@@ -182,12 +182,13 @@ function issueOf(issue) {
   return number;
 }
 
-// This run's id, which Archon gives every node as WORKFLOW_ID. A command that only a run may start
-// asks for it first, so one started outside a run stops before it reads or writes anything.
+// This run's id, which Archon gives every node as WORKFLOW_ID.
 function runId() {
   const self = process.env.WORKFLOW_ID;
   if (!self) {
-    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
+    throw new Error(
+      "WORKFLOW_ID is not set; Archon sets it for every node of a run",
+    );
   }
   return self;
 }
@@ -274,6 +275,17 @@ function queueLimit(options, name, owner) {
   return null;
 }
 
+// Asks the machine how much memory is left and saves the answer to
+// memory.json. Outside a run it fails first, so no PowerShell starts (#142).
+function saveMemory(dir, at) {
+  runId();
+  const headroom = headroomMb();
+  mkdirSync(dir, { recursive: true });
+  const saved = { at, headroomMb: headroom, availableMb: availableMb() };
+  writeJson(join(dir, "memory.json"), saved);
+  return headroom;
+}
+
 // The choice is also written to pick.json for close, which runs even when
 // this node fails and so cannot read its output.
 // --flow is the queue's `flow` input: "spec" reads spec bodies as spec.mjs says.
@@ -292,12 +304,8 @@ function pickCommand(options) {
   ownersOf(queue);
   const todoLimit = queueLimit(options, "todo-limit", "refine");
   const mergeLimit = queueLimit(options, "merge-limit", "build");
-  // Before the machine is asked anything: outside a run the pick fails without starting PowerShell (#142).
-  runId();
   const at = new Date().toISOString();
-  const memoryMb = headroomMb();
-  mkdirSync(dir, { recursive: true });
-  writeJson(join(dir, "memory.json"), { at, headroomMb: memoryMb, availableMb: availableMb() });
+  const memoryMb = saveMemory(dir, at);
   const deadline = performance.timeOrigin + PICK_MS;
   const tick = { queue, workflow, repository, dir, pickOnly, memoryMb };
   const rules = { todoLimit, mergeLimit, flow: flowOf(flow), deadline };
