@@ -65,7 +65,8 @@ export function limitedBuild(t, branch) {
 export function finishedTestFirst(t, branch, finish) {
   const pick = { owner: "next-ticket", issue: 3, branch, ...NONE };
   const tddState = { state: "done", blocked: "" };
-  const joined = { pick, tddStart: { outcome: "ready", summary: "s" }, tddState, tddFinish: finish };
+  const tddStart = { outcome: "ready", summary: "s" };
+  const joined = { pick, tddStart, tddState, tddFinish: finish };
   return settleRun(t, { queue: "build", joined, env: {} });
 }
 
