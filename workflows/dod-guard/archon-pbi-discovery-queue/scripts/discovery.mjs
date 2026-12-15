@@ -5,7 +5,7 @@
 // back into the comment its record came from. report reads what the run did
 // from files, so it also reports a run whose nodes failed.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import {
@@ -38,7 +38,7 @@ import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli
 import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { workerOf } from "../../archon-shared/scripts/worker.mjs";
+import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { startWorker } from "../../archon-pbi/scripts/work.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -230,7 +230,9 @@ function workCommand({ workflow, dir, source }) {
 
 // The worker run's first node: copies the tick's run folder, which holds
 // collected.json, queue.json and the dod-guard pin, so the worker goes on
-// from the tick's collect. Prints the collect's result.
+// from the tick's collect. The copy leaves out the tick's github-reads.jsonl,
+// which the daily review counts under the tick (copyTickFolder). Prints the
+// collect's result.
 function adoptCommand({ source, dir }) {
   const from = resolve(source);
   const own = resolve(dir);
@@ -245,7 +247,7 @@ function adoptCommand({ source, dir }) {
   if (collected.state !== "ready") {
     throw new Error(`the tick that started this run found no record to decide (${collected.state}: ${collected.reason})`);
   }
-  cpSync(from, own, { recursive: true, force: false });
+  copyTickFolder(from, own);
   return JSON.stringify(collected);
 }
 

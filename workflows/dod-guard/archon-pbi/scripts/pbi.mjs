@@ -3,14 +3,14 @@
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { workerOf } from "../../archon-shared/scripts/worker.mjs";
+import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
 import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
@@ -641,8 +641,9 @@ const WORK_FILE = "work.json";
 // the Project snapshots, the plugin list review-prep reads and the dod-guard
 // pin. A copy of that folder puts the worker where the queue run used to be
 // after its pick, so its preflight, steps, close and report are the queue's
-// own, unchanged. Prints the pick's state, issue and reason, which the steps
-// read as pick's output.
+// own, unchanged. The copy leaves out the tick's github-reads.jsonl, which the
+// daily review counts under the tick (copyTickFolder). Prints the pick's state,
+// issue and reason, which the steps read as pick's output.
 export function adoptCommand({ source, dir }) {
   const from = resolve(source);
   if (from === resolve(dir)) {
@@ -656,7 +657,7 @@ export function adoptCommand({ source, dir }) {
   if (state !== "picked") {
     throw new Error(`the tick that started this run chose no root (${state}: ${reason}), so there is nothing to do`);
   }
-  cpSync(from, dir, { recursive: true, force: false });
+  copyTickFolder(from, dir);
   return JSON.stringify({ state, issue, reason });
 }
 

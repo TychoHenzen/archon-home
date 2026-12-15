@@ -5,6 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { READS_FILE } from "../../archon-shared/scripts/gh-tally.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { NO_WORKTREE, gaveUp } from "../../archon-shared/scripts/worker.mjs";
 
@@ -103,6 +104,23 @@ test("adopt copies the tick's folder and prints what collect found, so the worke
   assert.deepEqual(JSON.parse(adopted.stdout), READY);
   assert.equal(JSON.parse(readFileSync(join(own, "discovery", "queue.json"), "utf8")).repository, "o/r");
   assert.equal(JSON.parse(readFileSync(join(own, "dod-guard.json"), "utf8")).root, "C:/dod-guard");
+});
+
+// The daily review sums each run's own github-reads.jsonl, so a copy of the
+// tick's file would count the tick's requests a second time under its worker.
+test("adopt leaves the tick's GitHub request count with the tick, and keeps the worker's own", (t) => {
+  const tick = tickFolder(t, READY);
+  writeFileSync(join(tick.root, READS_FILE), '{"at":"2026-12-12T00:00:00Z","charged":200}\n');
+  const fresh = scratch(t, "discovery-worker-");
+  const adopted = discovery(["adopt", `--source=${tick.root}`, `--dir=${fresh}`], fresh);
+  assert.equal(adopted.status, 0, adopted.stderr);
+  assert.equal(existsSync(join(fresh, READS_FILE)), false);
+  assert.equal(existsSync(join(fresh, "discovery", "collected.json")), true);
+  const own = scratch(t, "discovery-worker-");
+  const ownReads = '{"at":"2026-12-12T00:01:00Z","charged":3}\n';
+  writeFileSync(join(own, READS_FILE), ownReads);
+  discovery(["adopt", `--source=${tick.root}`, `--dir=${own}`], own);
+  assert.equal(readFileSync(join(own, READS_FILE), "utf8"), ownReads);
 });
 
 test("adopt refuses a tick that collected nothing, one with no collect, and its own folder", (t) => {

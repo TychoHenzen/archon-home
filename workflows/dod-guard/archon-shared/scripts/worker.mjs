@@ -21,6 +21,10 @@
 // "worktree" ran nothing. daily-review reads each binding for it
 // (refusedIsolation).
 
+import { cpSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { READS_FILE } from "./gh-tally.mjs";
+
 // The queue workflow each worker run belongs to. A worker is live work of its
 // queue, so a pick that finds one running is busy, as it is for a live tick.
 export const WORKERS = {
@@ -88,4 +92,16 @@ export function gaveUp(error, { issue = null, cleaned = "" } = {}) {
   const chose = issue ? `; #${issue}, the root it chose, stays as it was` : "";
   const gone = cleaned ? `. ${cleaned}` : "";
   return `${NO_WORKTREE} (${error}), so it gave up and the next tick chooses again${chose}${gone}`;
+}
+
+// What a worker's first node copies of its tick's run folder: all of it but
+// the tick's own github-reads.jsonl. The daily review sums each run's reads
+// file (gh-tally.mjs), the tick's under the tick and the worker's under the
+// worker, so a copied file would count the tick's requests, about 200 for a
+// full Project read, a second time under its worker. A file the worker already
+// wrote stays (force: false).
+export function copyTickFolder(from, to) {
+  const tick = resolve(from);
+  const reads = join(tick, READS_FILE);
+  cpSync(tick, to, { recursive: true, force: false, filter: (path) => resolve(path) !== reads });
 }
