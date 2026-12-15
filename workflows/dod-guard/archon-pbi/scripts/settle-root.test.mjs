@@ -148,3 +148,21 @@ test("close says what the refine worker's fixture stub says", (t) => {
 test("close says what the merge worker's fixture stub says", (t) => {
   closeSays(t, "merge");
 });
+
+// An outage says nothing about the root, and a hold would spend its one retry.
+test("close leaves a root unparked when its step lost the connection", (t) => {
+  const dir = scratch(t, "pbi-settle-outage-");
+  const errors = [
+    "read tcp: wsarecv: An existing connection was forcibly closed by the remote host.",
+    "Node 'task' failed: provider reported transient: API Error: Can't reach the API server",
+  ];
+  for (const error of errors) {
+    const issue = fakeIssue();
+    const unread = () => assert.fail("the queue is not read after an outage");
+    const seams = { queueOf: unread, parks: issue.deps, failedOf: () => ({ node: "task", error }) };
+    const { code, fields } = settleRoot({ ...ROOT, dir }, seams);
+    assert.deepEqual([code, fields.parked], [0, false]);
+    assert.equal(fields.reason, "task lost its connection; #3 stays as it was, and the next tick carries it on");
+    assert.deepEqual(parksOn(issue), []);
+  }
+});

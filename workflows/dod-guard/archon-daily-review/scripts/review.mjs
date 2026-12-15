@@ -18,6 +18,7 @@ import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } fr
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
+import { OFFLINE } from "../../archon-shared/scripts/network.mjs";
 import { READS_FILE, readTally } from "../../archon-shared/scripts/gh-tally.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import {
@@ -76,6 +77,8 @@ const SLOW_PICK = new RegExp(`"reason":\\s*"(?:busy: )?${OUT_OF_TIME}`, "u");
 // checkout. Such a run is completed, so it is no failure, and the root it
 // chose stays as it was. Its work node and its report both say it.
 const SETUP_SKIP = new RegExp(`"reason":\\s*"(?:busy: )?${NO_WORKTREE}`, "u");
+// And so is a tick that lost its connection to GitHub (network.mjs).
+const LOST_CONNECTION = new RegExp(`"reason":\\s*"(?:busy: )?${OFFLINE}`, "u");
 const REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u;
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
 
@@ -284,6 +287,7 @@ export function workflowStats(runs, read = readsOf, digestHour) {
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
         slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
         setupSkips: group.filter(setupSkip).length,
+        offlineSkips: group.filter((run) => says(run, LOST_CONNECTION)).length,
         githubReads: githubReads(group, read, digestHour),
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),

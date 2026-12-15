@@ -19,7 +19,17 @@ starts pin themselves the same way, in every node that loads dod-guard, and a
 question that waited longer than its export was kept takes master as it is
 when the answer comes.
 
-The pin stops the run before any session when GitHub cannot be read, or when
+When the internet is down, a scheduled run waits instead of failing. Its first
+node tries again every 30 to 90 seconds, for up to 12 hours, and goes on once
+GitHub answers (`archon-shared/scripts/network.mjs`). The waiting run holds its
+queue, so later fires skip. A connection lost during a pick ends that tick busy,
+and the next tick waits. A worker's route waits too, and its AI nodes retry for
+about half an hour. If a worker still fails for its connection, its issue is not
+held and loses no retry, and the next tick carries it on. An answer you gave in
+Archon waits until it can be posted on the issue. On 2026-12-15 an outage had
+failed some 60 runs, each with a card that asked for nothing you could do.
+
+The pin stops the run before any session when GitHub refuses the read, or when
 the clone holds work that a fast-forward would lose: a commit that GitHub's
 master lacks, another branch, or uncommitted changes. The message names the
 clone, how many commits it is behind, and the one command that updates it,
@@ -448,8 +458,8 @@ dependencies there (`deps.mjs`: `npm ci` from the lockfile, else
 `npm install --no-package-lock`), once per worktree. It leaves a repository with
 no `package.json` at its root alone, and stops the run when an install fails or
 leaves a path in `git status`, so no task fails on a missing package. An install
-that fails with a network error runs again after 30, 60, 120 and 240 seconds,
-the outage the AI nodes wait out too. Any other failure stops it at once. A finish
+that fails with a network error runs again after 30, 60, 120 and 240 seconds.
+Any other failure stops it at once. A finish
 session verifies, records evidence and pushes. The workflow commits each task's
 `File:` paths itself, and an attempt that touched any other path fails and
 climbs the ladder. review-pr runs
@@ -1571,7 +1581,7 @@ run's result.
 
 A queue tick that gave up for its worktree (the sentence "This tick's worktree
 could not be built" in its report) is counted as completed, and in the
-workflow's `setupSkips`, apart from the budget, memory and slow skips. It is
+workflow's `setupSkips`, apart from the budget, memory, slow and offline skips. It is
 not in the failed runs, so it is neither listed for the session nor offered for
 abandon. The fixtures of each queue's tick cover it (`gave-up-timeout` and
 `gave-up-submodule`), and `setup-skips.test.mjs` covers the count.

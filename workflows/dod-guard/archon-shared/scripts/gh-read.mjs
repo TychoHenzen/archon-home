@@ -6,14 +6,18 @@
 import { spawnSync } from "node:child_process";
 import { importDodGuard } from "./dod-guard.mjs";
 import { countRequests } from "./gh-tally.mjs";
+import { isNetworkFailure } from "./network.mjs";
 
-const { isTransientFailure, RETRY_PAUSES_MS, sleep } = await importDodGuard(
+const { isTransientFailure: snapshotRetries, RETRY_PAUSES_MS, sleep } = await importDodGuard(
   "skills",
   "complete-pr",
   "scripts",
   "lib",
   "snapshot-retry.mjs",
 );
+
+// The snapshot's list, and network.mjs's words for a lost connection, which know Windows's own.
+const isTransientFailure = (text) => snapshotRetries(text) || isNetworkFailure(text);
 
 // gh and linked-project.mjs both print a failure on stderr. Stdout is left out because it carries the
 // answer, and an answer that quotes "HTTP 502", such as a review body, must not be asked again.

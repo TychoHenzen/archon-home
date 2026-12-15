@@ -3,6 +3,7 @@
 # goes.
 # No safe.directory entry names a missing worktree, so git config is not written.
 # No locked worktree is left from a failed setup.
+online: ""
 cleanup: { merged: { cleaned: [], deinitialized: [], kept: [], skipped: [{ branch: codex/9-open, reason: "PR is open (active review)" }], failed: [] }, stale: { cleaned: [], deinitialized: [], kept: [], skipped: [], failed: [] } }
 launch-failed: { removed: [], kept: [], failed: [] }
 prune: { dryRun: false, idleDays: 3, removed: [], kept: [], unknown: [], failed: [], recent: 12, bytes: 0 }

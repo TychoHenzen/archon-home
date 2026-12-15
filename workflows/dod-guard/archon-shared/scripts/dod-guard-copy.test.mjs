@@ -287,3 +287,24 @@ test("a master with no dod-guard plugin to export stops the run", (t) => {
   const left = readdirSync(placesOf(home).commits);
   assert.deepEqual(left, [], "no export and no half-made one");
 });
+
+test("a run that starts in an outage waits, with the lock free, and then takes its pin", (t) => {
+  const { github, home } = setup(t);
+  const dir = scratch(t, "run-outage-");
+  const gone = "https://host.invalid/dod-guard.git";
+  const { lock } = placesOf(home);
+  let pauses = 0;
+  const stop = new Error("the test ends the wait");
+  const pause = () => {
+    pauses += 1;
+    assert.equal(existsSync(lock), false);
+    if (pauses === 2) {
+      throw stop;
+    }
+  };
+  const say = () => {};
+  assert.throws(() => pinRun({ dir, home, url: gone, outage: { pause, say } }), stop);
+  assert.equal(pauses, 2);
+  assert.equal(readPin(dir), null);
+  assert.ok(existsSync(pinRun({ dir, home, url: github }).root));
+});

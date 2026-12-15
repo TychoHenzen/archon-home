@@ -46,6 +46,8 @@ nodes:
   # dod-guard, so the node first pins the run to dod-guard's master on
   # GitHub (dod-guard-copy.mjs), as the queue that started it did.
   - id: alert
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -e
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"

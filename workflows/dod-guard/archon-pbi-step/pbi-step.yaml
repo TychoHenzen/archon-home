@@ -58,6 +58,8 @@ nodes:
   # The root's queue, re-read from GitHub: route.mjs says whether it still
   # belongs here and which owner, or assess, comes next.
   - id: route
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" route --queue=$INPUTS.queue \
@@ -130,14 +132,14 @@ nodes:
     depends_on: [route, assess-read]
     when: "$route.output.action == 'assess' && $assess-read.output.by == 'session'"
     command: assess
-    # Every AI node here waits out a provider outage of about seven minutes:
+    # Every AI node here waits out a provider outage of about half an hour:
     # Archon's own default retries twice, 3 and 6 seconds apart, and in
     # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
-    # memory to start claude both outlasted that and failed whole runs. Four
-    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
     # node, a writer too, after a transient failure, so a longer wait
     # changes only when the next attempt starts.
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false
@@ -259,7 +261,7 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.owner == 'refine' && $pick.output.flow != 'spec'"
     command: refine
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
@@ -290,7 +292,7 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
     command: refine-spec
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # The one stage that decides what gets built, run once per issue.
     model: large
     context: fresh
@@ -342,7 +344,7 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd' && $pick.output.build != 'plain'"
     command: next-ticket-start
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement, not execution: whether the branch can be resumed or adopted,
     # and which tasks its commits already deliver.
     model: medium
@@ -427,7 +429,7 @@ nodes:
     depends_on: [task-state]
     when: "$task-state.output.state == 'done'"
     command: next-ticket-finish
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Execution: run the gates, build the handoff with its script, push. Its
     # stops go to the resolver, which runs on the large model.
     model: small
@@ -570,7 +572,7 @@ nodes:
     depends_on: [plain-start]
     when: "$plain-start.output.outcome == 'ready'"
     command: implement
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement and code together: the design is settled, the files and
     # tests are not.
     model: medium
@@ -646,7 +648,7 @@ nodes:
     depends_on: [render-start]
     when: "$render-start.output.outcome == 'ready'"
     command: show
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement: where in the game each example shows, and how to get there.
     model: medium
     context: fresh
@@ -672,7 +674,7 @@ nodes:
     depends_on: [show]
     when: "$show.output.outcome == 'advanced'"
     command: look
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement: whether a player would see what each example describes.
     model: large
     context: fresh
@@ -764,7 +766,7 @@ nodes:
     trigger_rule: none_failed_min_one_success
     when: "$pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' && $render-start.output.outcome == 'skip' || $pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' && $render-start.output.outcome == 'ready' && $render-finish.output.outcome == 'ready' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready' && $render-start.output.outcome == 'skip' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready' && $render-start.output.outcome == 'ready' && $render-finish.output.outcome == 'ready'"
     command: submit
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
@@ -779,7 +781,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'submit-draft-pr'"
     command: submit
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Execution: scripted checks and one pull request write.
     model: small
     context: fresh
@@ -795,7 +797,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'fix-pr-review'"
     command: fix
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
@@ -839,7 +841,7 @@ nodes:
     depends_on: [merge]
     when: "$merge.output.route == 'session'"
     command: complete
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement on live state before an irreversible merge of a structured
     # ticket: whether the checks, the review and the recorded evidence still
     # hold at the head, and rebinding the handoff when the base moved.
@@ -857,7 +859,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'conflict-triage'"
     command: triage
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
@@ -872,7 +874,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'repair-check'"
     command: repair
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
@@ -913,7 +915,7 @@ nodes:
     depends_on: [review-prep]
     when: "$review-prep.output.state == 'ready'"
     command: review-plan
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false
@@ -1100,7 +1102,7 @@ nodes:
     depends_on: [settle]
     when: "$settle.output.decision == 'resolve'"
     command: resolve
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: large
     context: fresh
     mutates_checkout: false

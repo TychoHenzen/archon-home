@@ -1,15 +1,17 @@
 // A queue tick that picked work starts the worker run that does it, and
 // Archon builds that run's worktree (archon-shared/scripts/worker.mjs says why
-// the worktree is not the tick's). Two things can go wrong while it does, and
-// they end the tick, completed, instead of failing it:
+// the worktree is not the tick's). Three things can go wrong while it does,
+// and they end the tick, completed, instead of failing it:
 //
-//   Archon times out building the worktree ("Timed out creating workspace")
-//   or fails its submodule checkout ("Submodule initialization failed").
+//   Archon times out building the worktree ("Timed out creating workspace"),
+//   fails its submodule checkout ("Submodule initialization failed"), or
+//   loses the connection to GitHub (network.mjs).
 //
 // Archon fails such a run before its first node and leaves the half-built
 // worktree on disk, locked, which nothing ever removes: git refuses to prune a
 // locked worktree, and worktree-cleanup skips one. So the tick removes the
-// worktree of the worker it started. Every other failure to build, such as no
+// worktree of the worker it started, and abandons that failed run, which would
+// otherwise wait in the owner's attention queue with nothing to do. Every other failure to build, such as no
 // disk space, fails the tick, because the owner has to act.
 import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -135,12 +137,23 @@ function removeEntry({ repo, entry }, { git, remove }) {
 
 // --- Starting the worker ---
 
+// Takes a worker that never started out of the owner's attention queue. A
+// refusal costs only that card, so it goes to the run's log.
+function abandonRun(folder, id) {
+  const result = spawnSync("archon", ["workflow", "abandon", id, "--json"], { cwd: folder, encoding: "utf8" });
+  if (result.status !== 0 || /"ok":\s*false/u.test(result.stdout)) {
+    const said = String(result.stderr || result.stdout || result.error?.message).trim();
+    process.stderr.write(`the failed worker run ${id} was not abandoned: ${said}\n`);
+  }
+}
+
 const DEPS = {
   start: startRun,
   get: runRecord,
   sleep: sleepSync,
   now: Date.now,
   discard: discardWorktree,
+  abandon: abandonRun,
 };
 
 // Starts `worker` for `tick` in `folder` (the repository's own checkout, where
@@ -150,7 +163,7 @@ const DEPS = {
 //                                          still building at the deadline
 //                                          (pending: true);
 //   { outcome: "gave-up", run, error, reason }  Archon could not build it, in
-//                                          one of the two ways that give up a
+//                                          one of the ways that give up a
 //                                          tick; the half-built worktree is
 //                                          removed.
 // and throws for any other failure to build. A worker that fails after its
@@ -185,5 +198,6 @@ function built(record, { run, branch, folder, issue }, deps) {
     throw new Error(`worker run ${run} failed before its first node: ${text || "Archon gave no error"}`);
   }
   const cleaned = deps.discard({ repo: folder, branch });
+  deps.abandon(folder, run);
   return { outcome: "gave-up", run, error, reason: gaveUp(error, { issue, cleaned }) };
 }

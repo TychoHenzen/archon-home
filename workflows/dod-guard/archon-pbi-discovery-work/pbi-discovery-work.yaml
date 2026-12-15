@@ -40,6 +40,8 @@ nodes:
   # dod-guard export, since the folder it copied holds the tick's pin.
   - id: preflight
     depends_on: [collect]
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
@@ -70,14 +72,14 @@ nodes:
   - id: decide
     depends_on: [preflight, base]
     command: decide
-    # Every AI node here waits out a provider outage of about seven minutes:
+    # Every AI node here waits out a provider outage of about half an hour:
     # Archon's own default retries twice, 3 and 6 seconds apart, and in
     # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
-    # memory to start claude both outlasted that and failed whole runs. Four
-    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
     # node, a writer too, after a transient failure, so a longer wait
     # changes only when the next attempt starts.
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false

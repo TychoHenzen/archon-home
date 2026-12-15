@@ -9,6 +9,7 @@ import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli
 import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
+import { isNetworkFailure, reachGitHub, unlessOffline, waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
@@ -119,7 +120,7 @@ export function checkoutReady() {
 // needs the repository its token can read, and nothing of the checkout. The
 // worker run it starts proves the rest (checkoutReady), in its own worktree.
 export function repositoryReady() {
-  return repositoryOf(process.cwd());
+  return waitOutOutage(() => repositoryOf(process.cwd()));
 }
 
 // Every tick runs this, and most ticks pick nothing, so it holds only the
@@ -292,8 +293,14 @@ function pickCommand(options) {
   const deadline = performance.timeOrigin + PICK_MS;
   const tick = { queue, workflow, repository, dir, pickOnly, memoryMb };
   const rules = { todoLimit, mergeLimit, flow: flowOf(flow), deadline };
-  const picked = choose({ ...tick, ...rules });
-  provePicked(picked, { queue, registry });
+  // A connection lost during the pick ends the tick busy, and reask then skips
+  // the tick too (`offline`). The next tick waits for it in its preflight.
+  const take = () => {
+    const chosen = choose({ ...tick, ...rules });
+    provePicked(chosen, { queue, registry });
+    return chosen;
+  };
+  const picked = unlessOffline(take, (reason) => ({ state: "busy", issue: null, reason, offline: true }));
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at });
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
@@ -301,7 +308,7 @@ function pickCommand(options) {
   // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
   // pick.json. `unchangedSince` names the saved snapshot a fire that found
   // nothing read.
-  const { waiting: _waiting, ranOut: _ranOut, unchangedSince: _unchanged, ...shown } = picked;
+  const { waiting: _waiting, ranOut: _ranOut, offline: _offline, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -379,8 +386,12 @@ export function routeOf(options, seams = {}) {
   return { ...routed, ...noteOf(directions, routed.note), ...facts, chose };
 }
 
+// A route reads GitHub and repairs it only as the closure plan says, so it runs
+// again once a lost connection is back, and the worker loses no work to it.
+// ASSUMPTION: the next read of the Project shows whatever the cut-off try
+// already applied, so no repair is made twice.
 function routeCommand(options) {
-  const out = routeOf(options);
+  const out = waitOutOutage(() => routeOf(options));
   writeJson(join(options.dir, "route.json"), out);
   return JSON.stringify(out);
 }
@@ -455,6 +466,14 @@ function preflightReason(failed, number) {
   return `${ran}: ${error}; #${number} stays as it was`;
 }
 
+// A step that lost its connection, or the model's provider, says nothing about
+// the root, so the root stays unparked and the next tick carries it on. Parking
+// it would spend its one retry (ask.mjs holdKind) on an outage.
+function outageReason(failed, number) {
+  const dropped = failed && (isNetworkFailure(failed.error) || /provider reported transient/iu.test(failed.error));
+  return dropped ? `${failed.node} lost its connection; #${number} stays as it was, and the next tick carries it on` : null;
+}
+
 // A run whose last route was not stop either used every step it had or
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the root is held quietly (holdIssue), so the next run that
@@ -473,7 +492,7 @@ export function settleRoot(root, seams = {}) {
   const { queue, repository, dir, past, number, limit, max } = root;
   const failed = failedOf();
   const stays =
-    stoppedReason(dir) ?? limitReason(limit) ?? preflightReason(failed, number);
+    stoppedReason(dir) ?? limitReason(limit) ?? preflightReason(failed, number) ?? outageReason(failed, number);
   if (stays !== null) {
     return { fields: { parked: false, issue: number, reason: stays }, code: 0 };
   }
@@ -606,6 +625,11 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   let shared;
   try {
     limit = runLimitStop();
+    // A step the outage stopped leaves close in the same outage, so it waits
+    // for GitHub before it settles the root and posts the discoveries.
+    if (isNetworkFailure(runFailedStep()?.error ?? "")) {
+      waitOutOutage(reachGitHub);
+    }
     settled = settleRoot({ queue, repository, dir, past, number, limit, max });
   } finally {
     freed = letGo(process.cwd());
@@ -914,10 +938,13 @@ function recordAnswersCommand({ repository, issue, question, dir }) {
 }
 
 // pbi-ask's last node: the answer goes on the issue, and the park comes off.
+// The owner's answer must reach the issue: two that an outage lost on
+// 2026-12-14 were asked again. So each write here waits for the connection.
+// postAnswer posts nothing twice, and an unpark that ran already changes nothing.
 function answerCommand({ repository, issue, question, answer }) {
   const number = issueOf(issue);
-  postAnswer(repository, number, question, answer);
-  const released = parkIssue({ action: "unpark", repository, issue: number });
+  waitOutOutage(() => postAnswer(repository, number, question, answer));
+  const released = waitOutOutage(() => parkIssue({ action: "unpark", repository, issue: number }));
   const out = { answered: true, unparked: released.ok, problem: released.problem ?? "" };
   return { out: JSON.stringify(out), code: released.ok ? 0 : 1 };
 }
