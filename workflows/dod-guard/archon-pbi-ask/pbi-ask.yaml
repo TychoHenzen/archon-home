@@ -59,6 +59,8 @@ nodes:
   # artifacts as the body holds them now, and `count` says how many.
   # "settled" means a spec question whose issue holds none to ask any more.
   - id: question
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -e
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
@@ -91,6 +93,8 @@ nodes:
   # substitution of a long output can split into several arguments.
   - id: answer
     depends_on: [ask]
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -e
       asked_text=$question.output.text
@@ -174,6 +178,8 @@ nodes:
     depends_on: [question, questions]
     trigger_rule: all_done
     when: "$question.output.kind == 'questions' || $question.output.kind == 'settled'"
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -e
       asked_text=$question.output.text

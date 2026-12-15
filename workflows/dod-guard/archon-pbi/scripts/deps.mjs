@@ -31,7 +31,7 @@ const QUIET = ["--no-audit", "--no-fund"];
 // as a lockfile that disagrees with package.json, is not retried.
 const NETWORK_FAILURE =
   /\b(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|ENETUNREACH|EHOSTUNREACH)\b|^npm (?:error|ERR!) network\b/mu;
-// The same waits as the AI nodes of pbi-task: 30, 60, 120 and 240 seconds.
+// 30, 60, 120 and 240 seconds, so an install keeps inside its node's timeout.
 export const RETRY_PAUSES_MS = [30000, 60000, 120000, 240000];
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 

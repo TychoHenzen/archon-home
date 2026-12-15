@@ -85,7 +85,11 @@ test("pbi-step's checkout node switches through branch.mjs", () => {
   const start = text.indexOf("  - id: checkout\n");
   const node = text.slice(start, text.indexOf("  - id: ", start + 1));
   const run = 'node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout';
-  assert.ok(node.includes(`${run} --branch=$pick.output.branch \\\n`));
-  const issue = /\n\s+--issue=\$pick\.output\.issue --repo="\$\(pwd\)"\n/u;
+  // Each pick field is assigned to a variable and the variable is quoted,
+  // the form archon validate workflows accepts for a node output.
+  assert.match(node, /\n\s+branch=\$pick\.output\.branch\n/u);
+  assert.ok(node.includes(`${run} --branch="$branch" \\\n`));
+  assert.match(node, /\n\s+issue=\$pick\.output\.issue\n/u);
+  const issue = /\n\s+--issue="\$issue" --repo="\$\(pwd\)"\n/u;
   assert.match(node, issue);
 });

@@ -1,11 +1,12 @@
 // Holding an issue for the next run without asking anyone: a HELD park the
 // first time, a STUCK park once reask has released one before (ask.mjs
-// words both). The hold's whole reason goes beside it (advice.mjs).
+// words both). A stop on a timeout gets a HELD park each time, until its
+// own retries run out (ask.mjs holdKind). The hold's whole reason goes beside it (advice.mjs).
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { adviceBody, adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
 import {
-  RETRIED,
+  holdKind,
   clipped,
   heldPark,
   issueComments,
@@ -69,8 +70,8 @@ function renewAdvice(deps, target, { comments, whole }) {
 // of that comment leaves the issue held, with the failure as the problem.
 export function holdIssue({ repository, issue, reason }, deps = DEPS) {
   const comments = commentsOr(deps, repository, issue);
-  const retried = comments.some(({ body }) => String(body).includes(RETRIED));
-  const park = retried ? stuckPark(reason) : heldPark(reason);
+  const kind = holdKind(reason, comments);
+  const park = kind.stuck ? stuckPark(reason, kind) : heldPark(reason);
   const { blocked, unblocks_when: unblocksWhen } = park;
   const at = { repository, issue, blocked, unblocksWhen };
   const held = deps.park({ action: "park", ...at });

@@ -118,15 +118,15 @@ function stopOf({ issue, branch, park }, repository, reason) {
   const plan = planOfPark(park);
   if (plan.act === "keep") {
     return [
-      `The workflow tried ${root} twice, stopped both times, and no longer retries it. ` +
-        `It recorded the second stop as: "${holdOf(park.blocked).reason}"`,
+      `The workflow tried ${root} again after it stopped, it stopped again, and the workflow no longer retries it. ` +
+        `It recorded the last stop as: "${holdOf(park.blocked).reason}"`,
       `To get the queue moving, fix what stopped ${root} and delete the workflow's hold comment on ${page}. ` +
         `The next build run then continues ${root}, and the waiting issues start after it. ${dropped}`,
     ];
   }
   if (plan.act === "retry") {
     return [
-      `The workflow held ${root} after a stop and tries it once more on the next build run, so this may clear on its own. ` +
+      `The workflow held ${root} after a stop and tries it again on the next build run, so this may clear on its own. ` +
         `It recorded the stop as: "${plan.reason}"`,
       `Nothing is needed from you yet. If that try stops too, ${root} stays held until someone fixes what stopped it ` +
         `and deletes the workflow's hold comment on ${page}.`,

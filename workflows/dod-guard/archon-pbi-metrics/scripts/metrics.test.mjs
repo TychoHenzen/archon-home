@@ -151,6 +151,24 @@ test("only a queue run that picked an issue counts, whatever else the listing ho
   assert.equal(runs.size, 0);
 });
 
+// The worker run does the queue's sessions and its report lists the root, so
+// the issue's record names it as well as the tick that started it.
+test("a queue's worker run counts for its issue beside its tick", () => {
+  const report = { state: "picked", issue: 12, reason: "Todo", roots: [12] };
+  const worker = (id, workflow, started) => ({
+    id,
+    workflow_name: workflow,
+    started_at: started,
+    nodes: [{ nodeId: "report", output: JSON.stringify(report) }],
+  });
+  const runs = runsByIssue([
+    worker(RUN_C, "pbi-merge-work", "2026-12-03T00:00:00Z"),
+    queueRun(RUN_A, "pbi-build-queue", 12, "2026-12-02T00:00:00Z"),
+    worker(RUN_B, "pbi-build-work", "2026-12-02T00:01:00Z"),
+  ]);
+  assert.deepEqual([...runs], [[12, [RUN_A, RUN_B, RUN_C]]]);
+});
+
 test("an issue worked by more runs than a record may name keeps its newest twenty", () => {
   const id = (index) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`;
   const many = Array.from({ length: 25 }, (_, index) => queueRun(id(index), "pbi-build-queue", 12, new Date(FROM + index * 1000).toISOString()));

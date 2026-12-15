@@ -1,0 +1,4 @@
+{
+  "description": "Validator warnings that another open issue owns, so they do not fail the check in pack-check.mjs. Each entry covers one warning from archon validate workflows with the same workflow, node and kind (bare: an unquoted $node.output, quoted: a $node.output inside quotes). Delete an entry when its issue clears the warning. The check prints the entries that no warning uses any more.",
+  "owned": []
+}

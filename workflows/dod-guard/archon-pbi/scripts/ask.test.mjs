@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  postAnswer,
   answerBody,
   askedIssues,
   askGh,
@@ -330,4 +331,21 @@ test("issueTitle reads the title on one line", () => {
   const { calls, gh } = scriptedGh({ status: 0, stdout: "Totals\n", stderr: "" });
   assert.equal(issueTitle("o/r", 5, gh), "Totals");
   assert.deepEqual(calls[0], ["api", "repos/o/r/issues/5", "--jq", ".title"]);
+});
+
+// The reply to a post can be lost after GitHub took it, and the post then runs again.
+test("an answer already on the issue is not posted twice", () => {
+  const posted = [];
+  const run = (args) => {
+    if (args.includes("POST")) {
+      posted.push(args.at(-1).slice("body=".length));
+      return "";
+    }
+    return posted.map((body, id) => JSON.stringify({ id, body: body.replaceAll("\n", "\r\n").trim(), login: "me" })).join("\n");
+  };
+  postAnswer("o/r", 3, "Which?", "This one", run);
+  postAnswer("o/r", 3, "Which?", "This one", run);
+  assert.equal(posted.length, 1);
+  postAnswer("o/r", 3, "Which?", "That one", run);
+  assert.equal(posted.length, 2);
 });

@@ -57,14 +57,14 @@ nodes:
     depends_on: [next, deps]
     when: "$next.output.state == 'run' && $next.output.model == 'small'"
     command: task
-    # Every AI node here waits out a provider outage of about seven minutes:
+    # Every AI node here waits out a provider outage of about half an hour:
     # Archon's own default retries twice, 3 and 6 seconds apart, and in
     # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
-    # memory to start claude both outlasted that and failed whole runs. Four
-    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
     # node, a writer too, after a transient failure, so a longer wait
     # changes only when the next attempt starts.
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
     allowed_tools: &task-tools [Read, Grep, Glob, Bash, Edit, Write]
@@ -87,7 +87,7 @@ nodes:
     depends_on: [next, deps]
     when: "$next.output.state == 'run' && $next.output.model == 'medium'"
     command: task
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: *task-tools
@@ -99,7 +99,7 @@ nodes:
     depends_on: [next, deps]
     when: "$next.output.state == 'run' && $next.output.model == 'large'"
     command: task
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: large
     context: fresh
     allowed_tools: *task-tools
@@ -123,8 +123,17 @@ nodes:
   - id: record
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
+    # The attempt's report reaches node through a file in the task folder,
+    # never its command line: a long report outgrows Windows's limit of
+    # 32,767 characters. The output is assigned before printf reads it, so a
+    # large one that Archon spills to a file is not word-split.
     bash: |
       set -euo pipefail
+      dir=$INPUTS.dir
+      task=$next.output.task
+      model=$next.output.model
+      report=$attempt.output
+      printf '%s' "$report" > "$dir/attempt.json"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" record \
-        --dir=$INPUTS.dir --repo="$(pwd)" \
-        --task=$next.output.task --model=$next.output.model --result=$attempt.output
+        --dir="$dir" --repo="$(pwd)" \
+        --task="$task" --model="$model" --result="$dir/attempt.json"
