@@ -85,14 +85,16 @@ nodes:
         reviewed: { type: boolean }
         # The owner's pending answer to a question the workflow asked, then
         # the follow-up the resolver left beside a hold that waited for
-        # another issue (follow-up.mjs), which the stage follows, and the ids
-        # of the comments that hold them. settle marks both used. A refine
-        # step also gets the owner's plain replies that no refinement has
-        # read (reply.mjs), and `replies` is the id of the newest one, which
-        # settle records as read once the step advanced.
+        # another issue (follow-up.mjs), then the reason in the note that
+        # released a quiet hold (retry.mjs), which the stage follows, and the
+        # ids of the comments that hold them. settle marks all three used. A
+        # refine step also gets the owner's plain replies that no refinement
+        # has read (reply.mjs), and `replies` is the id of the newest one,
+        # which settle records as read once the step advanced.
         note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
+        retry_note: { type: integer }
         replies: { type: integer }
         # The stage a reroute chose, which the scripted assess follows; empty
         # when the step has no reroute.
@@ -102,10 +104,10 @@ nodes:
   # The In Progress rows of goal-sdlc's Owners table need the issue, its
   # handoff, the pull request and its review read together. A script applies
   # assess.md's rules to that read (assess.mjs). Only what the rules cannot
-  # settle on it goes to the assess session: the owner's pending answer or
-  # the resolver's pending follow-up, which a review or a merge would never
-  # read, a failed read, two branches or pull requests, or a mergeability
-  # GitHub has not worked out yet.
+  # settle on it goes to the assess session: the owner's pending answer, the
+  # resolver's pending follow-up or the reason in a retry note, which a review
+  # or a merge would never read, a failed read, two branches or pull
+  # requests, or a mergeability GitHub has not worked out yet.
   - id: assess-read
     depends_on: [route]
     when: "$route.output.action == 'assess'"
@@ -115,9 +117,11 @@ nodes:
       build=$route.output.build
       answer=$route.output.answer
       follow_up=$route.output.follow_up
+      retry_note=$route.output.retry_note
       chose=$route.output.chose
       node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository \
-        --issue="$issue" --build="$build" --answer="$answer" --follow-up="$follow_up" --chose="$chose"
+        --issue="$issue" --build="$build" --answer="$answer" --follow-up="$follow_up" \
+        --retry-note="$retry_note" --chose="$chose"
     output_format:
       type: object
       properties:
@@ -213,7 +217,7 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, replies: 0, ...routed };
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
       console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
     with:
       routed: "$route.output"
@@ -234,6 +238,7 @@ nodes:
         note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
+        retry_note: { type: integer }
         replies: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
@@ -924,6 +929,7 @@ nodes:
     with:
       dod_guard: "$INPUTS.dod_guard"
       dir: "$review-prep.output.dir"
+      note: "$pick.output.note"
     output_format:
       type: object
       properties:

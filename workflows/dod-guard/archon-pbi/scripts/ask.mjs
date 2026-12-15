@@ -103,12 +103,23 @@ export const STUCK = "The workflow stopped trying this issue after it stopped tw
 export const STUCK_TIMEOUT = "The workflow stopped trying this issue after its steps kept timing out: ";
 export const RETRIED = "<!-- pbi-hold retried -->";
 
+// Whether the reason in a retry note still waits for the first step that
+// works on the issue. The note's closing mark (RETRIED, or TIMED_OUT below)
+// stays whatever this says, since the next hold counts it to decide whether
+// the issue is stuck. retry.mjs hands the reason on.
+export const RETRY_STATE = /<!-- pbi-retry state=(pending|used) -->/u;
+export const retryState = (state) => `<!-- pbi-retry state=${state} -->`;
+export const BECAUSE = "It was held because:";
+
 // A stop on a timeout says nothing about the issue, so its retry does not
 // spend the one retry above (owner, 2026-12-13). Write-off #142 was left
 // stuck on 2026-12-12 after a smoke check ran past 20 minutes and then a
 // listing of Claude's plugins ran past its limit, and neither had to do
 // with #142. Its retry note carries TIMED_OUT in place of RETRIED.
 export const TIMED_OUT = "<!-- pbi-hold timed out -->";
+// The marks that close a retry note, whichever kind of hold it released.
+// retry.mjs ends the note's reason at the first one it finds.
+export const CLOSING_MARKS = [RETRIED, TIMED_OUT];
 // ASSUMPTION: three retries outlast a passing fault, and a root that still
 // times out after them does so because of its own work, such as a test it
 // added that hangs. Without a limit such a root would be retried on every
@@ -161,16 +172,21 @@ export function holdOf(blocked) {
 }
 
 // The note reask posts when it releases a hold, so the issue keeps why it
-// was held and the next hold knows the one retry is spent.
+// was held and the next hold knows the one retry is spent. Its reason is what
+// the resolver said the next run should try, so the first step that works on
+// the issue after it is handed that reason as its direction (retry.mjs). A
+// note with no reason has nothing to hand on, so it starts out used.
 export function retryNote(reason) {
+  const said = oneLine(reason);
   const timeout = isTimeout(reason);
   return [
     "## Trying again",
+    retryState(said ? "pending" : "used"),
     timeout
       ? "The workflow held this issue because a step timed out, and now tries it again. " +
         `A timeout does not count as one of the issue's two tries, but after ${TIMEOUT_RETRIES} such retries it stays held, and still asks no one.`
       : "The workflow held this issue once and now tries it again. If it stops again, it stays held, and still asks no one.",
-    `It was held because: ${oneLine(reason, "not stated")}`,
+    `${BECAUSE} ${said || "not stated"}`,
     timeout ? TIMED_OUT : RETRIED,
   ].join("\n\n") + "\n";
 }

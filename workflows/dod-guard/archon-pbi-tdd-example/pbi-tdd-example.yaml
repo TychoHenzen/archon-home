@@ -22,8 +22,8 @@ inputs:
     default: ""
     description: >-
       The step's direction (pbi-step's pick note): an answer from the owner,
-      the follow-up the resolver left beside a hold, or a send-back's
-      direction. Empty when the step has none.
+      the follow-up the resolver left beside a hold, the reason a released
+      hold gave, or a send-back's direction. Empty when the step has none.
 
 model: medium
 

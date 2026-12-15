@@ -1,0 +1,61 @@
+// #135: the step workflow hands a retried root's direction to every stage it
+// can run, and each stage's command reads it. The checks read the workflow's
+// own text, since the stages' sessions are not run here (retry-routes.test.mjs
+// runs the routes themselves).
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { PACK, yamlNode } from "./testing/nodes.mjs";
+
+const STEP = "archon-pbi-step/pbi-step.yaml";
+const TDD = "archon-pbi-tdd-example/pbi-tdd-example.yaml";
+const read = (path) =>
+  readFileSync(join(PACK, path), "utf8").replaceAll("\r\n", "\n");
+
+test("E2: the step hands the session's pick the same direction", () => {
+  // route's retry note is assigned to a variable, which the flag quotes.
+  const assessRead = yamlNode(STEP, "assess-read");
+  assert.match(assessRead, /\n\s+retry_note=\$route\.output\.retry_note\n/u);
+  assert.ok(assessRead.includes('--retry-note="$retry_note"'));
+  const session = yamlNode(STEP, "assess-session");
+  assert.ok(session.includes('note: "$route.output.note"'));
+  const base = /const base = \{[^}]*retry_note: 0[^}]*\.\.\.routed \}/u;
+  assert.match(yamlNode(STEP, "pick"), base, "pick keeps the route's note");
+  for (const id of ["route", "pick"]) {
+    assert.match(yamlNode(STEP, id), /retry_note: \{ type: integer \}/u, id);
+  }
+});
+
+// Every stage a retried root can run that follows a direction: the node that
+// starts it and the command it reads. The render check and the scripted
+// merge take no direction of their own.
+const STAGES = {
+  refine: "refine",
+  "refine-spec": "refine-spec",
+  start: "next-ticket-start",
+  finish: "next-ticket-finish",
+  implement: "implement",
+  "build-submit": "submit",
+  submit: "submit",
+  fix: "fix",
+  complete: "complete",
+  triage: "triage",
+  repair: "repair",
+  examples: "",
+  "review-plan": "review-plan",
+};
+
+test("every stage a retried root can run follows the route's direction", () => {
+  for (const [id, command] of Object.entries(STAGES)) {
+    const node = yamlNode(STEP, id);
+    assert.ok(node.includes('note: "$pick.output.note"'), id);
+    if (command) {
+      const text = read(`archon-pbi-step/commands/${command}.md`);
+      const reads = /Direction for this step[^$]*\$INPUTS\.note/u;
+      assert.match(text, reads, command);
+    }
+  }
+  assert.match(yamlNode(TDD, "tester"), /note: "\$INPUTS\.note"/u);
+});
