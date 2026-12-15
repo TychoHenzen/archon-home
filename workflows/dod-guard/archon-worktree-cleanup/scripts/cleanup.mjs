@@ -23,6 +23,7 @@ import process from "node:process";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { CHECK_HISTORY, gitAnswer, isCheckError, judgeRepeats, readHistory, writeHistory } from "./checks.mjs";
 import { failureSentence } from "./failures.mjs";
+import { branchLoss } from "./unpushed.mjs";
 
 const FAILED = /^\s*Failed: (\S+) (\(|\u2014 )(.*)$/u;
 const SUBMODULES =
@@ -355,6 +356,16 @@ export function keepReason(git, { repo, path }, { lockAllowed = () => false } = 
   return null;
 }
 
+// The check command's answer for one worktree. A sweep only meets worktrees
+// whose branch merged, so keepReason leaves the branch's own commits alone,
+// but an operator who reads `removable: true` may delete the worktree by hand.
+// So this also keeps a worktree whose branch holds a commit no remote has, and
+// names the commits (unpushed.mjs).
+export function checkWorktree(git, { repo, path }) {
+  const reason = keepReason(git, { repo, path }) ?? branchLoss(git, path);
+  return { path, removable: reason === null, reason };
+}
+
 // Empties each submodule folder and drops the worktree's private submodule
 // clones under <its git dir>/modules, which leaves every submodule as git
 // leaves one never initialized. The main checkout's submodules live under the
@@ -551,8 +562,7 @@ runCli({
     // Says whether one worktree could go, and touches nothing.
     check: (args) => {
       if (!args.repo || !args.path) throw new Error("check needs --repo and --path");
-      const reason = keepReason(runGit, { repo: args.repo, path: args.path });
-      return JSON.stringify({ path: args.path, removable: reason === null, reason });
+      return JSON.stringify(checkWorktree(runGit, { repo: args.repo, path: args.path }));
     },
   },
 });
