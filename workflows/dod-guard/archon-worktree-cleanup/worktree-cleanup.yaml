@@ -29,6 +29,11 @@ description: |
   project's timer starts it, fails when it gets the same error for the same
   branch, listing that branch under `failed` with a note.
 
+  A project whose whole merged cleanup threw (Archon prints "Error processing
+  codebase: <error>") is listed under `failed` in `merged` with that error and
+  no branch. The worktrees the merged cleanup cleaned and skipped are still
+  reported, and the run fails.
+
   Worktrees a failed setup left locked: while Archon builds a worktree it
   locks it with the note "archon: worktree setup in progress", and a run that
   fails during the build leaves the lock on. Archon has no record of such a
@@ -65,7 +70,8 @@ description: |
   still holds; cancel or abandon that run first.
 
   Run with: archon workflow run worktree-cleanup
-  Check one worktree without changing anything:
+  Check one worktree without changing anything (it answers removable: false,
+  and names the commits, for a branch with a commit on no remote):
     node <pack>/archon-worktree-cleanup/scripts/cleanup.mjs check --repo=<checkout> --path=<worktree>
   See which run folders would go, and their size, without removing any:
     node <pack>/archon-worktree-cleanup/scripts/prune.mjs run --dry-run=true

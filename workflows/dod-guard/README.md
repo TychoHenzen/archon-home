@@ -1519,6 +1519,12 @@ cannot save that file, it lists the error under `failed` in the `merged` part
 with no branch and fails, because the next run would compare against an older
 file. The report of what both cleanups did is still saved.
 
+A project whose whole merged cleanup threw is one line of Archon's error
+output, `Error processing codebase: <error>`, and Archon counts it as one
+failed. The report lists it under `failed` in the `merged` part with that error
+and no branch, next to the worktrees the cleanup cleaned and skipped, and the
+run fails.
+
 The report of the `cleanup` node has one part per cleanup, `merged` and
 `stale`. The `launch-failed` node saves its own. The `cleanup` run fails only
 when a removal fails for some other reason, when a check error repeats, when
@@ -1533,6 +1539,12 @@ To see whether one worktree would go, without changing anything:
 ```bash
 node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/cleanup.mjs check --repo=<checkout> --path=<worktree>
 ```
+
+It prints `removable` and a `reason`. Every check the sweep makes can keep the
+worktree, and so can its own branch: when a commit of the branch is on no
+remote, `removable` is false and the `reason` names those commits. The daily
+review looks at a worktree's commits through the same function, so it names the
+same ones.
 
 Every git it runs, and every git inside the Archon it starts, gets
 `core.longpaths=true` through the environment. Without it, Git for Windows
