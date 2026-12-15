@@ -22,7 +22,10 @@ test("a branch with no commit off the remotes has nothing to name", () => {
 test("a branch's commits on no remote are named, five at most", () => {
   assert.equal(branchLoss(reply(0, "a1b2c3d\n"), "/w"), "its branch has 1 commit(s) on no remote (a1b2c3d)");
   const seven = ["a1", "b2", "c3", "d4", "e5", "f6", "07"].join("\r\n");
-  assert.equal(branchLoss(reply(0, `${seven}\r\n`), "/w"), "its branch has 7 commit(s) on no remote (a1, b2, c3, d4, e5 and 2 more)");
+  assert.equal(
+    branchLoss(reply(0, `${seven}\r\n`), "/w"),
+    "its branch has 7 commit(s) on no remote (a1, b2, c3, d4, e5 and 2 more)",
+  );
 });
 
 test("a branch git cannot list is not safe, and says why", () => {
@@ -51,9 +54,8 @@ test("the check command says a worktree whose branch has a commit on no remote i
 test("the check command run as a script answers the same, as JSON", (t) => {
   const wt = worktreeWithCommit(t);
 
-  const run = spawnSync(process.execPath, [join(here, "cleanup.mjs"), "check", `--repo=${wt.repo}`, `--path=${wt.path}`], {
-    encoding: "utf8",
-  });
+  const script = [join(here, "cleanup.mjs"), "check", `--repo=${wt.repo}`, `--path=${wt.path}`];
+  const run = spawnSync(process.execPath, script, { encoding: "utf8" });
 
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), {
@@ -78,5 +80,6 @@ test("the check command keeps the reasons it already gave, before it looks at th
   git(wt.path, ["worktree", "lock", "--reason", "mine", wt.path]);
 
   assert.deepEqual(checkWorktree(runGit, wt), { path: wt.path, removable: false, reason: "the worktree is locked" });
-  assert.match(checkWorktree(runGit, { repo: wt.repo, path: join(wt.path, "missing") }).reason, /is not a worktree folder/u);
+  const missing = checkWorktree(runGit, { repo: wt.repo, path: join(wt.path, "missing") });
+  assert.match(missing.reason, /is not a worktree folder/u);
 });

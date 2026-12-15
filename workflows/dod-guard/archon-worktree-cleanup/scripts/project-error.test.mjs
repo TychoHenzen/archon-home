@@ -10,14 +10,18 @@ const PROJECT_ERROR = "Command failed: gh pr list --repo o/web\nHTTP 502: Bad Ga
 const ARCHON_0_19 = {
   status: 1,
   stdout:
-    "Finding worktrees covered by Git integration or eligible pull requests, and ended runs' worktrees whose commits are all on the remote...\n\n" +
-    "Checking https://github.com/o/game.git...\n  Cleaned: archon/task-done\n  Skipped: codex/310-open (PR is open (active review))\n\n" +
+    "Finding worktrees covered by Git integration or eligible pull requests, " +
+    "and ended runs' worktrees whose commits are all on the remote...\n\n" +
+    "Checking https://github.com/o/game.git...\n  Cleaned: archon/task-done\n" +
+    "  Skipped: codex/310-open (PR is open (active review))\n\n" +
     "Checking https://github.com/o/web.git...\n\n" +
     "Merged cleanup complete: 1 cleaned, 1 skipped, 1 failed\n",
-  stderr: `{"level":40,"codebaseId":"c1","msg":"merged_cleanup_failed"}\n  Error processing codebase: ${PROJECT_ERROR}\n`,
+  stderr:
+    '{"level":40,"codebaseId":"c1","msg":"merged_cleanup_failed"}\n' +
+    `  Error processing codebase: ${PROJECT_ERROR}\n`,
 };
 
-test("a project whose cleanup threw is reported with its error and the worktrees the others cleaned and skipped", () => {
+test("a project whose cleanup threw is reported with its error and the others' cleaned and skipped worktrees", () => {
   const pass = readMergedPass(ARCHON_0_19);
   assert.deepEqual(pass.cleaned, ["archon/task-done"]);
   assert.deepEqual(pass.skipped, [{ branch: "codex/310-open", reason: "PR is open (active review)" }]);
@@ -30,7 +34,8 @@ test("a project's error and a worktree's failure in one pass are both reported, 
     ...ARCHON_0_19,
     stdout: ARCHON_0_19.stdout.replace("1 failed", "3 failed"),
     stderr:
-      "  Failed: archon/task-b (Command failed: git -C C:\\Projects\\game worktree remove C:\\wt\\task-b\nfatal: something else\n (exit code 128))\n" +
+      "  Failed: archon/task-b (Command failed: git -C C:\\Projects\\game worktree remove C:\\wt\\task-b\n" +
+      "fatal: something else\n (exit code 128))\n" +
       `  Error processing codebase: ${PROJECT_ERROR}\n` +
       "  Failed: archon/task-c (Command failed: gh pr view\nnetwork down)\n",
   });
@@ -57,7 +62,8 @@ test("an error line that Archon's summary does not count still means the format 
 });
 
 test("a project's error fails the merged pass, and the worktrees cleaned and skipped stay in its report", () => {
-  const sweepOnce = sweep(PASSES.merged, { includeClosed: false }, { archon: () => ARCHON_0_19, git: () => assert.fail("no git") });
+  const noGit = () => assert.fail("no git");
+  const sweepOnce = sweep(PASSES.merged, { includeClosed: false }, { archon: () => ARCHON_0_19, git: noGit });
   assert.deepEqual(sweepOnce.cleaned, ["archon/task-done"]);
   assert.deepEqual(sweepOnce.skipped, [{ branch: "codex/310-open", reason: "PR is open (active review)" }]);
   assert.deepEqual(sweepOnce.failed, [{ branch: null, error: PROJECT_ERROR }]);
@@ -66,7 +72,7 @@ test("a project's error fails the merged pass, and the worktrees cleaned and ski
   const report = cleanup({
     includeClosed: false,
     archon: (args) => (args.includes("--merged") ? ARCHON_0_19 : stale),
-    git: () => assert.fail("no git"),
+    git: noGit,
   });
   assert.equal(report.merged.failed.length, 1);
   assert.equal(report.merged.failed[0].error, PROJECT_ERROR);
