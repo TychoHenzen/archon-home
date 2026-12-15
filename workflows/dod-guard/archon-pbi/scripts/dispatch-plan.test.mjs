@@ -45,6 +45,7 @@ test("a queue stage that is busy stays left alone, even past the heartbeat", () 
 test("an idle queue stage starts only for its heartbeat, an hour after it last started", () => {
   const idle = answer("idle");
   assert.equal(pickDecision(merge, ago(HEARTBEAT_MS - SLACK_MS - MINUTE), { preview: idle, now: NOW }).action, "skip");
+  assert.equal(pickDecision(merge, ago(HEARTBEAT_MS - SLACK_MS), { preview: idle, now: NOW }).action, "fire");
   const due = pickDecision(merge, ago(HEARTBEAT_MS), { preview: idle, now: NOW });
   assert.equal(due.action, "fire");
   assert.match(due.reason, /last started 60 minutes ago/u);

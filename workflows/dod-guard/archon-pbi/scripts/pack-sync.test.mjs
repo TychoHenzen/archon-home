@@ -151,7 +151,10 @@ test("a run lets go of the lock only while the lock is still its own", () => {
   const lock = join(scratch(), "update.lock");
   const first = takeLock(lock, Date.now);
   assert.equal(takeLock(lock, Date.now), null);
-  const late = () => Date.now() + STALE_LOCK_MS + 1;
+  // A minute past the limit, as the test above does: a file's modification time
+  // can run a few milliseconds ahead of Date.now(), and on 2026-12-15 a runner
+  // that was one millisecond short of the limit did not call the lock stale.
+  const late = () => Date.now() + STALE_LOCK_MS + 60_000;
   const second = takeLock(lock, late);
   assert.ok(second && second !== first);
   releaseLock(lock, first);

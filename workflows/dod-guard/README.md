@@ -1252,7 +1252,16 @@ installing the dispatch run does not start all of a repository's agent stages
 at once. The run keeps a record of the last start of each stage, one file for
 each repository in `archon-pbi/dispatch` under `LOCALAPPDATA`,
 `XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_DISPATCH_STATE` names.
-If that record is lost, each stage simply waits one more interval.
+If that record is lost, each stage simply waits one more interval. If it cannot be
+written at all, the `fire` node fails, because the interval stages would otherwise
+never start.
+
+A queue that the dispatch run starts no longer fires its own binding every
+interval, so the ledger behind the Pipeline page (`ledger.mjs`) judges that queue
+by the repository's dispatch binding instead. It calls a queue silent when the
+dispatch binding has stopped firing, and not when the queue's own binding last
+fired long ago. Each fire of the dispatch run deletes the Project snapshots its
+previews took, because nothing reads them.
 
 `archon trigger fire` exits 0 even when Archon refuses the start, so the run
 reads the receipt it prints. The run records a request as started when Archon

@@ -170,6 +170,64 @@ test("a stage the overlap rule skipped keeps its old record, so the next run tri
   assert.equal(readState(state, REPO).stages.merge.run, "run-old");
 });
 
+test("the record keeps the time of the plan, not of the fire that came minutes later", (t) => {
+  const { state, dir } = planned(t);
+  const later = NOW + 7 * 60_000;
+  const run = () => ({ status: 0, stdout: admitted, stderr: "" });
+  fireCommand({ dir, repository: REPO }, { state, now: later, run });
+  assert.equal(readState(state, REPO).stages.merge.at, new Date(NOW).toISOString());
+});
+
+test("a queued request counts as started, and the record keeps its run", (t) => {
+  const { state, dir } = planned(t);
+  const queued = JSON.stringify({
+    outcome: "matched",
+    bindings: [{ status: "complete", requestStatus: "queued", disposition: { runId: "run-q" } }],
+  });
+  fireCommand({ dir, repository: REPO }, { state, now: NOW, run: () => ({ status: 0, stdout: queued, stderr: "" }) });
+  assert.equal(readState(state, REPO).stages.merge.run, "run-q");
+  assert.equal(JSON.parse(reportCommand({ dir })).state, "started");
+});
+
+test("a record that cannot be saved fails the node, after the stages started", (t) => {
+  const { dir } = planned(t);
+  const root = scratch(t);
+  const blocker = join(root, "a-file");
+  writeFileSync(blocker, "not a folder");
+  const run = () => ({ status: 0, stdout: admitted, stderr: "" });
+  const result = fireCommand({ dir, repository: REPO }, { state: join(blocker, "inside"), now: NOW, run });
+  assert.equal(result.code, 1);
+  assert.match(result.err, /could not be saved .* interval stages never start/u);
+  assert.deepEqual(JSON.parse(result.out).fired, [{ stage: "merge", status: "admitted", run: "run-9" }]);
+});
+
+test("the previews' Project snapshots are dropped once the plan is made, and again by the report", (t) => {
+  const { triggers, state, dir } = layout(t);
+  const preview = (stage) => {
+    const folder = join(dir, "dispatch", stage.name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "annotated.json"), "x".repeat(1000));
+    return { state: "idle", issue: null, reason: "idle" };
+  };
+  planCommand({ dir, repository: REPO }, { triggers, state, now: NOW, pack: PACK, preview });
+  assert.ok(!existsSync(join(dir, "dispatch", "merge")));
+  assert.ok(existsSync(join(dir, "dispatch", "plan.json")));
+  mkdirSync(join(dir, "dispatch", "build"), { recursive: true });
+  reportCommand({ dir });
+  assert.ok(!existsSync(join(dir, "dispatch", "build")));
+});
+
+test("a preview that throws still leaves no snapshot behind", (t) => {
+  const { triggers, state, dir } = layout(t);
+  const preview = (stage) => {
+    mkdirSync(join(dir, "dispatch", stage.name), { recursive: true });
+    throw new Error("gh fell over");
+  };
+  const out = JSON.parse(planCommand({ dir, repository: REPO }, { triggers, state, now: NOW, pack: PACK, preview }));
+  assert.deepEqual(out.fire, ["merge"]);
+  assert.ok(!existsSync(join(dir, "dispatch", "merge")));
+});
+
 test("report says started when a stage got a run, and idle otherwise, with no roots", (t) => {
   const { state, dir } = planned(t);
   const run = () => ({ status: 0, stdout: admitted, stderr: "" });

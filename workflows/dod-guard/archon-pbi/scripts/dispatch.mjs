@@ -3,7 +3,7 @@
 // the node's output_format. The decisions are dispatch-plan.mjs's, the starts
 // dispatch-fire.mjs's and the stages and bindings dispatch-stages.mjs's.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -63,6 +63,22 @@ export function previewPick(stage, { repository, dir, pack = PACK, run = spawnSy
   return JSON.parse(result.stdout);
 }
 
+// Each preview pick leaves the Project snapshots it took in a folder of its own,
+// about a megabyte or more each, and nothing reads them: the stage's tick takes
+// its own. The run drops them as a queue's tick drops its own idle snapshots
+// (pbi.mjs dropIdle), so a fire every 15 minutes does not fill the disk.
+function dropPreviews(dir) {
+  const root = folderOf(dir);
+  if (!existsSync(root)) {
+    return;
+  }
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      rmSync(join(root, entry.name), { recursive: true, force: true });
+    }
+  }
+}
+
 // Decides the run's stages and saves the plan for fire. `seams` are the tests':
 // the triggers and record folders, the clock and the preview.
 export function planCommand({ dir, repository, stages = "" }, seams = {}) {
@@ -72,9 +88,14 @@ export function planCommand({ dir, repository, stages = "" }, seams = {}) {
   if (found.length === 0) {
     throw new Error(`no binding in ${triggers} starts a stage from ${process.cwd()}`);
   }
-  const plan = planStages({ stages: found, state: readState(state, repository), now, preview });
+  let plan;
+  try {
+    plan = planStages({ stages: found, state: readState(state, repository), now, preview });
+  } finally {
+    dropPreviews(dir);
+  }
   mkdirSync(folderOf(dir), { recursive: true });
-  writeJson(join(folderOf(dir), PLAN_FILE), { repository, ...plan });
+  writeJson(join(folderOf(dir), PLAN_FILE), { repository, at: new Date(now).toISOString(), ...plan });
   const listed = plan.decisions.filter(({ action }) => action === "fire").map(({ stage }) => stage);
   const reason = plan.decisions.map(({ stage, action, reason: why }) => `${stage} ${action}: ${why}`).join("; ");
   return JSON.stringify({ fire: listed, reason });
@@ -95,33 +116,43 @@ function recorded(state, { remember, fired }, at) {
   return { stages };
 }
 
+// Saves the record of what this run started, and says why when it cannot. A
+// record that is never saved leaves every interval stage waiting for its first
+// start for good, so a failed save fails the run and does not go unseen.
+function keepRecord({ state, repository, plan, fired, now }) {
+  // The record carries the time the plan was made, which is the time the run's
+  // fire began, so a queue's heartbeat does not slip by what the previews took.
+  const at = plan.at ?? new Date(now).toISOString();
+  try {
+    writeState(state, repository, recorded(readState(state, repository), { remember: plan.remember, fired }, at));
+    return "";
+  } catch (error) {
+    return `the record of what it started could not be saved (${error.message}), so the interval stages never start`;
+  }
+}
+
 // Starts the planned stages and keeps the record. A run with --dry-run=true
-// starts nothing and keeps nothing. A refused stage fails the node, after the
-// stages that could start have started, so the owner sees the refusal in the
-// run's log and in daily-review's list of failed runs.
+// starts nothing and keeps nothing. A refused stage, or a record that cannot be
+// saved, fails the node after the stages that could start have started, so the
+// owner sees it in the run's log and in daily-review's list of failed runs.
 export function fireCommand({ dir, repository, "dry-run": dry = "false" }, seams = {}) {
   const { state = stateDir(), now = Date.now(), run } = seams;
   const plan = readJson(join(folderOf(dir), PLAN_FILE));
   const dryRun = flagOption(dry, "dry_run");
   const fired = dryRun ? [] : fireDecisions(plan.decisions, { cwd: process.cwd(), run });
-  if (!dryRun) {
-    const at = new Date(now).toISOString();
-    writeState(state, repository, recorded(readState(state, repository), { remember: plan.remember, fired }, at));
-  }
+  const unsaved = dryRun ? "" : keepRecord({ state, repository, plan, fired, now });
   writeJson(join(folderOf(dir), FIRED_FILE), { dryRun, fired });
   const refused = fired.filter(({ status }) => status === "refused");
   const out = JSON.stringify({ fired: fired.map(({ stage, status, run: id }) => ({ stage, status, run: id })) });
-  if (refused.length === 0) {
-    return out;
-  }
-  const said = refused.map(({ stage, reason }) => `${stage} was refused: ${reason}`).join("; ");
-  return { out, code: 1, err: said };
+  const problems = [...refused.map(({ stage, reason }) => `${stage} was refused: ${reason}`), unsaved].filter(Boolean);
+  return problems.length === 0 ? out : { out, code: 1, err: problems.join("; ") };
 }
 
 // The run's verdict, in the shape daily-review reads from a queue's report:
 // `roots` is always empty, because a dispatch run holds no root, and `state`
 // is "started" when a stage got a run and "idle" when none did.
 export function reportCommand({ dir }) {
+  dropPreviews(dir);
   const plan = existsSync(join(folderOf(dir), PLAN_FILE)) ? readJson(join(folderOf(dir), PLAN_FILE)) : null;
   const fired = existsSync(join(folderOf(dir), FIRED_FILE)) ? readJson(join(folderOf(dir), FIRED_FILE)) : null;
   if (!plan) {

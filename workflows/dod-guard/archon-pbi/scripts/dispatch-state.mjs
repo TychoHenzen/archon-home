@@ -1,6 +1,8 @@
 // What the dispatch run remembers between its fires: when it last started each
-// interval stage of a repository. Losing the file is harmless, because a stage
-// with no record waits one interval before it starts (dispatch-plan.mjs).
+// interval stage of a repository. Losing the file once is harmless, because a
+// stage with no record waits one interval before it starts (dispatch-plan.mjs).
+// A file that can never be written is not, since the stage then waits at every
+// fire, so a write that fails throws and fails the run.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -30,8 +32,7 @@ export function readState(dir, repository) {
 }
 
 // Saves through a partial file renamed into place, so a run that reads it at
-// the same moment sees the old record or the new one. A write that fails only
-// costs the stages a wait, so it goes to the run's log.
+// the same moment sees the old record or the new one.
 export function writeState(dir, repository, state) {
   const file = fileOf(dir, repository);
   const partial = `${file}.${process.pid}.partial`;
@@ -41,6 +42,6 @@ export function writeState(dir, repository, state) {
     renameSync(partial, file);
   } catch (error) {
     rmSync(partial, { force: true });
-    process.stderr.write(`dispatch could not save its record of ${repository}: ${error.message}\n`);
+    throw error;
   }
 }
