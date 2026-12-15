@@ -20,6 +20,7 @@ import { join, relative } from "node:path";
 import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { REPORTS, runArchon, samePath, saveReport } from "./cleanup.mjs";
+import { failureSentence } from "./failures.mjs";
 
 export const IDLE_DAYS = 3;
 const DAY_MS = 86_400_000;
@@ -263,7 +264,8 @@ runCli({
     run: (args) => {
       const report = pruneRuns({ dryRun: flagOption(args["dry-run"] ?? "false", "--dry-run") });
       if (args.dir) saveReport(args.dir, REPORTS.runs, report);
-      return { out: JSON.stringify(report, null, 2), code: report.failed.length > 0 ? 1 : 0 };
+      const err = failureSentence(report.failed, ["run folder", "run folders"]);
+      return { out: JSON.stringify(report, null, 2), code: err ? 1 : 0, err };
     },
   },
 });

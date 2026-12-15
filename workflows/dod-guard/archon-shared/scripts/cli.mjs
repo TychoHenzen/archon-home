@@ -3,7 +3,9 @@
 // exit 2 with the script's name on any error.
 //
 // A command returns the text to print, or { out, code } when its exit code
-// carries the verdict (an empty out prints nothing).
+// carries the verdict (an empty out prints nothing). It may add `err`, a
+// sentence for stderr that says why the code is not 0: Archon shows a failed
+// node's stderr as its error, and a JSON report there explains nothing.
 import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 import process from "node:process";
@@ -106,9 +108,12 @@ export function runCli({ url, name, commands, required = [] }) {
     return;
   }
   try {
-    const { out, code } = invoke(commands, parseArgs(process.argv.slice(2), required));
+    const { out, code, err } = invoke(commands, parseArgs(process.argv.slice(2), required));
     if (out !== "") {
       process.stdout.write(`${out}\n`);
+    }
+    if (err) {
+      process.stderr.write(`${name}: ${err}\n`);
     }
     process.exitCode = code;
   } catch (error) {
