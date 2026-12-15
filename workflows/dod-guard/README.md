@@ -1203,6 +1203,106 @@ housekeeping issue collects a day's records at a time.
 `pbi:github.com/<owner>/<repo>:metrics`, 86400 seconds and no worktree
 isolation, since it reads GitHub and Archon and no checkout.
 
+### The dispatch run
+
+A repository can start all of its stages from one timer instead of one timer
+for each. `pbi-dispatch` is a tick, like the ticks the queues run. It runs in
+the repository's checkout without a worktree, it is not given a root to work
+on, and it changes nothing in the checkout. Each fire of it decides which of
+the repository's stages need a run and starts those through
+`archon trigger fire --binding <file> --no-item`, the same binding file the
+stage's own timer used to fire. So a stage keeps its resource, its capacity,
+its overlap rule and its inputs, its runs are top-level runs, and
+`daily-review` and the console list them as they listed the timer's runs. The
+dispatch run does none of a stage's work.
+
+The stages are the bindings in `~/.archon/triggers/` that start
+`pbi-merge-queue`, `pbi-build-queue`, `pbi-refine-queue`,
+`pbi-discovery-queue`, `pbi-upkeep-queue`, `pbi-metrics`, `worktree-cleanup`
+or `daily-review` from the dispatch binding's own `cwd`. Their timers are
+removed, because the dispatch run now fires them, and their files stay,
+because it reads them. The `stages` input of the dispatch binding narrows the
+list to the names it gives (`merge`, `build`, `refine`, `discovery`,
+`upkeep`, `metrics`, `cleanup`, `review`), so leaving a name out switches that
+stage off. A name that no binding here starts is an error that fails the run,
+so a stage is never lost without a sign.
+
+The merge, build and refine queues start only when their pick step finds a
+root for them to work on. The dispatch run asks that pick with
+`--pick-only=true`, in the order merge, build, refine. It therefore reads what
+the queue's tick would read, and the first pick that has to read the whole
+Project saves the snapshot the others use (`pick-queue.mjs`). If a pick fails,
+the dispatch run starts that queue anyway, because the queue's own tick will
+make the decision again.
+
+A queue that finds no root still starts once an hour. The dispatch run starts
+it as a heartbeat, because a tick does some work that a pick cannot see. The
+build queue sweeps parked issues with `reask`, the merge queue applies its
+closure plan and merges dependabot's pull requests, and each queue sends the
+idle alert that tells the owner it held ready work back. None of that work is
+put off by more than an hour, and an hour is within the two hours for which a
+saved snapshot is trusted.
+
+The other stages start when the interval in their binding's `schedule` has
+passed since the dispatch run last started them. They count as due five
+minutes early, so a daily stage does not drift by the length of one dispatch
+interval each day. If the dispatch run has never started a stage, it waits one
+interval after it first sees that stage's binding before starting it. So
+installing the dispatch run does not start all of a repository's agent stages
+at once. The run keeps a record of the last start of each stage, one file for
+each repository in `archon-pbi/dispatch` under `LOCALAPPDATA`,
+`XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_DISPATCH_STATE` names.
+If that record is lost, each stage simply waits one more interval. If it cannot be
+written at all, the `fire` node fails, because the interval stages would otherwise
+never start.
+
+A queue that the dispatch run starts no longer fires its own binding every
+interval, so the ledger behind the Pipeline page (`ledger.mjs`) judges that queue
+by the repository's dispatch binding instead. It calls a queue silent when the
+dispatch binding has stopped firing, and not when the queue's own binding last
+fired long ago. Each fire of the dispatch run deletes the Project snapshots its
+previews took, because nothing reads them.
+
+`archon trigger fire` exits 0 even when Archon refuses the start, so the run
+reads the receipt it prints. The run records a request as started when Archon
+admitted or queued it. It does not record one that the binding's overlap rule
+skipped, so the next fire tries that stage again. The run treats any other
+receipt as a refusal, and a refused stage fails the `fire` node after the
+other stages have started, so the run's log and the daily review show it.
+
+Here is an example binding for the dispatch run of one repository:
+
+```json
+{
+  "version": 1,
+  "sourceInstanceId": "<repo>-pbi-dispatch",
+  "binding": {
+    "bindingId": "<repo>-pbi-dispatch",
+    "bindingRevision": null,
+    "hostId": "local",
+    "runAsUserId": "<your Archon user id>",
+    "resource": "pbi:github.com/<owner>/<repo>:dispatch",
+    "capacity": 1,
+    "overlap": "skip",
+    "launch": {
+      "cwd": "<the repository's checkout>",
+      "workflowName": "pbi-dispatch",
+      "inputs": {},
+      "isolation": { "kind": "default" }
+    }
+  },
+  "schedule": { "intervalSeconds": 900, "runAtLoad": false }
+}
+```
+
+To move a repository over, install the dispatch binding and its timer first.
+Then remove the timers of the stage bindings, with
+`archon trigger schedule remove --config <binding file>` or the console's
+unschedule, which also withdraws a queued start. To roll back, install those
+timers again and remove the dispatch timer. Running
+`archon workflow run pbi-dispatch --input dry_run=true` from the checkout shows
+what the next fire would start, and starts nothing.
+
 ### What a fire reads from GitHub
 
 GitHub gives the owner's token 5,000 charged requests an hour, shared by every
