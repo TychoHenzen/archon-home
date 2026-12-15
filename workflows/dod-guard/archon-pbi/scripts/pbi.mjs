@@ -182,14 +182,20 @@ function issueOf(issue) {
   return number;
 }
 
-// Why another live run of `workflow` keeps this one from taking work, or ""
-// when none does. WORKFLOW_ID is this run's id, which Archon gives every node.
-function busyReason(workflow) {
+// This run's id, which Archon gives every node as WORKFLOW_ID. A command that only a run may start
+// asks for it first, so one started outside a run stops before it reads or writes anything.
+function runId() {
   const self = process.env.WORKFLOW_ID;
   if (!self) {
     throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
   }
-  const busy = busyWith(liveRuns(process.cwd()), workflow, self);
+  return self;
+}
+
+// Why another live run of `workflow` keeps this one from taking work, or ""
+// when none does.
+function busyReason(workflow) {
+  const busy = busyWith(liveRuns(process.cwd()), workflow, runId());
   return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
 }
 
@@ -286,6 +292,8 @@ function pickCommand(options) {
   ownersOf(queue);
   const todoLimit = queueLimit(options, "todo-limit", "refine");
   const mergeLimit = queueLimit(options, "merge-limit", "build");
+  // Before the machine is asked anything: outside a run the pick fails without starting PowerShell (#142).
+  runId();
   const at = new Date().toISOString();
   const memoryMb = headroomMb();
   mkdirSync(dir, { recursive: true });
