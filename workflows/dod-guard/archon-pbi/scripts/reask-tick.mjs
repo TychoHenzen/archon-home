@@ -41,8 +41,9 @@ export function sweepSnapshot(
   return take({ queue: "build", repository, dir, apply: false });
 }
 
-// Why reask skips a tick whose pick ran out of time (pbi.mjs pickRead's
-// `ranOut`), or "". That pick saved no whole snapshot, and a read of the
+// Why reask skips a tick whose pick lost its connection (`offline`) or ran out
+// of time (pbi.mjs pickRead's `ranOut`), or "". With no connection there is
+// nothing to read. After a pick that ran out of time: That pick saved no whole snapshot, and a read of the
 // Project of reask's own would add load to the machine that made the pick
 // run out. The next tick sweeps again. `chosen` is the pick.json that pick
 // wrote.
@@ -50,7 +51,10 @@ export function lateSweep(chosen) {
   if (!chosen || !existsSync(chosen)) {
     return "";
   }
-  const { ranOut, reason } = readJson(chosen);
+  const { offline, ranOut, reason } = readJson(chosen);
+  if (offline) {
+    return reason;
+  }
   const skips = "the sweep skips this tick too, rather than read the Project";
   return ranOut ? `${reason}; ${skips} on a machine this slow` : "";
 }

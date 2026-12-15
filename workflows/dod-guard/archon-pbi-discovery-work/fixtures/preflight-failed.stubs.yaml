@@ -1,0 +1,9 @@
+# The worker's preflight failed, which the missing preflight stub stands for:
+# the adopted collect passed but the worker's worktree is not usable, so the
+# session and the checks are skipped rather than failed, and report says every
+# record still waits.
+fixture:
+  expect: failed
+  fail-node: [preflight]
+collect: { state: ready, count: 3, reason: "3 of the 3 waiting" }
+report: { state: ready, reason: "3 of the 3 waiting; nothing was applied, so every record still waits", filed: [], tracked: [], dropped: [], summary: "" }

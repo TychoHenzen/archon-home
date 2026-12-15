@@ -3,9 +3,8 @@
 // a queue takes work.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  outlastedRetries,
   retryingReads,
-  serverFailed,
-  serverFailure,
 } from "../../archon-shared/scripts/gh-read.mjs";
 
 const firstLineOf = (result) =>
@@ -36,10 +35,11 @@ export function repositoryProblem({ repo, remotes, said }) {
   );
 }
 
-// The checkout's GitHub repository as owner/name. A view that GitHub's server
-// still failed with 502, 503 or 504 after the retries says so: GitHub never
-// answered whether the token can read the repository, so the token is not
-// blamed. `spawn` and `retry` are the tests' seams.
+// The checkout's GitHub repository as owner/name. A view that still failed on
+// every try with a failure that passes on its own, GitHub's server answering
+// 502, 503 or 504 or a network failure, says so: GitHub never answered
+// whether the token can read the repository, so the token is not blamed.
+// `spawn` and `retry` are the tests' seams.
 export function repositoryOf(repo, { spawn = spawnSync, ...retry } = {}) {
   const args = ["repo", "view", "--json", "nameWithOwner"];
   const read = retryingReads(spawn, retry);
@@ -51,10 +51,10 @@ export function repositoryOf(repo, { spawn = spawnSync, ...retry } = {}) {
     return view.stdout.trim();
   }
   const said = firstLineOf(view);
-  const status = serverFailure(view);
-  if (status) {
-    const what = `gh read the repository behind ${repo}'s remote`;
-    throw new Error(serverFailed(status, what, `gh repo view: ${said}`));
+  const what = `gh read the repository behind ${repo}'s remote`;
+  const outlasted = outlastedRetries(view, what, `gh repo view: ${said}`);
+  if (outlasted) {
+    throw new Error(outlasted);
   }
   const remotes = remotesOf(repo);
   throw new Error(repositoryProblem({ repo, remotes, said }));

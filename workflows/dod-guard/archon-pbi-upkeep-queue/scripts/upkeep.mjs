@@ -15,7 +15,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { listComments, postComment, runProcess, TRUSTED_AUTHORS } from "../../archon-pbi/scripts/discoveries.mjs";
-import { checkoutReady } from "../../archon-pbi/scripts/pbi.mjs";
+import { unlessOffline, waitOutOutage } from "../../archon-shared/scripts/network.mjs";
+import { repositoryReady } from "../../archon-pbi/scripts/pbi.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/queue.mjs";
 import {
   createIssue,
@@ -335,14 +336,18 @@ export function applyUpkeep(run, { repository, alerts, limit, runId, scratch, do
 // access: this queue writes only issues and comments. The linked Project and
 // the alerts are read here, so a repository the run cannot file for stops
 // first. The problem is also written to preflight.json for report. The run
-// must hold a dod-guard pin, which its preflight takes first.
+// must hold a dod-guard pin, which its preflight takes first. It runs in the
+// repository's own checkout with no worktree: it reads and writes GitHub only,
+// so it has nothing to build a worktree for (archon-shared/scripts/worker.mjs).
 function preflightCommand({ dir }) {
   mkdirSync(dir, { recursive: true });
   try {
     pinnedRoot();
-    const repository = checkoutReady({ push: false });
-    linkedProject(runProcess, repository);
-    readAlerts(runProcess, repository);
+    const repository = repositoryReady();
+    waitOutOutage(() => {
+      linkedProject(runProcess, repository);
+      readAlerts(runProcess, repository);
+    });
     writeJson(preflightPath(dir), { repository, problem: "" });
     return JSON.stringify({ repository });
   } catch (error) {
@@ -398,7 +403,9 @@ function collectCommand({ repository, dir, workflow, "pick-only": pickOnly = "fa
     throw new Error(`--limit must be a whole number above 0, not ${limit}`);
   }
   mkdirSync(dir, { recursive: true });
-  const chosen = choose({ repository, dir, workflow, preview: pickOnly === "true", max });
+  // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
+  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max });
+  const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);
 }

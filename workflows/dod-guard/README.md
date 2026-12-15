@@ -19,7 +19,17 @@ starts pin themselves the same way, in every node that loads dod-guard, and a
 question that waited longer than its export was kept takes master as it is
 when the answer comes.
 
-The pin stops the run before any session when GitHub cannot be read, or when
+When the internet is down, a scheduled run waits instead of failing. Its first
+node tries again every 30 to 90 seconds, for up to 12 hours, and goes on once
+GitHub answers (`archon-shared/scripts/network.mjs`). The waiting run holds its
+queue, so later fires skip. A connection lost during a pick ends that tick busy,
+and the next tick waits. A worker's route waits too, and its AI nodes retry for
+about half an hour. If a worker still fails for its connection, its issue is not
+held and loses no retry, and the next tick carries it on. An answer you gave in
+Archon waits until it can be posted on the issue. On 2026-12-15 an outage had
+failed some 60 runs, each with a card that asked for nothing you could do.
+
+The pin stops the run before any session when GitHub refuses the read, or when
 the clone holds work that a fast-forward would lose: a commit that GitHub's
 master lacks, another branch, or uncommitted changes. The message names the
 clone, how many commits it is behind, and the one command that updates it,
@@ -37,6 +47,36 @@ start by hand and the script tests. Their command prompts name that path directl
 change both. Those runs use whatever branch the checkout has out, so keep it
 on `master`.
 
+This pack is kept current too. Every queue run loads its workflows from
+`~/.archon`, which is a checkout of archon-home, and nothing used to update
+that checkout, so on 2026-12-14 it was 44 commits behind and none of the
+fixes the archon-home merge queue had merged were running. Now each pbi
+queue's preflight runs `archon-pbi/scripts/pack-sync.mjs sync` right after it
+pins dod-guard. The script fetches archon-home's main and fast-forwards
+`~/.archon` to it. A run syncs at most once every ten minutes and never while
+another run is syncing, so a merged change goes live within a tick or two. The run that updates the
+pack still runs on the copy Archon froze when it started, and later runs get
+the new one.
+
+Archon freezes a run's copy of the pack without taking any lock, so a run
+that starts during a fast-forward could freeze some old files and some new
+ones. Each fast-forward records in `~/.archon/pack-sync/windows.jsonl` when
+it wrote files, with a fingerprint of the pack's files just before and just
+after. When Archon captured a run's copy within a minute of such a write, the
+run fingerprints its own copy, and if the copy matches neither side it stops
+in its preflight before it reads anything else. The next tick captures the
+pack again. The check compares contents rather than times because Archon
+shares one copy among every run whose pack is the same, so a clean copy
+captured just after a write must pass. That stop is the only way pack-sync
+fails a run.
+
+pack-sync leaves `~/.archon` alone when a fast-forward could lose work in it:
+uncommitted changes to tracked files, another branch, or commits GitHub's
+main lacks. The queues go on running on the pack as it is. Once the pack has
+been stuck for two hours, a `pbi-queue-alert` run tells you why, and it comes
+back every eight hours while the pack stays stuck. So edit the pack in a
+worktree, never in `~/.archon` itself.
+
 Each workflow is the Archon form of the dod-guard skill of the same name. The
 skill stays the one source of the method. Archon supplies fresh read-only
 sessions, scripts that check their output, multi-select forms for a
@@ -49,17 +89,125 @@ Run the script tests from this folder:
 node --test archon-*/scripts/*.test.mjs
 ```
 
+## Checking a branch
+
+Archon reads a workflow's dry-run fixtures (`fixtures/*.stubs.yaml`) from the
+pack installed under `~/.archon/workflows/dod-guard`, not from this
+repository's `workflows/` folder, and `archon workflow test` takes no
+`--workflow-source`. So in a
+branch worktree `archon workflow test pbi-build-queue` runs the installed
+pack's fixtures: a new fixture file on the branch is never run, and a stage
+that sees those pass believes its own pass. `archon workflow test
+./archon-pbi-build-queue` only prints "No fixtures found". Every
+`archon workflow test <name>` below checks the installed pack, which is right
+after an install and wrong on a branch.
+
+To run a branch's own fixtures and validator, run this from this folder:
+
+```bash
+node archon-shared/scripts/pack-check.mjs fixtures
+node archon-shared/scripts/pack-check.mjs fixtures --only=pbi-build-queue
+node archon-shared/scripts/pack-check.mjs validate
+node archon-shared/scripts/pack-check.mjs all
+```
+
+`fixtures` runs every fixture of this folder, or the ones of the workflow
+`--only` names. `validate` runs `archon validate workflows --workflow-source`
+on this folder, which checks each workflow, its includes' inputs and its node
+references. `all` runs both and reports both. Each command exits 1 when its
+check fails.
+
+The script copies this folder, uncommitted files included, into a temporary
+Archon home as that home's only pack, adds the claude provider there with
+`archon provider add claude` (Archon loads no workflow without it, and the add
+downloads it from github.com/coleam00/Archon, so it needs the network), and
+runs Archon with `ARCHON_HOME` set to that home. Your own `~/.archon` is not
+read or written, and no fixture exists only in the installed pack, so the
+result is the branch's alone. The home is deleted afterwards. `--home=<dir>`
+uses a folder of your choosing and keeps it, which saves the download on the
+next run. Every run empties `<dir>/workflows`, so the script marks a home it
+made (a `.pack-check-home` file) and refuses a `<dir>` whose `workflows` folder
+holds files and has no mark, with nothing deleted. Give `--home` a new or empty
+folder, never your own `~/.archon`.
+
+The validator needs bun on PATH, because Archon warns about each script node
+that runs on bun when it is missing, and the check fails on those warnings. The
+validator fails on any error and on any warning that no issue owns. A
+warning an open issue owns is listed in
+`archon-shared/scripts/validator-owned.json` and does not fail the check: today
+the list is empty. Delete an entry when
+its issue clears the warning, which the check tells you when it happens. Do not
+add an entry for a new warning: assign the output to a variable and quote the
+variable (`var=$node.output.field`, then `"$var"`), as the validator's hint
+says.
+
+CI runs `fixtures` and `validate` in the `test` job after the script tests, on
+Archon 0.18.0, the release the owner runs, downloaded from the public releases
+of coleam00/Archon and checked against its SHA-256, with bun set up by
+`oven-sh/setup-bun`. No check waits on a machine
+only the owner has. A pull request that breaks a fixture, an include's inputs
+or a node reference, or adds a warning no issue owns, fails the required check.
+
 ## The pbi queues
 
 Three workflows deliver the PBIs on the repository's linked GitHub Project
-unattended. Each run of a queue works on one root issue at a time, and once
-that issue is no longer in the queue, the run picks up the next one:
+unattended. Each run of a queue works on one root issue and ends, and the
+trigger's next fire takes the next one:
 
 ```bash
-archon workflow run pbi-refine-queue --branch pbi-refine/run
-archon workflow run pbi-build-queue --branch pbi-build/run
-archon workflow run pbi-merge-queue --branch pbi-merge/run
+archon workflow run pbi-refine-queue
+archon workflow run pbi-build-queue
+archon workflow run pbi-merge-queue
 ```
+
+### A tick and its worker
+
+Most fires of a queue find nothing to do: on 2026-12-11, 75 to 87 percent of
+the refine, build and merge queues' runs did. Archon builds a worktree for a
+run before its first node, and in a project with submodules that means a
+checkout of the Assets submodule, so an idle fire used to pay for a worktree
+it never used, and when that build timed out ("Timed out creating workspace")
+or its submodule checkout failed ("Submodule initialization failed") the run
+failed with nothing done and left a locked, half-built worktree behind
+(archon-home #132). So a queue's run is two runs:
+
+- The **tick** is the run the binding starts, under the queue's own name
+  (`pbi-build-queue`). It sets `worktree: enabled: false` and
+  `mutates_checkout: false`, so Archon builds no worktree for it when its
+  binding asks isolation `default`, and it runs in the repository's own
+  checkout, which it only reads. It pins dod-guard, checks the repository and
+  runs `pick`. A tick that picks nothing (idle, busy, or short of API budget
+  or memory) ends there, and costs no worktree.
+- The **worker** (`pbi-refine-work`, `pbi-build-work`, `pbi-merge-work`;
+  `pbi-discovery-work` for the discovery queue) is the run the tick starts,
+  detached, once its pick or collect has found work. Archon builds its
+  worktree, with the submodules, as for any run, so the work still happens in
+  a worktree of its own, isolated from the other queues'. Its first node copies
+  what the tick left (the pick, the Project snapshots, the plugin list and the
+  dod-guard pin), and from there it is the queue run described below: its
+  `preflight` checks the worktree and a clean checkout, then `steps`,
+  `close` and `report`. The worker's branch is named after its tick
+  (`archon/task-<worker>-<first 8 characters of the tick id>`), and the
+  tick's `close` and `report` name the worker run, so one root's story is two
+  runs linked by the id.
+
+The tick waits up to 15 minutes for the worker to build its worktree, which is
+the point where Archon sets the run's working path. If the build timed out, or
+its submodule checkout failed, the tick removes what the failed build left (a
+worktree of the worker's branch, locked, and the branch, unless the branch
+holds a commit that is on no remote), takes no root, and ends **completed**.
+Its report is busy, and says "This tick's worktree could not be built", names
+Archon's error, and says the root it chose stays as it was, so the next tick
+chooses again. Any other failure of the worker's launch fails the tick's
+`work` node, and the report then says the root was chosen but its worker run
+did not start. `pick` counts a live worker as its queue at work, so no second
+tick picks beside a worker that is still going.
+
+`daily-review` counts such a tick as completed and as a setup skip
+(`setupSkips`), not as failed. The worker run Archon failed while it built
+its worktree, with no node started, is also kept out of the failed runs and
+counted as a setup skip on its own row. A busy day's failed runs list only
+the runs that really failed.
 
 The PBIs are the GitHub issues themselves. No queue keeps a state store:
 every step that acts re-reads the Project with dod-guard's `closure.mjs` and
@@ -91,10 +239,26 @@ ordinary proof and its guarded merge helper directly, and syncs a branch that
 fell behind its base once. When the proof classifies a ticket as structured,
 or refuses it, the ticket still goes to a complete-pr session.
 
+Dependabot's pull requests link no issue, so no root stands for them and
+`pick` never takes one. When a merge queue run's `pick` finds no root, its
+`dependabot` node (`dependabot.mjs`) merges one of them instead: the oldest
+whose checks have all passed, through complete-pr's helper with
+`--no-linked-issue`, which syncs a branch behind its base, waits for the
+required checks and merges at the verified head. It runs no review-pr,
+because a version bump has no PBI to review against, so the required checks
+are its whole gate. A dependabot pull request with a failed check stays open
+for the owner, and one that conflicts with its base waits for dependabot to
+rebase it. When complete-pr stops on one, the node leaves a comment on it
+that says why and names the head it stopped at, and later runs pass over it
+until that head changes, so one stuck bump never holds the newer ones back.
+Issue work keeps priority, so a repository with roots waiting
+merges no dependabot pull request until they clear.
+
 A run starts with `preflight`, then runs `pick`, the `steps` loop and
 `close` once for each root it takes, and ends with `report`. `preflight`
 pins the run to dod-guard's master (see the top of this file), then checks the
-repository, the run's own worktree and a clean checkout. `pick`
+repository. The worker's own `preflight` checks its worktree and a clean
+checkout, which the tick, in the repository's own checkout, never needs. `pick`
 takes one root, or says why it takes none. Once the build or merge queue has picked a root, `pick` also checks
 push access and quality-guard, and fails the run when either is missing. A
 run that picks nothing skips both checks: the push-access check is a network
@@ -121,9 +285,14 @@ question waits for, because holding that Todo root back too would leave both
 roots waiting forever. A root in flight that waits for the owner's answer to
 a question holds no Todo root back, because only the owner can end that
 wait. On 2026-12-09 and 2026-12-10 the write-off build queue stood idle for
-five and six hours behind one such question. The queue now starts one Todo
-root beside a root that waits for an answer. If that second root comes to
-wait as well, two roots are in flight and no third starts, so at most two
+five and six hours behind one such question. Since then, the queue starts
+one Todo root beside a root that waits for an answer. A root that the
+workflow stopped trying after two stops also holds no Todo root back, and the
+queue starts one Todo root beside it, because the workflow's hold comment on
+that root stays until someone deletes it. On 2026-12-12 write-off issue #142
+stopped twice on timeouts, and eight ready Todo roots waited behind it
+overnight. If the Todo root the queue started beside a waiting root also
+comes to wait, two roots are in flight and no third starts, so at most two
 branches are ever half built. Before 2026-12-04 a parked root did not count
 as in flight, because dod-guard's classifier checked whether a root was
 parked before it checked for a pushed branch. As a result, issues #64, #66, #67 and #68 in the write-off repository
@@ -193,8 +362,8 @@ the roots they took later. The run's last node, `report`, is its result: the
 root it took, or why it took none, and that root's issue as the list of
 roots.
 
-Archon keeps a run's worktree after the run ends, and git checks a branch out
-in only one worktree at a time. So `close` detaches its worktree from the
+Archon keeps a worker run's worktree after the run ends, and git checks a
+branch out in only one worktree at a time. So `close` detaches its worktree from the
 root's `codex/<n>-` branch, and `pick` passes over a root whose branch another
 worktree still has checked out, naming that worktree. A run that was cancelled
 or crashed never reaches `close`, so its worktree keeps the branch and that
@@ -289,8 +458,8 @@ dependencies there (`deps.mjs`: `npm ci` from the lockfile, else
 `npm install --no-package-lock`), once per worktree. It leaves a repository with
 no `package.json` at its root alone, and stops the run when an install fails or
 leaves a path in `git status`, so no task fails on a missing package. An install
-that fails with a network error runs again after 30, 60, 120 and 240 seconds,
-the outage the AI nodes wait out too. Any other failure stops it at once. A finish
+that fails with a network error runs again after 30, 60, 120 and 240 seconds.
+Any other failure stops it at once. A finish
 session verifies, records evidence and pushes. The workflow commits each task's
 `File:` paths itself, and an attempt that touched any other path fails and
 climbs the ladder. review-pr runs
@@ -377,6 +546,15 @@ marker was added, or one a person wrote, is never handed on. If it stops
 again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
 hold comment; the Pipeline page lists it as stuck.
+
+A stop caused by a timeout does not use up the root's one retry, because a
+timeout usually says nothing about the issue. On 2026-12-12 write-off issue
+#142 was left stuck after a smoke check ran past 20 minutes and a listing of
+Claude's plugins then ran past its own limit, and neither stop had anything
+to do with #142. The workflow now retries a root after each timeout, up to
+three times. If the root times out a fourth time, the workflow holds it as
+stuck, because a root that keeps timing out is probably doing so through its
+own work, such as a test it added that hangs.
 
 A real question parks the root and a separate `pbi-ask` run puts it in
 Archon's attention queue (`archon workflow attention`, or the web console).
@@ -697,6 +875,24 @@ ordinary path. The test-first build runs these steps:
      2026-12-07 the refactorer could not touch a test, so it had to skip
      any rename that the tests call.
 
+   Every command a check runs, the formatter, each CI gate and the
+   tester's build and test runs, has a time limit of its own
+   (`GATE_LIMIT_MS` in `archon-pbi/scripts/tdd.mjs`, 30 minutes). A command
+   that runs past it is stopped, and the turn is wrong with a reason that
+   names the command, says it ran out of time and after how long, and shows
+   the last lines of its output, so the role's next try is told why. The
+   check node's own limit in `pbi-tdd-example.yaml` is 4 hours 45 minutes,
+   above nine commands at their limits (an implementer's formatter and
+   gates, the record command, then the formatter and gates again), so
+   Archon never ends a check that is still within them. A command that runs
+   out of time is ended together with every process it started, so a test
+   host or Godot does not keep running into the next try. Before 2026-12-11
+   the node had 20 minutes for all of a
+   turn's gates together. On a busy machine the gates of write-off #141's E7
+   took longer, Archon failed the run, and the next run threw the turn's
+   work away as a failed try. That happened twice, after turns of 61 and 29
+   minutes, and the issue was parked.
+
    The tester and the implementer each get three tries per turn in their
    own session, and each try is told why the last one was thrown away. A
    test handed back counts as one of the tester's tries. A role that runs
@@ -809,13 +1005,15 @@ and labels the root `pbi-discoveries`. Posted records move to
 `pbi-discovery-queue` decides them:
 
 ```bash
-archon workflow run pbi-discovery-queue --branch pbi-discovery/run
+archon workflow run pbi-discovery-queue
 ```
 
-It first counts the roots waiting for the refine and build queues. At
+It is a tick and a worker like the other queues ("A tick and its worker"
+above). It first counts the roots waiting for the refine and build queues. At
 `waiting_limit` or more it decides nothing ("How much work waits" above).
-Otherwise it reads every undecided record from the labelled issues, detaches
-its worktree at the default branch, and gives up to 20 records to one session.
+Otherwise it reads every undecided record from the labelled issues and starts
+`pbi-discovery-work`, which detaches its worktree at the default branch and
+gives up to 20 records to one session.
 The session checks each record there and decides by `policy.md`: file a
 Backlog issue in add-backlog-idea's layout, track it on an open issue that
 already covers it, or drop it with a reason. A script checks every decision
@@ -849,8 +1047,11 @@ without any change a player could see.
 queues, once a day:
 
 ```bash
-archon workflow run pbi-upkeep-queue --branch pbi-upkeep/run
+archon workflow run pbi-upkeep-queue
 ```
+
+It runs in the repository's own checkout and builds no worktree: it reads
+GitHub's alerts and writes issues and comments, and changes no file.
 
 It files one Backlog issue per package and manifest, in add-backlog-idea's
 layout, labelled `pbi-upkeep`. `## Context` lists each alert with its
@@ -912,8 +1113,9 @@ otherwise. Archon keeps the latest record per metric and subject, and deletes
 a record with the run that returned it. So start `pbi-metrics` more often
 than the install's retention days, once a day for example.
 
-Each record names the refine, build and merge queue runs that worked its
-issue, and the page's known cost is the cost of those runs. They are read
+Each record names the queue runs that worked its issue, each tick and its
+worker run (`pbi-build-queue` and `pbi-build-work`, for one), and the page's
+known cost is the cost of those runs. They are read
 from Archon's run listing: the `roots` in a run's report, or the issue its
 pick took while the run is still going. A run that Archon has deleted
 names nothing any more, so the cost of work older than the retention days
@@ -943,9 +1145,20 @@ which the pbi queues do not keep.
 ### Timer bindings
 
 Each queue runs from its own binding in `~/.archon/triggers/`. Give each
-queue its own resource, capacity 1, overlap `skip` and worktree isolation, so
-a queue never runs beside itself while the three queues run side by side on
-different roots. `pick` also goes idle when another live run of the same
+queue its own resource, capacity 1 and overlap `skip`, so a queue never runs
+beside itself while the three queues run side by side on different roots. A
+tick's binding must ask `isolation: default`, not `worktree`: the tick's own
+`worktree: enabled: false` does not outrank the binding's isolation. Archon
+0.19.0 refuses to start such a binding ("Workflow 'pbi-build-queue' requires
+in-place execution."), so every fire of it fails and none runs. On 2026-12-14
+a probe workflow with `worktree: enabled: false` was fired through two
+bindings in a throwaway Archon home: with `isolation: default` it ran in the
+repository's own checkout and `git worktree list` showed no new entry, and
+with `isolation: worktree` no run started. Archon builds the worker's
+worktree itself, whatever the binding says. `daily-review` puts a `problem`
+on the binding of a queue that runs in place when it asks `worktree`, and the
+trigger files of the owner's existing queue bindings have to change from
+`worktree` to `default` before this pack is installed. `pick` also goes idle when another live run of the same
 queue exists, which covers a run started by hand. For example:
 
 ```json
@@ -964,7 +1177,7 @@ queue exists, which covers a run started by hand. For example:
       "cwd": "<the repository's checkout>",
       "workflowName": "pbi-build-queue",
       "inputs": {},
-      "isolation": { "kind": "worktree" }
+      "isolation": { "kind": "default" }
     }
   },
   "schedule": { "intervalSeconds": 1800, "runAtLoad": false }
@@ -1043,7 +1256,8 @@ what one run of it does:
 
 | Workflow | One run of it is |
 | --- | --- |
-| `pbi-refine-queue`, `pbi-merge-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-refine-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-merge-queue` | preflight, then one root picked, stepped and closed, or with no root one dependabot pull request merged, then report |
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task: the project's npm dependencies installed first, then the task on its ladder's tier |
@@ -1109,6 +1323,10 @@ archon workflow test pbi-metrics
 archon workflow test pbi-metrics-test-value
 ```
 
+These run the installed pack's fixtures. On a branch, run
+`node archon-shared/scripts/pack-check.mjs fixtures --only=<name>` instead
+(see "Checking a branch" above).
+
 ## worktree-cleanup
 
 Every removal Archon makes outside a failed setup is a plain
@@ -1146,6 +1364,31 @@ The folder is no longer a worktree, so it does not fail the run. The script
 leaves it for a person to remove, because the script cannot tell whether its
 files are work that no commit holds.
 
+Archon also leaves behind a worktree whose setup failed. While Archon builds a
+worktree it locks it with the note `archon: worktree setup in progress`, and a
+run that fails during the build, when the workspace times out or the Assets
+checkout takes too long, leaves the lock on. Archon keeps no record of such a
+worktree, so neither of its cleanups lists it, and git refuses to remove a
+locked worktree. On 2026-12-11 six of these stayed on disk in CardCleaner and
+write-off. The `launch-failed` node runs after the cleanup and takes, in every
+registered repository, each worktree locked with that note. It asks Archon
+what became of the run that the folder's name names: Archon names the folder
+`task-<workflow>-<first 8 digits of the run id>`. It asks from the repository
+that holds the worktree, because Archon finds a run by those 8 digits only among
+the runs of the project it is asked from. A worktree whose run failed,
+was cancelled, or has no record goes, together with the branch Archon made for
+it, when it holds nothing a person would miss: the worktree clean, every
+submodule clean, no stash in a submodule, and every commit of the worktree and
+of its submodules on a remote. The same checks keep any other worktree, and the
+report lists it under `kept` with the reason. A worktree whose run is pending,
+running or paused is never removed. Neither is one whose run Archon could not
+answer for, whose run completed, or whose folder name names no run, and the
+report gives that as the reason. A lock set any other way is never touched. The
+node's report has `removed` with each worktree's branch, path and run, `kept`,
+and `failed`. The run fails only when git refuses a removal, when the branch
+could not be deleted after its worktree was, or when git cannot list a
+repository's worktrees.
+
 Archon checks a worktree before it removes it: the merged cleanup asks git and
 GitHub whether the branch merged, and a pass lists the project's worktrees.
 Archon's merged cleanup checks every registered project, whichever checkout
@@ -1170,7 +1413,8 @@ cannot save that file, it lists the error under `failed` in the `merged` part
 with no branch and fails, because the next run would compare against an older
 file. The report of what both cleanups did is still saved.
 
-The report has one part per cleanup, `merged` and `stale`. The run fails only
+The report of the `cleanup` node has one part per cleanup, `merged` and
+`stale`. The `launch-failed` node saves its own. The `cleanup` run fails only
 when a removal fails for some other reason, when a check error repeats, when
 the script cannot save its check errors, or when the script cannot read
 Archon's output. When one of the script's own git
@@ -1254,8 +1498,8 @@ entries, all but 8 of them for folders that were gone, and a cleanup run
 failed with `unable to access '.../.gitconfig': Permission denied` because
 its git read the file while Archon was rewriting it.
 
-The `safe-directories` node runs after the worktree cleanup, whatever the
-cleanup's outcome. It removes every entry that names a folder under
+The `safe-directories` node runs after the worktree cleanup and the
+`launch-failed` node, whatever their outcome. It removes every entry that names a folder under
 `~/.archon/workspaces/<owner>/<project>/worktrees/` that no longer exists. It
 removes them all with one `git config --global --unset-all safe.directory`
 call, whose pattern names each stale entry exactly, because every config
@@ -1276,14 +1520,17 @@ To count the entries that would go, without removing any:
 node ~/.archon/workflows/dod-guard/archon-worktree-cleanup/scripts/safedirs.mjs run --dry-run=true
 ```
 
-The `report` node returns the three reports as the run's result: `worktrees`
-from the cleanup, `runs` from the prune, and `safeDirectories` from the
-safe.directory prune. A node that stopped before it saved its report is null
-there.
+The `report` node returns the four reports as the run's result: `worktrees`
+from the cleanup, `launchFailed` from the `launch-failed` node, `runs` from the
+prune, and `safeDirectories` from the safe.directory prune. A node that stopped
+before it saved its report is null there.
 
 ```bash
 archon workflow test worktree-cleanup
 ```
+
+On a branch, use `pack-check.mjs fixtures --only=worktree-cleanup` (see
+"Checking a branch" above).
 
 ## daily-review
 
@@ -1319,8 +1566,12 @@ most `limit` (10 by default) of them write:
   and its worktree loses nothing by the worktree cleanup's checks. A run its
   binding started that failed before it picked an issue holds no work, so
   any later completed run of that binding finished it, even one that found
-  nothing to do. A queue run that failed after its pick is listed with the
-  issue it picked, and only a later run that worked that issue finishes it.
+  nothing to do. So does a queue run that moved every issue it took on and
+  then failed at its next pick: nothing it holds is left to resume. A queue
+  run that failed after its pick, on an issue that still held work, is listed
+  with the issue it picked, and only a later run that worked that issue
+  finishes it. A manual run with no issue is finished only by a later run of
+  the same workflow on the same repository.
 - **file** opens a Backlog issue for a workflow or repository defect, on a
   repository a binding serves or this pack's own. A key it filed before is
   never filed again.
@@ -1337,9 +1588,19 @@ owner with the question, a recommended answer and why. It never answers a
 question, resumes a run or edits a binding. `report` returns all of it as the
 run's result.
 
+A queue tick that gave up for its worktree (the sentence "This tick's worktree
+could not be built" in its report) is counted as completed, and in the
+workflow's `setupSkips`, apart from the budget, memory, slow and offline skips. It is
+not in the failed runs, so it is neither listed for the session nor offered for
+abandon. The fixtures of each queue's tick cover it (`gave-up-timeout` and
+`gave-up-submodule`), and `setup-skips.test.mjs` covers the count.
+
 ```bash
 archon workflow test daily-review
 ```
+
+On a branch, use `pack-check.mjs fixtures --only=daily-review` (see
+"Checking a branch" above).
 
 ## quick-pbi
 
@@ -1428,6 +1689,9 @@ Backlog issue in a spec repository, which is left to the refine queue:
 archon workflow test quick-pbi
 ```
 
+On a branch, use `pack-check.mjs fixtures --only=quick-pbi` (see "Checking a
+branch" above).
+
 The simulator runs one pass of each loop even when a stubbed question is
 answered, so a question shows in a fixture only as the pause.
 
@@ -1490,8 +1754,9 @@ or lesson that breaks this format, and names each problem. It writes no
 lesson whose rows are all confounded. The report is the run's output and
 `contrast.md` in its artifacts. A lesson is never turned into an edit; the
 maintainer makes any change by hand. `archon workflow test skill-debug`
-dry-runs the scoring mode and shows that without a stage no node of the
-contrastive mode runs.
+(on a branch, `pack-check.mjs fixtures --only=skill-debug`) dry-runs the
+scoring mode and shows that without a stage no node of the contrastive mode
+runs.
 
 ## skill-migrate
 

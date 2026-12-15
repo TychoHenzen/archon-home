@@ -1,0 +1,8 @@
+# Any other failure to build the worktree, such as no disk space, fails the
+# work node, and the run with it, because the owner has to act.
+fixture:
+  expect: failed
+  fail-node: [work]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+collect: { state: ready, count: 3, reason: "3 of the 3 waiting" }
+report: { state: ready, reason: "3 of the 3 waiting; nothing was applied, so every record still waits", filed: [], tracked: [], dropped: [], summary: "" }

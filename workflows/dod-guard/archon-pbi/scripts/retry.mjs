@@ -11,7 +11,7 @@
 // does (follow-up.mjs). As a plain order it would override what the step
 // reads there, even once it is out of date.
 
-import { BECAUSE, RETRIED, RETRY_STATE, retryState } from "./ask.mjs";
+import { BECAUSE, CLOSING_MARKS, RETRY_STATE, retryState } from "./ask.mjs";
 import { oneLine } from "./route.mjs";
 
 export const usedRetry = (body) => body.replace(RETRY_STATE, retryState("used"));
@@ -39,10 +39,11 @@ export function pendingRetry(comments, login, issue) {
   const body = last?.body ?? "";
   const state = RETRY_STATE.exec(body)?.[1];
   const from = body.indexOf(BECAUSE);
-  const end = body.indexOf(RETRIED, from);
-  if (state !== "pending" || from === -1 || end === -1) {
+  // A note after a timeout closes with TIMED_OUT in place of RETRIED.
+  const ends = CLOSING_MARKS.map((mark) => body.indexOf(mark, from)).filter((at) => at !== -1);
+  if (state !== "pending" || from === -1 || ends.length === 0) {
     return null;
   }
-  const reason = oneLine(body.slice(from + BECAUSE.length, end));
+  const reason = oneLine(body.slice(from + BECAUSE.length, Math.min(...ends)));
   return reason ? { id: last.id, note: retryDirection(issue, reason) } : null;
 }

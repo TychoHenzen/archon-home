@@ -1,0 +1,8 @@
+# E3, for the discovery queue: the same for a failed submodule checkout.
+fixture:
+  expect: completed
+  reached: [collect, work, report]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+collect: { state: ready, count: 3, reason: "3 of the 3 waiting" }
+work: { outcome: gave-up, run: run-w1, reason: "This tick's worktree could not be built (Submodule initialization failed. Check credentials and network access to submodule remotes), so it gave up and the next tick chooses again. The half-built worktree C:/w/task-pbi-discovery-work-93027d50 was removed." }
+report: { state: busy, reason: "This tick's worktree could not be built (Submodule initialization failed. Check credentials and network access to submodule remotes), so it gave up and the next tick chooses again. The half-built worktree C:/w/task-pbi-discovery-work-93027d50 was removed.", filed: [], tracked: [], dropped: [], summary: "" }

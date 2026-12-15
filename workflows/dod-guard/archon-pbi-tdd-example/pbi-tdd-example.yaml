@@ -50,14 +50,14 @@ nodes:
     depends_on: [next]
     when: "$next.output.state == 'run' && $next.output.role == 'test'"
     command: tdd-tester
-    # Every AI node here waits out a provider outage of about seven minutes:
+    # Every AI node here waits out a provider outage of about half an hour:
     # Archon's own default retries twice, 3 and 6 seconds apart, and in
     # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
-    # memory to start claude both outlasted that and failed whole runs. Four
-    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
     # node, a writer too, after a transient failure, so a longer wait
     # changes only when the next attempt starts.
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement: which one small case the example needs next, and when the
     # example is fully pinned.
     model: large
@@ -88,7 +88,7 @@ nodes:
     depends_on: [next]
     when: "$next.output.state == 'run' && $next.output.role == 'implement'"
     command: tdd-implementer
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Execution: the least code for one failing case.
     model: medium
     context: same
@@ -106,7 +106,7 @@ nodes:
     depends_on: [next]
     when: "$next.output.state == 'run' && $next.output.role == 'refactor'"
     command: tdd-refactorer
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement: which smell the code shows, and which refactoring removes it.
     model: large
     context: same
@@ -138,18 +138,36 @@ nodes:
   # The script's verdict on the turn: what passes is committed, anything
   # else thrown away. A turn whose session failed never reaches this node;
   # the next turn's `next` counts it as a failed try. The implementer's and
-  # refactorer's checks run every CI gate, which took 82 seconds on a
-  # one-test write-off branch, and that time grows with the branch, so the
-  # node gets 20 minutes instead of Archon's default of five.
+  # refactorer's checks run the formatter and every CI gate one after
+  # another, and the tester's check runs a build, two test runs and the smoke
+  # run. The gates took 82 seconds on a one-test write-off branch, and that
+  # time grows with the branch. Each command has a limit of its own
+  # (GATE_LIMIT_MS in archon-pbi/scripts/tdd.mjs, 30 minutes), and one that
+  # hangs ends as a wrong turn with its last output. The most commands one
+  # check runs is nine: an implementer's formatter and three gates, the
+  # command that records saved files again, then the formatter and the gates
+  # once more. So this node's limit sits above nine of them, 4 hours 30
+  # minutes, plus a quarter hour for the git work around them, and Archon
+  # never ends a check that is still within its commands' limits.
+  # On 2026-12-11 the node had 20 minutes in all, and write-off #141's E7
+  # lost two implementer turns to it, because Archon then fails the run and
+  # the next run throws the turn's work away. tdd-cli.test.mjs measures the
+  # most commands one check runs and holds this number above that many.
+  #
+  # The turn's output reaches node through a file in the turn-state folder,
+  # never its command line, where a long one outgrows Windows's limit of
+  # 32,767 characters.
   - id: check
     depends_on: [next, attempt]
     when: "$next.output.state == 'run'"
-    timeout: 1200000
+    timeout: 17100000
     bash: |
       set -euo pipefail
+      dir=$INPUTS.dir
       result=$attempt.output
-      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" check --dir=$INPUTS.dir \
-        --repo="$(pwd)" --repository=$INPUTS.repository --result="$result"
+      printf '%s' "$result" > "$dir/attempt.json"
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" check --dir="$dir" \
+        --repo="$(pwd)" --repository=$INPUTS.repository --result="$dir/attempt.json"
     output_format:
       type: object
       properties:

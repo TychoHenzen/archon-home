@@ -80,8 +80,10 @@ test("E2: an In Progress issue's first stage after a retry is chosen by the asse
 
 test("E2: the step hands the session's pick the same direction", () => {
   const step = read("archon-pbi-step/pbi-step.yaml");
-  const flag = "--retry-note=$route.output.retry_note";
-  assert.ok(nodeOf(step, "assess-read").includes(flag));
+  // route's retry note is assigned to a variable, which the flag quotes.
+  const assessRead = nodeOf(step, "assess-read");
+  assert.match(assessRead, /\n\s+retry_note=\$route\.output\.retry_note\n/u);
+  assert.ok(assessRead.includes('--retry-note="$retry_note"'));
   assert.ok(nodeOf(step, "assess-session").includes('note: "$route.output.note"'));
   const base = /const base = \{[^}]*retry_note: 0[^}]*\.\.\.routed \}/u;
   assert.match(nodeOf(step, "pick"), base, "pick keeps the note the route made");
@@ -189,6 +191,18 @@ test("a retry note with no reason has nothing to hand on", () => {
   assert.match(retryNote(REASON), /<!-- pbi-retry state=pending -->/u);
   const comments = [{ id: 7, login: LOGIN, body: retryNote("") }];
   assert.equal(pendingRetry(comments, LOGIN, ISSUE), null);
+});
+
+test("a retry after a timeout hands the reason on too, and still spends no retry", (t) => {
+  const reason = "The check timed out after 1200000ms. Rerun it with a smaller sample.";
+  const hub = retried(t, "next-ticket", reason);
+  const [note] = retryNotes(hub);
+  assert.ok(note.body.includes("<!-- pbi-hold timed out -->"));
+  assert.ok(!note.body.includes("<!-- pbi-hold retried -->"), "a timeout keeps the one retry");
+  const first = route(hub, scratch(t), "build");
+  assert.equal(first.note, `${STALE} The hold's reason: ${reason}`);
+  assert.equal(followed(repository, first, hub.gh), "");
+  assert.equal(route(hub, scratch(t), "build").note, "");
 });
 
 test("only the workflow's own note counts, and a newer one replaces an older", () => {
