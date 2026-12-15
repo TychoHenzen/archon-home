@@ -1,0 +1,137 @@
+name: pbi-dispatch
+description: |
+  The one run a repository's timer fires for all of its pbi stages. It starts
+  the refine, build, merge, discovery and upkeep queues, pbi-metrics,
+  worktree-cleanup and, in the archon-home repository, daily-review, each
+  through the trigger binding that used to have a timer of its own. Because it
+  fires the binding, a stage keeps its resource, its capacity, its overlap
+  rule and its inputs, and its runs are top-level runs that daily-review and
+  the console list as before. The dispatch run does no stage's work.
+
+  A queue stage (merge, build, refine) starts when its own pick finds a root.
+  The run asks that pick with --pick-only=true, so it reads what the tick would
+  read and the repository's first such pick saves the Project snapshot the
+  others reuse. A pick that fails starts the stage anyway. A queue that found
+  no root still starts once an hour, because its tick also does what no pick
+  shows: the build queue's reask sweep, the merge queue's closure plan and
+  dependabot merges, and the idle alert (dispatch-plan.mjs).
+
+  Every other stage starts when the interval of its binding has passed since
+  the dispatch run last started it. A stage the run has not seen before waits
+  one interval, so installing the run does not start every agent stage at
+  once. The dispatch run keeps those times in
+  %LOCALAPPDATA%\archon-pbi\dispatch.
+
+  The bindings of a repository's stages stay in the triggers folder with their
+  timers removed, and the run finds them there: every binding that starts a
+  stage workflow from this checkout. The `stages` input of this run's own
+  binding narrows that to the names it lists, which is how one stage is
+  switched off. A stage's binding keeps its schedule interval, which only the
+  interval stages read.
+
+  This run is a tick: it reads GitHub from the repository's own checkout and
+  builds no worktree. It takes no root and changes nothing in the checkout.
+
+  Use when: a timer binding starts it, one for each repository, from that
+  repository's checkout.
+  NOT for: working on an issue (the queues do that), or a stage of another
+  checkout (that checkout's own dispatch run starts it).
+
+  Run with: archon workflow run pbi-dispatch
+  Add --input dry_run=true to see which stages the run would start, with
+  nothing started and nothing recorded.
+
+inputs:
+  stages:
+    default: ""
+    description: >-
+      The stages to start, as names split by commas or spaces: merge, build,
+      refine, discovery, upkeep, metrics, cleanup, review. Empty starts every
+      stage that has a binding for this checkout.
+
+  dry_run:
+    default: "false"
+    description: >-
+      true plans the run and reports which stages it would start, and starts
+      none and records nothing.
+
+returns: report
+
+model: small
+
+# The run reads GitHub and fires bindings, so it needs no worktree, and none of
+# its nodes changes a file in the checkout, which Archon would otherwise cancel
+# a run for while another live run is in it.
+worktree:
+  enabled: false
+
+mutates_checkout: false
+
+nodes:
+  # The part of a queue tick's preflight that every run needs: the dod-guard
+  # export the previews' picks read, the pack kept at archon-home's main and a
+  # repository the token can read. It waits up to 12 hours for a lost
+  # connection (network.mjs), plus one to work.
+  - id: preflight
+    timeout: 46800000
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" preflight --dir="$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+      required: [repository]
+
+  # Which stages to start and why. Each queue stage's preview pick may read the
+  # whole Project, which stops at 8 minutes of its own (deadline.mjs), so the
+  # node has room for three of them.
+  - id: plan
+    depends_on: [preflight]
+    timeout: 1800000
+    bash: |
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" plan --repository="$repository" \
+        --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}"
+    output_format:
+      type: object
+      properties:
+        fire: { type: array }
+        reason: { type: string }
+      required: [fire, reason]
+
+  # Starts them, one after another. Archon prepares each run before it answers,
+  # about 17 seconds for an idle queue, so eight stages need at most 24 minutes
+  # at the limit of 3 each. A refused stage fails this node after the others
+  # have started, and report still says what the run did.
+  - id: fire
+    depends_on: [preflight, plan]
+    timeout: 1800000
+    bash: |
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" fire --repository="$repository" \
+        --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
+    output_format:
+      type: object
+      properties:
+        fired: { type: array }
+      required: [fired]
+
+  # The run's verdict, read from the plan and the record of what fired, because
+  # Archon withholds the output of a failed fire. It has the shape of a queue's
+  # report with no root, so daily-review reads it as it reads theirs.
+  - id: report
+    depends_on: [preflight, plan, fire]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" report --dir="$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [idle, started] }
+        issue: { type: [integer, 'null'] }
+        reason: { type: string }
+        roots: { type: array, items: { type: integer } }
+      required: [state, issue, reason, roots]

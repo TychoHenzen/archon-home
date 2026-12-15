@@ -1,0 +1,6 @@
+# No queue found a root and no interval stage is due: the plan starts nothing,
+# fire has nothing to start, and report says the run started no stage.
+preflight: { repository: o/r }
+plan: { fire: [], reason: "merge skip: idle: no root waits for the merge queue; build skip: idle: no root waits for the build queue" }
+fire: { fired: [] }
+report: { state: idle, issue: null, reason: "started no stage (merge skip: idle: no root waits for the merge queue)", roots: [] }

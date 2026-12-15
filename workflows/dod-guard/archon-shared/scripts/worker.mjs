@@ -38,8 +38,8 @@ export const WORKERS = {
 export const workerOf = (workflow) => WORKERS[workflow] ?? null;
 
 // The queue workflows that run in place with no worktree of their own: every
-// tick, and the upkeep queue, which has no worker.
-export const IN_PLACE = [...Object.keys(WORKERS), "pbi-upkeep-queue"];
+// tick, the upkeep queue, which has no worker, and the dispatch run.
+export const IN_PLACE = [...Object.keys(WORKERS), "pbi-upkeep-queue", "pbi-dispatch"];
 
 // Why Archon refuses to start a binding that asks `isolation` for `workflow`,
 // or "" when it starts. A workflow that runs in place needs isolation other

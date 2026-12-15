@@ -550,6 +550,22 @@ export function bindingsOf(files, repository) {
   return found;
 }
 
+// The binding that shows whether `queue` can start a run: its own, which is
+// also the one a timer fires, or the repository's dispatch binding once the
+// repository starts its queues from a dispatch run. The dispatch run fires a
+// queue's own binding only when the queue has work, or once an hour, so that
+// binding's own newest fire says nothing about whether the queue can start.
+// `binding` carries the queue's name and workflow with the dispatch binding's
+// interval, and `driver` is the binding whose receipts to read.
+export function triggerOf(bindings, queue) {
+  const own = bindings.find((candidate) => candidate.queue === queue) ?? null;
+  const dispatch = bindings.find((candidate) => candidate.workflow === "pbi-dispatch") ?? null;
+  if (!own || !dispatch) {
+    return { binding: own, driver: own };
+  }
+  return { binding: { ...own, intervalSeconds: dispatch.intervalSeconds }, driver: dispatch };
+}
+
 function triggerFiles(home) {
   const dir = join(home, "triggers");
   return existsSync(dir)
@@ -665,9 +681,17 @@ export function readLedger({ repository, home = HOME, now = new Date().toISOStri
     // queues fill 300 receipts in about 33 hours, so on 2026-12-05 a daily
     // binding whose last fire was a day and a half old read as silent.
     const receipts = archonJson(["trigger", "list", "--limit", "1000"], cwd);
+    // Three queues that one dispatch binding starts read its receipt once.
+    const received = new Map();
+    const receiptFor = (driver) => {
+      if (!received.has(driver.name)) {
+        received.set(driver.name, receiptOf(driver, receipts, cwd));
+      }
+      return received.get(driver.name);
+    };
     const queues = QUEUES.map((queue) => {
-      const binding = bindings.find((candidate) => candidate.queue === queue) ?? null;
-      const receipt = binding ? receiptOf(binding, receipts, cwd) : null;
+      const { binding, driver } = triggerOf(bindings, queue);
+      const receipt = driver ? receiptFor(driver) : null;
       const blockerId = receipt?.blocker?.kind === "run" ? receipt.blocker.id : null;
       const blocker = blockerId && !live.some((run) => run.id === blockerId) ? runRecord(blockerId, cwd) : null;
       return { queue, binding, receipt, blocker };
