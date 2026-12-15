@@ -909,7 +909,12 @@ ordinary path. The test-first build runs these steps:
    once. Write-off #68 spent ten cycles and over seven hours on one example
    before this limit existed.
 3. Finish checks that every example is closed, the checkout is clean and
-   origin holds the head.
+   origin holds the head. When the build left uncommitted changes, or the
+   push failed, finish blocks the root and leaves the checkout as it is, and
+   `settle` then keeps the changes on a `kept/` branch and pushes the
+   branch's commits, as after the plain build. Before 2026-12-13 finish
+   reset the checkout to GitHub's copy of the branch, so the edits and any
+   commit GitHub had not received were gone, though the report named them.
 4. Submit opens the draft pull request on the ordinary path: a spec issue
    has no handoff, and criterion `E<n>`'s evidence is its closing commit,
    together with the render check's comment when the implementer built the

@@ -60,6 +60,16 @@ export function limitedBuild(t, branch) {
   return settleRun(t, { queue: "build", joined, env: limitedRun(t) });
 }
 
+// A next-ticket stage whose test-first build covered every example and then
+// stopped at its finish step, which reported `finish` (#137).
+export function finishedTestFirst(t, branch, finish) {
+  const pick = { owner: "next-ticket", issue: 3, branch, ...NONE };
+  const tddState = { state: "done", blocked: "" };
+  const tddStart = { outcome: "ready", summary: "s" };
+  const joined = { pick, tddStart, tddState, tddFinish: finish };
+  return settleRun(t, { queue: "build", joined, env: {} });
+}
+
 // A next-ticket stage whose task session stopped and reported it blocked.
 export function blockedBuild(t, branch) {
   const pick = { owner: "next-ticket", issue: 3, branch, ...NONE };
