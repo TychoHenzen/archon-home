@@ -25,8 +25,12 @@ const TICKS = [
   { name: "pbi-merge-queue", folder: "archon-pbi-merge-queue", finds: "pick", state: "picked" },
   { name: "pbi-discovery-queue", folder: "archon-pbi-discovery-queue", finds: "collect", state: "ready" },
 ];
-// The upkeep queue has no worker: it only reads and writes GitHub.
-const NO_WORKER = [{ name: "pbi-upkeep-queue", folder: "archon-pbi-upkeep-queue" }];
+// The upkeep queue has no worker: it only reads and writes GitHub. Nor has the
+// dispatch run, which only reads GitHub and fires the stages' bindings.
+const NO_WORKER = [
+  { name: "pbi-upkeep-queue", folder: "archon-pbi-upkeep-queue" },
+  { name: "pbi-dispatch", folder: "archon-pbi-dispatch" },
+];
 
 const textOf = ({ name, folder }) => read(`${folder}/${name}.yaml`);
 

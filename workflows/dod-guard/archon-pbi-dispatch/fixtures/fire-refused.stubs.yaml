@@ -1,0 +1,9 @@
+# Archon refused one stage's start, which fails the fire node after the other
+# stages were started. The run fails so that its log and daily-review show the
+# refusal, and report still names what the plan chose.
+fixture:
+  expect: failed
+  fail-node: [fire]
+preflight: { repository: o/r }
+plan: { fire: [merge], reason: "merge fire: #10 waits for it" }
+report: { state: idle, issue: null, reason: "started no stage (merge fire: #10 waits for it)", roots: [] }
