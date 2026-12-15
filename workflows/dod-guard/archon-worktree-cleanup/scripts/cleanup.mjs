@@ -39,6 +39,9 @@ const ORPHAN = /^(?:Cannot verify worktree ownership at (.+?): )+ENOENT\b[^\n]*'
 // moment (see safedirs.mjs), and git stopped before it did anything.
 const CONFIG_BUSY = /\.gitconfig': Permission denied/u;
 const MERGED_SUMMARY =/Merged cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/u;
+// A project whose whole merged cleanup threw: Archon prints this one line for
+// it on stderr and counts it as one failed, in place of any "Failed:" line.
+const PROJECT_FAILED = /^\s*Error processing codebase: (.*)$/u;
 const CLEANED = /^\s*Cleaned: (\S+)\s*$/u;
 const SKIPPED = /^\s*Skipped: (\S+) \((.*)\)\s*$/u;
 const STALE_SUMMARY = /^Cleanup complete: (\d+) cleaned, (\d+) skipped, (\d+) failed/mu;
@@ -150,7 +153,7 @@ function sortFailures(failures) {
 // Collects stderr entries that start on a line `start` matches; an error's
 // further lines run on until a blank line, a JSON log line or the start of
 // any entry, this kind or another.
-const ENTRY_START = /^\s*(?:Status: Failed - |Failed: )/u;
+const ENTRY_START = /^\s*(?:Status: Failed - |Failed: |Error processing codebase: )/u;
 
 function readEntries(stderr, start) {
   const entries = [];
@@ -176,9 +179,12 @@ const formatChanged = (detail, stderr) => new Error(`${detail}; its output forma
 
 // One merged pass, read from what it prints. Each removal it could not make is
 // one "Failed:" line on stderr, `Failed: <branch> (<error>)`, so the last ")"
-// closes Archon's own parenthesis and is not part of the error. A count that
-// disagrees with Archon's own summary means the format changed, so nothing is
-// trusted and the run stops.
+// closes Archon's own parenthesis and is not part of the error. A project
+// whose whole cleanup threw is one `Error processing codebase: <error>` line
+// instead, and no branch to name, so it is a failed entry with branch null; the
+// worktrees the other projects cleaned and skipped are still reported. A count
+// that disagrees with Archon's own summary means the format changed, so
+// nothing is trusted and the run stops.
 export function readMergedPass({ status, stdout, stderr }) {
   const summary = MERGED_SUMMARY.exec(stdout);
   if (!summary) throw noSummary({ status, stdout, stderr });
@@ -190,8 +196,13 @@ export function readMergedPass({ status, stdout, stderr }) {
     error: wrapped ? error.trimEnd().replace(/\)$/u, "") : error,
   }));
   const branchFailures = failures.filter((failure) => !/^[0-9a-f]{8}$/u.test(failure.branch));
-  if (branchFailures.length !== Number(summary[3])) {
-    throw formatChanged(`archon reported ${summary[3]} failed but printed ${branchFailures.length} Failed lines`, stderr);
+  const projects = readEntries(stderr, (line) => {
+    const start = PROJECT_FAILED.exec(line);
+    return start ? { error: start[1] } : null;
+  });
+  const printed = branchFailures.length + projects.length;
+  if (printed !== Number(summary[3])) {
+    throw formatChanged(`archon reported ${summary[3]} failed but printed ${printed} failure lines`, stderr);
   }
   const sorted = sortFailures(failures);
   const cleaned = [];
@@ -208,7 +219,7 @@ export function readMergedPass({ status, stdout, stderr }) {
     refused: sorted.refused,
     unchecked: sorted.unchecked,
     orphans: sorted.orphans,
-    failed: sorted.failed,
+    failed: [...sorted.failed, ...projects.map(({ error }) => ({ branch: null, error: error.trim() }))],
   };
 }
 
