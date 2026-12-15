@@ -53,6 +53,8 @@ nodes:
   # since the folder it copied holds the tick's pin.
   - id: preflight
     depends_on: [pick]
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
@@ -93,6 +95,8 @@ nodes:
   - id: close
     depends_on: [pick, preflight, steps]
     trigger_rule: one_success
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi" --max-steps=10
     output_format:

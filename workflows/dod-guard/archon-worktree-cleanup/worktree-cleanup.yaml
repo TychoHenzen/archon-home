@@ -92,6 +92,15 @@ worktree:
 returns: report
 
 nodes:
+  # Ends once GitHub answers, so a run that starts in an outage waits for the
+  # connection instead of failing (archon-shared/scripts/network.mjs), up to 12
+  # hours. The nodes after it keep their own shorter limits.
+  - id: online
+    timeout: 46800000
+    mutates_checkout: false
+    bash: |
+      node "$PACK_DIR/archon-shared/scripts/network.mjs" wait
+
   # Fails only on what it could not do: a removal that failed for another
   # reason, a check error the previous run also reported for that branch, a
   # check error file it cannot save (its report is still saved), or Archon
@@ -99,6 +108,7 @@ nodes:
   # failure; it is listed under kept. A worktree Archon could not check is
   # listed under unchecked, and fails the run only on a repeat.
   - id: cleanup
+    depends_on: [online]
     bash: |
       node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" run --include-closed="${INPUTS_INCLUDE_CLOSED:-false}" \
         --stale-days="${INPUTS_STALE_DAYS:-14}" --dir="$ARTIFACTS_DIR/worktree-cleanup"

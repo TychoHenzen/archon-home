@@ -20,7 +20,7 @@ const working = { status: "running", working_path: "C:/w/task-x", nodes: [{ node
 // worktree. These are the tests' stand-ins for Archon's answers, one record
 // per poll, and for git.
 function fakes({ records, discard = () => "" }) {
-  const calls = { started: [], discarded: [], slept: 0 };
+  const calls = { started: [], discarded: [], abandoned: [], slept: 0 };
   let clock = 0;
   const deps = {
     start: (...args) => {
@@ -37,13 +37,14 @@ function fakes({ records, discard = () => "" }) {
       calls.discarded.push(options);
       return discard(options);
     },
+    abandon: (folder, run) => calls.abandoned.push([folder, run]),
   };
   return { calls, deps };
 }
 
 const tick = { worker: "pbi-build-work", tick: "93027d50-31ef-4748-a98b-594278ba1d41", issue: 12, inputs: ["flow=spec"], folder: "C:/repo" };
 
-test("setupError names only the two errors that give up a tick", () => {
+test("setupError names only the errors that give up a tick", () => {
   assert.equal(setupError(TIMEOUT), "Timed out creating workspace. Git repository may be slow or unavailable.");
   assert.match(setupError(SUBMODULE), /^Submodule initialization failed\. Check credentials and network access/u);
   assert.equal(setupError(NO_SPACE), "");
@@ -198,4 +199,15 @@ test("discardWorktree removes a locked worktree whose submodule was checked out"
   assert.equal(existsSync(path), false);
   assert.doesNotMatch(git(repo, ["worktree", "list", "--porcelain"]), /task-x/u);
   assert.equal(git(repo, ["branch", "--list", branch]), "");
+});
+
+test("a build that lost its connection gives up the tick and leaves no failed run to answer", () => {
+  const error =
+    "Detached run failed to start: Cannot read origin/master, the base branch this run's definitions come from: " +
+    "fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com";
+  const { calls, deps } = fakes({ records: [failed(error)] });
+  const result = startWorker(tick, deps);
+  assert.equal(result.outcome, "gave-up");
+  assert.match(result.reason, /Could not resolve host/u);
+  assert.deepEqual(calls.abandoned, [["C:/repo", "worker-1"]]);
 });

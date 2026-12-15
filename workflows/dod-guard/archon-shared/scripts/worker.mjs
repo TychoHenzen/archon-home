@@ -24,6 +24,7 @@
 import { cpSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { READS_FILE } from "./gh-tally.mjs";
+import { isNetworkFailure } from "./network.mjs";
 
 // The queue workflow each worker run belongs to. A worker is live work of its
 // queue, so a pick that finds one running is busy, as it is for a live tick.
@@ -67,9 +68,9 @@ export const queueNames = (workflow) => [workflow, workerOf(workflow)].filter(Bo
 // or low memory.
 export const NO_WORKTREE = "This tick's worktree could not be built";
 
-// The two errors Archon gives a run whose worktree it could not build and
-// that a later tick can expect to build: a git that was slow (the timeout),
-// and a submodule checkout that did not finish. Every other error, such as no
+// The errors Archon gives a run whose worktree it could not build and that a
+// later tick can expect to build: a git that was slow (the timeout), a
+// submodule checkout that did not finish, and a lost connection (network.mjs). Every other error, such as no
 // disk space or a refused permission, still fails the run, because the owner
 // has to act.
 const SETUP_ERRORS = [/Timed out creating workspace/u, /Submodule initialization failed/u];
@@ -79,7 +80,7 @@ const SETUP_ERRORS = [/Timed out creating workspace/u, /Submodule initialization
 // goes and only the first line stays.
 export function setupError(text) {
   const whole = String(text ?? "");
-  if (!SETUP_ERRORS.some((pattern) => pattern.test(whole))) {
+  if (!SETUP_ERRORS.some((pattern) => pattern.test(whole)) && !isNetworkFailure(whole)) {
     return "";
   }
   return whole.replace(/\*\*Error:\*\*/gu, "").split(/\r?\n/u)[0].trim();

@@ -22,6 +22,7 @@ import {
   runProcess,
   unmarkIssue,
 } from "../../archon-pbi/scripts/discoveries.mjs";
+import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { checkoutReady, repositoryReady } from "../../archon-pbi/scripts/pbi.mjs";
 import { busyWith, classify, liveRuns, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
@@ -194,7 +195,9 @@ function collectCommand({ repository, dir, workflow, "pick-only": pickOnly = "fa
   const max = countOption(limit, "limit");
   const waiting = countOption(waitingLimit, "waiting-limit");
   mkdirSync(dir, { recursive: true });
-  const chosen = choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting });
+  // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
+  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting });
+  const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);
 }

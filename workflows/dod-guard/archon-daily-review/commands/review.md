@@ -37,6 +37,8 @@ before this session:
   an Assets submodule checkout that failed). Such a run is completed, not
   failed, and the root it chose was left as it was, so a binding with many
   of them has a slow disk, CPU or network, which is no workflow defect.
+  `offlineSkips` counts the runs that gave up a tick because the connection to
+  GitHub was lost, which is no workflow defect either.
   `githubReads` gives the GitHub requests the row's runs counted: `day`
   over the window, `busiestHour` in its busiest UTC clock hour (the one
   starting at `hour`), both of the requests GitHub charges to the owner's
