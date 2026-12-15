@@ -617,11 +617,6 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   if (state !== "picked") {
     return done({ state, parked: false, issue: number, reason: `${state}: ${reason}` });
   }
-  // A step the outage stopped leaves close in the same outage, so it waits for
-  // GitHub before it settles the root and posts the discoveries.
-  if (isNetworkFailure(runFailedStep()?.error ?? "")) {
-    waitOutOutage(reachGitHub);
-  }
   // A log that cannot be read fails close like a settle that throws: the
   // branch still lets go, and the discoveries post as if no limit stopped it.
   let limit = null;
@@ -630,6 +625,11 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   let shared;
   try {
     limit = runLimitStop();
+    // A step the outage stopped leaves close in the same outage, so it waits
+    // for GitHub before it settles the root and posts the discoveries.
+    if (isNetworkFailure(runFailedStep()?.error ?? "")) {
+      waitOutOutage(reachGitHub);
+    }
     settled = settleRoot({ queue, repository, dir, past, number, limit, max });
   } finally {
     freed = letGo(process.cwd());

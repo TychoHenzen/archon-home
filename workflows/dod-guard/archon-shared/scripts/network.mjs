@@ -14,9 +14,11 @@ import process from "node:process";
 import { runCli } from "./cli.mjs";
 
 // ASSUMPTION: these are the words git, gh, Node and Archon's provider use for a
-// connection that failed, taken from the failed runs of December 2026. A
-// refusal, such as HTTP 401, 403 or 404 or a missing scope, is an answer, so it
-// is not here and still fails the run.
+// connection that failed, taken from the failed runs of December 2026. An
+// answer is not here and still fails the run: a refusal, such as HTTP 403 or a
+// missing scope, and a server error, such as HTTP 504, which one query can get
+// every time (gh-read.mjs tries that again a few times). Neither is
+// ECONNREFUSED, which a program on this machine can cause.
 const NETWORK = [
   // git, through curl
   /Could not resolve host/iu,
@@ -26,18 +28,15 @@ const NETWORK = [
   /Connection (?:was |has been )?(?:reset|refused|aborted|timed out)/iu,
   /Operation timed out|SSL connection timeout|SSL_ERROR_SYSCALL/iu,
   /unexpected disconnect while reading sideband|\bearly EOF\b/iu,
-  /returned error: 50[234]\b/iu,
   // Windows's own words, which gh and git pass on
   /\bwsarecv\b|\bwsasend\b|\bconnectex\b|forcibly closed by the remote host/iu,
   // Archon's limit on the listing it makes before a run starts
   /\bls-remote\b[^\n]{0,80}\btimed out\b/iu,
-  // gh, and this pack's own words for a read that outlasted its retries
-  /TLS handshake timeout|unexpected EOF|no such host|i\/o timeout/iu,
+  // gh. Bash says "unexpected EOF while looking for" of a script it cannot read.
+  /TLS handshake timeout|unexpected EOF(?! while looking)|no such host|i\/o timeout/iu,
   /error connecting to api\.github\.com/iu,
-  /\bHTTP 50[234]\b/u,
-  /GitHub could not be reached/u,
   // Node and the model's provider
-  /\b(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH)\b/u,
+  /\b(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ENETUNREACH|EHOSTUNREACH)\b/u,
 ];
 
 const textOf = (error) =>
@@ -55,9 +54,11 @@ export function isNetworkFailure(error) {
 // that wait set a timeout an hour longer than this (network.test.mjs).
 export const WAIT_MS = 12 * 3_600_000;
 
-// ASSUMPTION: a git command that talks to GitHub for five minutes hangs on a
-// connection that died under it, so it is stopped and counts as lost.
-export const GIT_MS = 5 * 60_000;
+// ASSUMPTION: a git command that talks to GitHub for four minutes hangs on a
+// connection that died under it, so it is stopped and counts as lost. A first
+// clone takes about one. Two in a row stay under the age at which copy-lock.mjs
+// breaks a lock.
+export const GIT_MS = 4 * 60_000;
 
 // Each try comes 30 to 90 seconds after the last, at random, so that the
 // dozen runs that wait do not all start work in the second the connection

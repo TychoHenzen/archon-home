@@ -16,7 +16,7 @@ const LOST = [
   'Post "https://api.github.com/x": dial tcp 140.82.121.6:443: connectex: A connection attempt failed because the connected party did not properly respond',
   'Get "https://api.github.com/x": net/http: TLS handshake timeout',
   "error connecting to api.github.com",
-  "gh: HTTP 504",
+  'Get "https://api.github.com/x": unexpected EOF',
   "Cannot detect default branch for C:\\r: git ls-remote origin timed out after 10s.",
   "API Error: Can't reach the API server - check your internet or DNS (ENOTFOUND)",
 ];
@@ -26,6 +26,9 @@ const REFUSED = [
   "gh: Not Found (HTTP 404)",
   "remote: Invalid username or token. fatal: Authentication failed for 'https://github.com/o/r.git/'",
   "ENOSPC: no space left on device",
+  "gh: HTTP 504",
+  "bash: line 3: unexpected EOF while looking for matching `\"'",
+  "connect ECONNREFUSED 127.0.0.1:3090",
   "",
 ];
 
