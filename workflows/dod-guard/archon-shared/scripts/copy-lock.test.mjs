@@ -12,6 +12,14 @@ import { scratch } from "./testing.mjs";
 const LOCK_URL = new URL("./copy-lock.mjs", import.meta.url).href;
 const TIMES = { staleMs: 10 * 60_000, now: Date.now };
 
+// Each look at this clock is a minute later and the wait limit is three
+// minutes, so a refusal that never clears ends the wait after a few looks,
+// whatever limit a real run takes.
+function shortWait() {
+  let at = Date.now();
+  return { now: () => (at += 60_000), waitMs: 3 * 60_000 };
+}
+
 // A lock folder in a scratch folder, made `ageMs` ago when `ageMs` is given.
 function lockIn(t, ageMs) {
   const lock = join(scratch(t, "lock-"), "update.lock");
@@ -154,16 +162,12 @@ for (const code of Object.keys(REFUSALS)) {
 test("an EPERM answer that never clears ends the wait with its own error", (t) => {
   const lock = lockIn(t);
   const asked = refuseMkdir(t, lock, "EPERM", Infinity);
-  // Each look at the clock is a minute later, so the three-minute wait
-  // limit passes after a few looks.
-  let at = Date.now();
-  const now = () => (at += 60_000);
   let ran = false;
   assert.throws(
     () =>
       withLock(lock, () => {
         ran = true;
-      }, { now }),
+      }, shortWait()),
     (error) => {
       assert.equal(error.code, "EPERM");
       assert.match(error.message, /EPERM: operation not permitted, mkdir/u);
@@ -191,10 +195,8 @@ test("a first EPERM answer for the break folder is waited out", (t) => {
 test("an EACCES answer for the break folder that never clears ends the wait", (t) => {
   const lock = lockIn(t, 20 * 60_000);
   refuseMkdir(t, `${lock}.break`, "EACCES", Infinity);
-  let at = Date.now();
-  const now = () => (at += 60_000);
   assert.throws(
-    () => withLock(lock, () => "ran", { now }),
+    () => withLock(lock, () => "ran", shortWait()),
     /EACCES: permission denied, mkdir .*update\.lock\.break/u,
   );
   assert.equal(existsSync(lock), true, "the stale lock stays");
