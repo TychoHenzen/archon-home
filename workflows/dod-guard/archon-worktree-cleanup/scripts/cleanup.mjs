@@ -22,6 +22,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { CHECK_HISTORY, gitAnswer, isCheckError, judgeRepeats, readHistory, writeHistory } from "./checks.mjs";
+import { failureSentence } from "./failures.mjs";
 
 const FAILED = /^\s*Failed: (\S+) (\(|\u2014 )(.*)$/u;
 const SUBMODULES =
@@ -317,6 +318,11 @@ function submoduleLoss(git, dir, name) {
   return null;
 }
 
+export const NO_GIT_ENTRY = "the folder has no .git entry, so git cannot check its files";
+
+// Why a worktree git first refused on the second pass is left for the next run.
+export const LATE = "it became removable during this run, so the next run empties its submodules";
+
 // Why this worktree must stay, or null when removing it loses nothing. A
 // locked worktree stays, unless `lockAllowed` accepts the reason it is locked
 // for (launchfailed-settle.mjs allows the lock Archon puts on while it builds).
@@ -327,6 +333,11 @@ export function keepReason(git, { repo, path }, { lockAllowed = () => false } = 
   const entry = linkedWorktree(git, repo, path);
   if (!entry) {
     return `${path} is not a linked worktree of ${repo}`;
+  }
+  // Without its .git entry the folder is no worktree, and git would answer
+  // every check below for whichever repository encloses it (~/.archon is one).
+  if (!existsSync(join(path, ".git"))) {
+    return NO_GIT_ENTRY;
   }
   if (entry.lockReason !== null && !lockAllowed(entry.lockReason)) {
     return "the worktree is locked";
@@ -466,19 +477,30 @@ export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) 
 // that failed.
 const answered = (git, pass) => pass.unchecked.map((entry) => ({ ...entry, git: gitAnswer(git, entry.error) }));
 
-// The sweep's report from its first pass and its last: a worktree still
-// refused or failed at the end is a failure unless this kept it on purpose.
+// The sweep's report from its first pass and its last. A worktree still
+// failed at the end is a failure, and so is one still refused after this
+// emptied its submodules. One refused on the last pass only was not eligible
+// on the first (its run or its pull request ended in between), so nothing here
+// checked or emptied it: it is skipped, and the next run takes it.
 function finish(first, last, { deinitialized, kept, failed }, git) {
   const keptBranches = new Set(kept.map((entry) => entry.branch));
   const failedBranches = new Set(failed.map((entry) => entry.branch));
-  for (const entry of [...last.failed, ...last.refused]) {
-    if (!keptBranches.has(entry.branch) && !failedBranches.has(entry.branch)) {
-      failed.push({ branch: entry.branch, error: entry.error ?? "git still refused it after its submodules were emptied" });
+  const emptied = new Set(deinitialized.map((entry) => entry.branch));
+  const settled = (entry) => keptBranches.has(entry.branch) || failedBranches.has(entry.branch);
+  const late = [];
+  for (const entry of last.failed.filter((item) => !settled(item))) {
+    failed.push({ branch: entry.branch, error: entry.error });
+  }
+  for (const entry of last.refused.filter((item) => !settled(item))) {
+    if (emptied.has(entry.branch)) {
+      failed.push({ branch: entry.branch, error: "git still refused it after its submodules were emptied" });
+    } else {
+      late.push({ branch: entry.branch, reason: LATE });
     }
   }
   const cleaned = [...new Set([...first.cleaned, ...(last === first ? [] : last.cleaned)])];
-  const { skipped, orphans } = last;
-  return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, last), orphans, failed };
+  const skipped = [...last.skipped, ...late];
+  return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, last), orphans: last.orphans, failed };
 }
 
 // The run fails for a failed entry in either pass and for nothing else: a
@@ -518,7 +540,9 @@ runCli({
         history: CHECK_HISTORY,
       });
       if (args.dir) saveReport(args.dir, REPORTS.worktrees, report);
-      return { out: JSON.stringify(report, null, 2), code: exitCode(report) };
+      const failed = Object.values(report).flatMap((pass) => pass.failed);
+      const err = failureSentence(failed, ["worktree", "worktrees"]);
+      return { out: JSON.stringify(report, null, 2), code: exitCode(report), err };
     },
     report: (args) => {
       if (!args.dir) throw new Error("report needs --dir");
