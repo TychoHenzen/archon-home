@@ -1,14 +1,15 @@
-// A quiet hold that the build queue releases, on one issue of a fake GitHub
-// (fake-issue.mjs): a stage stopped on #50 and the resolver chose to hold it
-// with a reason (act), reask releases it with a "Trying again" note
-// (release), and the next run routes it (route). Only gh is faked.
+// A quiet hold on one issue of a fake GitHub (fake-issue.mjs): a stage
+// stopped on #50 and the resolver chose to hold it with a reason (stopped,
+// act), and the build queue's reask releases it with a "Trying again" note
+// (release). retry-route.mjs routes the released issue. Only gh is faked.
 
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actCommand, routeOf } from "../pbi.mjs";
-import { readPending } from "../pending.mjs";
+import { actCommand } from "../pbi.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "../reask.mjs";
+import { fakeIssue } from "./fake-issue.mjs";
 
 export const repository = "o/r";
 export const ISSUE = 50;
@@ -35,27 +36,12 @@ export function stopped(t, owner, reason = REASON) {
   const dir = scratch(t);
   const blocked = `${owner} stopped before it finished.`;
   const step = { issue: ISSUE, owner, outcome: "blocked", blocked };
-  const stop = {
-    decision: "resolve",
-    step,
-    parked: false,
-    issue: ISSUE,
-    blocked,
-    unblocks_when: "Someone fixes it.",
-    note: "",
-    owners: owner,
-    question: "",
-  };
-  writeFileSync(join(dir, "settled.json"), JSON.stringify(stop));
-  const resolved = {
-    act: "hold",
-    owner: "",
-    note: "",
-    waits_on: "",
-    moves_to: "",
-    question: "",
-    reason,
-  };
+  const stop = { decision: "resolve", step, parked: false, issue: ISSUE };
+  const more = { blocked, unblocks_when: "Someone fixes it.", note: "" };
+  const settled = { ...stop, ...more, owners: owner, question: "" };
+  writeFileSync(join(dir, "settled.json"), JSON.stringify(settled));
+  const blank = { owner: "", note: "", waits_on: "", moves_to: "" };
+  const resolved = { act: "hold", ...blank, question: "", reason };
   writeFileSync(join(dir, "resolved.json"), JSON.stringify(resolved));
   return dir;
 }
@@ -67,55 +53,23 @@ export function act(hub, dir) {
 
 // The build queue's reask over #50.
 export function release(hub) {
-  const issues = [{ number: ISSUE, state: "open", comments: [...hub.comments] }];
+  const comments = [...hub.comments];
+  const issues = [{ number: ISSUE, state: "open", comments }];
   const groups = [{ rootIssueNumber: ISSUE }];
   const plan = reaskPlan({ groups, issues, asking: new Set() });
   return sweep({ plan, repository, cwd: ".", deadline: BUDGET_MS }, hub.deps);
 }
 
-const root = {
-  rootIssueNumber: ISSUE,
-  order: 0,
-  reasons: [],
-  unfinishedBranch: false,
-};
-
-// The three roots the examples hold, as the queue classifies them.
-export const ROOTS = {
-  // E1: a Todo root, which the build queue builds from its spec.
-  build: {
-    queue: "build",
-    flow: "spec",
-    group: { ...root, kind: "eligible", status: "Todo", build: "plain", flow: "spec", openPullRequest: false },
-    verdicts: new Map(),
-  },
-  // E2: an In Progress root with an open pull request, which the merge
-  // queue takes once its readiness check passes.
-  merge: {
-    queue: "merge",
-    flow: "spec",
-    group: { ...root, kind: "in-progress", status: "In Progress", build: "plain", flow: "spec", openPullRequest: true },
-    verdicts: new Map([[ISSUE, { ready: true, reviewed: true }]]),
-  },
-  // E3: a Backlog root, which the refine queue refines.
-  refine: {
-    queue: "refine",
-    flow: "spec",
-    group: { ...root, kind: "needs-refinement", status: "Backlog", build: "plain", flow: "spec", openPullRequest: false },
-    verdicts: new Map(),
-  },
-};
-
-// One step's route for #50 in the run folder `dir`, reading its comments.
-export function route(hub, dir, kind) {
-  const { queue, flow, group, verdicts } = ROOTS[kind];
-  const history = join(dir, "history.json");
-  const classified = { groups: [group], missingEvidence: [], branches: [] };
-  const queueOf = () => ({ classified, verdicts });
-  const pendingOf = (repo, issue) => readPending(repo, issue, hub.gh);
-  const where = { queue, repository, dir, history, issue: String(ISSUE), flow };
-  return routeOf(where, { queueOf, pendingOf });
-}
-
 export const retryNotes = (hub) =>
   hub.comments.filter(({ body }) => body.includes("## Trying again"));
+
+// A stage stops on #50, the resolver holds it quietly, and the next run's
+// reask releases the hold. Returns the hub with the "Trying again" note.
+export function retried(t, owner, reason = REASON) {
+  const hub = fakeIssue();
+  const held = act(hub, stopped(t, owner, reason));
+  assert.deepEqual([held.parked, held.asked], [true, false]);
+  assert.deepEqual(release(hub).retried, [ISSUE]);
+  assert.equal(retryNotes(hub).length, 1);
+  return hub;
+}
