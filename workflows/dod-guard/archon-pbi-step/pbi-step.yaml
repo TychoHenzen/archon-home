@@ -58,6 +58,8 @@ nodes:
   # The root's queue, re-read from GitHub: route.mjs says whether it still
   # belongs here and which owner, or assess, comes next.
   - id: route
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" route --queue=$INPUTS.queue \
@@ -83,14 +85,16 @@ nodes:
         reviewed: { type: boolean }
         # The owner's pending answer to a question the workflow asked, then
         # the follow-up the resolver left beside a hold that waited for
-        # another issue (follow-up.mjs), which the stage follows, and the ids
-        # of the comments that hold them. settle marks both used. A refine
-        # step also gets the owner's plain replies that no refinement has
-        # read (reply.mjs), and `replies` is the id of the newest one, which
-        # settle records as read once the step advanced.
+        # another issue (follow-up.mjs), then the reason in the note that
+        # released a quiet hold (retry.mjs), which the stage follows, and the
+        # ids of the comments that hold them. settle marks all three used. A
+        # refine step also gets the owner's plain replies that no refinement
+        # has read (reply.mjs), and `replies` is the id of the newest one,
+        # which settle records as read once the step advanced.
         note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
+        retry_note: { type: integer }
         replies: { type: integer }
         # The stage a reroute chose, which the scripted assess follows; empty
         # when the step has no reroute.
@@ -100,16 +104,24 @@ nodes:
   # The In Progress rows of goal-sdlc's Owners table need the issue, its
   # handoff, the pull request and its review read together. A script applies
   # assess.md's rules to that read (assess.mjs). Only what the rules cannot
-  # settle on it goes to the assess session: the owner's pending answer or
-  # the resolver's pending follow-up, which a review or a merge would never
-  # read, a failed read, two branches or pull requests, or a mergeability
-  # GitHub has not worked out yet.
+  # settle on it goes to the assess session: the owner's pending answer, the
+  # resolver's pending follow-up or the reason in a retry note, which a review
+  # or a merge would never read, a failed read, two branches or pull
+  # requests, or a mergeability GitHub has not worked out yet.
   - id: assess-read
     depends_on: [route]
     when: "$route.output.action == 'assess'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository         --issue=$route.output.issue --build=$route.output.build         --answer=$route.output.answer --follow-up=$route.output.follow_up --chose=$route.output.chose
+      issue=$route.output.issue
+      build=$route.output.build
+      answer=$route.output.answer
+      follow_up=$route.output.follow_up
+      retry_note=$route.output.retry_note
+      chose=$route.output.chose
+      node "$PACK_DIR/archon-pbi/scripts/assess.mjs" read --repository=$INPUTS.repository \
+        --issue="$issue" --build="$build" --answer="$answer" --follow-up="$follow_up" \
+        --retry-note="$retry_note" --chose="$chose"
     output_format:
       type: object
       properties:
@@ -124,14 +136,14 @@ nodes:
     depends_on: [route, assess-read]
     when: "$route.output.action == 'assess' && $assess-read.output.by == 'session'"
     command: assess
-    # Every AI node here waits out a provider outage of about seven minutes:
+    # Every AI node here waits out a provider outage of about half an hour:
     # Archon's own default retries twice, 3 and 6 seconds apart, and in
     # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
-    # memory to start claude both outlasted that and failed whole runs. Four
-    # retries wait 30, 60, 120 and 240 seconds. Archon already re-runs an AI
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
     # node, a writer too, after a transient failure, so a longer wait
     # changes only when the next attempt starts.
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false
@@ -177,13 +189,25 @@ nodes:
   # An owner this queue never runs means GitHub's facts and assess disagree,
   # and a review-pr pick on a reviewed pull request would be a second review:
   # fit turns either into a blocked step, which goes to the resolver.
+  #
+  # Like settle, it hands assess's choice to node through a file, never its
+  # command line: a session's long reason outgrows Windows's limit of 32,767
+  # characters. The output is assigned before printf reads it, so a large one
+  # that Archon spills to a file is not word-split, and every short field is
+  # assigned and quoted the same way.
   - id: fit
     depends_on: [route, assess]
     when: "$route.output.action == 'assess'"
     bash: |
+      set -euo pipefail
+      assessed=$assess.output
+      issue=$route.output.issue
+      reviewed=$route.output.reviewed
+      build=$route.output.build
+      printf '%s' "$assessed" > "$ARTIFACTS_DIR/pbi/assessed.json"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" fit --queue=$INPUTS.queue \
-        --issue=$route.output.issue --reviewed=$route.output.reviewed --build=$route.output.build \
-        --assess=$assess.output
+        --issue="$issue" --reviewed="$reviewed" --build="$build" \
+        --assess="$ARTIFACTS_DIR/pbi/assessed.json"
     output_format: *assessed
 
   - id: pick
@@ -193,7 +217,7 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, replies: 0, ...routed };
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
       console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
     with:
       routed: "$route.output"
@@ -214,6 +238,7 @@ nodes:
         note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
+        retry_note: { type: integer }
         replies: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
@@ -230,8 +255,10 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch=$pick.output.branch \
-        --issue=$pick.output.issue --repo="$(pwd)"
+      branch=$pick.output.branch
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch="$branch" \
+        --issue="$issue" --repo="$(pwd)"
 
   # The plan path's refinement. In a spec queue a root that already has step
   # plans keeps it too, since route gives that root the plan flow (spec.mjs).
@@ -239,7 +266,7 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.owner == 'refine' && $pick.output.flow != 'spec'"
     command: refine
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
@@ -270,7 +297,7 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
     command: refine-spec
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # The one stage that decides what gets built, run once per issue.
     model: large
     context: fresh
@@ -322,7 +349,7 @@ nodes:
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd' && $pick.output.build != 'plain'"
     command: next-ticket-start
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement, not execution: whether the branch can be resumed or adopted,
     # and which tasks its commits already deliver.
     model: medium
@@ -362,23 +389,27 @@ nodes:
     when: "$start.output.outcome == 'ready'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/kept-undo.mjs" undo --branch=$start.output.branch \
-        --issue=$pick.output.issue --repo="$(pwd)"
+      issue=$pick.output.issue
+      branch=$start.output.branch
+      tasks=$start.output.tasks
+      node "$PACK_DIR/archon-pbi/scripts/kept-undo.mjs" undo --branch="$branch" \
+        --issue="$issue" --repo="$(pwd)"
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" tasks \
-        --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue" \
-        --repository=$INPUTS.repository --issue=$pick.output.issue \
-        --branch=$start.output.branch --tasks=$start.output.tasks
+        --dir="$ARTIFACTS_DIR/pbi/tasks/$issue" \
+        --repository=$INPUTS.repository --issue="$issue" \
+        --branch="$branch" --tasks="$tasks"
 
   # One pbi-task per iteration: the next task's session on its tier,
   # until no task is left to run. until_bash substitutes a node output
-  # shell-quoted even inside double quotes, so the issue number stays outside them.
+  # shell-quoted even inside double quotes, so the issue number goes into a
+  # variable first and the variable is quoted.
   - id: tasks
     depends_on: [plans]
     loop_group:
       max_iterations: 60
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" left --dir="$ARTIFACTS_DIR/pbi/tasks/"$pick.output.issue'
+      until_bash: 'issue=$pick.output.issue; node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" left --dir="$ARTIFACTS_DIR/pbi/tasks/$issue"'
       nodes:
         - id: task
           include: pbi-task
@@ -390,7 +421,8 @@ nodes:
   - id: task-state
     depends_on: [tasks]
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" status --dir="$ARTIFACTS_DIR/pbi/tasks/$pick.output.issue"
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" status --dir="$ARTIFACTS_DIR/pbi/tasks/$issue"
     output_format:
       type: object
       properties:
@@ -402,7 +434,7 @@ nodes:
     depends_on: [task-state]
     when: "$task-state.output.state == 'done'"
     command: next-ticket-finish
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Execution: run the gates, build the handoff with its script, push. Its
     # stops go to the resolver, which runs on the large model.
     model: small
@@ -437,8 +469,9 @@ nodes:
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" start --repository=$INPUTS.repository \
-        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" --repo="$(pwd)"
+        --issue="$issue" --dir="$ARTIFACTS_DIR/pbi/tdd/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -461,7 +494,7 @@ nodes:
     loop_group:
       max_iterations: 400
       on_exhausted: complete
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" left --dir="$ARTIFACTS_DIR/pbi/tdd/"$pick.output.issue'
+      until_bash: 'issue=$pick.output.issue; node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" left --dir="$ARTIFACTS_DIR/pbi/tdd/$issue"'
       nodes:
         - id: example
           include: pbi-tdd-example
@@ -487,7 +520,8 @@ nodes:
     trigger_rule: one_success
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" status --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" --repo="$(pwd)"
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" status --dir="$ARTIFACTS_DIR/pbi/tdd/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -505,7 +539,8 @@ nodes:
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/tdd/$pick.output.issue" \
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/tdd-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/tdd/$issue" \
         --repo="$(pwd)"
     output_format:
       type: object
@@ -525,8 +560,9 @@ nodes:
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'plain'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" start --repository=$INPUTS.repository \
-        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/plain/$pick.output.issue" --repo="$(pwd)"
+        --issue="$issue" --dir="$ARTIFACTS_DIR/pbi/plain/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -541,7 +577,7 @@ nodes:
     depends_on: [plain-start]
     when: "$plain-start.output.outcome == 'ready'"
     command: implement
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement and code together: the design is settled, the files and
     # tests are not.
     model: medium
@@ -571,7 +607,8 @@ nodes:
     when: "$implement.output.outcome == 'advanced'"
     bash: |
       set -euo pipefail
-      node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/plain/$pick.output.issue" \
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/plain-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/plain/$issue" \
         --repo="$(pwd)"
     output_format:
       type: object
@@ -598,8 +635,9 @@ nodes:
     when: "$pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" start --repository=$INPUTS.repository \
-        --issue=$pick.output.issue --dir="$ARTIFACTS_DIR/pbi/render/$pick.output.issue" --repo="$(pwd)"
+        --issue="$issue" --dir="$ARTIFACTS_DIR/pbi/render/$issue" --repo="$(pwd)"
     output_format:
       type: object
       properties:
@@ -615,7 +653,7 @@ nodes:
     depends_on: [render-start]
     when: "$render-start.output.outcome == 'ready'"
     command: show
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement: where in the game each example shows, and how to get there.
     model: medium
     context: fresh
@@ -641,7 +679,7 @@ nodes:
     depends_on: [show]
     when: "$show.output.outcome == 'advanced'"
     command: look
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement: whether a player would see what each example describes.
     model: large
     context: fresh
@@ -701,15 +739,19 @@ nodes:
       required: [gate]
 
   # Checks the frames and the verdict, comments the verdict on the issue,
-  # and removes the base's worktree whatever happened.
+  # and removes the base's worktree whatever happened. The two sessions'
+  # output reaches node through a file (see fit): a long verdict outgrows a
+  # command line.
   - id: render-finish
     depends_on: [look-result]
     when: "$look-result.output.gate == 'ready'"
     bash: |
       set -euo pipefail
+      issue=$pick.output.issue
       sessions=$look-result.output
-      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/render/$pick.output.issue" \
-        --sessions="$sessions"
+      printf '%s' "$sessions" > "$ARTIFACTS_DIR/pbi/render-sessions.json"
+      node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" finish --dir="$ARTIFACTS_DIR/pbi/render/$issue" \
+        --sessions="$ARTIFACTS_DIR/pbi/render-sessions.json"
     output_format:
       type: object
       properties:
@@ -729,7 +771,7 @@ nodes:
     trigger_rule: none_failed_min_one_success
     when: "$pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' && $render-start.output.outcome == 'skip' || $pick.output.build == 'tdd' && $tdd-finish.output.outcome == 'ready' && $render-start.output.outcome == 'ready' && $render-finish.output.outcome == 'ready' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready' && $render-start.output.outcome == 'skip' || $pick.output.build == 'plain' && $plain-finish.output.outcome == 'ready' && $render-start.output.outcome == 'ready' && $render-finish.output.outcome == 'ready'"
     command: submit
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write]
@@ -744,7 +786,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'submit-draft-pr'"
     command: submit
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Execution: scripted checks and one pull request write.
     model: small
     context: fresh
@@ -760,7 +802,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'fix-pr-review'"
     command: fix
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
@@ -787,8 +829,9 @@ nodes:
     timeout: 5400000
     bash: |
       set -euo pipefail
+      pr=$pick.output.pull_request
       node "$PACK_DIR/archon-pbi/scripts/complete.mjs" run --repository=$INPUTS.repository \
-        --pr=$pick.output.pull_request --head="$(git rev-parse HEAD)"
+        --pr="$pr" --head="$(git rev-parse HEAD)"
     output_format:
       type: object
       properties:
@@ -803,7 +846,7 @@ nodes:
     depends_on: [merge]
     when: "$merge.output.route == 'session'"
     command: complete
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement on live state before an irreversible merge of a structured
     # ticket: whether the checks, the review and the recorded evidence still
     # hold at the head, and rebinding the handoff when the base moved.
@@ -821,7 +864,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'conflict-triage'"
     command: triage
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
@@ -836,7 +879,7 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'repair-check'"
     command: repair
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
@@ -857,9 +900,11 @@ nodes:
     depends_on: [checkout]
     when: "$pick.output.owner == 'review-pr'"
     bash: |
+      pr=$pick.output.pull_request
+      issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/review.mjs" prep \
-        --repository=$INPUTS.repository --pr=$pick.output.pull_request \
-        --issue=$pick.output.issue --repo="$(pwd)" \
+        --repository=$INPUTS.repository --pr="$pr" \
+        --issue="$issue" --repo="$(pwd)" \
         --registry="$ARTIFACTS_DIR/plugins.json" --root="$ARTIFACTS_DIR/pbi/review"
     output_format:
       type: object
@@ -875,7 +920,7 @@ nodes:
     depends_on: [review-prep]
     when: "$review-prep.output.state == 'ready'"
     command: review-plan
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
     mutates_checkout: false
@@ -884,6 +929,7 @@ nodes:
     with:
       dod_guard: "$INPUTS.dod_guard"
       dir: "$review-prep.output.dir"
+      note: "$pick.output.note"
     output_format:
       type: object
       properties:
@@ -894,7 +940,8 @@ nodes:
   - id: review-batches
     depends_on: [review-plan]
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir=$review-prep.output.dir
+      dir=$review-prep.output.dir
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir="$dir"
 
   # Answer and judge, one pbi-review-judge per round: one correction round,
   # for the lenses whose answers or result were refused.
@@ -904,7 +951,7 @@ nodes:
       max_iterations: 2
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" judge-left --dir=$review-prep.output.dir'
+      until_bash: 'dir=$review-prep.output.dir; node "$PACK_DIR/archon-pbi/scripts/review.mjs" judge-left --dir="$dir"'
       nodes:
         - id: judge-round
           include: pbi-review-judge
@@ -920,7 +967,7 @@ nodes:
       max_iterations: 2
       on_exhausted: complete
       fresh_context: true
-      until_bash: 'node "$PACK_DIR/archon-pbi/scripts/review.mjs" build-left --dir=$review-prep.output.dir'
+      until_bash: 'dir=$review-prep.output.dir; node "$PACK_DIR/archon-pbi/scripts/review.mjs" build-left --dir="$dir"'
       nodes:
         - id: merge-round
           include: pbi-review-merge
@@ -936,9 +983,15 @@ nodes:
     # checkout's own gate: without a branch, review-prep never ran, the
     # join reads null, and the root parks.
     when: "$pick.output.owner == 'review-pr' && $pick.output.branch != ''"
+    # post reads prep's output from a file (see fit). When prep never ran its
+    # output is empty, and so is the file.
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" post --prep=$review-prep.output \
-        --repository=$INPUTS.repository --pr=$pick.output.pull_request
+      set -euo pipefail
+      prepped=$review-prep.output
+      pr=$pick.output.pull_request
+      printf '%s' "$prepped" > "$ARTIFACTS_DIR/pbi/review-prep.json"
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" post --prep="$ARTIFACTS_DIR/pbi/review-prep.json" \
+        --repository=$INPUTS.repository --pr="$pr"
     output_format: *stage
 
   # Joins the stage that ran into the one step settle records. It has
@@ -1055,7 +1108,7 @@ nodes:
     depends_on: [settle]
     when: "$settle.output.decision == 'resolve'"
     command: resolve
-    retry: { max_attempts: 4, delay_ms: 30000, on_error: transient }
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: large
     context: fresh
     mutates_checkout: false
@@ -1088,11 +1141,16 @@ nodes:
 
   # Archon fails any node that reads a failed node's output, so act cannot
   # read resolve's. This copies the answer to a file only when resolve
-  # finished; it is skipped when resolve failed.
+  # finished; it is skipped when resolve failed. The answer is assigned before
+  # printf reads it and printf quotes it, as in settle: bare, a long answer
+  # that Archon spills to a file is word-split, so its runs of spaces shrink
+  # and its `*` expands.
   - id: keep-resolve
     depends_on: [resolve]
     bash: |
-      printf '%s' $resolve.output > "$ARTIFACTS_DIR/pbi/resolved.json"
+      set -euo pipefail
+      resolved=$resolve.output
+      printf '%s' "$resolved" > "$ARTIFACTS_DIR/pbi/resolved.json"
 
   # The resolver's choice, checked (resolve.mjs): a reroute waits for the next
   # route, a wait on an open issue holds the root without a question and

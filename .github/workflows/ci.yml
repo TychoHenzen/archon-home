@@ -1,4 +1,5 @@
-# CI - runs the workflow script tests on every pull request and on main.
+# CI - runs the workflow script tests, the workflow fixtures and Archon's
+# validator on every pull request and on main.
 #
 # dod-guard's complete-pr merges a pull request only after a run of this file
 # passes on the pull request's newest commit and main's required check passes.
@@ -25,6 +26,14 @@ jobs:
     # The queues run these scripts on Windows, so the tests run there too.
     runs-on: windows-latest
     timeout-minutes: 15
+    env:
+      # The Archon release the fixtures and the validator run on: the one the
+      # owner runs, taken from the public releases of coleam00/Archon, so no
+      # check waits on a machine only the owner has. To move to another
+      # release, change both values. The hash is the line for
+      # archon-windows-x64.exe in that release's checksums.txt.
+      ARCHON_VERSION: "0.18.0"
+      ARCHON_SHA256: 5847ee23d0d7fcbf91ca7166fbed503b7e48e2787a24f4a9de3f9c6c0a54ffcd
     defaults:
       run:
         shell: bash
@@ -51,3 +60,39 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: node --test "archon-*/scripts/*.test.mjs"
+      - name: Install the Archon CLI
+        run: |
+          bin="$RUNNER_TEMP/archon-bin"
+          mkdir -p "$bin"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$bin/archon.exe" \
+            "https://github.com/coleam00/Archon/releases/download/v${ARCHON_VERSION}/archon-windows-x64.exe"
+          (cd "$bin" && echo "${ARCHON_SHA256}  archon.exe" | sha256sum --check)
+          cygpath -w "$bin" >> "$GITHUB_PATH"
+      # Workflow script nodes with `runtime: bun` need bun on PATH. Without it
+      # the validator warns about each one, and the warnings no issue owns fail
+      # the check below. The runner image has no bun.
+      - uses: oven-sh/setup-bun@v2
+      # Archon finds a workflow's fixtures in the pack installed under its
+      # home, never in the checkout, so a plain `archon workflow test` would
+      # run whatever is installed. pack-check.mjs gives Archon a home that
+      # holds this checkout's pack and nothing else, then runs the fixtures
+      # and the validator against it. A pull request that breaks a fixture,
+      # an include's inputs or a node reference fails here, and so does a new
+      # validator warning that no issue owns (validator-owned.json). Both
+      # steps share one home, and TEMP is the runner's single-spelling
+      # folder, as in the step above.
+      - name: Run the workflow fixtures
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node archon-shared/scripts/pack-check.mjs fixtures --home="$RUNNER_TEMP/archon-home"
+      - name: Validate the workflows
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node archon-shared/scripts/pack-check.mjs validate --home="$RUNNER_TEMP/archon-home"

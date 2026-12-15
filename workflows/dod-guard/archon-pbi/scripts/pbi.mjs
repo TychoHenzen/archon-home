@@ -5,11 +5,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
+import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard, pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
+import { isNetworkFailure, reachGitHub, unlessOffline, waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { askOwner, headed, issueOpen, issueTitle, postAnswer } from "./ask.mjs";
 import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { publishDiscoveries, readComment, runProcess } from "./discoveries.mjs";
@@ -52,6 +54,7 @@ import { nextQuestion, questionsShown, recordAnswers, specGate } from "./questio
 import { flowOf, isSpecQuestion } from "./spec.mjs";
 import { stepOf } from "./step.mjs";
 import { commitPlan, commitSubject, newState, nextTask, planOf, recordAttempt } from "./tasks.mjs";
+import { startWorker } from "./work.mjs";
 
 const { parseStepPlans } = await importDodGuard("lib", "step-plan-parse.mjs");
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -61,7 +64,10 @@ const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, 
 const statePath = (dir) => join(dir, "state.json");
 // settle's record of a step, which act reads (settleCommand, actCommand).
 const SETTLED_FILE = "settled.json";
-const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
+// The id every pbi-*-work workflow gives the node that checks the worker's
+// worktree before its first step; a run log names a failed node by it.
+const WORKER_PREFLIGHT = "preflight";
+const run =(cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
 
 // review-pr scans with quality-guard, so a missing or disabled one would stop
 // the first review after every earlier stage had already spent.
@@ -109,13 +115,22 @@ export function checkoutReady() {
   return repository;
 }
 
+// A queue's tick runs in the repository's own checkout, with no worktree of
+// its own (archon-shared/scripts/worker.mjs): it only reads GitHub, so it
+// needs the repository its token can read, and nothing of the checkout. The
+// worker run it starts proves the rest (checkoutReady), in its own worktree.
+export function repositoryReady() {
+  return waitOutOutage(() => repositoryOf(process.cwd()));
+}
+
 // Every tick runs this, and most ticks pick nothing, so it holds only the
 // local checks and the one read that names the repository. What only a run
 // that holds a root needs is proved once pick has picked one (provePicked).
-// `dir` is the run's $ARTIFACTS_DIR.
-export function preflight({ dir, queue }) {
+// `dir` is the run's $ARTIFACTS_DIR. A tick that `inPlace` has no worktree to
+// check.
+export function preflight({ dir, queue, inPlace = false }) {
   ownersOf(queue);
-  const repository = checkoutReady();
+  const repository = inPlace ? repositoryReady() : checkoutReady();
   mkdirSync(join(dir, "pbi"), { recursive: true });
   return { repository };
 }
@@ -123,10 +138,12 @@ export function preflight({ dir, queue }) {
 // The queues' preflight node: the checks above, after the node's pin step,
 // and `dod_guard`, the dod-guard export that step took for this run, which
 // every session of the run reads. quick-pbi, which the owner starts by hand,
-// runs preflight alone and reads the owner's checkout.
+// runs preflight alone and reads the owner's checkout. `--in-place=true` is
+// a tick's, which has no worktree.
 function queuePreflight(args) {
   const dodGuard = pinnedRoot();
-  return { ...preflight(args), dod_guard: dodGuard };
+  const inPlace = flagOption(args["in-place"] ?? "false", "--in-place");
+  return { ...preflight({ ...args, inPlace }), dod_guard: dodGuard };
 }
 
 const pluginListing = (repo) => run("claude", ["plugin", "list", "--json"], repo);
@@ -276,8 +293,14 @@ function pickCommand(options) {
   const deadline = performance.timeOrigin + PICK_MS;
   const tick = { queue, workflow, repository, dir, pickOnly, memoryMb };
   const rules = { todoLimit, mergeLimit, flow: flowOf(flow), deadline };
-  const picked = choose({ ...tick, ...rules });
-  provePicked(picked, { queue, registry });
+  // A connection lost during the pick ends the tick busy, and reask then skips
+  // the tick too (`offline`). The next tick waits for it in its preflight.
+  const take = () => {
+    const chosen = choose({ ...tick, ...rules });
+    provePicked(chosen, { queue, registry });
+    return chosen;
+  };
+  const picked = unlessOffline(take, (reason) => ({ state: "busy", issue: null, reason, offline: true }));
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at });
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
@@ -285,7 +308,7 @@ function pickCommand(options) {
   // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
   // pick.json. `unchangedSince` names the saved snapshot a fire that found
   // nothing read.
-  const { waiting: _waiting, ranOut: _ranOut, unchangedSince: _unchanged, ...shown } = picked;
+  const { waiting: _waiting, ranOut: _ranOut, offline: _offline, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
@@ -363,8 +386,12 @@ export function routeOf(options, seams = {}) {
   return { ...routed, ...noteOf(directions, routed.note), ...facts, chose };
 }
 
+// A route reads GitHub and repairs it only as the closure plan says, so it runs
+// again once a lost connection is back, and the worker loses no work to it.
+// ASSUMPTION: the next read of the Project shows whatever the cut-off try
+// already applied, so no repair is made twice.
 function routeCommand(options) {
-  const out = routeOf(options);
+  const out = waitOutOutage(() => routeOf(options));
   writeJson(join(options.dir, "route.json"), out);
   return JSON.stringify(out);
 }
@@ -377,8 +404,10 @@ function reroutesOf(dir) {
 // assess picks among every In Progress owner; the queue runs only its own.
 // A pull request gets one review: `reviewed` is route's word that it has it,
 // and then review-pr is refused in every queue, whatever assess read.
+// `assess` names the file that holds assess's choice, not the choice: a long
+// one outgrows a Windows command line (32,767 characters).
 function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
-  const picked = JSON.parse(assess);
+  const picked = readJson(assess);
   if (picked.owner === "review-pr" && String(reviewed) === "true") {
     return JSON.stringify({ ...picked, owner: "blocked", ...secondReview(issueOf(issue), picked.pull_request) });
   }
@@ -414,24 +443,58 @@ function letGo(repo) {
   }
 }
 
+// Why close leaves a root as it is without reading its queue again, or null:
+// its last route stopped, a provider limit stopped the run, or the worker's
+// own preflight failed before any step ran.
+function stoppedReason(dir) {
+  const last = join(dir, "route.json");
+  const route = existsSync(last) ? readJson(last) : null;
+  return route?.action === "stop" ? (route.reason ?? "") : null;
+}
+
+const RESUMED = "the run's discoveries post when the resumed run closes";
+const limitReason = (limit) =>
+  limit ? `${waitReason(limit)}; ${RESUMED}` : null;
+
+function preflightReason(failed, number) {
+  if (failed?.node !== WORKER_PREFLIGHT) {
+    return null;
+  }
+  const said = failed.error || "Archon recorded no error for it";
+  const error = said.split(/\r?\n/u)[0];
+  const ran = `the worker's ${WORKER_PREFLIGHT} failed before any step ran`;
+  return `${ran}: ${error}; #${number} stays as it was`;
+}
+
+// A step that lost its connection, or the model's provider, says nothing about
+// the root, so the root stays unparked and the next tick carries it on. Parking
+// it would spend its one retry (ask.mjs holdKind) on an outage.
+function outageReason(failed, number) {
+  const dropped = failed && (isNetworkFailure(failed.error) || /provider reported transient/iu.test(failed.error));
+  return dropped ? `${failed.node} lost its connection; #${number} stays as it was, and the next tick carries it on` : null;
+}
+
 // A run whose last route was not stop either used every step it had or
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the root is held quietly (holdIssue), so the next run that
 // takes it starts fresh instead of picking it up mid-way, and nobody is
 // asked. A route that stopped leaves the root as it is: it left this queue,
 // or it is still here because GitHub's API budget ran low or GitHub lost the
-// issue for a moment, and the next run takes it then. `queueOf` and `parks`
-// are the tests' seams for the Project read and holdIssue's GitHub calls;
-// close passes neither.
-export function settleRoot(root, { queueOf = readQueue, parks } = {}) {
+// issue for a moment, and the next run takes it then. A worker whose own
+// preflight failed (its worktree was not usable, or a read it makes failed)
+// ran no step, which says nothing about the root, so the root stays unparked
+// for the next tick, as it did when the queue's preflight ran before its pick
+// and a failure took no root. `queueOf`, `parks` and `failedOf` are the
+// tests' seams for the Project read, holdIssue's GitHub calls and the run
+// log's failed step; close passes none.
+export function settleRoot(root, seams = {}) {
+  const { queueOf = readQueue, parks, failedOf = runFailedStep } = seams;
   const { queue, repository, dir, past, number, limit, max } = root;
-  const last = join(dir, "route.json");
-  if (existsSync(last) && readJson(last).action === "stop") {
-    return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
-  }
-  if (limit) {
-    const reason = `${waitReason(limit)}; the run's discoveries post when the resumed run closes`;
-    return { fields: { parked: false, issue: number, reason }, code: 0 };
+  const failed = failedOf();
+  const stays =
+    stoppedReason(dir) ?? limitReason(limit) ?? preflightReason(failed, number) ?? outageReason(failed, number);
+  if (stays !== null) {
+    return { fields: { parked: false, issue: number, reason: stays }, code: 0 };
   }
   // A root this run could not read again for want of API budget is left
   // unparked, as a provider limit leaves it, for the next run to take.
@@ -443,7 +506,7 @@ export function settleRoot(root, { queueOf = readQueue, parks } = {}) {
   }
   const { classified, verdicts } = queued;
   const fresh = routeRoot(queue, classified, verdicts, past, number, null, handoffReader(repository, number, classified));
-  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, runFailedStep());
+  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, failed);
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
@@ -562,6 +625,11 @@ function closeCommand({ dir, "max-steps": maxSteps }) {
   let shared;
   try {
     limit = runLimitStop();
+    // A step the outage stopped leaves close in the same outage, so it waits
+    // for GitHub before it settles the root and posts the discoveries.
+    if (isNetworkFailure(runFailedStep()?.error ?? "")) {
+      waitOutOutage(reachGitHub);
+    }
     settled = settleRoot({ queue, repository, dir, past, number, limit, max });
   } finally {
     freed = letGo(process.cwd());
@@ -586,6 +654,96 @@ function reportCommand({ dir }) {
   const last = taken.at(-1) ?? closed.at(-1) ?? { state: "none", issue: null, reason: "the run took no root; its log says why" };
   const roots = taken.map(({ issue }) => issue);
   return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
+}
+
+// --- The tick and its worker (archon-shared/scripts/worker.mjs) ---
+
+const WORK_FILE = "work.json";
+
+// The worker run's first node. The tick that started it chose the root and
+// read the Project, and left both in its own run folder: pick.json under pbi/,
+// the Project snapshots, the plugin list review-prep reads and the dod-guard
+// pin. A copy of that folder puts the worker where the queue run used to be
+// after its pick, so its preflight, steps, close and report are the queue's
+// own, unchanged. The copy leaves out the tick's github-reads.jsonl, which the
+// daily review counts under the tick (copyTickFolder). Prints the pick's state,
+// issue and reason, which the steps read as pick's output.
+export function adoptCommand({ source, dir }) {
+  const from = resolve(source);
+  if (from === resolve(dir)) {
+    throw new Error("--source is this run's own folder; it must be the tick's");
+  }
+  const chosen = join(from, "pbi", "pick.json");
+  if (!existsSync(chosen)) {
+    throw new Error(`${from} holds no pbi/pick.json: the tick that started this run chose no root`);
+  }
+  const { state, issue, reason } = readJson(chosen);
+  if (state !== "picked") {
+    throw new Error(`the tick that started this run chose no root (${state}: ${reason}), so there is nothing to do`);
+  }
+  copyTickFolder(from, dir);
+  return JSON.stringify({ state, issue, reason });
+}
+
+// The tick's node after its pick that found work: starts the worker run for
+// the picked root, in the repository's own checkout, and goes on once Archon
+// has built that run's worktree. When Archon cannot build it, in one of the
+// two ways work.mjs names, this prints outcome "gave-up" and the tick ends
+// completed, with the root left as it was; any other failure fails the node.
+// `--source` is the tick's own run folder, which the worker copies (adopt).
+function workCommand({ queue, workflow, dir, source, flow = "plan" }) {
+  ownersOf(queue);
+  const worker = workerOf(workflow);
+  if (!worker) {
+    throw new Error(`${workflow} has no worker run`);
+  }
+  const tick = process.env.WORKFLOW_ID;
+  if (!tick) {
+    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
+  }
+  const chosen = readJson(join(dir, "pick.json"));
+  if (chosen.state !== "picked") {
+    throw new Error(`the pick chose no root (${chosen.state}), so there is no worker to start`);
+  }
+  const inputs = [`source=${resolve(source)}`, `issue=${chosen.issue}`, `flow=${flowOf(flow)}`];
+  const started = startWorker({ worker, tick, issue: chosen.issue, inputs, folder: process.cwd() });
+  writeJson(join(dir, WORK_FILE), started);
+  const reason = started.reason ?? `worker run ${started.run} builds #${chosen.issue} in a worktree of its own`;
+  return JSON.stringify({ outcome: started.outcome, issue: chosen.issue, run: started.run, reason });
+}
+
+// The tick's close: what the run did, for report. A tick that took no root
+// says why, as a queue run's close does; a tick whose worker started names the
+// worker run, which holds the root from there on and closes it itself; a tick
+// that gave up for its worktree is busy, as a tick short of API budget or
+// memory is, so daily-review counts it as a tick given up and not as a
+// failure, and it names no root, because the root was left as it was.
+export function tickCommand({ dir }) {
+  mkdirSync(dir, { recursive: true });
+  const done = (fields) => {
+    const { state, ...rest } = fields;
+    const shown = { parked: false, discoveries: 0, released: "", steps: [], ...rest };
+    recordRoot(dir, { state, ...shown });
+    return JSON.stringify(shown, null, 2);
+  };
+  const chosen = join(dir, "pick.json");
+  if (!existsSync(chosen)) {
+    return done({ state: "none", issue: null, reason: "the run chose no root; its log says why" });
+  }
+  const { state, issue, reason } = readJson(chosen);
+  if (state !== "picked") {
+    return done({ state, issue, reason: `${state}: ${reason}` });
+  }
+  const worked = join(dir, WORK_FILE);
+  if (!existsSync(worked)) {
+    return done({ state, issue, reason: `#${issue} was chosen, but its worker run did not start; the run's log says why` });
+  }
+  const work = readJson(worked);
+  if (work.outcome === "gave-up") {
+    return done({ state: "busy", issue: null, reason: `busy: ${work.reason}` });
+  }
+  const building = work.pending ? " (its worktree was still being built when this tick ended)" : "";
+  return done({ state, issue, reason: `#${issue} is built by worker run ${work.run} in a worktree of its own${building}` });
 }
 
 // A queue never discards a stage's work. A stage that stopped with edits in
@@ -780,10 +938,13 @@ function recordAnswersCommand({ repository, issue, question, dir }) {
 }
 
 // pbi-ask's last node: the answer goes on the issue, and the park comes off.
+// The owner's answer must reach the issue: two that an outage lost on
+// 2026-12-14 were asked again. So each write here waits for the connection.
+// postAnswer posts nothing twice, and an unpark that ran already changes nothing.
 function answerCommand({ repository, issue, question, answer }) {
   const number = issueOf(issue);
-  postAnswer(repository, number, question, answer);
-  const released = parkIssue({ action: "unpark", repository, issue: number });
+  waitOutOutage(() => postAnswer(repository, number, question, answer));
+  const released = waitOutOutage(() => parkIssue({ action: "unpark", repository, issue: number }));
   const out = { answered: true, unparked: released.ok, problem: released.problem ?? "" };
   return { out: JSON.stringify(out), code: released.ok ? 0 : 1 };
 }
@@ -854,9 +1015,11 @@ function commitTask({ repo, state, task, plan }) {
 
 // The worker never commits (its agent file says so); this commits what it
 // changed once the plan's file list accounts for every path.
+// `result` names the file that holds the attempt's report, which a long one
+// keeps off the command line.
 function recordCommand({ dir, repo, task, model, result }) {
   const state = readJson(statePath(dir));
-  const { outcome, summary } = JSON.parse(result);
+  const { outcome, summary } = readJson(result);
   const plan = join(dir, `${task}.md`);
   const { problem, stray } = outcome === "done" ? commitTask({ repo, state, task, plan }) : { problem: "", stray: [] };
   const recorded = recordAttempt(state, { task, model, outcome, summary, problem, stray });
@@ -899,6 +1062,9 @@ runCli({
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,
+    adopt: adoptCommand,
+    work: workCommand,
+    tick: tickCommand,
     report: reportCommand,
     settle: settleCommand,
     act: actCommand,

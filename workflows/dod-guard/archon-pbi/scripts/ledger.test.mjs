@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { heldPark, stuckPark, waitPark } from "./ask.mjs";
-import { bindingsOf, heldCapacity, ledger, progressOf, queueState, stallOf } from "./ledger.mjs";
+import { bindingsOf, heldCapacity, ledger, progressOf, queueState, stallOf, triggerOf } from "./ledger.mjs";
 
 const NOW = "2026-11-25T12:00:00.000Z";
 const ago = (minutes) => new Date(Date.parse(NOW) - minutes * 60 * 1000).toISOString();
@@ -233,10 +233,10 @@ test("an issue the workflow held is queued for its one retry, then stuck", () =>
   const groups = [group(7, "hold")];
   const held = rowOf(read({ groups, issues: [{ number: 7, title: "Seven", comments: [parked(heldPark("it stopped").blocked)] }] }), 7);
   assert.equal(held.state, "queued");
-  assert.equal(held.detail, "held once; the build queue's next run tries it again: it stopped");
+  assert.equal(held.detail, "held; the build queue's next run tries it again: it stopped");
   const stuck = rowOf(read({ groups, issues: [{ number: 7, title: "Seven", comments: [parked(stuckPark("it stopped").blocked)] }] }), 7);
   assert.equal(stuck.state, "stuck");
-  assert.equal(stuck.detail, "stopped twice, so the workflow stopped trying: it stopped");
+  assert.equal(stuck.detail, "stopped again after its retry, so the workflow stopped trying: it stopped");
 });
 
 test("an issue no queue will take is stuck, with the reason", () => {
@@ -381,4 +381,38 @@ test("bindingsOf keeps the pbi bindings of one repository, with each queue's flo
     { ...shared, queue: "build", name: "id-pbi:github.com/owner/repo:build", resource: "pbi:github.com/owner/repo:build", flow: "spec" },
     { ...shared, queue: "refine", name: "id-pbi:github.com/owner/repo:refine", resource: "pbi:github.com/owner/repo:refine", flow: "" },
   ]);
+});
+
+test("a queue that a dispatch run starts is silent only when the dispatch binding's fires stop", () => {
+  const file = (queue, workflow, interval) =>
+    JSON.stringify({
+      binding: {
+        bindingId: `o-${queue}`,
+        resource: `pbi:github.com/owner/repo:${queue}`,
+        launch: { cwd: "C:/repo", workflowName: workflow },
+      },
+      schedule: { intervalSeconds: interval },
+    });
+  const bindings = bindingsOf(
+    [file("merge", "pbi-merge-queue", 900), file("build", "pbi-build-queue", 900), file("dispatch", "pbi-dispatch", 900)],
+    "owner/repo",
+  );
+  const { binding: stage, driver } = triggerOf(bindings, "merge");
+  assert.equal(driver.name, "o-dispatch");
+  assert.equal(stage.name, "o-merge");
+  assert.equal(stage.workflow, "pbi-merge-queue");
+  // The merge queue's own binding last fired two hours ago, because the dispatch run found no root, and the
+  // dispatch binding fired five minutes ago: the queue can start.
+  const state = (receipt) => queueState({ queue: "merge", binding: stage, receipt, blocker: null }, [], NOW);
+  assert.equal(state(fired(5)).state, "idle");
+  assert.equal(state(fired(46)).state, "silent");
+  assert.match(state(fired(46)).detail, /last fired 0h ago/u);
+});
+
+test("a queue with no dispatch binding keeps its own binding for its fires", () => {
+  const own = binding("build");
+  assert.deepEqual(triggerOf([own], "build"), { binding: own, driver: own });
+  assert.deepEqual(triggerOf([own], "merge"), { binding: null, driver: null });
+  const dispatch = { queue: "dispatch", name: "d", workflow: "pbi-dispatch", intervalSeconds: 900 };
+  assert.deepEqual(triggerOf([dispatch], "build"), { binding: null, driver: null });
 });

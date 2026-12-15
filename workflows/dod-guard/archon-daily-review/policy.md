@@ -37,7 +37,10 @@ as it is" without a reason, and "it was already like that" is never one.
   nobody would resume it and its `worktree.keep` is null. A later run that
   finished the work, a closed issue, a deleted binding or a removed workflow
   is that reason. For a run its binding started that failed before it picked
-  an issue, any later completed run of the binding finished the work.
+  an issue, or that moved every issue it took on and then failed at its next
+  pick, any later completed run of the binding finished the work. A manual
+  run is replaced only by a later run of the same workflow on the same
+  repository.
 - Leave every other one. When it waits on a defect this review files, say
   so in a finding, so the owner can resume it once the fix lands.
 
@@ -79,6 +82,8 @@ concrete change, quoting the numbers:
 - A model tier that keeps failing a node and retrying on the next tier is a
   cost: name the node and the tier that succeeded.
 - Capacity, overlap and isolation follow the work: say so when one does not.
+  A binding with a `problem` is one Archon refuses to start, so report it
+  first, with the problem as written.
 - The fires should stay well under GitHub's 5,000 charged requests an hour.
   Report the digest's `githubReads.busiestHour` and its `hour` in every
   review. When it passes 2,500, name the bindings whose rows have the

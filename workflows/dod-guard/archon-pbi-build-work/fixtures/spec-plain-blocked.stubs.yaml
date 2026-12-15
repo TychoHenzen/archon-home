@@ -1,0 +1,13 @@
+# The plain build's implement session stops on a criterion it cannot meet:
+# nothing is pushed or submitted, and the resolver reads the stop.
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 5, reason: "Todo" }
+root__route: { action: next-ticket, issue: 5, reason: "Todo, a spec built by the plain build", build: plain }
+root__pick: { owner: next-ticket, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Todo, blocked: "", unblocks_when: "", note: "", answer: 0, build: plain }
+root__plain-start: { outcome: ready, branch: codex/5-lint, blocked: "", unblocks_when: "", summary: "codex/5-lint: 2 acceptance criteria to deliver, 0 commits on the branch already" }
+root__implement: { outcome: blocked, blocked: "the lint rule the issue names does not exist", unblocks_when: "", question: "", summary: "one of two criteria delivered" }
+root__look-result: { gate: off, show: null, look: null }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 5, reason: "#5 is held: the lint rule the issue names does not exist", problem: "", steps: [] }
+report: { state: picked, issue: 5, reason: "#5 is held: the lint rule the issue names does not exist", roots: [5] }

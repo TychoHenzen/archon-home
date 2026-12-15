@@ -1,0 +1,7 @@
+# A preflight that failed, which the missing preflight stub stands for: the
+# plan and fire are skipped rather than failed, and report says the run planned
+# nothing.
+fixture:
+  expect: failed
+  fail-node: [preflight]
+report: { state: idle, issue: null, reason: "the run planned nothing; its log says why", roots: [] }

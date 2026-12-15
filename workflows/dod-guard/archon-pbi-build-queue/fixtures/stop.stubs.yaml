@@ -1,9 +1,0 @@
-# The root moved on: route says stop, so no stage runs, nothing settles, and
-# neither the resolver nor act runs. This is every run's last step.
-preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
-pick: { state: picked, issue: 5, reason: "In Progress" }
-reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
-root__route: { action: stop, issue: 5, reason: "#5 moved to the merge queue" }
-root__pick: { owner: stop, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: "#5 moved to the merge queue", blocked: "", unblocks_when: "", note: "", answer: 0 }
-close: { parked: false, issue: 5, reason: "#5 moved to the merge queue", problem: "", steps: [] }
-report: { state: picked, issue: 5, reason: "#5 moved to the merge queue", roots: [5] }

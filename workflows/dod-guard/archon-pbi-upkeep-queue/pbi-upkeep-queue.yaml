@@ -25,7 +25,7 @@ description: |
   needs the security_events scope (gh auth refresh -s security_events).
   Preflight stops with GitHub's message when it cannot read them.
 
-  Run with: archon workflow run pbi-upkeep-queue --branch pbi-upkeep/run
+  Run with: archon workflow run pbi-upkeep-queue
   Add --input pick_only=true to see what the run would file, with nothing
   written on GitHub.
 
@@ -43,21 +43,33 @@ inputs:
 
 returns: report
 
+# No node reads or changes the checkout: scripts read the alerts and write
+# issues and comments on GitHub. So the run builds no worktree, which a tick
+# that finds nothing to file would have paid for in full (archon-home #132).
+# It runs in the repository's own checkout, beside every other queue's tick,
+# so, as for pbi-ask, it must not count as one that changes files there.
+worktree:
+  enabled: false
+
+mutates_checkout: false
+
 nodes:
-  # A token that can read the repository and its Dependabot alerts, a
-  # worktree of the run's own and a clean checkout, as every pbi queue
-  # checks, and the linked Project a filed issue goes to. No push: this queue
-  # writes only issues and comments.
+  # A token that can read the repository and its Dependabot alerts, and the
+  # linked Project a filed issue goes to. No push: this queue writes only
+  # issues and comments. It needs no worktree, so it checks none.
   # It first pins the run to dod-guard's master on GitHub as it is now
   # (dod-guard-copy.mjs): every script and session of the run reads that
   # export, so a merged dod-guard fix needs no manual pull, and a run keeps
   # its export to its end. A queue copy that cannot be brought to master, or
-  # a GitHub that cannot be read, stops the run here, before any session,
+  # a GitHub that refuses the read, stops the run here, before any session,
   # and report gives the reason the pin left beside its pin file.
   - id: preflight
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
       node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" preflight --dir="$ARTIFACTS_DIR/upkeep"
     output_format:
       type: object
@@ -70,8 +82,9 @@ nodes:
   - id: collect
     depends_on: [preflight]
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" collect \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/upkeep" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/upkeep" \
         --workflow=pbi-upkeep-queue --pick-only="${INPUTS_PICK_ONLY:-false}" \
         --limit="${INPUTS_LIMIT:-10}"
     output_format:
@@ -88,8 +101,9 @@ nodes:
     depends_on: [preflight, collect]
     when: "$collect.output.state == 'ready'"
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" file \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/upkeep"
+        --repository="$repository" --dir="$ARTIFACTS_DIR/upkeep"
     output_format:
       type: object
       properties:

@@ -38,8 +38,13 @@ function next({ repo, dir }) {
   return JSON.parse(result.stdout);
 }
 
-const check = ({ repo, dir }, said, profile = PROFILE) =>
-  checkTurn({ dir, repo, repository: REPOSITORY, profile, result: JSON.stringify({ summary: `${said.outcome} said`, ...said }) });
+// The check node writes the turn's output to the state folder and passes its
+// path, never the output itself.
+function check({ repo, dir }, said, profile = PROFILE) {
+  const result = join(dir, "attempt.json");
+  writeFileSync(result, JSON.stringify({ summary: `${said.outcome} said`, ...said }));
+  return checkTurn({ dir, repo, repository: REPOSITORY, profile, result });
+}
 const saved = (dir) => JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
 const at = (repo, ref, path) => git(repo, ["show", `${ref}:${path}`]);
 

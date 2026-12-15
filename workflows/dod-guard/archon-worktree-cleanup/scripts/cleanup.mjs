@@ -22,6 +22,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { CHECK_HISTORY, gitAnswer, isCheckError, judgeRepeats, readHistory, writeHistory } from "./checks.mjs";
+import { failureSentence } from "./failures.mjs";
 
 const FAILED = /^\s*Failed: (\S+) (\(|\u2014 )(.*)$/u;
 const SUBMODULES =
@@ -263,15 +264,25 @@ export function readStalePass({ status, stdout, stderr }) {
   };
 }
 
-function linkedWorktree(git, repo, path) {
+// Every worktree of the repository at `repo`, its main checkout first: the
+// path, the branch it has out (null when detached) and why it is locked (null
+// when it is not, "" for a lock with no reason).
+export function worktreeList(git, repo) {
   const entries = [];
   for (const line of lines(gitOut(git, repo, ["worktree", "list", "--porcelain"]))) {
     if (line.startsWith("worktree ")) {
-      entries.push({ path: line.slice("worktree ".length), locked: false });
+      entries.push({ path: line.slice("worktree ".length), branch: null, lockReason: null });
+    } else if (line.startsWith("branch ")) {
+      entries.at(-1).branch = line.slice("branch ".length).replace(/^refs\/heads\//u, "");
     } else if (line === "locked" || line.startsWith("locked ")) {
-      entries.at(-1).locked = true;
+      entries.at(-1).lockReason = line.slice("locked".length).trim();
     }
   }
+  return entries;
+}
+
+function linkedWorktree(git, repo, path) {
+  const entries = worktreeList(git, repo);
   const index = entries.findIndex((entry) => samePath(entry.path, path));
   return index > 0 ? entries[index] : null;
 }
@@ -290,7 +301,10 @@ function submoduleLoss(git, dir, name) {
   if (status.length > 0) {
     return `submodule ${name} has uncommitted changes (${status[0].trim()})`;
   }
-  const unpushed = lines(gitOut(git, dir, ["rev-list", "HEAD", "--branches", "--not", "--remotes"]));
+  // A submodule whose clone never finished has no HEAD yet. It has no checked
+  // out commit to be missing from a remote, but a branch of its own could.
+  const born = git(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]).status === 0;
+  const unpushed = lines(gitOut(git, dir, ["rev-list", ...(born ? ["HEAD"] : []), "--branches", "--not", "--remotes"]));
   if (unpushed.length > 0) {
     return `submodule ${name} has ${unpushed.length} commit(s) on no remote`;
   }
@@ -304,8 +318,15 @@ function submoduleLoss(git, dir, name) {
   return null;
 }
 
-// Why this worktree must stay, or null when removing it loses nothing.
-export function keepReason(git, { repo, path }) {
+export const NO_GIT_ENTRY = "the folder has no .git entry, so git cannot check its files";
+
+// Why a worktree git first refused on the second pass is left for the next run.
+export const LATE = "it became removable during this run, so the next run empties its submodules";
+
+// Why this worktree must stay, or null when removing it loses nothing. A
+// locked worktree stays, unless `lockAllowed` accepts the reason it is locked
+// for (launchfailed-settle.mjs allows the lock Archon puts on while it builds).
+export function keepReason(git, { repo, path }, { lockAllowed = () => false } = {}) {
   if (!isAbsolute(repo) || !isAbsolute(path) || !existsSync(path)) {
     return `${path} is not a worktree folder on this machine`;
   }
@@ -313,7 +334,12 @@ export function keepReason(git, { repo, path }) {
   if (!entry) {
     return `${path} is not a linked worktree of ${repo}`;
   }
-  if (entry.locked) {
+  // Without its .git entry the folder is no worktree, and git would answer
+  // every check below for whichever repository encloses it (~/.archon is one).
+  if (!existsSync(join(path, ".git"))) {
+    return NO_GIT_ENTRY;
+  }
+  if (entry.lockReason !== null && !lockAllowed(entry.lockReason)) {
     return "the worktree is locked";
   }
   const status = lines(
@@ -451,19 +477,30 @@ export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) 
 // that failed.
 const answered = (git, pass) => pass.unchecked.map((entry) => ({ ...entry, git: gitAnswer(git, entry.error) }));
 
-// The sweep's report from its first pass and its last: a worktree still
-// refused or failed at the end is a failure unless this kept it on purpose.
+// The sweep's report from its first pass and its last. A worktree still
+// failed at the end is a failure, and so is one still refused after this
+// emptied its submodules. One refused on the last pass only was not eligible
+// on the first (its run or its pull request ended in between), so nothing here
+// checked or emptied it: it is skipped, and the next run takes it.
 function finish(first, last, { deinitialized, kept, failed }, git) {
   const keptBranches = new Set(kept.map((entry) => entry.branch));
   const failedBranches = new Set(failed.map((entry) => entry.branch));
-  for (const entry of [...last.failed, ...last.refused]) {
-    if (!keptBranches.has(entry.branch) && !failedBranches.has(entry.branch)) {
-      failed.push({ branch: entry.branch, error: entry.error ?? "git still refused it after its submodules were emptied" });
+  const emptied = new Set(deinitialized.map((entry) => entry.branch));
+  const settled = (entry) => keptBranches.has(entry.branch) || failedBranches.has(entry.branch);
+  const late = [];
+  for (const entry of last.failed.filter((item) => !settled(item))) {
+    failed.push({ branch: entry.branch, error: entry.error });
+  }
+  for (const entry of last.refused.filter((item) => !settled(item))) {
+    if (emptied.has(entry.branch)) {
+      failed.push({ branch: entry.branch, error: "git still refused it after its submodules were emptied" });
+    } else {
+      late.push({ branch: entry.branch, reason: LATE });
     }
   }
   const cleaned = [...new Set([...first.cleaned, ...(last === first ? [] : last.cleaned)])];
-  const { skipped, orphans } = last;
-  return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, last), orphans, failed };
+  const skipped = [...last.skipped, ...late];
+  return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, last), orphans: last.orphans, failed };
 }
 
 // The run fails for a failed entry in either pass and for nothing else: a
@@ -473,7 +510,12 @@ export const exitCode = (report) => (Object.values(report).some((pass) => pass.f
 
 // The workflow's nodes each leave their report in one folder, which the last
 // node reads: Archon refuses a reference to a failed node's output.
-export const REPORTS = { worktrees: "cleanup.json", runs: "prune.json", safeDirectories: "safedirs.json" };
+export const REPORTS = {
+  worktrees: "cleanup.json",
+  launchFailed: "launch-failed.json",
+  runs: "prune.json",
+  safeDirectories: "safedirs.json",
+};
 
 export function saveReport(dir, name, report) {
   mkdirSync(dir, { recursive: true });
@@ -498,7 +540,9 @@ runCli({
         history: CHECK_HISTORY,
       });
       if (args.dir) saveReport(args.dir, REPORTS.worktrees, report);
-      return { out: JSON.stringify(report, null, 2), code: exitCode(report) };
+      const failed = Object.values(report).flatMap((pass) => pass.failed);
+      const err = failureSentence(failed, ["worktree", "worktrees"]);
+      return { out: JSON.stringify(report, null, 2), code: exitCode(report), err };
     },
     report: (args) => {
       if (!args.dir) throw new Error("report needs --dir");

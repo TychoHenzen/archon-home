@@ -29,3 +29,9 @@ test("workflowStats counts the ticks a late pick cost apart", () => {
   const counts = [row.slowSkips, row.budgetSkips, row.memorySkips];
   assert.deepEqual([...counts, row.idle, row.failed], [2, 0, 0, 3, 0]);
 });
+
+test("workflowStats counts the ticks a lost connection cost apart", () => {
+  const reason = "The connection to GitHub was lost, so this tick takes nothing and the next tick tries again";
+  const [row] = workflowStats([said("pick", { state: "busy", issue: null, reason })]);
+  assert.deepEqual([row.offlineSkips, row.slowSkips, row.setupSkips, row.failed], [1, 0, 0, 0]);
+});

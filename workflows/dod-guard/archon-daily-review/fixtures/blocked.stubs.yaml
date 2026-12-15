@@ -1,4 +1,5 @@
 # The session could not read the digest: apply never runs and nothing is written.
+online: ""
 collect: { state: ready, reason: "3 runs in the last 24 hours (1 failed), 1 failed runs nothing picked up, 0 parked issues", runs: 3, failed: 1, open: 1, parks: 0 }
 review: { outcome: blocked, summary: digest.json was missing }
 report: { state: ready, reason: "3 runs in the last 24 hours (1 failed), 1 failed runs nothing picked up, 0 parked issues; the review session wrote no readable decisions", applied: [], refused: [], failed: [], findings: [], owner: [], summary: "" }

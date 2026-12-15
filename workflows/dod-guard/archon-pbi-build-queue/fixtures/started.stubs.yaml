@@ -1,0 +1,12 @@
+# Keeps: a tick that found work starts pbi-build-work, whose worktree Archon
+# builds then, and ends once that worktree is built. The root is the tick's
+# only one, and the worker run closes it. Nothing else runs in this tick: the
+# steps are the worker's (see ../../archon-pbi-build-work/fixtures).
+fixture:
+  reached: [pick, reask, work, close, report]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 10, reason: "Todo" }
+reask: { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [], skipped: "" }
+work: { outcome: started, issue: 10, run: run-w1, reason: "worker run run-w1 builds #10 in a worktree of its own" }
+close: { parked: false, issue: 10, reason: "#10 is built by worker run run-w1 in a worktree of its own", problem: "", steps: [] }
+report: { state: picked, issue: 10, reason: "#10 is built by worker run run-w1 in a worktree of its own", roots: [10] }

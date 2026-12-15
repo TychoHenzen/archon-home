@@ -6,8 +6,9 @@
 // with no manual pull, a run that is already going keeps the files it started
 // with while a later run takes a newer master, and the owner's own checkout
 // under mcp-servers is never read by a queue or touched at all. When the copy
-// cannot be brought to master without losing work in it, or GitHub cannot be
-// read, the run stops before any session and says why.
+// cannot be brought to master without losing work in it, or GitHub refuses the
+// read, the run stops before any session and says why. A run that cannot reach
+// GitHub at all waits for the connection (network.mjs).
 //
 // The layout under the home folder (QUEUE_DOD_GUARD):
 //   clone/                          a clone on master, moved only by fast-forward
@@ -23,6 +24,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "./cli.mjs";
 import { withLock } from "./copy-lock.mjs";
+import { GIT_MS, waitOutOutage } from "./network.mjs";
 
 // ASSUMPTION: Archon's home is ~/.archon on this machine, as the other
 // scripts that read it assume (prune.mjs, review.mjs). Its .gitignore keeps
@@ -51,8 +53,9 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const firstLines = (text) => String(text).trim().split(/\r?\n/u).slice(0, 3).join(" ").slice(0, 300);
 
 function git(args, { cwd, env } = {}) {
-  const result = spawnSync("git", args, { cwd, env: env ? { ...process.env, ...env } : process.env, encoding: "utf8" });
-  const err = result.error ? result.error.message : (result.stderr ?? "");
+  const result = spawnSync("git", args, { cwd, env: env ? { ...process.env, ...env } : process.env, encoding: "utf8", timeout: GIT_MS });
+  const late = result.error?.code === "ETIMEDOUT" ? "Operation timed out" : result.error?.message;
+  const err = late ?? result.stderr ?? "";
   return { ok: result.status === 0, out: (result.stdout ?? "").trim(), err: err.trim() };
 }
 
@@ -232,8 +235,10 @@ function takePin({ home, url, now }) {
 // returns the pin: { commit, root, copy, at }. A run that already has a pin
 // whose export is still there keeps it, so a preflight that Archon runs again
 // in the same run does not move the run to a newer dod-guard. A pin that
-// fails leaves its reason in PIN_PROBLEM_FILE.
-export function pinRun({ dir, home = QUEUE_DOD_GUARD, url = GITHUB_DOD_GUARD, now = Date.now() }) {
+// fails leaves its reason in PIN_PROBLEM_FILE. While GitHub cannot be reached
+// the run waits here and tries again (network.mjs), with the copy's lock free
+// between tries. `outage` is the tests' seam for that wait.
+export function pinRun({ dir, home = QUEUE_DOD_GUARD, url = GITHUB_DOD_GUARD, now = Date.now(), outage = {} }) {
   const held = readPin(dir);
   if (held && existsSync(held.root)) {
     return held;
@@ -243,7 +248,7 @@ export function pinRun({ dir, home = QUEUE_DOD_GUARD, url = GITHUB_DOD_GUARD, no
   rmSync(problemFile, { force: true });
   let pin;
   try {
-    pin = takePin({ home, url, now });
+    pin = waitOutOutage(() => takePin({ home, url, now }), outage);
   } catch (error) {
     const problem = JSON.stringify({ problem: error.message });
     writeFileSync(problemFile, `${problem}\n`);

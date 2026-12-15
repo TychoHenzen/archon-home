@@ -22,8 +22,9 @@ const emptyReport = () => ({
 // pick writes nothing on GitHub, so its snapshot is as true for the sweep as
 // one taken now. Pick saves none when the budget was short or it failed
 // before its read ended, and then reask takes its own under `dir`; a pick
-// that ran out of time (lateSweep) or found the machine low on memory
-// (memorySweep) never gets here. `take` is the tests' seam.
+// that lost its connection or ran out of time (lateSweep) or found the
+// machine low on memory (memorySweep) never gets here. `take` is the tests'
+// seam.
 // ASSUMPTION: a file that does not parse is one a step's route is writing
 // again at that moment, since the steps start beside reask and save their
 // snapshots to the same path, so it counts as missing.
@@ -51,13 +52,17 @@ function pickWritten(chosen) {
 
 const SKIPS = "the sweep skips this tick too, rather than read the Project";
 
-// Why reask skips a tick whose pick ran out of time (pbi.mjs pickRead's
-// `ranOut`), or "". That pick saved no whole snapshot, and a read of the
-// Project of reask's own would add load to the machine that made the pick
-// run out. The next tick sweeps again. `chosen` is the pick.json that pick
-// wrote.
+// Why reask skips a tick whose pick lost its connection (`offline`) or ran out
+// of time (pbi.mjs pickRead's `ranOut`), or "". With no connection there is
+// nothing to read. A pick that ran out of time saved no whole snapshot, and a
+// read of the Project of reask's own would add load to the machine that made
+// the pick run out. The next tick sweeps again. `chosen` is the pick.json
+// that pick wrote.
 export function lateSweep(chosen) {
-  const { ranOut, reason } = pickWritten(chosen) ?? {};
+  const { offline, ranOut, reason } = pickWritten(chosen) ?? {};
+  if (offline) {
+    return reason;
+  }
   return ranOut ? `${reason}; ${SKIPS} on a machine this slow` : "";
 }
 

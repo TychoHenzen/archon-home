@@ -29,6 +29,20 @@ description: |
   project's timer starts it, fails when it gets the same error for the same
   branch, listing that branch under `failed` with a note.
 
+  Worktrees a failed setup left locked: while Archon builds a worktree it
+  locks it with the note "archon: worktree setup in progress", and a run that
+  fails during the build leaves the lock on. Archon has no record of such a
+  worktree, so neither cleanup lists it and git will not remove it. After the
+  cleanup, for every registered repository, this takes each worktree locked
+  with that note and asks Archon what became of the run its folder name names.
+  A worktree whose run failed, was cancelled or has no record goes, with the
+  branch Archon made for it, when nothing would be lost: the worktree clean,
+  every submodule clean, every commit of the worktree and its submodules on a
+  remote. Any other worktree stays and the report lists it under `launchFailed`
+  with the reason: a run that is pending, running or paused, a run Archon cannot
+  answer for, uncommitted changes, or a commit on no remote. A lock set any
+  other way is never touched.
+
   Run artifacts: every project's artifacts/runs/<run id> folder that nothing
   has written to for 3 days goes when Archon's record says the run finished
   (completed, failed or cancelled), or when Archon has no record of the run.
@@ -78,6 +92,15 @@ worktree:
 returns: report
 
 nodes:
+  # Ends once GitHub answers, so a run that starts in an outage waits for the
+  # connection instead of failing (archon-shared/scripts/network.mjs), up to 12
+  # hours. The nodes after it keep their own shorter limits.
+  - id: online
+    timeout: 46800000
+    mutates_checkout: false
+    bash: |
+      node "$PACK_DIR/archon-shared/scripts/network.mjs" wait
+
   # Fails only on what it could not do: a removal that failed for another
   # reason, a check error the previous run also reported for that branch, a
   # check error file it cannot save (its report is still saved), or Archon
@@ -85,6 +108,7 @@ nodes:
   # failure; it is listed under kept. A worktree Archon could not check is
   # listed under unchecked, and fails the run only on a repeat.
   - id: cleanup
+    depends_on: [online]
     bash: |
       node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" run --include-closed="${INPUTS_INCLUDE_CLOSED:-false}" \
         --stale-days="${INPUTS_STALE_DAYS:-14}" --dir="$ARTIFACTS_DIR/worktree-cleanup"
@@ -94,6 +118,27 @@ nodes:
         merged: { type: object }
         stale: { type: object }
       required: [merged, stale]
+
+  # Runs after cleanup, whatever its outcome, so it never removes a worktree
+  # while Archon's own sweeps do. Fails only on a removal git refused, a branch
+  # it could not delete, or a repository whose worktrees git could not list;
+  # Archon's registered projects it cannot list stop it with nothing removed.
+  # A worktree it keeps is listed with the reason and is not a failure. It
+  # asks Archon once per locked worktree and deletes each checkout, so the
+  # first run after a bad day takes minutes.
+  - id: launch-failed
+    depends_on: [cleanup]
+    trigger_rule: all_done
+    timeout: 1800000
+    bash: |
+      node "$PACK_DIR/archon-worktree-cleanup/scripts/launchfailed.mjs" run --dir="$ARTIFACTS_DIR/worktree-cleanup"
+    output_format:
+      type: object
+      properties:
+        removed: { type: array }
+        kept: { type: array }
+        failed: { type: array }
+      required: [removed, kept, failed]
 
   # Runs beside cleanup, so a failed worktree removal never stops it. Every
   # project's run folders are pruned, whichever checkout the binding starts
@@ -120,13 +165,14 @@ nodes:
         bytes: { type: integer }
       required: [dryRun, idleDays, removed, kept, unknown, failed, recent, bytes]
 
-  # Runs after cleanup, whatever its outcome, so the entries of worktrees that
-  # cleanup just removed go in the same run. Fails only when it cannot read
-  # or write the global git config, or when the list afterwards still holds
-  # an entry it set out to remove or has lost one it meant to keep. Counts,
-  # not entries, go in the report, since a backlog runs to thousands.
+  # Runs after cleanup and launch-failed, whatever their outcome, so the
+  # entries of worktrees that they just removed go in the same run. Fails only
+  # when it cannot read or write the global git config, or when the list
+  # afterwards still holds an entry it set out to remove or has lost one it
+  # meant to keep. Counts, not entries, go in the report, since a backlog runs
+  # to thousands.
   - id: safe-directories
-    depends_on: [cleanup]
+    depends_on: [cleanup, launch-failed]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-worktree-cleanup/scripts/safedirs.mjs" run --dir="$ARTIFACTS_DIR/worktree-cleanup"
@@ -145,7 +191,7 @@ nodes:
   # refuses a reference to a failed node's output. A node that stopped before
   # saving one is null here.
   - id: report
-    depends_on: [cleanup, prune, safe-directories]
+    depends_on: [cleanup, launch-failed, prune, safe-directories]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-worktree-cleanup/scripts/cleanup.mjs" report --dir="$ARTIFACTS_DIR/worktree-cleanup"
@@ -153,6 +199,7 @@ nodes:
       type: object
       properties:
         worktrees: { type: [object, 'null'] }
+        launchFailed: { type: [object, 'null'] }
         runs: { type: [object, 'null'] }
         safeDirectories: { type: [object, 'null'] }
-      required: [worktrees, runs, safeDirectories]
+      required: [worktrees, launchFailed, runs, safeDirectories]

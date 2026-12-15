@@ -13,6 +13,8 @@ const QUEUES = ["refine", "build", "merge", "discovery", "upkeep"]
   .map((queue) => pbi(`${queue}-queue`));
 const PIN = 'node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" ' +
   'pin --dir="$ARTIFACTS_DIR"';
+const SYNC = 'node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync ' +
+  '--dir="$ARTIFACTS_DIR"';
 const read = (path) =>
   readFileSync(join(PACK, path), "utf8").replaceAll("\r\n", "\n");
 const indentOf = (line) => line.length - line.trimStart().length;
@@ -40,9 +42,12 @@ test("E2: each pbi queue's preflight pins dod-guard before anything", () => {
     const text = read(queue);
     const at = text.indexOf("- id: preflight\n");
     assert.ok(at >= 0, `${queue} has no preflight`);
-    const [strict, pin, check] = scriptsOf(text.slice(at))[0];
+    const [strict, pin, sync, check] = scriptsOf(text.slice(at))[0];
     assert.equal(strict, "set -euo pipefail", queue);
     assert.equal(pin, PIN, `${queue}: the pin runs before anything reads`);
+    // pack-sync's alert loads ask.mjs, which loads dod-guard, so it comes
+    // after the pin, and before the preflight check reads the rest of the pack.
+    assert.equal(sync, SYNC, `${queue}: the pack sync runs right after the pin`);
     assert.match(check, / preflight /u, queue);
   }
 });

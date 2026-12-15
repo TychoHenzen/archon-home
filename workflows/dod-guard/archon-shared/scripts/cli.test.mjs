@@ -111,3 +111,18 @@ test("a module that only imports a runCli script prints nothing", (t) => {
   assert.equal(run.stdout, "");
   assert.equal(run.status, 0);
 });
+
+test("a command's err goes to stderr under the script's name, beside its report", (t) => {
+  const dir = scratch(t);
+  const script = join(dir, "tool.mjs");
+  const cli = pathToFileURL(join(import.meta.dirname, "cli.mjs")).href;
+  writeFileSync(
+    script,
+    `import { runCli } from ${JSON.stringify(cli)};\n` +
+      "runCli({ url: import.meta.url, name: 'tool', commands: { run: () => ({ out: '{}', code: 1, err: 'it broke' }) } });\n",
+  );
+  const run = spawnSync(process.execPath, [script, "run"], { encoding: "utf8" });
+  assert.equal(run.stdout, "{}\n");
+  assert.equal(run.stderr, "tool: it broke\n");
+  assert.equal(run.status, 1);
+});

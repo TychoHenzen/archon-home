@@ -1,5 +1,6 @@
 # A day with failures and parks: the session decides, apply releases one park,
 # files one defect and refuses a cancel whose worktree still holds work.
+online: ""
 collect: { state: ready, reason: "86 runs in the last 24 hours (10 failed), 45 failed runs nothing picked up, 12 parked issues", runs: 86, failed: 10, open: 45, parks: 12 }
 review: { outcome: written, summary: "1 park released, 1 defect filed, 1 cancel refused" }
 apply: { applied: [{ kind: unpark, repository: o/r, issue: 500 }, { kind: file, repository: o/pack, key: settle-read-after-skip, issue: 7 }], refused: [{ kind: abandon, run: r-1, reason: "its worktree must stay: uncommitted changes" }], failed: [], summary: "2 applied, 1 refused, 0 failed" }
