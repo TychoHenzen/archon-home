@@ -32,7 +32,10 @@ const tickFolder = (t, collected, files = {}) => {
   return { root, dir };
 };
 
-const reportOf = (dir) => JSON.parse(discovery(["report", `--dir=${dir}`], dir).stdout);
+// The report node has a script of its own (discovery-report.mjs).
+const REPORT = fileURLToPath(new URL("./discovery-report.mjs", import.meta.url));
+const reportOf = (dir) =>
+  JSON.parse(spawnSync(process.execPath, [REPORT, "report", `--dir=${dir}`], { cwd: dir, encoding: "utf8" }).stdout);
 
 const READY = { state: "ready", count: 2, reason: "2 of the 2 waiting" };
 

@@ -12,10 +12,12 @@ import * as slow from "./testing/slow-github.mjs";
 
 const { github, lateReason, never, pickOf, wait } = slow;
 const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
+const REPORT = fileURLToPath(new URL("./pbi-report.mjs", import.meta.url));
 
-// Runs pbi.mjs's `command` node on `dir`, as close and report run after pick.
+// Runs the script of the `command` node on `dir`, as close and report run
+// after pick: report has a script of its own (pbi-report.mjs).
 function node(dir, command, ...args) {
-  const argv = [PBI, command, `--dir=${dir}`, ...args];
+  const argv = [command === "report" ? REPORT : PBI, command, `--dir=${dir}`, ...args];
   const ran = spawnSync(process.execPath, argv, { cwd: dir, encoding: "utf8" });
   assert.equal(ran.status, 0, ran.stderr);
   return JSON.parse(ran.stdout);

@@ -11,7 +11,7 @@ import {
   replyLine,
 } from "../../archon-shared/scripts/backlog.mjs";
 import { LABEL, planUpkeep, readFiled } from "./alerts.mjs";
-import { alertsPath, appliedPath, readJson, writeJson } from "./run-files.mjs";
+import { alertsPath, appliedPath, readJson, writeJson, writesOf } from "./run-files.mjs";
 import { addedLedger, filedLedger, issueTextOf, repairLedger } from "./texts.mjs";
 
 function ensureLabel(run, repository) {
@@ -63,8 +63,6 @@ export function applyUpkeep(run, { repository, alerts, limit, runId, scratch, do
   }
   return done;
 }
-
-export const writesOf = ({ filed = [], commented = [], repaired = [] }) => ({ filed, commented, repaired });
 
 export function fileCommand({ repository, dir }) {
   const { alerts, limit } = readJson(alertsPath(dir));
