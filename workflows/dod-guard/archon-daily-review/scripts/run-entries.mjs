@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { isWorker, setupError } from "../../archon-shared/scripts/worker.mjs";
 import { keepReason, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
+import { branchLoss } from "../../archon-worktree-cleanup/scripts/unpushed.mjs";
 import { clip } from "./decisions.mjs";
 import { bindingOf, depth, holdsNoRoot, issueOf } from "./run-nodes.mjs";
 import { supersededBy } from "./supersede.mjs";
@@ -105,15 +106,14 @@ export function runEntry(run, now, repositoryOfRun) {
   };
 }
 
-// Why the worktree's own branch holds work no remote has, or null. The
-// cleanup's checks skip this, since it only meets merged branches; a failed
-// run's branch may hold commits nobody pushed. The stash is shared by every
-// worktree of a repository, so any stash keeps the worktree.
-function branchLoss(git, path) {
-  const unpushed = git(path, ["rev-list", "HEAD", "--not", "--remotes"]);
-  if (unpushed.status !== 0) return `git cannot list its commits: ${replyLine(unpushed)}`;
-  const count = unpushed.stdout.split("\n").filter((line) => line.trim() !== "").length;
-  if (count > 0) return `its branch has ${count} commit(s) on no remote`;
+// Why the worktree holds work only this machine has, or null: a commit of its
+// own branch on no remote (the look the cleanup's check command shares), or a
+// stash. The cleanup's sweep skips the commits, since it only meets merged
+// branches; a failed run's branch may hold commits nobody pushed. The stash is
+// shared by every worktree of a repository, so any stash keeps the worktree.
+function localOnlyWork(git, path) {
+  const loss = branchLoss(git, path);
+  if (loss) return loss;
   const stash = git(path, ["stash", "list"]);
   if (stash.status !== 0 || stash.stdout.trim() !== "") return "the repository has a stash";
   return null;
@@ -133,7 +133,7 @@ export function worktreeState(git, path) {
     }
     if (samePath(gitDir.stdout.trim(), common.stdout.trim())) return { kind: "checkout", keep: null };
     const repo = join(common.stdout.trim(), "..");
-    return { kind: "worktree", keep: keepReason(git, { repo, path }) ?? branchLoss(git, path) };
+    return { kind: "worktree", keep: keepReason(git, { repo, path }) ?? localOnlyWork(git, path) };
   } catch (error) {
     return { kind: "unknown", keep: error.message };
   }
