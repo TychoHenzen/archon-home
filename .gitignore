@@ -5,3 +5,5 @@
 !/workflows/
 # GitHub reads the CI workflow from here.
 !/.github/
+# quality-guard reads the repository's line width from here.
+!/.editorconfig

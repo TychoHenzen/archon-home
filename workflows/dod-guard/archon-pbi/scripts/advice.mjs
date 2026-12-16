@@ -5,7 +5,7 @@
 // once its retry note quotes the reason.
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { askGh } from "./ask.mjs";
+import { askGh } from "./answers.mjs";
 import { oneLine } from "./route.mjs";
 
 const RECORDS = ["lib", "comment-record.mjs"];

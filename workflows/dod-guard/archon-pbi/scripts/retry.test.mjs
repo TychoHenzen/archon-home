@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { retryNote } from "./ask.mjs";
+import { retryNote } from "./parks.mjs";
 import { pendingRetry } from "./retry.mjs";
 import { LOGIN } from "./testing/fake-issue.mjs";
 import { ISSUE, REASON } from "./testing/retry-run.mjs";

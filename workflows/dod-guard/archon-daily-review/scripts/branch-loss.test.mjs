@@ -8,7 +8,7 @@ import { git } from "../../archon-shared/scripts/testing.mjs";
 import { checkWorktree, runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { remoteProject } from "../../archon-worktree-cleanup/scripts/testing/launchfailed.mjs";
 import { worktree } from "../../archon-worktree-cleanup/scripts/testing/repos.mjs";
-import { worktreeState } from "./review.mjs";
+import { worktreeState } from "./run-entries.mjs";
 
 test("for one worktree the review and the check command name the same commits on no remote", (t) => {
   const wt = worktree(remoteProject(t), "archon/task-ahead");

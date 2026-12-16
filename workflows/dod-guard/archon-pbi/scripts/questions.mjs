@@ -17,7 +17,8 @@ import { ghJson, inStatus, linkedProject } from "../../archon-shared/scripts/bac
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { lineup } from "./ahead.mjs";
-import { askedIn, askOwner, headed, postAnswer } from "./ask.mjs";
+import { askedIn, headed, postAnswer } from "./answers.mjs";
+import { askOwner } from "./ask.mjs";
 import { listComments, runProcess } from "./discoveries.mjs";
 import { EPIC_LABEL, wasSplit } from "./epic.mjs";
 import { oneLine } from "./route.mjs";

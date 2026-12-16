@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
-import { failureOf, gather } from "./review.mjs";
+import { failureOf } from "./run-entries.mjs";
+import { gather } from "./collect.mjs";
 import { fakeRun, ok } from "./testing/fakes.mjs";
 
 const NOW = Date.parse("2026-12-03T17:10:00Z");

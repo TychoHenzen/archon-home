@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { adviceBody, adviceOn } from "./advice.mjs";
-import { STUCK_TIMEOUT, TIMEOUT_RETRIES, holdOf, retryNote } from "./ask.mjs";
+import { STUCK_TIMEOUT, TIMEOUT_RETRIES, holdOf, retryNote } from "./parks.mjs";
 import { holdIssue } from "./hold.mjs";
 import { fakeIssue, parksOn, post } from "./testing/fake-issue.mjs";
 

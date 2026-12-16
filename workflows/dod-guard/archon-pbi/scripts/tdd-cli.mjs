@@ -11,8 +11,8 @@ import { basename, join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
+import { changedPaths } from "./checkout.mjs";
 import { postComment, runProcess } from "./discoveries.mjs";
-import { changedPaths } from "./pbi.mjs";
 import { RED_TRAILER } from "./refs.mjs";
 import { RENDER_PROFILES } from "./render.mjs";
 import { examplesFrom } from "./spec.mjs";
@@ -522,7 +522,7 @@ function statusCommand({ dir, repo }) {
 // Checks every example is closed, the checkout is clean and origin holds its
 // head. Like status, it always prints a result for the step to read.
 //
-// A queue never discards a stage's work (pbi.mjs keepWork, #88), so a stop
+// A queue never discards a stage's work (pbi-settle.mjs keepWork, #88), so a stop
 // here leaves the checkout as it is: settle puts uncommitted paths on a kept/
 // branch and publishes the branch's commits, as after the plain build. Only
 // the example loop discards, and only a turn's own try or a red test that

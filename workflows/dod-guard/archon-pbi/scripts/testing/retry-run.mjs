@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actCommand } from "../pbi.mjs";
+import { actCommand } from "../pbi-settle.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "../reask.mjs";
 import { fakeIssue } from "./fake-issue.mjs";
 

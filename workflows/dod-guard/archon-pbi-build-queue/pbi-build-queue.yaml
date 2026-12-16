@@ -158,8 +158,9 @@ nodes:
   # after a pick that failed too, and skips it when preflight failed.
   # A sweep that fails only says so in its report: the next run
   # sweeps again, as it takes the issues under `later`. After a pick
-  # that ran out of time it skips the tick, since a read of its own
-  # would add load to a machine that slow. A question can take a
+  # that ran out of time, or one that found the machine low on memory,
+  # it skips the tick, since a read of its own would add load to a
+  # machine that slow or that short. A question can take a
   # minute to confirm, so the node gets twice Archon's default of
   # five; reask.mjs stops asking before that.
   - id: reask
@@ -238,8 +239,8 @@ nodes:
   # held reason from every top-level output, and the roots list for the root
   # the run worked on. A tick that gave up for its worktree reports busy with
   # that reason, which daily-review counts apart from a failure. A run that
-  # found nothing to do also deletes its Project snapshots here (pbi.mjs
-  # dropIdle).
+  # found nothing to do also deletes its Project snapshots here
+  # (pbi-close.mjs dropIdle).
   - id: report
     depends_on: [preflight, close]
     trigger_rule: all_done

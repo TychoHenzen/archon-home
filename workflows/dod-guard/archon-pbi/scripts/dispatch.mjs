@@ -66,7 +66,7 @@ export function previewPick(stage, { repository, dir, pack = PACK, run = spawnSy
 // Each preview pick leaves the Project snapshots it took in a folder of its own,
 // about a megabyte or more each, and nothing reads them: the stage's tick takes
 // its own. The run drops them as a queue's tick drops its own idle snapshots
-// (pbi.mjs dropIdle), so a fire every 15 minutes does not fill the disk.
+// (pbi-close.mjs dropIdle), so a fire every 15 minutes does not fill the disk.
 function dropPreviews(dir) {
   const root = folderOf(dir);
   if (!existsSync(root)) {

@@ -2,7 +2,7 @@
 # the adopted pick passed but the worker's worktree is not usable, so the
 # steps are skipped rather than failed. close and report still run, and say
 # the root was chosen and left as it was: no step ran, so close parks nothing
-# (pbi.mjs settleRoot). The close stub is the real close's output on that
+# (pbi-close.mjs settleRoot). The close stub is the real close's output on that
 # run's log, which settle-root.test.mjs compares it with.
 fixture:
   expect: failed

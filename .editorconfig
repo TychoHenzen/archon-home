@@ -1,0 +1,6 @@
+# The line width the code in this repository is judged at. quality-guard reads
+# max_line_length from here, and falls back to 80 where no file declares one.
+root = true
+
+[*]
+max_line_length = 120
