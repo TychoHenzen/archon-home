@@ -124,7 +124,10 @@ function methodOf(args) {
 
 // A GraphQL call is a POST either way, so its query says whether it reads.
 function graphqlReads(args) {
-  const queries = args.filter((arg, index) => index > 0 && /^(?:-f|-F|--field|--raw-field)$/u.test(args[index - 1]) && arg.startsWith("query="));
+  const fieldFlag = /^(?:-f|-F|--field|--raw-field)$/u;
+  const queries = args.filter(
+    (arg, index) => index > 0 && fieldFlag.test(args[index - 1]) && arg.startsWith("query="),
+  );
   return methodOf(args) === "" && queries.length === 1 && /^query=\s*query\b/u.test(queries[0]);
 }
 
