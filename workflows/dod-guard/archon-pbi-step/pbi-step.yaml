@@ -147,7 +147,9 @@ nodes:
     model: medium
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash]
+    allowed_tools: [Read, Grep, Glob, Bash, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     # build is route's word on the path (spec.mjs): a root with step plans
     # keeps the plan build even with a spec marker, so assess must not read
@@ -269,7 +271,9 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -301,7 +305,9 @@ nodes:
     # The one stage that decides what gets built, run once per issue.
     model: large
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -354,7 +360,9 @@ nodes:
     # and which tasks its commits already deliver.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -439,7 +447,9 @@ nodes:
     # stops go to the resolver, which runs on the large model.
     model: small
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -582,7 +592,9 @@ nodes:
     # tests are not.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -657,7 +669,9 @@ nodes:
     # Judgement: where in the game each example shows, and how to get there.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -774,7 +788,9 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -790,7 +806,9 @@ nodes:
     # Execution: scripted checks and one pull request write.
     model: small
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -805,7 +823,9 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -852,7 +872,9 @@ nodes:
     # hold at the head, and rebinding the handoff when the base moved.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -867,7 +889,9 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -882,7 +906,9 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -1112,7 +1138,9 @@ nodes:
     model: large
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash]
+    allowed_tools: [Read, Grep, Glob, Bash, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"

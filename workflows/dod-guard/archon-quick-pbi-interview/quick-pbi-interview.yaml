@@ -46,7 +46,9 @@ nodes:
     model: large
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash, Write, WebSearch, WebFetch]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, WebSearch, WebFetch, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       final: "$round.output.final"
