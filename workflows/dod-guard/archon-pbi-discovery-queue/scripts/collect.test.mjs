@@ -4,7 +4,8 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { gather, openHousekeeping } from "./collect.mjs";
+import { gather } from "./collect.mjs";
+import { openHousekeeping } from "./housekeeping.mjs";
 import { decided, fakeGitHub, record, recordComment } from "./testing/github.mjs";
 
 test("gather takes undecided records from trusted comments and names settled and damaged issues", () => {

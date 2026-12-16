@@ -17,6 +17,7 @@ import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { applyCommand } from "./apply.mjs";
 import { collectCommand, detachAtBase } from "./collect.mjs";
+import { housekeepingSummary } from "./housekeeping.mjs";
 import { appliedPath, collectedPath, queuePath, readJson, writeJson } from "./run-files.mjs";
 
 const WORK_FILE = "work.json";
@@ -98,6 +99,17 @@ function baseCommand({ dir }) {
   return JSON.stringify(base);
 }
 
+// Where a housekeeping record of `repository` goes: the combined issue to track
+// it on, or null when the session files a new one, and the combined issues that
+// were split or replaced, which take no record. queue.json names this for the
+// product's repository only, so the session asks for a tool's.
+function housekeepingCommand({ repository }) {
+  if (!repository) {
+    throw new Error("missing --repository");
+  }
+  return JSON.stringify(housekeepingSummary(runProcess, repository));
+}
+
 // What the run did, from the files collect and apply wrote: a failed node
 // leaves no output a later node may read, but its files stay.
 function reportCommand({ dir }) {
@@ -131,6 +143,7 @@ runCli({
     report: reportCommand,
     adopt: adoptCommand,
     base: baseCommand,
+    housekeeping: housekeepingCommand,
     work: workCommand,
   },
 });

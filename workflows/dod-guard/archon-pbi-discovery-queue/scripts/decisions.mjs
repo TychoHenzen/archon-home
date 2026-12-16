@@ -1,8 +1,7 @@
 // What the deciding session may decide about a discovery, and the checks that
 // need no GitHub read: each queued record is decided once, each outcome has
-// what it writes, and the issue a filed discovery becomes.
-import { refMarker } from "../../archon-pbi/scripts/discoveries.mjs";
-import { pbiIssue } from "../../archon-shared/scripts/backlog.mjs";
+// what it writes, and a filed discovery fits the issue it becomes (the issue's
+// layout is issue-text.mjs).
 
 const KEY = /^[a-z0-9][a-z0-9-]{2,80}$/u;
 const OUTCOMES = ["file", "track", "drop"];
@@ -17,6 +16,18 @@ const KINDS = ["player", "housekeeping"];
 // owner ruled that one run files at most one housekeeping issue, and that
 // while it is open later runs add their records to it.
 export const HOUSEKEEPING = "pbi-housekeeping";
+// The longest body a combined housekeeping issue is filed with. #134 was filed
+// at 10773 characters, and refinement, which quotes a body whole under its
+// `## Request`, had to split it into #139 to #143. ASSUMPTION: the quote and
+// the spec share the refined body's 8000-character cap (dod-guard
+// lib/github-text.mjs, issueBody), and the specs of #140 to #143 ran to 1500
+// to 3200 characters, so 4000 leaves the quote about half of the cap.
+export const COMBINED_BODY_LIMIT = 4000;
+// The longest one item of that issue, so that several fit one body and no
+// item is ever cut to fit. ASSUMPTION: a record's own text (title, places,
+// evidence and effect) runs to about 1000 characters at most, and the session
+// states each item in about half of that.
+export const ITEM_LIMIT = 600;
 // Where a defect in the workflow itself is filed instead of the product's
 // board (owner, 2026-12-04): dod-guard's in its own repository, and the
 // Archon pack's in archon-home.
@@ -29,6 +40,34 @@ export const targetOf = (queue, name) =>
   targetsOf(queue).find((target) => target.toLowerCase() === String(name ?? "").trim().toLowerCase()) ?? "";
 
 export const text = (value) => (typeof value === "string" ? value.trim() : "");
+// One line of a list: a comment or an item as one bullet, with the bullet the
+// session may have written itself taken off.
+export const oneLine = (value) => text(value).replace(/\s+/gu, " ").replace(/^- /u, "");
+
+// The items of a combined housekeeping filing. Each one names the records it
+// covers, so the script can leave out an item that does not fit the body and
+// leave its records undecided, for a later run to add as comments.
+export function itemsOf(decision) {
+  const given = Array.isArray(decision.items) ? decision.items : [];
+  return given.map((item) => ({ refs: Array.isArray(item?.refs) ? item.refs : [], text: oneLine(item?.text) }));
+}
+
+function itemProblem(decision) {
+  const items = itemsOf(decision);
+  if (items.length === 0) {
+    return "a housekeeping filing needs its items: one entry with its refs and its text for each defect";
+  }
+  if (items.some(({ refs, text: line }) => refs.length === 0 || line === "")) {
+    return "every item needs the refs it covers and its text";
+  }
+  const long = items.find(({ text: line }) => line.length > ITEM_LIMIT);
+  if (long) {
+    return `an item is ${long.text.length} characters, over the ${ITEM_LIMIT} one item may take: state it shorter`;
+  }
+  const named = items.flatMap(({ refs }) => refs);
+  const exact = named.length === decision.refs.length && decision.refs.every((ref) => named.includes(ref));
+  return exact ? "" : "the items' refs must be the filing's refs, each in exactly one item";
+}
 
 function shapeProblems(decision, at) {
   const problems = [];
@@ -77,11 +116,16 @@ function outcomeProblems(decision, queue, issueText) {
     if (title === "" || title.includes("\n") || title.length > TITLE_LIMIT) {
       return [`${key}: a filed discovery needs a one-line title under ${TITLE_LIMIT} characters`];
     }
-    if (text(decision.idea) === "" || text(decision.context) === "") {
+    // A combined housekeeping issue lists its items instead of a context.
+    const housekeeping = decision.kind === "housekeeping";
+    if (text(decision.idea) === "" || (!housekeeping && text(decision.context) === "")) {
       return [`${key}: a filed discovery needs its idea and context`];
     }
     if (!Array.isArray(decision.questions) || decision.questions.some((question) => text(question) === "")) {
       return [`${key}: questions must be a list of non-empty lines`];
+    }
+    if (housekeeping && itemProblem(decision) !== "") {
+      return [`${key}: ${itemProblem(decision)}`];
     }
     const { problem } = issueText(decision);
     return problem ? [`${key}: ${problem}`] : [];
@@ -135,7 +179,9 @@ export function checkDecisions(queue, decisions, issueText) {
       }
       decided.set(ref, decision?.key);
     }
-    if (shape.length === 0) {
+    // A ref that is not in the queue is already a problem above, and has no
+    // record to name the issue's sources from.
+    if (shape.length === 0 && decision.refs.every((ref) => queued.has(ref))) {
       problems.push(...outcomeProblems(decision, queue, issueText));
     }
   });
@@ -145,61 +191,4 @@ export function checkDecisions(queue, decisions, issueText) {
   }
   problems.push(...housekeepingFilings(queue, decisions));
   return problems;
-}
-
-// Where the records came from: each root and the run that found it there. In
-// an issue filed in another repository a bare #12 would name that
-// repository's issue, so the root is named with its own repository there.
-export function sourcesOf(refs, queue, target) {
-  const byRef = new Map(queue.records.map((record) => [record.ref, record]));
-  const home = target && target !== queue.repository ? queue.repository : "";
-  const seen = new Set();
-  const parts = [];
-  for (const ref of refs) {
-    const record = byRef.get(ref);
-    const label = `${home}#${record.issue} (${record.queue ? `pbi-${record.queue}-queue ` : ""}run ${record.run})`;
-    if (!seen.has(label)) {
-      seen.add(label);
-      parts.push(label);
-    }
-  }
-  return parts.join(", ");
-}
-
-// A filed discovery's issue, in add-backlog-idea's layout so the refine queue
-// takes it from Backlog. The markers let a pass that stopped after the create
-// find the issue again instead of filing it twice, and the build queue reads
-// them to take the issue after the owner's own (route.mjs). A combined
-// housekeeping issue says that later runs add to it.
-export function issueTextOf(queue) {
-  return (decision) => {
-    const target = targetOf(queue, decision.repository) || queue.repository;
-    const questions = (decision.questions ?? []).map((question) => `- ${text(question)}`);
-    const at = target === queue.repository ? queue.base.branch : `${queue.repository}'s ${queue.base.branch}`;
-    const found = `Found by ${sourcesOf(decision.refs, queue, target)}, and checked against ${at} at ${queue.base.sha} by pbi-discovery-queue.`;
-    const combined =
-      decision.kind === "housekeeping"
-        ? [
-            "",
-            "This is the combined housekeeping issue: nothing in it changes what a player or user sees. " +
-              "While it is open, pbi-discovery-queue adds each new housekeeping record to it as a comment instead of filing another issue.",
-          ]
-        : [];
-    const lines = [
-      `# ${text(decision.title)}`,
-      ...decision.refs.map(refMarker),
-      "## Idea",
-      "",
-      text(decision.idea),
-      "",
-      "## Context",
-      "",
-      text(decision.context),
-      "",
-      found,
-      ...combined,
-      ...(questions.length > 0 ? ["", "## Open questions", "", ...questions] : []),
-    ];
-    return pbiIssue(lines.join("\n"));
-  };
 }

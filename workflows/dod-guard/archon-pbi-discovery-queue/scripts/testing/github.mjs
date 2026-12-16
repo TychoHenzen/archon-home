@@ -10,14 +10,42 @@ export const recordComment = (id, issue, records, association = "OWNER") => ({
 });
 export const decided = { outcome: "drop", issue: null, reason: "fixed", run: "old", sha: "s" };
 
+// The comment refinement posts on an issue it split, and the comment this
+// queue posts on an open combined issue for the records it adds there.
+const SPLIT = "## Split into separate issues\n\n<!-- pbi-split -->\n\n- #139\n- #140\n";
+export const splitComment = (id) => ({ id, author_association: "OWNER", body: SPLIT });
+export const trackedComment = (id, refs, item, association = "OWNER") => ({
+  id,
+  author_association: association,
+  body: [
+    ...refs.map((ref) => `<!-- pbi-discovery ${ref} -->`),
+    item,
+    "",
+    "Found by #9 (pbi-build-queue run run-9); added by pbi-discovery-queue run `d0`.",
+  ].join("\n"),
+});
+// A body that names the issues it replaces, as refine-spec writes it.
+export const supersedes = (numbers) =>
+  `Idea.\n\n## Implementation notes\n\n### supersedes\n\n\`\`\`json\n${JSON.stringify(numbers)}\n\`\`\`\n`;
+
 const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
 const PROJECT = { ownerLogin: "o", basePath: "users/o", number: 2, title: "p" };
 const FIELDS = [{ id: 2, node_id: "PVTSSF_status", name: "Status", options: [{ id: "aa", name: { raw: "Backlog" } }] }];
 
 // A fake GitHub holding issue comments by issue number, in any repository.
 // Edits replace the comment in place, so a later read sees what apply wrote.
-// `housekeeping` lists each repository's open combined housekeeping issues.
-export function fakeGitHub({ comments = {}, labelled = [], states = {}, earlier = [], housekeeping = {} } = {}) {
+// `housekeeping` lists each repository's open combined housekeeping issues,
+// `openIssues` each repository's other open issues with their bodies, and
+// `labels` the label names of an issue read by number.
+export function fakeGitHub({
+  comments = {},
+  labelled = [],
+  states = {},
+  earlier = [],
+  housekeeping = {},
+  openIssues = {},
+  labels = {},
+} = {}) {
   const calls = [];
   const posted = [];
   const byId = new Map(Object.values(comments).flat().map((comment) => [comment.id, comment]));
@@ -33,6 +61,9 @@ export function fakeGitHub({ comments = {}, labelled = [], states = {}, earlier 
     if (/^issue list --repo \S+ --label pbi-housekeeping --state open /u.test(joined)) {
       return ok((housekeeping[args[3]] ?? []).map((number) => ({ number })));
     }
+    if (/^issue list --repo \S+ --state open --limit \d+ --json number,body$/u.test(joined)) {
+      return ok(openIssues[args[3]] ?? []);
+    }
     if (/^issue list --repo \S+ --author/u.test(joined)) {
       return ok(earlier);
     }
@@ -44,7 +75,7 @@ export function fakeGitHub({ comments = {}, labelled = [], states = {}, earlier 
       return ok([(comments[issue] ?? []).map(({ id }) => byId.get(id) ?? { id })]);
     }
     if (joined.startsWith("issue view")) {
-      return ok({ state: states[args[2]] ?? "OPEN" });
+      return ok({ state: states[args[2]] ?? "OPEN", labels: (labels[args[2]] ?? []).map((name) => ({ name })) });
     }
     if (joined.startsWith("issue create")) {
       return ok(`https://github.com/${args[3]}/issues/40\n`);

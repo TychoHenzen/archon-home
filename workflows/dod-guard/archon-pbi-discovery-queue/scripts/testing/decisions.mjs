@@ -9,7 +9,17 @@ export const QUEUE = {
     { ref: "15/200/0", issue: 15, run: "run-200", queue: "merge", ...record("C") },
   ],
 };
-const blank = { kind: "", repository: "", title: "", idea: "", context: "", questions: [], issue: 0, comment: "" };
+const blank = {
+  kind: "",
+  repository: "",
+  title: "",
+  idea: "",
+  context: "",
+  questions: [],
+  items: [],
+  issue: 0,
+  comment: "",
+};
 export const FILE = {
   ...blank,
   key: "retry-flag-comment",
@@ -22,6 +32,10 @@ export const FILE = {
   idea: "The sync comments match the flags cli.ts parses.",
   context: "src/a.ts:1 names --retries.\n## Not a section",
   questions: ["(Low) Rename or remove the flag?"],
+  items: [
+    { refs: ["12/100/0"], text: "src/a.ts:1 names --retries, which cli.ts no longer parses." },
+    { refs: ["12/100/1"], text: "- The sync comment in src/b.ts:2 still says --retries." },
+  ],
 };
 export const TRACK = {
   ...blank,
@@ -33,5 +47,19 @@ export const TRACK = {
   repository: "o/r",
   issue: 20,
   comment: "Also at src/a.ts:1",
+};
+// A queue of `count` records found by one run on issue 12, and a housekeeping
+// filing that covers all of them with one item each, `width` characters wide
+// (a record's text in a sentence that repeats, so each item reads as one line).
+export const WIDE = (count, width = 540) => {
+  const refs = Array.from({ length: count }, (_, at) => `12/100/${at}`);
+  const found = (ref, at) => ({ ref, issue: 12, run: "run-100", queue: "build", ...record(`R${at}`) });
+  const queue = { ...QUEUE, records: refs.map(found) };
+  const items = refs.map((ref, at) => {
+    const head = `Item ${at} names a flag that cli.ts no longer parses, `;
+    const text = `${head}${"and a comment still says so, ".repeat(Math.ceil(width / 29))}`;
+    return { refs: [ref], text: `${text.slice(0, width - 1)}.` };
+  });
+  return { refs, queue, items, filing: { ...FILE, refs, items } };
 };
 export const DROP = { ...blank, key: "fixed-at-base", refs: ["15/200/0"], outcome: "drop", reason: "fixed at main" };
