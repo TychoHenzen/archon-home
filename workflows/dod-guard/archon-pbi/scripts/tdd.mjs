@@ -49,9 +49,14 @@ export const MAX_CYCLES = 3;
 // How many verdicts the state keeps for the briefs.
 const LOG_SIZE = 40;
 
-// ASSUMPTION: the pilot runs on write-off alone (owner, 2026-12-01), so its
-// commands live here. A spec root in a repository with no profile here takes
-// the plain build instead (spec.mjs buildOf).
+// The repositories whose specs are built test first. Every other spec root
+// takes the plain build (spec.mjs buildOf). The pilot ran on write-off alone
+// from 2026-12-01. The owner ended it on 2026-12-16, because each test case
+// took about 50 minutes and write-off #147 was still building after 16 hours.
+// A repository listed here also needs its commands in PROFILES, which keeps
+// write-off's so that a build already under way can finish.
+export const TEST_FIRST = new Set();
+
 const GODOT = "C:/Development/Godot_v4.7.1-stable_mono_win64/Godot_v4.7.1-stable_mono_win64_console.exe";
 
 const UNIT = ["test", "UnitTests/WriteOff.UnitTests.csproj", "-c", "Release", "--no-build", "-nologo"];

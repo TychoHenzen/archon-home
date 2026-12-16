@@ -18,6 +18,7 @@ import {
   specKind,
   specQuestion,
 } from "./spec.mjs";
+import { TEST_FIRST } from "./tdd.mjs";
 import { item, REPO } from "./testing/fake-project.mjs";
 
 const { renderRefineRequest } = await importDodGuard("lib", "refine-request-record.mjs");
@@ -77,7 +78,15 @@ const STEP_PLAN = { id: 4, body: "## Step plan: task-1\n\nTier: cheap\n", author
 // write-off #30, a chore whose only result was a frame time, spent 37
 // test-first turns without a test that could fail first, so a chore takes
 // the plain build even where the repository has a test-first profile.
-test("classify builds a spec test first where the repository has a profile, and a chore or a spec elsewhere plainly", () => {
+// Turns the test-first build on for one repository while a test runs.
+const PILOT = "TychoHenzen/pilot";
+function pilot(t) {
+  TEST_FIRST.add(PILOT);
+  t.after(() => TEST_FIRST.delete(PILOT));
+}
+
+test("classify builds a spec test first where TEST_FIRST lists the repository, and a chore or a spec elsewhere plainly", (t) => {
+  pilot(t);
   const snapshot = todo([
     issue(5, spec("feature")),
     issue(6, "## Request\n\nShow the total."),
@@ -86,18 +95,21 @@ test("classify builds a spec test first where the repository has a profile, and 
   ]);
   const builds = (repository) =>
     classify(snapshot, { flow: "spec", repository }).groups.map(({ rootIssueNumber, build }) => [rootIssueNumber, build]);
-  assert.deepEqual(builds("TychoHenzen/write-off"), [
+  assert.deepEqual(builds(PILOT), [
     [5, "tdd"],
     [6, "plan"],
     [7, "plain"],
     [8, "plan"],
   ]);
-  assert.deepEqual(builds(REPO), [
-    [5, "plain"],
-    [6, "plan"],
-    [7, "plain"],
-    [8, "plan"],
-  ]);
+  // Write-off left the test-first build on 2026-12-16 (owner, tdd.mjs).
+  for (const repository of [REPO, "TychoHenzen/write-off"]) {
+    assert.deepEqual(builds(repository), [
+      [5, "plain"],
+      [6, "plan"],
+      [7, "plain"],
+      [8, "plan"],
+    ]);
+  }
 });
 
 // A test-first build rerun after every example is closed does nothing, so a
@@ -140,7 +152,8 @@ test("a spec root with sub-issues keeps the plan build and flow", () => {
 // The check for "held only by its own branch" read the raw classifier, which
 // faults every spec body for plan records it never has, so no queue took #65
 // and every other Todo root waited behind its branch.
-test("a spec root held only by its own branch is build work, read by the spec rules", () => {
+test("a spec root held only by its own branch is build work, read by the spec rules", (t) => {
+  pilot(t);
   const branches = [{ name: "codex/5-total", openPullRequest: false }];
   const chore = classify({ ...todo([issue(5, spec("chore")), issue(6, spec("chore"))]), branches }, { flow: "spec", repository: REPO });
   assert.deepEqual(
@@ -156,7 +169,7 @@ test("a spec root held only by its own branch is build work, read by the spec ru
 
   // A feature with questions open still waits for the owner's answers first.
   const feature = (body) =>
-    classify({ ...todo([issue(5, body)]), branches }, { flow: "spec", repository: "TychoHenzen/write-off" });
+    classify({ ...todo([issue(5, body)]), branches }, { flow: "spec", repository: PILOT });
   const open = feature(asking(spec("feature")));
   assert.equal(open.groups[0].unfinishedTodo, false);
   assert.equal(pickRoot("build", open, new Map()).issue, null);
