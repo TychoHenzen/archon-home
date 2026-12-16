@@ -116,12 +116,13 @@ nodes:
   # withholds a failed close's output. daily-review reads state, issue and a
   # held reason from every top-level output, and the roots list for the root
   # the run worked on. A run that found nothing to do also deletes its
-  # Project snapshots here (pbi-close.mjs dropIdle).
+  # Project snapshots here (pbi-report.mjs dropIdle). The script loads no
+  # dod-guard, so the report still runs when the run's pin failed.
   - id: report
     depends_on: [pick, close]
     trigger_rule: all_done
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" report --dir="$ARTIFACTS_DIR/pbi"
+      node "$PACK_DIR/archon-pbi/scripts/pbi-report.mjs" report --dir="$ARTIFACTS_DIR/pbi"
     output_format:
       type: object
       properties:

@@ -15,9 +15,15 @@ import {
 import { newState, planOf } from "../tasks.mjs";
 
 const PBI = fileURLToPath(new URL("../pbi.mjs", import.meta.url));
+const REPORT = fileURLToPath(new URL("../pbi-report.mjs", import.meta.url));
 
 export function pbi(args, cwd) {
   return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8" });
+}
+
+// Runs the report node's script, pbi-report.mjs, on the run folder `dir`.
+export function pbiReport(dir, cwd = dir) {
+  return spawnSync(process.execPath, [REPORT, "report", `--dir=${dir}`], { cwd, encoding: "utf8" });
 }
 
 // A checkout on codex/3-x with one task planned, and the task's folder.
