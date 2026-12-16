@@ -2,11 +2,12 @@
 // takes a root, and the choice of the one root it takes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { countOption } from "../../archon-shared/scripts/cli.mjs";
+import { countOption, flagOption } from "../../archon-shared/scripts/cli.mjs";
 import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
-import { checkoutReady, run } from "./checkout.mjs";
+import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
+import { checkoutReady, repositoryReady, run } from "./checkout.mjs";
 import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { idleAlert } from "./idle.mjs";
 import { writeJson } from "./pbi-io.mjs";
@@ -29,10 +30,11 @@ export function guardProblem(plugins) {
 // Every tick runs this, and most ticks pick nothing, so it holds only the
 // local checks and the one read that names the repository. What only a run
 // that holds a root needs is proved once pick has picked one (provePicked).
-// `dir` is the run's $ARTIFACTS_DIR.
-export function preflight({ dir, queue }) {
+// `dir` is the run's $ARTIFACTS_DIR. A tick that `inPlace` has no worktree to
+// check.
+export function preflight({ dir, queue, inPlace = false }) {
   ownersOf(queue);
-  const repository = checkoutReady();
+  const repository = inPlace ? repositoryReady() : checkoutReady();
   mkdirSync(join(dir, "pbi"), { recursive: true });
   return { repository };
 }
@@ -40,10 +42,12 @@ export function preflight({ dir, queue }) {
 // The queues' preflight node: the checks above, after the node's pin step,
 // and `dod_guard`, the dod-guard export that step took for this run, which
 // every session of the run reads. quick-pbi, which the owner starts by hand,
-// runs preflight alone and reads the owner's checkout.
+// runs preflight alone and reads the owner's checkout. `--in-place=true` is
+// a tick's, which has no worktree.
 export function queuePreflight(args) {
   const dodGuard = pinnedRoot();
-  return { ...preflight(args), dod_guard: dodGuard };
+  const inPlace = flagOption(args["in-place"] ?? "false", "--in-place");
+  return { ...preflight({ ...args, inPlace }), dod_guard: dodGuard };
 }
 
 const pluginListing = (repo) => run("claude", ["plugin", "list", "--json"], repo);
@@ -185,8 +189,14 @@ export function pickCommand(options) {
   const deadline = performance.timeOrigin + PICK_MS;
   const tick = { queue, workflow, repository, dir, pickOnly, memoryMb };
   const rules = { todoLimit, mergeLimit, flow: flowOf(flow), deadline };
-  const picked = choose({ ...tick, ...rules });
-  provePicked(picked, { queue, registry });
+  // A connection lost during the pick ends the tick busy, and reask then skips
+  // the tick too (`offline`). The next tick waits for it in its preflight.
+  const take = () => {
+    const chosen = choose({ ...tick, ...rules });
+    provePicked(chosen, { queue, registry });
+    return chosen;
+  };
+  const picked = unlessOffline(take, (reason) => ({ state: "busy", issue: null, reason, offline: true }));
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at });
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
@@ -194,7 +204,7 @@ export function pickCommand(options) {
   // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
   // pick.json. `unchangedSince` names the saved snapshot a fire that found
   // nothing read.
-  const { waiting: _waiting, ranOut: _ranOut, unchangedSince: _unchanged, ...shown } = picked;
+  const { waiting: _waiting, ranOut: _ranOut, offline: _offline, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 

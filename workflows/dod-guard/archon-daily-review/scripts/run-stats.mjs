@@ -7,6 +7,9 @@ import { LIVE } from "../../archon-pbi/scripts/runs.mjs";
 import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
 import { READS_FILE, readTally } from "../../archon-shared/scripts/gh-tally.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
+import { OFFLINE } from "../../archon-shared/scripts/network.mjs";
+import { NO_WORKTREE } from "../../archon-shared/scripts/worker.mjs";
+import { gaveUpForWorktree } from "./run-entries.mjs";
 import { bindingOf, depth, idleOf, says, topNodes } from "./run-nodes.mjs";
 
 // A tick a queue skipped for a low GitHub API budget reads as idle, or, when
@@ -22,6 +25,17 @@ const SHORT_MEMORY = new RegExp(`"reason":\\s*"(?:busy: )?${LOW_MEMORY}`, "u");
 // So is a tick whose pick ran out of its own time limit (deadline.mjs) before
 // it finished reading the Project: its machine was too busy, not idle.
 const SLOW_PICK = new RegExp(`"reason":\\s*"(?:busy: )?${OUT_OF_TIME}`, "u");
+// And so is a tick that chose a root and then gave up because Archon could not
+// build its worker's worktree (worker.mjs): a slow git or a failed submodule
+// checkout. Such a run is completed, so it is no failure, and the root it
+// chose stays as it was. Its work node and its report both say it.
+const SETUP_SKIP = new RegExp(`"reason":\\s*"(?:busy: )?${NO_WORKTREE}`, "u");
+// And so is a tick that lost its connection to GitHub (network.mjs).
+const LOST_CONNECTION = new RegExp(`"reason":\\s*"(?:busy: )?${OFFLINE}`, "u");
+
+// A run that gave up its tick for its worktree: the tick that says so, or the
+// worker run Archon failed while building it.
+const setupSkip = (run) => says(run, SETUP_SKIP) || gaveUpForWorktree(run);
 
 const minutes = (ms) => Math.round(ms / 6000) / 10;
 
@@ -169,7 +183,7 @@ export function workflowStats(runs, read = readsOf, digestHour) {
         binding,
         runs: group.length,
         completed: count("completed"),
-        failed: count("failed"),
+        failed: count("failed") - group.filter(gaveUpForWorktree).length,
         cancelled: count("cancelled"),
         live: group.filter((run) => LIVE.has(run.status)).length,
         idle,
@@ -177,6 +191,8 @@ export function workflowStats(runs, read = readsOf, digestHour) {
         budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
         memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
         slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
+        setupSkips: group.filter(setupSkip).length,
+        offlineSkips: group.filter((run) => says(run, LOST_CONNECTION)).length,
         githubReads: githubReads(group, read, digestHour),
         medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
         totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),

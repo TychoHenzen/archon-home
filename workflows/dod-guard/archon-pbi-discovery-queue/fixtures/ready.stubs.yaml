@@ -1,7 +1,0 @@
-# Three waiting records: one session decides them, and apply files one,
-# tracks one and drops one.
-preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
-collect: { state: ready, count: 3, reason: "3 of the 3 waiting, read at main abc123" }
-decide: { outcome: written, summary: "1 filed, 1 tracked, 1 dropped" }
-apply: { filed: [{ key: retry-flag-comment, issue: 40 }], tracked: [{ key: known-sync-gap, issue: 20 }], dropped: [{ key: fixed-at-base, reason: fixed on main }], summary: "1 filed, 1 tracked, 1 dropped" }
-report: { state: ready, reason: "3 of the 3 waiting, read at main abc123", filed: [{ key: retry-flag-comment, issue: 40 }], tracked: [{ key: known-sync-gap, issue: 20 }], dropped: [{ key: fixed-at-base, reason: fixed on main }], summary: "1 filed, 1 tracked, 1 dropped" }

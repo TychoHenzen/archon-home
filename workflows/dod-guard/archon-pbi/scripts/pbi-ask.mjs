@@ -1,6 +1,7 @@
 // The nodes that put a question to the owner and record the answer: pbi-ask's
 // own nodes, and the gate that pbi-step runs after refine-spec.
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { headed, issueTitle, postAnswer } from "./answers.mjs";
 import { issueOf } from "./pbi-io.mjs";
 import { questionsShown, recordAnswers, specGate } from "./questions.mjs";
@@ -52,10 +53,13 @@ export function recordAnswersCommand({ repository, issue, question, dir }) {
 }
 
 // pbi-ask's last node: the answer goes on the issue, and the park comes off.
+// The owner's answer must reach the issue: two that an outage lost on
+// 2026-12-14 were asked again. So each write here waits for the connection.
+// postAnswer posts nothing twice, and an unpark that ran already changes nothing.
 export function answerCommand({ repository, issue, question, answer }) {
   const number = issueOf(issue);
-  postAnswer(repository, number, question, answer);
-  const released = parkIssue({ action: "unpark", repository, issue: number });
+  waitOutOutage(() => postAnswer(repository, number, question, answer));
+  const released = waitOutOutage(() => parkIssue({ action: "unpark", repository, issue: number }));
   const out = { answered: true, unparked: released.ok, problem: released.problem ?? "" };
   return { out: JSON.stringify(out), code: released.ok ? 0 : 1 };
 }

@@ -3,6 +3,7 @@
 // and the delivery branch a run lets go of when it ends.
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { repositoryOf } from "./repository.mjs";
 
 export const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
@@ -41,6 +42,14 @@ export function checkoutReady() {
     throw new Error(`checkout is not clean; a step would take these paths for its own: ${dirty.join(", ")}`);
   }
   return repository;
+}
+
+// A queue's tick runs in the repository's own checkout, with no worktree of
+// its own (archon-shared/scripts/worker.mjs): it only reads GitHub, so it
+// needs the repository its token can read, and nothing of the checkout. The
+// worker run it starts proves the rest (checkoutReady), in its own worktree.
+export function repositoryReady() {
+  return waitOutOutage(() => repositoryOf(process.cwd()));
 }
 
 // Archon keeps a run's worktree after the run, and git lets no other worktree

@@ -3,15 +3,19 @@
 // out. A queue's pick reads these before it takes a root.
 import { execFileSync, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { queueNames } from "../../archon-shared/scripts/worker.mjs";
 
 export const LIVE = new Set(["running", "pending", "paused"]);
 
 // Another live run of the same queue holds a root this run would pick too.
 // A trigger binding's capacity keeps its own runs apart; this keeps a run
 // started by hand from working beside them. `runs` is `archon workflow
-// status --json`'s list, which includes this run.
+// status --json`'s list, which includes this run. A queue's worker run
+// (worker.mjs) is the queue at work, so a live worker keeps the next tick
+// from picking, as a live tick does.
 export function busyWith(runs, workflow, self) {
-  return runs.filter((run) => run.workflow_name === workflow && run.id !== self && LIVE.has(run.status));
+  const names = queueNames(workflow);
+  return runs.filter((run) => names.includes(run.workflow_name) && run.id !== self && LIVE.has(run.status));
 }
 
 export function liveRuns(cwd) {
@@ -22,22 +26,31 @@ export function liveRuns(cwd) {
   return JSON.parse(result.stdout).runs;
 }
 
+// Whether `path` is `folder`, which is null when no folder is left out.
+const isFolder = (path, folder) =>
+  folder !== null && resolve(path) === resolve(folder);
+
 // Archon's run worktrees outlive their runs, so a branch one of them has
 // checked out stays there until something switches away from it. `porcelain`
-// is `git worktree list --porcelain`; `self` is this worktree, left out.
-export function worktreeBranches(porcelain, self) {
+// is `git worktree list --porcelain`; `self`, when given, is the one
+// worktree to leave out.
+export function worktreeBranches(porcelain, self = null) {
   const held = new Map();
   for (const block of porcelain.split(/\n\s*\n/u)) {
     const path = block.match(/^worktree (.+)$/mu)?.[1];
     const branch = block.match(/^branch refs\/heads\/(.+)$/mu)?.[1];
-    if (path && branch && resolve(path) !== resolve(self)) {
+    if (path && branch && !isFolder(path, self)) {
       held.set(branch, path);
     }
   }
   return held;
 }
 
+// Every worktree of the repository holds its branch, the checkout `cwd` is in
+// too: a tick runs in the repository's own checkout and has no worktree of its
+// own (worker.mjs), and the worker's new worktree cannot take a branch any of
+// them has checked out.
 export function heldElsewhere(cwd) {
-  const git = (args) => execFileSync("git", args, { cwd, encoding: "utf8" });
-  return worktreeBranches(git(["worktree", "list", "--porcelain"]), git(["rev-parse", "--show-toplevel"]).trim());
+  const args = ["worktree", "list", "--porcelain"];
+  return worktreeBranches(execFileSync("git", args, { cwd, encoding: "utf8" }));
 }

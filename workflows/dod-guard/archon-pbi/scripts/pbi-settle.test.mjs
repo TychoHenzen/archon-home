@@ -5,7 +5,8 @@ import process from "node:process";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { actCommand } from "./pbi-settle.mjs";
-import { limitedRun, pbiIn, pick, taskRepo } from "./testing/pbi-run.mjs";
+import { taskRepo } from "./testing/pbi-cli.mjs";
+import { limitedRun, pbiIn, pick } from "./testing/pbi-run.mjs";
 
 // Writes the joined step where the settle node puts it, and returns its path.
 function stepFile(dir, joined) {

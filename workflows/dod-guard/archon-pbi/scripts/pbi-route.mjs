@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
+import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
 import { noteOf, pendingFor, readPending } from "./pending.mjs";
@@ -71,8 +72,12 @@ export function routeOf(options, seams = {}) {
   return { ...routed, ...noteOf(directions, routed.note), ...facts, chose };
 }
 
+// A route reads GitHub and repairs it only as the closure plan says, so it runs
+// again once a lost connection is back, and the worker loses no work to it.
+// ASSUMPTION: the next read of the Project shows whatever the cut-off try
+// already applied, so no repair is made twice.
 export function routeCommand(options) {
-  const out = routeOf(options);
+  const out = waitOutOutage(() => routeOf(options));
   writeJson(join(options.dir, "route.json"), out);
   return JSON.stringify(out);
 }
@@ -85,8 +90,10 @@ export function reroutesOf(dir) {
 // assess picks among every In Progress owner; the queue runs only its own.
 // A pull request gets one review: `reviewed` is route's word that it has it,
 // and then review-pr is refused in every queue, whatever assess read.
+// `assess` names the file that holds assess's choice, not the choice: a long
+// one outgrows a Windows command line (32,767 characters).
 export function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
-  const picked = JSON.parse(assess);
+  const picked = readJson(assess);
   if (picked.owner === "review-pr" && String(reviewed) === "true") {
     return JSON.stringify({ ...picked, owner: "blocked", ...secondReview(issueOf(issue), picked.pull_request) });
   }

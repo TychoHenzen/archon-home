@@ -4,6 +4,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { archonJson } from "../../archon-shared/scripts/archon.mjs";
+import { refusedIsolation } from "../../archon-shared/scripts/worker.mjs";
 import { REPOSITORY } from "./decisions.mjs";
 import { readJson } from "./run-files.mjs";
 import { bindingOf } from "./run-nodes.mjs";
@@ -42,6 +43,8 @@ export function readBindings(git, dir) {
       try {
         const { binding, schedule } = readJson(join(dir, name));
         const launch = binding.launch ?? {};
+        const isolation = launch.isolation?.kind ?? "default";
+        const refused = refusedIsolation(launch.workflowName, isolation);
         return {
           id: binding.bindingId,
           workflow: launch.workflowName,
@@ -50,9 +53,10 @@ export function readBindings(git, dir) {
           intervalSeconds: schedule?.intervalSeconds ?? null,
           capacity: binding.capacity,
           overlap: binding.overlap,
-          isolation: launch.isolation?.kind ?? "default",
+          isolation,
           inputs: launch.inputs ?? {},
           resource: binding.resource,
+          ...(refused ? { problem: refused } : {}),
         };
       } catch (error) {
         return { id: name, problem: `unreadable: ${error.message}` };

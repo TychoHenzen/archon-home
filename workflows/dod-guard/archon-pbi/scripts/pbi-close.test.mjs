@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { setAside } from "./pbi-close.mjs";
-import { limitedRun, pbi, pbiIn } from "./testing/pbi-run.mjs";
+import { pbi } from "./testing/pbi-cli.mjs";
+import { limitedRun, pbiIn } from "./testing/pbi-run.mjs";
 
 const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", ...fields });
 

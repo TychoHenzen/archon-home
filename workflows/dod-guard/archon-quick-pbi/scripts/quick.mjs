@@ -71,9 +71,15 @@ export function roundEntry(number, asked, answer) {
   return `## Round ${number}\n\n### Questions\n\n${asked.trim()}\n\n### Answer\n\n${reply}\n\n`;
 }
 
-// The previous pass's questions and the person's reply arrive as this pass's
-// --asked and --answer; both are empty on the first pass.
-function roundCommand({ stage, cap, dir, asked = "", answer = "" }) {
+// The previous pass's questions and the person's reply arrive in the files
+// named by --asked-file and --answer-file, never on the command line: either
+// can outgrow Windows's limit of 32,767 characters, and the questions are not
+// bounded before settle. Both files are empty on the first pass. A file that
+// is named but missing is an error, not an empty reply.
+function roundCommand({ stage, cap, dir, "asked-file": askedFile = "", "answer-file": answerFile = "" }) {
+  const textOf = (path) => (path === "" ? "" : readFileSync(path, "utf8"));
+  const asked = textOf(askedFile);
+  const answer = textOf(answerFile);
   mkdirSync(dir, { recursive: true });
   const answers = readIfAny(countOf(dir, stage))?.answers ?? 0;
   const next = nextRound({ answers, asked, cap: Number(cap) });
@@ -112,10 +118,12 @@ export function settled({ stage, final, result, problem = "" }) {
   return base;
 }
 
-// `pbi` is the PBI file the interview owes; refinement owes none.
+// `pbi` is the PBI file the interview owes; refinement owes none. `result`
+// names the file that holds the session's output, which the settle node
+// writes to the run's folder: a long one outgrows a Windows command line.
 function settleCommand({ stage, dir, final, result, pbi = "" }) {
   const problem = pbi === "" ? "" : pbiProblem(pbi);
-  const verdict = settled({ stage, final: final === "true", result: JSON.parse(result), problem });
+  const verdict = settled({ stage, final: final === "true", result: readJson(result), problem });
   writeJson(join(dir, `${stage}.json`), verdict);
   return JSON.stringify(verdict);
 }

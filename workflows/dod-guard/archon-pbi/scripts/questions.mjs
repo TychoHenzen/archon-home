@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ghJson, inStatus, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { lineup } from "./ahead.mjs";
 import { askedIn, headed, postAnswer } from "./answers.mjs";
 import { askOwner } from "./ask.mjs";
@@ -253,9 +254,10 @@ export function recordAnswers({ repository, issue, question, dir }, deps = DEPS)
   const problems = shown.problems.length > 0 ? [`nothing was asked: ${shown.problems.join("; ")}`] : [];
   const answered = shown.questions.length > 0;
   if (answered) {
-    deps.answer(repository, issue, question, answersText(shown, answers));
+    // Each write waits out a lost connection, as pbi.mjs answerCommand's do.
+    waitOutOutage(() => deps.answer(repository, issue, question, answersText(shown, answers)));
   }
-  const released = deps.park({ action: "unpark", repository, issue });
+  const released = waitOutOutage(() => deps.park({ action: "unpark", repository, issue }));
   if (!released.ok) {
     problems.push(released.problem ?? "the park stayed on");
   }

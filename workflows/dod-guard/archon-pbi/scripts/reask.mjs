@@ -22,7 +22,9 @@
 // A quiet hold (hold.mjs holdIssue) comes off once, with a note, so the next
 // run tries the root again. A root held after that is stuck: the sweep
 // leaves its hold alone and reports it, and still asks no one. The note
-// quotes the hold's whole reason, from its advice comment (advice.mjs).
+// quotes the hold's whole reason, from its advice comment (advice.mjs), and
+// the first step that works on the root afterwards is handed that reason as
+// its direction (retry.mjs).
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { adviceOn, deleteComment, dropAdvice } from "./advice.mjs";

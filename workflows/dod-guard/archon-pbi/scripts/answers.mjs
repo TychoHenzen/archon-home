@@ -86,8 +86,15 @@ export function postComment(repository, issue, body) {
   gh(["api", "--method", "POST", `repos/${repository}/issues/${issue}/comments`, "-f", `body=${body}`]);
 }
 
-export function postAnswer(repository, issue, question, answer) {
-  postComment(repository, issue, answerBody(question, answer));
+// A post whose reply was lost may have reached GitHub, so an answer that is
+// already there is not posted again. `run` is gh as askGh makes it.
+export function postAnswer(repository, issue, question, answer, run = gh) {
+  const body = answerBody(question, answer);
+  const plain = (text) => String(text).replaceAll("\r\n", "\n").trim();
+  if (issueComments(repository, issue, run).some((comment) => plain(comment.body) === plain(body))) {
+    return;
+  }
+  run(["api", "--method", "POST", `repos/${repository}/issues/${issue}/comments`, "-f", `body=${body}`]);
 }
 
 // What the owner reads in Archon's attention queue: the repository, the

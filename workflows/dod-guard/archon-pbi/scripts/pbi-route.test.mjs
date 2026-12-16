@@ -4,17 +4,15 @@ import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { routeOf } from "./pbi-route.mjs";
 import { gateQueue } from "./testing/gate-queue.mjs";
-import { pbi } from "./testing/pbi-run.mjs";
-
-const assessed = (owner) =>
-  JSON.stringify({ owner, pull_request: 7, branch: "codex/5-x", finding_ids: "", reason: "reviewed and clean" });
+import { pbiFit } from "./testing/pbi-cli.mjs";
 
 test("fit passes on an owner the queue runs and blocks one it never runs", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const inMerge = pbi(["fit", "--queue=merge", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd);
+  const inMerge = pbiFit(cwd, "complete-pr", ["--queue=merge"]);
   assert.equal(inMerge.status, 0, inMerge.stderr);
   assert.equal(JSON.parse(inMerge.stdout).owner, "complete-pr");
-  const inBuild = JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--assess=${assessed("complete-pr")}`], cwd).stdout);
+  const build = pbiFit(cwd, "complete-pr", ["--queue=build"]);
+  const inBuild = JSON.parse(build.stdout);
   assert.equal(inBuild.owner, "blocked");
   assert.equal(inBuild.pull_request, 7);
   assert.match(inBuild.blocked, /picked the merge stage, which the build queue never runs\. Its reason: reviewed and clean/u);
@@ -27,7 +25,10 @@ test("fit passes on an owner the queue runs and blocks one it never runs", (t) =
 // build never runs again: the merge queue takes the root from there.
 test("fit refuses a spec build on a root whose pull request is open", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const fit = (build) => JSON.parse(pbi(["fit", "--queue=build", "--issue=5", `--build=${build}`, `--assess=${assessed("next-ticket")}`], cwd).stdout);
+  const fit = (build) => {
+    const flags = ["--queue=build", `--build=${build}`];
+    return JSON.parse(pbiFit(cwd, "next-ticket", flags).stdout);
+  };
   for (const build of ["tdd", "plain"]) {
     const again = fit(build);
     assert.equal(again.owner, "blocked", build);
@@ -38,8 +39,10 @@ test("fit refuses a spec build on a root whose pull request is open", (t) => {
 
 test("fit refuses a second review on a reviewed pull request and lets complete-pr through", (t) => {
   const cwd = scratch(t, "pbi-fit-");
-  const fit = (queue, owner, reviewed) =>
-    JSON.parse(pbi(["fit", `--queue=${queue}`, "--issue=5", `--reviewed=${reviewed}`, `--assess=${assessed(owner)}`], cwd).stdout);
+  const fit = (queue, owner, reviewed) => {
+    const flags = [`--queue=${queue}`, `--reviewed=${reviewed}`];
+    return JSON.parse(pbiFit(cwd, owner, flags).stdout);
+  };
   assert.equal(fit("merge", "complete-pr", true).owner, "complete-pr");
   for (const queue of ["build", "merge"]) {
     const again = fit(queue, "review-pr", true);

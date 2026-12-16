@@ -1,0 +1,7 @@
+# The merge queue's preview pick found a root and the daily interval of
+# worktree-cleanup has passed: fire starts both, one run each, and report names
+# them. The run takes no root, so its roots stay empty.
+preflight: { repository: o/r }
+plan: { fire: [merge, cleanup], reason: "merge fire: #10 waits for it; cleanup fire: last started 6 hours ago, and its interval is 6 hours" }
+fire: { fired: [{ stage: merge, status: admitted, run: run-m1 }, { stage: cleanup, status: admitted, run: run-c1 }] }
+report: { state: started, issue: null, reason: "started merge, cleanup (merge fire: #10 waits for it)", roots: [] }

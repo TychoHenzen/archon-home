@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
+import { isNetworkFailure, reachGitHub, waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { letGo } from "./checkout.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { holdIssue } from "./hold.mjs";
@@ -13,24 +14,61 @@ import { handoffReader } from "./pbi-route.mjs";
 import { readQueue } from "./queue.mjs";
 import { capped, routeRoot } from "./route.mjs";
 
+// The id every pbi-*-work workflow gives the node that checks the worker's
+// worktree before its first step; a run log names a failed node by it.
+const WORKER_PREFLIGHT = "preflight";
+
+// Why close leaves a root as it is without reading its queue again, or null:
+// its last route stopped, a provider limit stopped the run, or the worker's
+// own preflight failed before any step ran.
+function stoppedReason(dir) {
+  const last = join(dir, "route.json");
+  const route = existsSync(last) ? readJson(last) : null;
+  return route?.action === "stop" ? (route.reason ?? "") : null;
+}
+
+const RESUMED = "the run's discoveries post when the resumed run closes";
+const limitReason = (limit) => (limit ? `${waitReason(limit)}; ${RESUMED}` : null);
+
+function preflightReason(failed, number) {
+  if (failed?.node !== WORKER_PREFLIGHT) {
+    return null;
+  }
+  const said = failed.error || "Archon recorded no error for it";
+  const error = said.split(/\r?\n/u)[0];
+  const ran = `the worker's ${WORKER_PREFLIGHT} failed before any step ran`;
+  return `${ran}: ${error}; #${number} stays as it was`;
+}
+
+// A step that lost its connection, or the model's provider, says nothing about
+// the root, so the root stays unparked and the next tick carries it on. Parking
+// it would spend its one retry (parks.mjs holdKind) on an outage.
+function outageReason(failed, number) {
+  const dropped = failed && (isNetworkFailure(failed.error) || /provider reported transient/iu.test(failed.error));
+  return dropped ? `${failed.node} lost its connection; #${number} stays as it was, and the next tick carries it on` : null;
+}
+
 // A run whose last route was not stop either used every step it had or
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the root is held quietly (holdIssue), so the next run that
 // takes it starts fresh instead of picking it up mid-way, and nobody is
 // asked. A route that stopped leaves the root as it is: it left this queue,
 // or it is still here because GitHub's API budget ran low or GitHub lost the
-// issue for a moment, and the next run takes it then. `queueOf` and `parks`
-// are the tests' seams for the Project read and holdIssue's GitHub calls;
-// close passes neither.
-export function settleRoot(root, { queueOf = readQueue, parks } = {}) {
+// issue for a moment, and the next run takes it then. A worker whose own
+// preflight failed (its worktree was not usable, or a read it makes failed)
+// ran no step, which says nothing about the root, so the root stays unparked
+// for the next tick, as it did when the queue's preflight ran before its pick
+// and a failure took no root. `queueOf`, `parks` and `failedOf` are the
+// tests' seams for the Project read, holdIssue's GitHub calls and the run
+// log's failed step; close passes none.
+export function settleRoot(root, seams = {}) {
+  const { queueOf = readQueue, parks, failedOf = runFailedStep } = seams;
   const { queue, repository, dir, past, number, limit, max } = root;
-  const last = join(dir, "route.json");
-  if (existsSync(last) && readJson(last).action === "stop") {
-    return { fields: { parked: false, issue: number, reason: readJson(last).reason }, code: 0 };
-  }
-  if (limit) {
-    const reason = `${waitReason(limit)}; the run's discoveries post when the resumed run closes`;
-    return { fields: { parked: false, issue: number, reason }, code: 0 };
+  const failed = failedOf();
+  const stays =
+    stoppedReason(dir) ?? limitReason(limit) ?? preflightReason(failed, number) ?? outageReason(failed, number);
+  if (stays !== null) {
+    return { fields: { parked: false, issue: number, reason: stays }, code: 0 };
   }
   // A root this run could not read again for want of API budget is left
   // unparked, as a provider limit leaves it, for the next run to take.
@@ -42,7 +80,7 @@ export function settleRoot(root, { queueOf = readQueue, parks } = {}) {
   }
   const { classified, verdicts } = queued;
   const fresh = routeRoot(queue, classified, verdicts, past, number, null, handoffReader(repository, number, classified));
-  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, runFailedStep());
+  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, failed);
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }
@@ -89,7 +127,7 @@ export function setAside(folder, number) {
 // its root's entry.
 const ROOTS_FILE = "roots.json";
 
-function recordRoot(dir, closed) {
+export function recordRoot(dir, closed) {
   const file = join(dir, ROOTS_FILE);
   const roots = existsSync(file) ? readJson(file) : [];
   const others = roots.filter((root) => root.issue !== closed.issue);
@@ -161,6 +199,11 @@ export function closeCommand({ dir, "max-steps": maxSteps }) {
   let shared;
   try {
     limit = runLimitStop();
+    // A step the outage stopped leaves close in the same outage, so it waits
+    // for GitHub before it settles the root and posts the discoveries.
+    if (isNetworkFailure(runFailedStep()?.error ?? "")) {
+      waitOutOutage(reachGitHub);
+    }
     settled = settleRoot({ queue, repository, dir, past, number, limit, max });
   } finally {
     freed = letGo(process.cwd());

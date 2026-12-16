@@ -5,6 +5,7 @@ import process from "node:process";
 import { runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
 import { linkedProject } from "../../archon-shared/scripts/backlog.mjs";
+import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { planUpkeep, readAlerts, readFiled } from "./alerts.mjs";
 import { alertsPath, collectedPath, writeJson } from "./run-files.mjs";
 import { plural } from "./texts.mjs";
@@ -56,7 +57,9 @@ export function collectCommand({ repository, dir, workflow, "pick-only": pickOnl
     throw new Error(`--limit must be a whole number above 0, not ${limit}`);
   }
   mkdirSync(dir, { recursive: true });
-  const chosen = choose({ repository, dir, workflow, preview: pickOnly === "true", max });
+  // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
+  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max });
+  const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);
 }

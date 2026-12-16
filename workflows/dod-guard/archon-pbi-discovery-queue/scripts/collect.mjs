@@ -18,6 +18,7 @@ import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
 import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
+import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { HOUSEKEEPING } from "./decisions.mjs";
 import { collectedPath, queuePath, writeJson } from "./run-files.mjs";
@@ -63,10 +64,11 @@ export function gather(run, { repository }) {
 }
 
 // The deciding session reads the code as it is on the default branch now, so
-// a record already fixed there is dropped. The run's own worktree is detached
-// at that commit with its submodules moved along, which leaves the checkout
-// clean.
-function detachAtBase(repo) {
+// a record already fixed there is dropped. The worker run's own worktree is
+// detached at that commit with its submodules moved along, which leaves the
+// checkout clean. The tick leaves this to the worker: it has no worktree to
+// move.
+export function detachAtBase(repo) {
   const view = ghJson(runProcess, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
   const branch = view.defaultBranchRef.name;
   git(["fetch", "-q", "origin", branch], repo);
@@ -116,10 +118,9 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
   if (preview) {
     return { state: "preview", count: records.length, reason: `would decide ${taken}: ${records.map(({ ref }) => ref).join(", ")}${unread}` };
   }
-  const base = detachAtBase(process.cwd());
   const [housekeeping = null] = openHousekeeping(runProcess, repository);
-  writeJson(queuePath(dir), { repository, base, housekeeping, records });
-  return { state: "ready", count: records.length, reason: `${taken}, read at ${base.branch} ${base.sha}${unread}` };
+  writeJson(queuePath(dir), { repository, base: null, housekeeping, records });
+  return { state: "ready", count: records.length, reason: `${taken}${unread}` };
 }
 
 // With --pick-only=true it says which records it would decide and changes
@@ -129,7 +130,9 @@ export function collectCommand({ repository, dir, workflow, "pick-only": pickOnl
   const max = countOption(limit, "limit");
   const waiting = countOption(waitingLimit, "waiting-limit");
   mkdirSync(dir, { recursive: true });
-  const chosen = choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting });
+  // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
+  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting });
+  const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);
 }

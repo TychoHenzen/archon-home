@@ -1,20 +1,22 @@
 // The directions that wait on an issue for the next step that works on it:
 // the owner's answer to a question the workflow asked (ask.mjs), the
 // follow-up the resolver left beside a hold that waited for another issue
-// (follow-up.mjs), and, for a refine step alone, the owner's plain replies
-// that no refinement has read (reply.mjs). Route reads them for a route that
-// runs a stage, and settle marks them used once that step is recorded, so no
-// later step follows them again.
+// (follow-up.mjs), the reason of a quiet hold that the workflow released to
+// try again (retry.mjs), and, for a refine step alone, the owner's plain
+// replies that no refinement has read (reply.mjs). Route reads them for a
+// route that runs a stage, and settle marks them used once that step is
+// recorded, so no later step follows them again.
 
 import { isNotFound } from "../../archon-shared/scripts/gh-read.mjs";
 import { askGh, issueComments, markUsed, pendingAnswer, usedBody } from "./answers.mjs";
 import { pendingFollowUp, usedFollowUp } from "./follow-up.mjs";
 import { markRead, pendingReplies } from "./reply.mjs";
+import { pendingRetry, usedRetry } from "./retry.mjs";
 import { oneLine } from "./route.mjs";
 
 const gh = askGh();
 
-// All three, from one read of the issue's comments. `run` is gh as askGh
+// All four, from one read of the issue's comments. `run` is gh as askGh
 // makes it; tests pass their own.
 export function readPending(repository, issue, run = gh) {
   const login = run(["api", "user", "--jq", ".login"]).trim();
@@ -22,6 +24,7 @@ export function readPending(repository, issue, run = gh) {
   return {
     answer: pendingAnswer(comments, login),
     followUp: pendingFollowUp(comments, login, issue),
+    retry: pendingRetry(comments, login, issue),
     replies: pendingReplies(comments),
   };
 }
@@ -29,7 +32,7 @@ export function readPending(repository, issue, run = gh) {
 // The routes that run a stage on the root. Only they carry the directions,
 // so a route that stops leaves them for the queue that takes the root next.
 const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
-const NOTHING = Object.freeze({ answer: null, followUp: null, replies: null });
+const NOTHING = Object.freeze({ answer: null, followUp: null, retry: null, replies: null });
 
 // The directions for a route whose action is `action`, as `read` reads them.
 // Only a refine step is given the owner's replies: a reply after the build has
@@ -61,16 +64,24 @@ export function pendingFor(action, issue, read) {
 
 // The stage's note and the ids of the comments it follows. The owner's
 // answer comes first, because the owner's word outranks the workflow's, then
-// the owner's replies, then the follow-up, then `own`, this run's own
-// direction. `replies` is the id of the newest reply the note carries.
-export function noteOf({ answer, followUp, replies = null }, own) {
-  const note = [answer?.note, replies?.note, followUp?.note, own].filter(Boolean).join(" ");
-  return { note, answer: answer?.id ?? 0, follow_up: followUp?.id ?? 0, replies: replies?.id ?? 0 };
+// the owner's replies, then the follow-up, then the reason in the retry
+// note, then `own`, this run's own direction. `replies` is the id of the
+// newest reply the note carries.
+export function noteOf({ answer, followUp, retry = null, replies = null }, own) {
+  const note = [answer?.note, replies?.note, followUp?.note, retry?.note, own].filter(Boolean).join(" ");
+  return {
+    note,
+    answer: answer?.id ?? 0,
+    follow_up: followUp?.id ?? 0,
+    retry_note: retry?.id ?? 0,
+    replies: replies?.id ?? 0,
+  };
 }
 
 const MARKS = [
   ["answer", usedBody, "the owner's answer"],
   ["follow_up", usedFollowUp, "the follow-up beside the issue's hold"],
+  ["retry_note", usedRetry, "the reason in the issue's Trying again note"],
 ];
 const STAYS = "stays marked pending, so the next step reads it again";
 

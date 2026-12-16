@@ -12,6 +12,7 @@ import { busyReason, pickCommand, queuePreflight } from "./pbi-pick.mjs";
 import { fitCommand, routeCommand } from "./pbi-route.mjs";
 import { actCommand, settleCommand } from "./pbi-settle.mjs";
 import { leftCommand, nextCommand, recordCommand, statusCommand, tasksCommand } from "./pbi-tasks.mjs";
+import { adoptCommand, tickCommand, workCommand } from "./pbi-work.mjs";
 
 runCli({
   url: import.meta.url,
@@ -23,6 +24,9 @@ runCli({
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,
+    adopt: adoptCommand,
+    work: workCommand,
+    tick: tickCommand,
     report: reportCommand,
     settle: settleCommand,
     act: actCommand,

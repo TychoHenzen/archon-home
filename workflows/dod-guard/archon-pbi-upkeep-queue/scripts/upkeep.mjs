@@ -14,12 +14,13 @@
 // dismissing the alert on GitHub is how to drop it for good.
 import { mkdirSync } from "node:fs";
 import process from "node:process";
-import { checkoutReady } from "../../archon-pbi/scripts/checkout.mjs";
+import { repositoryReady } from "../../archon-pbi/scripts/checkout.mjs";
 import { runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { readPinProblem } from "../../archon-shared/scripts/dod-guard-copy.mjs";
+import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { readAlerts } from "./alerts.mjs";
 import { collectCommand } from "./collect.mjs";
 import { fileCommand, writesOf } from "./file.mjs";
@@ -29,14 +30,18 @@ import { appliedPath, collectedPath, preflightPath, readIfAny, writeJson } from 
 // access: this queue writes only issues and comments. The linked Project and
 // the alerts are read here, so a repository the run cannot file for stops
 // first. The problem is also written to preflight.json for report. The run
-// must hold a dod-guard pin, which its preflight takes first.
+// must hold a dod-guard pin, which its preflight takes first. It runs in the
+// repository's own checkout with no worktree: it reads and writes GitHub only,
+// so it has nothing to build a worktree for (archon-shared/scripts/worker.mjs).
 function preflightCommand({ dir }) {
   mkdirSync(dir, { recursive: true });
   try {
     pinnedRoot();
-    const repository = checkoutReady({ push: false });
-    linkedProject(runProcess, repository);
-    readAlerts(runProcess, repository);
+    const repository = repositoryReady();
+    waitOutOutage(() => {
+      linkedProject(runProcess, repository);
+      readAlerts(runProcess, repository);
+    });
     writeJson(preflightPath(dir), { repository, problem: "" });
     return JSON.stringify({ repository });
   } catch (error) {

@@ -60,9 +60,11 @@ function commitTask({ repo, state, task, plan }) {
 
 // The worker never commits (its agent file says so); this commits what it
 // changed once the plan's file list accounts for every path.
+// `result` names the file that holds the attempt's report, which a long one
+// keeps off the command line.
 export function recordCommand({ dir, repo, task, model, result }) {
   const state = readJson(statePath(dir));
-  const { outcome, summary } = JSON.parse(result);
+  const { outcome, summary } = readJson(result);
   const plan = join(dir, `${task}.md`);
   const { problem, stray } = outcome === "done" ? commitTask({ repo, state, task, plan }) : { problem: "", stray: [] };
   const recorded = recordAttempt(state, { task, model, outcome, summary, problem, stray });

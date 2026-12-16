@@ -2,6 +2,7 @@
 // as one tick of the queue runs it after its pick (pbi.mjs reask).
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
+import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { askedIssues, liveRunsIn, mainCheckout } from "./ask.mjs";
 import { classify, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
@@ -21,7 +22,9 @@ const emptyReport = () => ({
 // pick writes nothing on GitHub, so its snapshot is as true for the sweep as
 // one taken now. Pick saves none when the budget was short or it failed
 // before its read ended, and then reask takes its own under `dir`; a pick
-// that ran out of time never gets here (lateSweep). `take` is the tests' seam.
+// that lost its connection or ran out of time (lateSweep) or found the
+// machine low on memory (memorySweep) never gets here. `take` is the tests'
+// seam.
 // ASSUMPTION: a file that does not parse is one a step's route is writing
 // again at that moment, since the steps start beside reask and save their
 // snapshots to the same path, so it counts as missing.
@@ -41,18 +44,39 @@ export function sweepSnapshot(
   return take({ queue: "build", repository, dir, apply: false });
 }
 
-// Why reask skips a tick whose pick ran out of time (pbi-pick.mjs pickRead's
-// `ranOut`), or "". That pick saved no whole snapshot, and a read of the
-// Project of reask's own would add load to the machine that made the pick
-// run out. The next tick sweeps again. `chosen` is the pick.json that pick
-// wrote.
+// What the pick wrote to pick.json at `chosen`, or null when it wrote none
+// (a pick that failed before its write).
+function pickWritten(chosen) {
+  return chosen && existsSync(chosen) ? readJson(chosen) : null;
+}
+
+const SKIPS = "the sweep skips this tick too, rather than read the Project";
+
+// Why reask skips a tick whose pick lost its connection (`offline`) or ran out
+// of time (pbi-pick.mjs pickRead's `ranOut`), or "". With no connection there
+// is nothing to read. A pick that ran out of time saved no whole snapshot, and
+// a read of the Project of reask's own would add load to the machine that made
+// the pick run out. The next tick sweeps again. `chosen` is the pick.json
+// that pick wrote.
 export function lateSweep(chosen) {
-  if (!chosen || !existsSync(chosen)) {
-    return "";
+  const { offline, ranOut, reason } = pickWritten(chosen) ?? {};
+  if (offline) {
+    return reason;
   }
-  const { ranOut, reason } = readJson(chosen);
-  const skips = "the sweep skips this tick too, rather than read the Project";
-  return ranOut ? `${reason}; ${skips} on a machine this slow` : "";
+  return ranOut ? `${reason}; ${SKIPS} on a machine this slow` : "";
+}
+
+// Why reask skips a tick whose pick found the machine low on memory
+// (memory.mjs memoryShortfall, which pbi-pick.mjs choose checks before any
+// read), or "". That pick saved no snapshot either, and the read of the
+// Project that reask would take instead is the one the pick skipped to
+// spare a machine that short. Every such reason starts with LOW_MEMORY (the
+// pick writes no field beside it), and the next tick checks again, since its
+// pick writes its own pick.json.
+export function memorySweep(chosen) {
+  const { reason } = pickWritten(chosen) ?? {};
+  const low = typeof reason === "string" && reason.startsWith(LOW_MEMORY);
+  return low ? `${reason}; ${SKIPS}` : "";
 }
 
 // Why this tick sweeps nothing, or "": a pick-only run writes nothing, and
@@ -62,7 +86,7 @@ function skipOf({ workflow, chosen, "pick-only": pickOnly = "false" }, busy) {
   if (pickOnly === "true") {
     return "a pick-only run writes nothing";
   }
-  return lateSweep(chosen) || busy(workflow);
+  return lateSweep(chosen) || memorySweep(chosen) || busy(workflow);
 }
 
 // Nothing goes wrong for the run when the sweep does: the problem is in its

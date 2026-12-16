@@ -36,6 +36,17 @@ description: |
   Archon. The next refinement follows the answer. A root still waiting for
   refinement after its pass is held and asked about the same way.
 
+  This run is the tick: it reads GitHub from the repository's own checkout and
+  builds no worktree, so a tick that finds nothing to do costs none. Once the
+  pick has found a root, the tick starts pbi-refine-work, which does the refinement
+  in a worktree of its own that Archon builds then, and ends. When Archon
+  cannot build that worktree, because its git was slow ("Timed out creating
+  workspace") or its submodule checkout failed ("Submodule initialization
+  failed"), the tick removes what was half built and ends completed, as busy,
+  saying so; the root stays as it was and the next tick chooses again. Any
+  other failure to build, such as no disk space, fails the run. While the
+  worker works, the next tick finds the queue busy.
+
   A run takes one root and then ends, and its result lists that root. The
   trigger's next fire takes the next root, so every root starts in a fresh
   run with the pack and dod-guard's code as they are at that moment.
@@ -45,7 +56,7 @@ description: |
   NOT for: building or merging (pbi-build-queue, pbi-merge-queue), or
   refining with a person on hand (/quick-pbi --input issue=<number>).
 
-  Run with: archon workflow run pbi-refine-queue --branch pbi-refine/run
+  Run with: archon workflow run pbi-refine-queue
   Add --input pick_only=true to see which root the run would take, with no
   step run and nothing written on GitHub.
 
@@ -78,20 +89,36 @@ returns: report
 
 model: small
 
+
+# The tick builds no worktree: it only reads GitHub and starts the worker run
+# that does the work, and Archon builds that run's worktree. A tick runs in
+# the repository's own checkout, and every tick of every queue of the
+# repository does, so, as for pbi-ask, none may count as one that changes
+# files there: Archon cancels a run that changes files in a checkout another
+# live run is in. No node here changes a file in the checkout.
+worktree:
+  enabled: false
+
+mutates_checkout: false
+
 nodes:
-  # goal-sdlc "Tool availability" for a queue that edits only issues: a
-  # token that can read the repository, a worktree of the run's own and a
-  # clean checkout, because settle keeps whatever a step leaves.
+  # goal-sdlc "Tool availability", the part every tick pays for: a repository
+  # the token can read. There is no worktree to check: the worker run that
+  # does the work proves its own (pbi-refine-work).
   # It first pins the run to dod-guard's master on GitHub as it is now
   # (dod-guard-copy.mjs): every script and session of the run reads that
   # export, so a merged dod-guard fix needs no manual pull, and a run keeps
-  # its export to its end. A queue copy that cannot be brought to master, or
-  # a GitHub that cannot be read, stops the run here, before any session.
+  # its export to its end, the worker too, which copies the pin. A queue copy
+  # that cannot be brought to master, or a GitHub that refuses the read, stops
+  # the run here, before any session.
   - id: preflight
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=refine
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" preflight --dir="$ARTIFACTS_DIR" --queue=refine --in-place=true
     output_format:
       type: object
       properties:
@@ -102,7 +129,7 @@ nodes:
   # The one root this run holds, or why it holds none: another live run of
   # this queue, todo_limit ready Todo roots or more, or no root waiting for
   # it. A run's own inputs reach bash only as INPUTS_* variables. pick,
-  # steps and close run once: the owner's rule is that a queue run works on
+  # work and close run once: the owner's rule is that a queue run works on
   # one issue, so the next root waits for the trigger's next fire and starts
   # with the pack as it is then. The root's nodes sit here rather than in an
   # included block: Archon allows three levels of include, and pbi-step's
@@ -114,8 +141,9 @@ nodes:
     # tick busy, so it has 2 left to report before this one (deadline.mjs).
     timeout: 600000
     bash: |
+      repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" pick --queue=refine --workflow=pbi-refine-queue \
-        --repository=$preflight.output.repository --dir="$ARTIFACTS_DIR/pbi" \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/pbi" \
         --pick-only="${INPUTS_PICK_ONLY:-false}" --todo-limit="${INPUTS_TODO_LIMIT:-8}" \
         --flow="${INPUTS_FLOW:-plan}"
     output_format:
@@ -126,39 +154,39 @@ nodes:
         reason: { type: string }
       required: [state, issue, reason]
 
-  # One iteration is one owner on the held root. pbi-step returns its
-  # route, and "stop" (the root moved on, is held, or is complete) ends
-  # the loop.
-  - id: steps
-    depends_on: [pick]
+  # The worker run for the picked root, and the only place the run asks Archon
+  # for a worktree. It starts pbi-refine-work in the repository's checkout with
+  # its own branch and waits until Archon has built that run's worktree, 15
+  # minutes at most (work.mjs), and then the tick is done: the worker carries
+  # the root from here, and a failure of its steps is the worker run's. When
+  # Archon cannot build the worktree in one of the two ways that give up a
+  # tick, this node still succeeds and says "gave-up", after removing what was
+  # half built. The node's timeout is the wait plus the cleanup.
+  - id: work
+    depends_on: [preflight, pick]
     when: "$pick.output.state == 'picked'"
-    loop_group:
-      max_iterations: 3
-      on_exhausted: complete
-      fresh_context: true
-      until_bash: 'action=$root.output.action; test "$action" = stop'
-      nodes:
-        - id: root
-          include: pbi-step
-          with:
-            dod_guard: "$preflight.output.dod_guard"
-            repository: "$preflight.output.repository"
-            queue: refine
-            issue: "$pick.output.issue"
-            flow: "$INPUTS.flow"
+    timeout: 1200000
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" work --queue=refine --workflow=pbi-refine-queue \
+        --dir="$ARTIFACTS_DIR/pbi" --source="$ARTIFACTS_DIR" --flow="${INPUTS_FLOW:-plan}"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [started, gave-up] }
+        issue: { type: integer }
+        run: { type: string }
+        reason: { type: string }
+      required: [outcome, issue, run, reason]
 
-  # Reads pick.json and the step history, not pick's output: Archon
-  # refuses a reference to a failed node's output. A root the steps
-  # left still waiting for this queue is parked, so the next run does
-  # not repeat it. --max-steps must match the steps loop's
-  # max_iterations: fewer finished steps means one failed. one_success
-  # runs it once preflight passed, whatever pick and steps did, and skips
-  # it when preflight failed, since no root was taken.
+  # Reads pick.json and work.json, not the nodes' outputs: Archon refuses a
+  # reference to a failed node's output. one_success runs it once preflight
+  # passed, whatever pick and work did, and skips it when preflight failed,
+  # since no root was taken.
   - id: close
-    depends_on: [preflight, pick, steps]
+    depends_on: [preflight, pick, work]
     trigger_rule: one_success
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" close --dir="$ARTIFACTS_DIR/pbi" --max-steps=3
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" tick --dir="$ARTIFACTS_DIR/pbi"
     output_format:
       type: object
       properties:
@@ -175,7 +203,9 @@ nodes:
   # root's issue as the list of roots, read from roots.json because Archon
   # withholds a failed close's output. daily-review reads state, issue and a
   # held reason from every top-level output, and the roots list for the root
-  # the run worked on. A run that found nothing to do also deletes its
+  # the run worked on. A tick that gave up for its worktree reports busy with
+  # that reason, which daily-review counts apart from a failure. A run that
+  # found nothing to do also deletes its
   # Project snapshots here (pbi-close.mjs dropIdle).
   - id: report
     depends_on: [preflight, close]

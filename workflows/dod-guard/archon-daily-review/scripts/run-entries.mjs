@@ -4,9 +4,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { replyLine } from "../../archon-shared/scripts/backlog.mjs";
+import { isWorker, setupError } from "../../archon-shared/scripts/worker.mjs";
 import { keepReason, samePath } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { clip } from "./decisions.mjs";
-import { bindingOf, depth, issueOf } from "./run-nodes.mjs";
+import { bindingOf, depth, holdsNoRoot, issueOf } from "./run-nodes.mjs";
 import { supersededBy } from "./supersede.mjs";
 
 export const HOUR_MS = 3_600_000;
@@ -33,18 +34,36 @@ export function failureOf(run) {
   return { node: null, error: clip(run.metadata?.error, 600), nodeStarted };
 }
 
+// A worker run that Archon failed while it built the worker's worktree, in
+// one of the two ways that give up a tick (worker.mjs). The tick that started
+// it ended completed and says so, and no node of the worker ran, so the owner
+// has nothing to fix: it is a setup skip, not a failure.
+export const gaveUpForWorktree = (run) =>
+  run.status === "failed" &&
+  isWorker(run.workflow_name) &&
+  !failureOf(run).nodeStarted &&
+  setupError(run.metadata?.error) !== "";
+
 // Why nobody would resume this failed run, or null when someone might. Each
 // kind is a fact apply can check again before it abandons the run.
 export function staleOf(run, { runs, bindings, installed, issueState }) {
   const later = supersededBy(run, runs);
-  if (later) return { kind: "superseded", reason: `a later run on the same work completed (${later})` };
-  if (issueState?.state === "closed") return { kind: "issue-closed", reason: `its issue #${issueState.number} is closed` };
+  if (later) {
+    const reason = `a later run on the same work completed (${later})`;
+    return { kind: "superseded", reason };
+  }
+  if (issueState?.state === "closed") {
+    const reason = `its issue #${issueState.number} is closed`;
+    return { kind: "issue-closed", reason };
+  }
   const binding = bindingOf(run);
-  if (binding && !issueOf(run) && !bindings.includes(binding)) {
-    return { kind: "binding-removed", reason: `the binding that started it, ${binding}, no longer exists` };
+  if (binding && holdsNoRoot(run) && !bindings.includes(binding)) {
+    const reason = `the binding that started it, ${binding}, no longer exists`;
+    return { kind: "binding-removed", reason };
   }
   if (!installed.includes(run.workflow_name)) {
-    return { kind: "workflow-removed", reason: `its workflow ${run.workflow_name} is no longer installed` };
+    const reason = `its workflow ${run.workflow_name} is no longer installed`;
+    return { kind: "workflow-removed", reason };
   }
   return null;
 }

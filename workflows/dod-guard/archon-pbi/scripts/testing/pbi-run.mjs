@@ -1,33 +1,17 @@
-// What the tests of the pbi commands share: pbi.mjs run as a node runs it, a
-// checkout on a task branch, and Archon's run log with one node that the
-// provider's usage limit stopped.
+// What the tests of the pbi commands share: pbi.mjs run as a node runs it
+// with its run's environment, and Archon's run log with one node that the
+// provider's usage limit stopped. testing/pbi-cli.mjs has the checkout on a
+// task branch and the calls that need no environment.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { commitAll, git, initRepo, scratch } from "../../../archon-shared/scripts/testing.mjs";
-import { newState, planOf } from "../tasks.mjs";
+import { scratch } from "../../../archon-shared/scripts/testing.mjs";
 
 export const PBI = fileURLToPath(new URL("../pbi.mjs", import.meta.url));
 
 export const pick = (owner) => ({ owner, issue: 3, blocked: "", unblocks_when: "" });
-
-export function pbi(args, cwd) {
-  return spawnSync(process.execPath, [PBI, ...args], { cwd, encoding: "utf8" });
-}
-
-export function taskRepo(t) {
-  const repo = initRepo(t, "pbi-");
-  writeFileSync(join(repo, "a.txt"), "one\n");
-  commitAll(repo);
-  git(repo, ["switch", "-q", "-c", "codex/3-x"]);
-  const dir = scratch(t, "pbi-tasks-");
-  writeFileSync(join(dir, "task-1.md"), "## Step plan: task-1\nCommit: fix: change a (#3)\nFile: a.txt\n");
-  const state = newState({ issue: 3, branch: "codex/3-x", tasks: [planOf("task-1", "## Step plan: task-1\n")] });
-  writeFileSync(join(dir, "state.json"), JSON.stringify(state));
-  return { repo, dir };
-}
 
 const RUN = "run-1";
 
