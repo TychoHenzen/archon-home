@@ -249,7 +249,9 @@ branch) gets fresh checks, never a second review.
 An ordinary ticket merges with no session: `complete.mjs` runs complete-pr's
 ordinary proof and its guarded merge helper directly, and syncs a branch that
 fell behind its base once. When the proof classifies a ticket as structured,
-or refuses it, the ticket still goes to a complete-pr session.
+or refuses it, the ticket still goes to a complete-pr session. So does a
+ticket with a direction waiting on its issue (the owner's answer, the
+resolver's follow-up or a retry note), since only a session reads one.
 
 Dependabot's pull requests link no issue, so no root stands for them and
 `pick` never takes one. When a merge queue run's `pick` finds no root, its
@@ -503,8 +505,15 @@ written before the awaited issue closed, and tells the step to check it
 against GitHub first.
 On an In Progress root a pending follow-up, like an owner's answer, sends the
 choice of the next stage to the assess session, since a scripted pick could
-start a review or a merge that never reads a direction, and every turn of a
-test-first build gets the direction. When the awaited issue is already closed
+start a review or a merge that reads no direction, and every turn of a
+test-first build gets the direction. The session may still pick either, and
+no direction is marked used by a step that did not read it (`directions.mjs`).
+A merge with an answer, a follow-up or a retry note waiting is not the script's
+merge: `complete.mjs` waits for the required checks and hands it to the merge
+session, which follows the direction. A review leaves the owner's answer and
+the follow-up pending, because its judges must not see an owner's conclusion
+(its planner reads only the hold's reason, below), so the next step that reads
+a direction, such as the one that fixes the review's findings, gets them. When the awaited issue is already closed
 by the time the workflow places the hold, it holds the root quietly instead,
 and the hold's reason ends with the follow-up, which the retry quotes whole.
 Moving a root asks no one either. When every file the fix changes is in another repository under
@@ -549,8 +558,8 @@ tries it again, and the first step that works on the root, whichever stage it
 runs, gets the whole reason as its direction (`retry.mjs`), once, after any
 answer from the owner. No stage command reads the issue's comments for it,
 and a review step hands it to its planner, the session that plans the
-review's questions. The direction says the reason was written when the issue
-was held, and tells the step to check it against GitHub first. On an In
+review's questions, without the answer or the follow-up (`review_note`). The
+direction says the reason was written when the issue was held, and tells the step to check it against GitHub first. On an In
 Progress root it sends the choice of the next stage to the assess session, as
 a follow-up does. The "Trying again" comment keeps its `pbi-retry` marker, which turns from
 pending to used once the step is recorded, and its `pbi-hold retried` marker,

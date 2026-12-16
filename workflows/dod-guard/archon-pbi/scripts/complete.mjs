@@ -5,7 +5,9 @@
 // deletes the branch. The merge queue's session only ran them in order: in
 // its record up to 2026-11-30, 24 picks made 24 merges and the session never
 // held one back. A structured ticket, or one the proof refuses, still goes to
-// that session, which follows complete-pr's SKILL.md.
+// that session, which follows complete-pr's SKILL.md. So does a merge with a
+// direction waiting on the issue (the owner's answer, the resolver's follow-up
+// or a retry note): only the session reads a direction (#157).
 //
 // Before that session, the stage waits for the required checks at the head
 // itself. The session's first job is that same wait, which it polls through
@@ -18,6 +20,7 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
+import { waitingDirection } from "./directions.mjs";
 import { oneLine } from "./route.mjs";
 
 const SHA = /^[0-9a-f]{40}$/u;
@@ -129,9 +132,18 @@ export function waitForChecks(run, { repository, head }) {
   return `The wait for the required checks at ${at} ended with no result: ${oneLine(stderr, `exit ${status}`)}.`;
 }
 
-export function complete({ repository, pr, head, run }) {
+// `directed` is why a direction waiting on the issue sends the merge to the
+// session (directions.mjs waitingDirection), or "" when none waits. The
+// script's merge reads no comment, so it would mark the direction used
+// without following it: the session follows it, and settle marks it used
+// after that.
+export function complete({ repository, pr, head, run, directed = "" }) {
   if (!(REPOSITORY.test(repository) && PULL.test(String(pr)) && SHA.test(head))) {
     throw new Error(`complete needs owner/name, a pull request number and a full head sha; got ${repository} ${pr} ${head}`);
+  }
+  if (directed) {
+    const waited = waitForChecks(run, { repository, head });
+    return { route: "session", outcome: "advanced", blocked: "", unblocks_when: "", summary: `${directed}. ${waited}` };
   }
   const sorted = sortTicket(run, { repository, pr, head });
   if (sorted.path === "session") {
@@ -151,11 +163,17 @@ function spawn(file, args, { timeout } = {}) {
   return { status: result.status ?? 2, stdout: result.stdout ?? "", stderr: result.stderr || String(result.error ?? ""), timedOut };
 }
 
+// The merge node's `run`: its flags, of which --answer, --follow-up and
+// --retry-note name the comments of the directions waiting on the issue (0
+// for none). `run` stands in for spawn in the tests.
+export function runCommand(args, run = spawn) {
+  const { repository, pr, head } = args;
+  return JSON.stringify(complete({ repository, pr, head, run, directed: waitingDirection(args) }));
+}
+
 runCli({
   url: import.meta.url,
   name: "complete.mjs",
   required: ["repository", "pr", "head"],
-  commands: {
-    run: ({ repository, pr, head }) => JSON.stringify(complete({ repository, pr, head, run: spawn })),
-  },
+  commands: { run: (args) => runCommand(args) },
 });
