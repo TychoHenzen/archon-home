@@ -47,10 +47,16 @@ const STAGES = {
   "review-plan": "review-plan",
 };
 
+// A review's planner reads the hold's reason but not the owner's answer or
+// the follow-up, which wait for the next step that follows them (#157), so
+// it takes the route's review note and every other stage its whole note.
+const NOTE = { "review-plan": "review_note" };
+
 test("every stage a retried root can run follows the route's direction", () => {
   for (const [id, command] of Object.entries(STAGES)) {
     const node = yamlNode(STEP, id);
-    assert.ok(node.includes('note: "$pick.output.note"'), id);
+    const note = `note: "$pick.output.${NOTE[id] ?? "note"}"`;
+    assert.ok(node.includes(note), id);
     if (command) {
       const text = read(`archon-pbi-step/commands/${command}.md`);
       const reads = /Direction for this step[^$]*\$INPUTS\.note/u;

@@ -87,11 +87,16 @@ nodes:
         # the follow-up the resolver left beside a hold that waited for
         # another issue (follow-up.mjs), then the reason in the note that
         # released a quiet hold (retry.mjs), which the stage follows, and the
-        # ids of the comments that hold them. settle marks all three used. A
+        # ids of the comments that hold them. settle marks each used that the
+        # stage read: a review reads only the reason in the retry note, so
+        # it leaves the other two waiting (directions.mjs). A
         # refine step also gets the owner's plain replies that no refinement
         # has read (reply.mjs), and `replies` is the id of the newest one,
         # which settle records as read once the step advanced.
         note: { type: string }
+        # The note of a review's planner: the reason in the retry note and
+        # the step's own direction, without the answer and the follow-up.
+        review_note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
         retry_note: { type: integer }
@@ -219,7 +224,7 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", review_note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
       console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
     with:
       routed: "$route.output"
@@ -241,6 +246,7 @@ nodes:
         answer: { type: integer }
         follow_up: { type: integer }
         retry_note: { type: integer }
+        review_note: { type: string }
         replies: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
@@ -930,6 +936,9 @@ nodes:
       issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/review.mjs" prep \
         --repository=$INPUTS.repository --pr="$pr" \
+  # planner gets only the reason in a retry note (`review_note`), since the
+  # questions it plans go to the judges; the owner's answer and the resolver's
+  # follow-up stay waiting for the next step that reads them. The
         --issue="$issue" --repo="$(pwd)" \
         --registry="$ARTIFACTS_DIR/plugins.json" --root="$ARTIFACTS_DIR/pbi/review"
     output_format:
@@ -955,7 +964,7 @@ nodes:
     with:
       dod_guard: "$INPUTS.dod_guard"
       dir: "$review-prep.output.dir"
-      note: "$pick.output.note"
+      note: "$pick.output.review_note"
     output_format:
       type: object
       properties:

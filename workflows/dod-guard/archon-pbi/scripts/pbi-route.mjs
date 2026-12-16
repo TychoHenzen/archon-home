@@ -6,7 +6,7 @@ import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
-import { noteOf, pendingFor, readPending } from "./pending.mjs";
+import { noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
 import { readQueue } from "./queue.mjs";
 import { REROUTE_FILE, pendingReroute } from "./resolve.mjs";
 import { builtSpec, misfit, ownersOf, routeRoot, secondReview, specBuild } from "./route.mjs";
@@ -69,7 +69,8 @@ export function routeOf(options, seams = {}) {
   }
   const facts = routeFacts(queued, number, read);
   const chose = routed.chose ?? "";
-  return { ...routed, ...noteOf(directions, routed.note), ...facts, chose };
+  const review = reviewNoteOf(directions, routed.note);
+  return { ...routed, ...noteOf(directions, routed.note), review_note: review, ...facts, chose };
 }
 
 // A route reads GitHub and repairs it only as the closure plan says, so it runs
