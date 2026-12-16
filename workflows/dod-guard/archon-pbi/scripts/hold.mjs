@@ -5,14 +5,8 @@
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { adviceBody, adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
-import {
-  holdKind,
-  clipped,
-  heldPark,
-  issueComments,
-  postComment,
-  stuckPark,
-} from "./ask.mjs";
+import { holdKind, clipped, heldPark, stuckPark } from "./parks.mjs";
+import { issueComments, postComment } from "./answers.mjs";
 import { oneLine } from "./route.mjs";
 
 const PARK = ["skills", "goal-sdlc", "scripts", "park.mjs"];

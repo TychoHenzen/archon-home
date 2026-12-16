@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { routeOf } from "./pbi.mjs";
+import { routeOf } from "./pbi-route.mjs";
 import { readPending, repliesRead } from "./pending.mjs";
 import { classify } from "./queue.mjs";
 import { readBody } from "./reply.mjs";

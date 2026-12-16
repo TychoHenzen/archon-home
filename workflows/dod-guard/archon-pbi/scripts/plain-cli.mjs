@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
-import { changedPaths } from "./pbi.mjs";
+import { changedPaths } from "./checkout.mjs";
 import { criteriaOf } from "./spec.mjs";
 
 const statePath = (dir) => join(dir, "state.json");

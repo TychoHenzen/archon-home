@@ -1,5 +1,5 @@
 // #137: the test-first build's finish step never discards. A queue never
-// discards a stage's work (pbi.mjs keepWork), so a stop at the last step
+// discards a stage's work (pbi-settle.mjs keepWork), so a stop at the last step
 // leaves the checkout as it is, and settle keeps the uncommitted paths on a
 // kept/ branch and publishes the commits, as it does after the plain build
 // (#88). Before this, finish reset the checkout to GitHub's copy of the branch

@@ -2,7 +2,7 @@
 // reads (review-window.test.mjs).
 import { initRepo, scratch } from "../../../archon-shared/scripts/testing.mjs";
 import { runGit } from "../../../archon-worktree-cleanup/scripts/cleanup.mjs";
-import { gather } from "../review.mjs";
+import { gather } from "../collect.mjs";
 import { fakeRun, ok } from "./fakes.mjs";
 import { NOW } from "./window-runs.mjs";
 

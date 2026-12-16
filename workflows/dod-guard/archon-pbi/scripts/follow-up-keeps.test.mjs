@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answerBody } from "./ask.mjs";
+import { answerBody } from "./answers.mjs";
 import { followed } from "./pending.mjs";
 import { REROUTE_FILE, reroutesLeft } from "./resolve.mjs";
 import { fakeIssue, parksOn, post } from "./testing/fake-issue.mjs";

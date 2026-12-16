@@ -5,9 +5,9 @@
 // recreated, so a second run goes on from the commits the first one pushed.
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { changedPaths } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { undoKept } from "./kept-undo.mjs";
-import { changedPaths } from "./pbi.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { git } from "./refs.mjs";
 

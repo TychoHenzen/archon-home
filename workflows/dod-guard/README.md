@@ -1391,7 +1391,11 @@ folder may hold only one workflow file. The scripts the queues share live in
 `closure-run.mjs` (whose snapshot reads `snapshot.mjs` counts), `ready.mjs`
 and `handoff.mjs` read GitHub, `discoveries.mjs`
 writes and reads the discoveries comment, and
-`pbi.mjs` is the command line the nodes call.
+`pbi.mjs` is the command line the nodes call, and its commands live in
+`pbi-pick.mjs` (preflight, pick), `pbi-route.mjs` (route, fit),
+`pbi-close.mjs` (close, report), `pbi-settle.mjs` (settle, act),
+`pbi-ask.mjs` (question, answer, gate, ask-record) and `pbi-tasks.mjs`
+(tasks, next, record, left, status).
 
 `ledger.mjs` is no queue's step. It answers, for one repository, whether
 every open issue is worked by a live run, waits in a queue that will pick it,
