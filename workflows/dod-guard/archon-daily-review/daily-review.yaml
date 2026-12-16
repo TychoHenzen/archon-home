@@ -98,7 +98,9 @@ nodes:
     model: large
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash, Write]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch]
+    plugins: [context-mode@context-mode]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     output_format:
       type: object

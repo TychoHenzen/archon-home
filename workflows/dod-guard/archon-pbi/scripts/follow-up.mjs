@@ -13,7 +13,8 @@
 // date.
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { holdUntil, postComment } from "./ask.mjs";
+import { holdUntil } from "./ask.mjs";
+import { postComment } from "./answers.mjs";
 import { oneLine } from "./route.mjs";
 
 const PARK = ["skills", "goal-sdlc", "scripts", "park.mjs"];

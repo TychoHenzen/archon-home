@@ -3,7 +3,7 @@
 // comments for the directions that wait on it, and only gh is faked.
 
 import { join } from "node:path";
-import { routeOf } from "../pbi.mjs";
+import { routeOf } from "../pbi-route.mjs";
 import { readPending } from "../pending.mjs";
 import { ISSUE, repository } from "./retry-run.mjs";
 

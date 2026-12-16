@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerBody } from "./ask.mjs";
+import { answerBody } from "./answers.mjs";
 import { followed } from "./pending.mjs";
 import { fakeIssue, parksOn, post } from "./testing/fake-issue.mjs";
 import { route } from "./testing/retry-route.mjs";

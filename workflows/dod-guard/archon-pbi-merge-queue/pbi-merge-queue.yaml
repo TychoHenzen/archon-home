@@ -221,7 +221,7 @@ nodes:
   # the run worked on. A tick that gave up for its worktree reports busy with
   # that reason, which daily-review counts apart from a failure. A run that
   # found nothing to do also deletes its
-  # Project snapshots here (pbi.mjs dropIdle).
+  # Project snapshots here (pbi-close.mjs dropIdle).
   - id: report
     depends_on: [preflight, close, dependabot]
     trigger_rule: all_done

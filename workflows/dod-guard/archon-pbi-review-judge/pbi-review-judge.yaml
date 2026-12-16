@@ -48,7 +48,9 @@ nodes:
     mutates_checkout: false
     # Bash is for read-only Git: a judge answers its own questions, and
     # review.mjs judged refuses a checkout a judge wrote in.
-    allowed_tools: &judge-tools [Read, Grep, Glob, Bash, Write]
+    allowed_tools: &judge-tools [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -74,6 +76,8 @@ nodes:
     context: fresh
     mutates_checkout: false
     allowed_tools: *judge-tools
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -94,6 +98,8 @@ nodes:
     context: fresh
     mutates_checkout: false
     allowed_tools: *judge-tools
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
@@ -114,6 +120,8 @@ nodes:
     context: fresh
     mutates_checkout: false
     allowed_tools: *judge-tools
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"

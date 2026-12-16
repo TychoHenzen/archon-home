@@ -2,7 +2,7 @@
 // whole window, however many runs it holds, up to a ceiling.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collected } from "./review.mjs";
+import { collected } from "./collect.mjs";
 import { digestOver } from "./testing/window-digest.mjs";
 import { HOUR_MS, MINUTE_MS, runsBack } from "./testing/window-runs.mjs";
 

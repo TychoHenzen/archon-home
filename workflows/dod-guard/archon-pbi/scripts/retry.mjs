@@ -1,6 +1,6 @@
 // What the resolver said the next run should try on a root the workflow held
 // quietly and then released. reask.mjs posts a "Trying again" note that
-// quotes the hold's whole reason (ask.mjs retryNote). The first step that
+// quotes the hold's whole reason (parks.mjs retryNote). The first step that
 // works on the root after that, whichever stage it runs, gets the reason as
 // its direction, after any answer from the owner, because the owner's word
 // outranks the workflow's. Settle marks the note used once that step is
@@ -11,7 +11,7 @@
 // does (follow-up.mjs). As a plain order it would override what the step
 // reads there, even once it is out of date.
 
-import { BECAUSE, CLOSING_MARKS, RETRY_STATE, retryState } from "./ask.mjs";
+import { BECAUSE, CLOSING_MARKS, RETRY_STATE, retryState } from "./parks.mjs";
 import { oneLine } from "./route.mjs";
 
 export const usedRetry = (body) => body.replace(RETRY_STATE, retryState("used"));

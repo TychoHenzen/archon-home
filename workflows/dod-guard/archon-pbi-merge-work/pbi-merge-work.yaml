@@ -116,7 +116,7 @@ nodes:
   # withholds a failed close's output. daily-review reads state, issue and a
   # held reason from every top-level output, and the roots list for the root
   # the run worked on. A run that found nothing to do also deletes its
-  # Project snapshots here (pbi.mjs dropIdle).
+  # Project snapshots here (pbi-close.mjs dropIdle).
   - id: report
     depends_on: [pick, close]
     trigger_rule: all_done

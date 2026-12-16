@@ -10,7 +10,8 @@ import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { gaveUp } from "../../archon-shared/scripts/worker.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
-import { gather, workflowStats } from "./review.mjs";
+import { gather } from "./collect.mjs";
+import { workflowStats } from "./run-stats.mjs";
 import { fakeRun, ok } from "./testing/fakes.mjs";
 import { node, run } from "./testing/runs.mjs";
 

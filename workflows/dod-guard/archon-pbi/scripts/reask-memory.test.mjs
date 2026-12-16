@@ -24,7 +24,7 @@ function tick(t, picked) {
   return { dir, options };
 }
 
-// What the pick of a machine with `headroom` MB left writes (pbi.mjs choose).
+// What the pick of a machine with `headroom` MB left writes (pbi-pick.mjs choose).
 function pickAt(headroom) {
   const reason = memoryShortfall(headroom);
   return { state: "busy", issue: null, reason };

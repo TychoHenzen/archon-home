@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
-import { gather, githubReads, readsOf, workflowStats } from "./review.mjs";
+import { gather } from "./collect.mjs";
+import { githubReads, readsOf, workflowStats } from "./run-stats.mjs";
 
 let serial = 0;
 // A completed run, started by the binding `bindingId`, or by hand if null.

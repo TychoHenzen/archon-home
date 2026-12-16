@@ -14,7 +14,7 @@ import {
   initRepo,
   scratch,
 } from "../../archon-shared/scripts/testing.mjs";
-import { settleRoot } from "./pbi.mjs";
+import { settleRoot } from "./pbi-close.mjs";
 import { fakeIssue, parksOn } from "./testing/fake-issue.mjs";
 
 const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));

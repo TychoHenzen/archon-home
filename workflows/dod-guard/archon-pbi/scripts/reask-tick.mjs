@@ -53,9 +53,9 @@ function pickWritten(chosen) {
 const SKIPS = "the sweep skips this tick too, rather than read the Project";
 
 // Why reask skips a tick whose pick lost its connection (`offline`) or ran out
-// of time (pbi.mjs pickRead's `ranOut`), or "". With no connection there is
-// nothing to read. A pick that ran out of time saved no whole snapshot, and a
-// read of the Project of reask's own would add load to the machine that made
+// of time (pbi-pick.mjs pickRead's `ranOut`), or "". With no connection there
+// is nothing to read. A pick that ran out of time saved no whole snapshot, and
+// a read of the Project of reask's own would add load to the machine that made
 // the pick run out. The next tick sweeps again. `chosen` is the pick.json
 // that pick wrote.
 export function lateSweep(chosen) {
@@ -67,7 +67,7 @@ export function lateSweep(chosen) {
 }
 
 // Why reask skips a tick whose pick found the machine low on memory
-// (memory.mjs memoryShortfall, which pbi.mjs choose checks before any
+// (memory.mjs memoryShortfall, which pbi-pick.mjs choose checks before any
 // read), or "". That pick saved no snapshot either, and the read of the
 // Project that reask would take instead is the one the pick skipped to
 // spare a machine that short. Every such reason starts with LOW_MEMORY (the
