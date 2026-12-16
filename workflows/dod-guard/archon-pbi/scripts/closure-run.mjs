@@ -6,10 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghLimits } from "../../archon-shared/scripts/gh-budget.mjs";
-import {
-  serverFailed,
-  serverFailure,
-} from "../../archon-shared/scripts/gh-read.mjs";
+import { outlastedSnapshotRetries } from "../../archon-shared/scripts/gh-read.mjs";
 import { inTime, stoppedLate, timeoutFor } from "./deadline.mjs";
 import { readEpics } from "./epic.mjs";
 import { ghPulls } from "./ready.mjs";
@@ -22,19 +19,23 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 // What a failed command throws. closure.mjs then writes one line to stderr
 // that names the failed read, such as "closure snapshot failed: closure
 // snapshot read failed: graphql repository.projectsV2: gh: HTTP 504". Its
-// snapshot asks each read again after a 502, 503 or 504 (dod-guard's
-// snapshot-retry.mjs), so a snapshot that still fails with one gave up on
-// GitHub's server, and the error says so with that line. Any other failure,
-// and every failure of the commands that read the saved snapshot or write,
-// is execFileSync's own error, which carries the same line.
+// snapshot asks each read again after a failure that passes on its own: an
+// HTTP 502, 503 or 504, a "TLS handshake timeout", an "unexpected EOF", an
+// "error connecting to api.github.com", or GitHub's "Something went wrong
+// while executing your query" (dod-guard's snapshot-retry.mjs). A snapshot
+// that still fails with one gave up on every try, and the error says so with
+// that line: GitHub's server failed for a 502, 503 or 504, and GitHub could
+// not be reached for the other four. Any other failure, and every failure of
+// the commands that read the saved snapshot or write, is execFileSync's own
+// error, which carries the same line.
 function failure(args, error) {
-  const status = args[0] === "snapshot" ? serverFailure(error) : "";
-  if (!status) {
+  if (args[0] !== "snapshot") {
     return error;
   }
   const said = String(error.stderr).trim().split("\n")[0];
   const what = "the closure snapshot read the Project";
-  return new Error(serverFailed(status, what, said), { cause: error });
+  const outlasted = outlastedSnapshotRetries(error, what, said);
+  return outlasted ? new Error(outlasted, { cause: error }) : error;
 }
 
 // Runs one closure command and returns what it printed. A pick passes its
