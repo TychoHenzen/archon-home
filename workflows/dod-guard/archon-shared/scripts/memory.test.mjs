@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { availableMb, headroomMb, LOW_MEMORY, memoryShortfall, RESERVE_MB } from "./memory.mjs";
+import { askWindows, availableMb, headroomMb, LOW_MEMORY, memoryShortfall, RESERVE_MB } from "./memory.mjs";
 
 const MB = 1024 * 1024;
 
@@ -37,10 +37,30 @@ test("another system answers with its available RAM", () => {
   assert.equal(headroomMb({ system: "linux", ask: never, read: () => 2048 * MB }), 2048);
 });
 
-test("this machine says its headroom", () => {
-  const headroom = headroomMb();
+// No test here starts a live PowerShell: on a loaded machine its answer can
+// pass the 30 s deadline and fail the run at random (#142). This one checks
+// what a queue run asks Windows and how long it waits, with the start stubbed.
+test("Windows is asked for FreeVirtualMemory, waiting 30 s at most", () => {
+  const started = [];
+  const exec = (file, args, options) => {
+    started.push({ file, args, options });
+    return "19775488\r\n";
+  };
 
-  assert.ok(Number.isInteger(headroom) && headroom > 0, `headroom was ${headroom}`);
+  const printed = askWindows(exec);
+
+  assert.equal(printed, "19775488\r\n");
+  assert.equal(started.length, 1);
+  const [{ file, args, options }] = started;
+  assert.equal(file, "powershell.exe");
+  const query = "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory";
+  assert.equal(args.at(-1), query);
+  assert.ok(args.includes("-NoProfile"), args.join(" "));
+  assert.ok(args.includes("-NonInteractive"), args.join(" "));
+  assert.equal(options.timeout, 30_000);
+  assert.equal(options.encoding, "utf8");
+  const ask = () => askWindows(exec);
+  assert.equal(headroomMb({ system: "win32", ask }), 19312);
 });
 
 test("headroom at or above the reserve has no shortfall", () => {
