@@ -13,8 +13,11 @@ description: |
   A defect a player or user would notice gets an issue of its own. Every
   other record (CI, docs, tests, smoke checks, tooling, consistency) is
   housekeeping, and goes into one combined issue labelled pbi-housekeeping:
-  a run files at most one in each repository, and while one is open, later
-  runs add their records to it as comments. A defect in dod-guard or in
+  a run files at most one in each repository, at 4000 characters or less so
+  refinement can quote it whole, and while one is open and still built, later
+  runs add their records to it as comments. A combined issue that was split
+  or replaced is not built, so the next record is filed in a new one, with the
+  corrections left on the split one. A defect in dod-guard or in
   these workflows is filed in TychoHenzen/dod-guard or
   TychoHenzen/archon-home, never on the product's board. The build queue
   starts the issues this queue files after the owner's own.
