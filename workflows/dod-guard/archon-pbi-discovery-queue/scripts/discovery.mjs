@@ -2,9 +2,11 @@
 // from the discoveries comments pbi queue runs left on their roots. apply
 // carries out what the deciding session wrote: it checks every decision
 // first, then files, tracks or drops each record, and writes each decision
-// back into the comment its record came from. report reads what the run did
-// from files, so it also reports a run whose nodes failed. The commands live
-// in collect.mjs and apply.mjs; this file names them, with preflight and report.
+// back into the comment its record came from. The commands live in collect.mjs
+// and apply.mjs; this file names them, with preflight and the worker's. The
+// report node is not here: it runs after a failed dod-guard pin, so it has a
+// script of its own that loads none of the modules these commands load
+// (discovery-report.mjs).
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -17,9 +19,7 @@ import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { applyCommand } from "./apply.mjs";
 import { collectCommand, detachAtBase } from "./collect.mjs";
-import { appliedPath, collectedPath, queuePath, readJson, writeJson } from "./run-files.mjs";
-
-const WORK_FILE = "work.json";
+import { collectedPath, queuePath, readJson, workPath, writeJson } from "./run-files.mjs";
 
 // The repository, checked the way every pbi queue checks it, without push
 // access: this queue writes only issues and comments. The linked Project is
@@ -56,7 +56,7 @@ function workCommand({ workflow, dir, source }) {
     throw new Error(`collect found no record to decide (${collected.state}), so there is no worker to start`);
   }
   const started = startWorker({ worker, tick, inputs: [`source=${resolve(source)}`], folder: process.cwd() });
-  writeJson(join(dir, WORK_FILE), started);
+  writeJson(workPath(dir), started);
   const reason = started.reason ?? `worker run ${started.run} decides them in a worktree of its own`;
   return JSON.stringify({ outcome: started.outcome, run: started.run, reason });
 }
@@ -98,29 +98,6 @@ function baseCommand({ dir }) {
   return JSON.stringify(base);
 }
 
-// What the run did, from the files collect and apply wrote: a failed node
-// leaves no output a later node may read, but its files stay.
-function reportCommand({ dir }) {
-  const collected = existsSync(collectedPath(dir)) ? readJson(collectedPath(dir)) : null;
-  const applied = existsSync(appliedPath(dir)) ? readJson(appliedPath(dir)) : null;
-  const worked = existsSync(join(dir, WORK_FILE)) ? readJson(join(dir, WORK_FILE)) : null;
-  // A tick that gave up for its worktree is busy, as a tick short of API
-  // budget or memory is, so daily-review counts it as a tick given up and not
-  // as a failure; every record waits for the next tick.
-  if (worked?.outcome === "gave-up") {
-    return JSON.stringify({ state: "busy", reason: worked.reason, filed: [], tracked: [], dropped: [], summary: "" }, null, 2);
-  }
-  const state = collected?.state ?? "failed";
-  let reason = collected?.reason ?? "collect did not finish; the run's log says why";
-  if (worked?.outcome === "started") {
-    reason = `${reason}; worker run ${worked.run} decides them in a worktree of its own`;
-  } else if (state === "ready" && applied === null) {
-    reason = `${reason}; nothing was applied, so every record still waits`;
-  }
-  const empty = { filed: [], tracked: [], dropped: [], summary: "" };
-  return JSON.stringify({ state, reason, ...empty, ...(applied ?? {}) }, null, 2);
-}
-
 runCli({
   url: import.meta.url,
   name: "discovery.mjs",
@@ -128,7 +105,6 @@ runCli({
     preflight: preflightCommand,
     collect: collectCommand,
     apply: applyCommand,
-    report: reportCommand,
     adopt: adoptCommand,
     base: baseCommand,
     work: workCommand,

@@ -2,12 +2,14 @@
 // command reads the files and flags its node passes, decides through
 // route.mjs, step.mjs or tasks.mjs, and prints JSON for the node's
 // output_format. The commands themselves live in the pbi-*.mjs modules,
-// grouped by the nodes that run them; this file only names them.
+// grouped by the nodes that run them; this file only names them. The report
+// node is not here: it runs after a failed dod-guard pin, so it has a script
+// of its own that loads none of the modules these commands load (pbi-report.mjs).
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { reaskOf } from "./reask-tick.mjs";
 import { nextQuestion } from "./questions.mjs";
 import { answerCommand, gateCommand, questionCommand, recordAnswersCommand } from "./pbi-ask.mjs";
-import { closeCommand, reportCommand } from "./pbi-close.mjs";
+import { closeCommand } from "./pbi-close.mjs";
 import { busyReason, pickCommand, queuePreflight } from "./pbi-pick.mjs";
 import { fitCommand, routeCommand } from "./pbi-route.mjs";
 import { actCommand, settleCommand } from "./pbi-settle.mjs";
@@ -27,7 +29,6 @@ runCli({
     adopt: adoptCommand,
     work: workCommand,
     tick: tickCommand,
-    report: reportCommand,
     settle: settleCommand,
     act: actCommand,
     question: questionCommand,

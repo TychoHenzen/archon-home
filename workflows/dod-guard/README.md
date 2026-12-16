@@ -40,6 +40,18 @@ work. The queues never read or move your own checkout at
 dod-guard had fixed four hours earlier, because nothing had pulled the
 checkout.
 
+A queue's `report` node runs even when the pin failed, so the run still says
+why it stopped, and its script loads no dod-guard at all: `pbi-report.mjs` for
+the build, refine and merge queues and their worker runs,
+`discovery-report.mjs` for the discovery queue and its worker run, and
+`upkeep-report.mjs` for the upkeep queue. A run with no pin file would read
+your checkout, which a report that loaded dod-guard would crash on whenever
+that checkout is on a branch where its modules fail to load. Each report has a
+test that runs its node with no pin file and fails when the node loads any
+module from `C:/Users/siriu/mcp-servers/dod-guard`
+(`archon-shared/scripts/testing/watch-loads.mjs`), so an import added to a
+report script that pulls dod-guard in fails the check on the pull request.
+
 Everything else still reads your checkout at
 `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard`: the workflows you
 start by hand and the script tests. Their command prompts name that path directly, and
@@ -779,7 +791,8 @@ path delivers only an issue with none. Every other spec root takes one of
 two builds in its next-ticket step:
 
 - The plain build delivers a chore in any repository, and a feature, design
-  or bug in a repository with no test-first profile. First,
+  or bug in a repository that `TEST_FIRST` in `archon-pbi/scripts/tdd.mjs`
+  does not list. First,
   `plain-cli.mjs start` checks that the checkout is clean, claims the issue
   and checks out the issue's `codex/<n>-<slug>` branch, using
   `build-start.mjs`, which the test-first build also uses. Then one
@@ -796,8 +809,11 @@ two builds in its next-ticket step:
   checks the branch out, or puts them on a `kept/` branch when GitHub's copy
   moved on too.
 - The test-first build delivers a feature, design or bug in a repository
-  with a test-first profile (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`).
-  Only `TychoHenzen/write-off` has a profile.
+  that `TEST_FIRST` lists (`archon-pbi/scripts/tdd.mjs`, `tdd-cli.mjs`).
+  It lists none since 2026-12-16, when the owner moved
+  `TychoHenzen/write-off` to the plain build because each test case took
+  about 50 minutes. To turn the build on for a repository, add it to
+  `TEST_FIRST` and its test commands to `PROFILES` in the same file.
 
 Both builds then pass the render gate (see "The render gate" below) and end
 at the same submit session, which opens the draft pull request on the
@@ -1393,9 +1409,11 @@ and `handoff.mjs` read GitHub, `discoveries.mjs`
 writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call, and its commands live in
 `pbi-pick.mjs` (preflight, pick), `pbi-route.mjs` (route, fit),
-`pbi-close.mjs` (close, report), `pbi-settle.mjs` (settle, act),
+`pbi-close.mjs` (close), `pbi-settle.mjs` (settle, act),
 `pbi-ask.mjs` (question, answer, gate, ask-record) and `pbi-tasks.mjs`
-(tasks, next, record, left, status).
+(tasks, next, record, left, status). Its report node is not among them: it has
+its own script, `pbi-report.mjs`, which loads no dod-guard (see the top of
+this file).
 
 `ledger.mjs` is no queue's step. It answers, for one repository, whether
 every open issue is worked by a live run, waits in a queue that will pick it,

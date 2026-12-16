@@ -1,7 +1,7 @@
-// The queues' close and report nodes: settling the root a run took, letting
-// its branch go, posting the discoveries its stages recorded, and the report
-// of what the run did.
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+// The queues' close node: settling the root a run took, letting its branch go,
+// and posting the discoveries its stages recorded. The report of what the run
+// did is pbi-report.mjs, which loads no dod-guard.
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { isNetworkFailure, reachGitHub, waitOutOutage } from "../../archon-shared/scripts/network.mjs";
@@ -9,9 +9,10 @@ import { letGo } from "./checkout.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { holdIssue } from "./hold.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
-import { historyOf, readJson, writeJson } from "./pbi-io.mjs";
+import { historyOf, readJson } from "./pbi-io.mjs";
 import { handoffReader } from "./pbi-route.mjs";
 import { readQueue } from "./queue.mjs";
+import { recordRoot } from "./roots.mjs";
 import { capped, routeRoot } from "./route.mjs";
 
 // The id every pbi-*-work workflow gives the node that checks the worker's
@@ -122,46 +123,6 @@ export function setAside(folder, number) {
   }
 }
 
-// The root the run closed, or why it took none, for report, which cannot
-// read a failed close's output. A close Archon runs again on resume replaces
-// its root's entry.
-const ROOTS_FILE = "roots.json";
-
-export function recordRoot(dir, closed) {
-  const file = join(dir, ROOTS_FILE);
-  const roots = existsSync(file) ? readJson(file) : [];
-  const others = roots.filter((root) => root.issue !== closed.issue);
-  writeJson(file, [...others, closed]);
-}
-
-// The Project snapshots that a run's steps saved under `dir` (queue.mjs
-// takeSnapshot writes snapshot.json and annotated.json, about 3 MB each in
-// December 2026), which only steps of the same run read. A run whose every
-// pick found nothing (idle) or found another run of its queue at work (busy)
-// drops them when it reports. Ticks like that fire several times an hour,
-// and keeping their snapshots grew Archon's home by about 2 GB a day. A run
-// that took or previewed a root, or closed none, keeps them for whoever
-// later reads why it did what it did. A snapshot that cannot be removed is
-// named on stderr and never fails the report.
-const SNAPSHOT_FILES = new Set(["snapshot.json", "annotated.json"]);
-const NOTHING_DONE = new Set(["idle", "busy"]);
-
-function dropIdle(dir, closed) {
-  if (closed.length === 0 || !closed.every(({ state }) => NOTHING_DONE.has(state))) {
-    return;
-  }
-  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile() && SNAPSHOT_FILES.has(entry.name)) {
-      const path = join(entry.parentPath, entry.name);
-      try {
-        rmSync(path, { force: true });
-      } catch (error) {
-        process.stderr.write(`report kept ${path}: ${error.message.trim()}\n`);
-      }
-    }
-  }
-}
-
 // After the step loop: settle the root, then let its branch go and post its
 // discoveries, even when settling throws. Prints this root's steps. It reads
 // what pick chose from pick.json, so it also reports a run that took no root.
@@ -212,20 +173,4 @@ export function closeCommand({ dir, "max-steps": maxSteps }) {
   const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");
   const fields = { state, ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };
   return done(fields, freed.problem || shared.problem ? 1 : settled.code, freed.released);
-}
-
-// The result of a run: the root it took, as its close reported it, or why it
-// took none, and that root's issue as the list of roots.
-// daily-review reads state idle or busy, the issue and a "#<n> is held"
-// reason from every top-level output, and the roots list for the issue the
-// run worked on. The root's full close is in roots.json.
-// A run that found nothing to do also drops its Project snapshots (dropIdle).
-export function reportCommand({ dir }) {
-  const file = join(dir, ROOTS_FILE);
-  const closed = existsSync(file) ? readJson(file) : [];
-  dropIdle(dir, closed);
-  const taken = closed.filter(({ state }) => state === "picked");
-  const last = taken.at(-1) ?? closed.at(-1) ?? { state: "none", issue: null, reason: "the run took no root; its log says why" };
-  const roots = taken.map(({ issue }) => issue);
-  return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
 }

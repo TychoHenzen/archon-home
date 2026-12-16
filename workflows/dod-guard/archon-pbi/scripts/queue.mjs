@@ -14,7 +14,7 @@ import { readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
 import { replyGroup } from "./reply.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
-import { PROFILES } from "./tdd.mjs";
+import { TEST_FIRST } from "./tdd.mjs";
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");
@@ -76,7 +76,7 @@ function awaitingAnswers(root) {
 // refinement fault (spec.mjs specGroup).
 function summarizer({ flow, repository, epics, states }) {
   const spec = flowOf(flow) === "spec";
-  const profiled = Object.hasOwn(PROFILES, repository);
+  const profiled = TEST_FIRST.has(repository);
   return ({ rootIssueNumber, order, decision, records }) => {
     const root = (records ?? []).find(({ issueNumber }) => issueNumber === rootIssueNumber);
     const structured = structuredRoot(root);

@@ -112,12 +112,13 @@ nodes:
       required: [parked, issue, reason, steps]
 
   # The run's verdict: the root it took, from roots.json because Archon
-  # withholds a failed close's output.
+  # withholds a failed close's output. The script loads no dod-guard, so the
+  # report still runs when the run's pin failed.
   - id: report
     depends_on: [pick, close]
     trigger_rule: all_done
     bash: |
-      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" report --dir="$ARTIFACTS_DIR/pbi"
+      node "$PACK_DIR/archon-pbi/scripts/pbi-report.mjs" report --dir="$ARTIFACTS_DIR/pbi"
     output_format:
       type: object
       properties:
