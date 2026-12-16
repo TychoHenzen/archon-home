@@ -113,12 +113,13 @@ nodes:
       required: [filed, commented, repaired]
 
   # Reads the files the other nodes wrote, not their outputs: Archon refuses
-  # a reference to a failed node's output.
+  # a reference to a failed node's output. The script loads no dod-guard, so
+  # the report still runs when the run's pin failed.
   - id: report
     depends_on: [preflight, collect, file]
     trigger_rule: all_done
     bash: |
-      node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep.mjs" report --dir="$ARTIFACTS_DIR/upkeep"
+      node "$PACK_DIR/archon-pbi-upkeep-queue/scripts/upkeep-report.mjs" report --dir="$ARTIFACTS_DIR/upkeep"
     output_format:
       type: object
       properties:
