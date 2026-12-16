@@ -30,9 +30,10 @@ export function availableMb(read = freemem) {
 }
 
 // Windows keeps the commit headroom in Win32_OperatingSystem.FreeVirtualMemory, in kilobytes, and Node
-// has no call that reads it.
-function askWindows() {
-  return execFileSync(
+// has no call that reads it. `exec` is the tests' seam. No test starts a live
+// PowerShell, since a late answer fails the run at random (#142).
+export function askWindows(exec = execFileSync) {
+  return exec(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory"],
     { encoding: "utf8", timeout: 30_000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
