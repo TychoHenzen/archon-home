@@ -17,6 +17,18 @@ test("checkDecisions wants every ref decided once and each outcome complete", ()
   assert.deepEqual(check("nope"), ["decisions.json has no decisions list"]);
 });
 
+// A key that is not text read as "undefined", "null" or its digits, and
+// those match the key pattern.
+test("checkDecisions refuses a key that is missing, null or a number", () => {
+  const keyless = { ...FILE };
+  delete keyless.key;
+  for (const bad of [keyless, { ...FILE, key: null }, { ...FILE, key: 123 }]) {
+    const problems = check([bad, TRACK]);
+    assert.equal(problems.length, 1, JSON.stringify(problems));
+    assert.match(problems[0], /key must be 3 to 81 lowercase/u);
+  }
+});
+
 // On 2026-12-01 to 2026-12-04 discovery filed every small write-off finding
 // as an issue of its own, and some were defects of dod-guard or the Archon
 // pack filed on the game's board.

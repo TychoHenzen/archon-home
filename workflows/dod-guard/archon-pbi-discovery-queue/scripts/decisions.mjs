@@ -33,7 +33,8 @@ export const text = (value) => (typeof value === "string" ? value.trim() : "");
 function shapeProblems(decision, at) {
   const problems = [];
   const name = typeof decision?.key === "string" ? decision.key : `decision ${at + 1}`;
-  if (!KEY.test(String(decision?.key))) {
+  // A missing, null or numeric key fails here, rather than passing as the text "undefined", "null" or its digits.
+  if (!(typeof decision?.key === "string" && KEY.test(decision.key))) {
     problems.push(`${name}: key must be 3 to 81 lowercase letters, digits and hyphens`);
   }
   if (!OUTCOMES.includes(decision?.outcome)) {
