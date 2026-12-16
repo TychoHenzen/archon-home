@@ -47,7 +47,8 @@ test("a pinned run loads dod-guard's modules from its pinned copy, and none from
   writeFileSync(join(run, PIN_FILE), JSON.stringify({ commit: "0123456789abcdef", root }));
   const loader = pathToFileURL(join(import.meta.dirname, "dod-guard.mjs")).href;
   const script = join(scratch(t, "probe-"), "probe.mjs");
-  writeFileSync(script, `import { importDodGuard } from "${loader}";\nconsole.log((await importDodGuard("lib", "probe.mjs")).copy);\n`);
+  const load = 'console.log((await importDodGuard("lib", "probe.mjs")).copy);';
+  writeFileSync(script, `import { importDodGuard } from "${loader}";\n${load}\n`);
 
   const watch = watchLoads(t, OWNER_CHECKOUT);
   const ran = spawnSync(process.execPath, [script], {
