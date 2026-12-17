@@ -809,6 +809,7 @@ nodes:
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
+      repository: "$INPUTS.repository"
       issue: "$pick.output.issue"
       note: "$pick.output.note"
     output_format: *stage
@@ -827,6 +828,7 @@ nodes:
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
+      repository: "$INPUTS.repository"
       issue: "$pick.output.issue"
       note: "$pick.output.note"
     output_format: *stage

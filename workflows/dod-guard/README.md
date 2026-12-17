@@ -1199,11 +1199,42 @@ whatever the owner answers, the owner closes it or files the fix. A question
 that could not be asked leaves no record, so the next run asks again.
 
 A follow-up that is not on the Project board is not seen, so #121, which the
-owner filed by hand and keeps off the board, stays the owner's to close.
-Putting a result into a follow-up during refinement or the build is
-`#163`'s change; this queue only checks one that exists. A follow-up's command
-runs as written, the way a build runs a `Measured:` line's command, so only
-issues on the owner's own Project count.
+owner filed by hand and keeps off the board, stays the owner's to close. A
+follow-up's command runs as written, the way a build runs a `Measured:` line's
+command, so only issues on the owner's own Project count.
+
+Refinement and the build file a follow-up, so that a pull request never
+carries a line that only the merged code can show (#163). Before that, the
+refine command told refinement that no later step checks a `Measured:` line,
+and the merge check refuses a pull request with any unticked line, so #89's
+pull request #108 stopped at the merge until the owner moved its last line to
+#121 by hand. A result belongs in a follow-up when no command run at the pull
+request's newest commit can print it, because it needs the merged code running
+in normal use, such as a later daily review. A `Measured:` line that a command
+prints at that commit is still run and judged, a value outside its bound is a
+failure that stays on the line, and a look is never a `Measured:` line. A
+session judges which kind a result is, and treats one it cannot place as
+printable at the commit. `archon-pbi/scripts/result-follow-up-file.mjs` does
+the filing, from a JSON file with `what`, `command` and `words`, the owner's
+bound word for word, so every follow-up has the shape above:
+
+| Stage | Command | What it does |
+| --- | --- | --- |
+| refine-spec | `file` | files the follow-up of the issue (`Follow-up of #N: <what>`, no labels), puts it on the Project in Backlog and comments `## Result moved to follow-up #M` on the issue. The spec has no example or line for the result, and its `## Out of scope` carries the printed bullet that names the follow-up. `move` takes its place when the body already holds the line. |
+| submit | `move` | does the same for a `Measured:` line it reaches that only the merged code can show, also takes the line off the issue's checklist and, with `--pull`, the pull request's, which the merge check compares line by line, and adds the bullet to the issue's `## Out of scope`. It asks nobody. |
+
+The follow-up's own body ends in a hidden mark with the issue's number and a
+short key of the words, and the comment on the issue carries a second mark with
+the follow-up's number. A run that stopped halfway, at any step, run again with
+the same arguments, finds its follow-up by the mark in its body (a read of the
+repository's issue list, which shows a new issue at once, where a search can
+lag), posts the comment if it is missing, and files no second one. The follow-up
+is on the Project before the line leaves a checklist, so a Project failure
+leaves the line where it was. A `move` takes a line only when the `words` are
+its whole bound, after its `Measured:` label or after the command it names, so
+a shorter bound is refused and no part of the owner's bound is dropped. The
+build (`implement.md`) leaves such a line alone and names it in its summary,
+and does not report blocked for it.
 
 ### Metrics
 

@@ -49,7 +49,12 @@ issue, and you do not write one either.
   existing test as it is, and never weaken one so that your change passes.
 - A `Measured:` criterion names a command and a bound. Run the command
   before and after your change, and keep the bound exactly as the issue
-  states it.
+  states it. When the result is one that only the merged code can show in
+  normal use, such as "the next daily review over an evening with several
+  working runs shows no pick timeouts", no command at your commit prints it.
+  Leave that line alone and name it in `summary`: the step that opens the
+  pull request moves it to a follow-up issue, word for word, without asking,
+  so that line alone never makes you report `blocked`.
 - Any other criterion, such as a chore's, says how a maintainer checks it.
   Make that check pass.
 
