@@ -97,6 +97,11 @@ nodes:
       repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi/scripts/dispatch-room.mjs" check --repository="$repository" \
         --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
+      # Runs whose process died are resumed or abandoned before the picks count
+      # them as live work (dead-runs.mjs). A sweep that fails says why in the
+      # node's log and stops no stage.
+      node "$PACK_DIR/archon-pbi/scripts/dead-runs.mjs" sweep --dir="$ARTIFACTS_DIR" \
+        --dry-run="${INPUTS_DRY_RUN:-false}" || true
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" plan --repository="$repository" \
         --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}"
     output_format:
