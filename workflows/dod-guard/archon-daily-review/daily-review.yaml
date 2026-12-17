@@ -63,8 +63,8 @@ nodes:
   - id: collect
     depends_on: [online]
     # Twice Archon's default of five minutes: collect lists up to 4400 runs at
-    # 5 to 60 ms each (run-window.mjs), and reads the open runs, the parked
-    # issues and the bindings besides.
+    # 5 to 60 ms each (run-window.mjs), and reads up to 400 open runs
+    # (OPEN_LIMIT in collect.mjs), the parked issues and the bindings besides.
     timeout: 600000
     bash: |
       node "$PACK_DIR/archon-daily-review/scripts/review.mjs" collect --dir="$ARTIFACTS_DIR/daily-review" \

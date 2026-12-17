@@ -21,7 +21,13 @@ import { listingRun, runsOfWindow } from "./run-window.mjs";
 const WORKFLOW = "daily-review";
 
 const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
-const OPEN_LIMIT = 200;
+// The most open runs collect reads, which collect's 10 minute timeout
+// (daily-review.yaml) decides. An open run with an issue costs a GitHub lookup
+// (0.9 seconds on 2026-12-14) and every one a worktree check. All 357 open runs
+// on 2026-12-17, 49 of them with a lookup, took collect 81 seconds with the
+// window read; 400 runs that all had a lookup would take 6 minutes. A list that
+// reaches the ceiling is said to be cut.
+const OPEN_LIMIT = 400;
 
 export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf }) {
   const since = now - hours * HOUR_MS;
@@ -62,6 +68,8 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
     failures,
     failureGroups: failureGroups([...failures, ...stillOpen]),
     open,
+    // A listing as long as its limit may have left runs out, and cannot tell.
+    openRead: { complete: openRuns.length < OPEN_LIMIT, runsRead: openRuns.length },
     parks: bound.flatMap((repository) => parkedIn(run, repository, listed)),
   };
 }
@@ -78,6 +86,10 @@ function whole(value, name, { min, max }) {
 const cutNote = ({ complete, runsRead }) =>
   complete ? "" : `; only the newest ${runsRead} runs were read`;
 
+// What collect says of an open list that reached its limit.
+const openCutNote = ({ complete, runsRead }) =>
+  complete ? "" : `; only ${runsRead} of the failed runs nothing picked up were read`;
+
 // What collect tells the workflow about a digest: whether a session should go
 // on, and the counts its one-line reason reports.
 export function collected(digest, preview = false) {
@@ -91,7 +103,7 @@ export function collected(digest, preview = false) {
   const reason =
     `${counts.runs} runs in the last ${digest.window.hours} hours ` +
     `(${counts.failed} failed), ${counts.open} failed runs nothing ` +
-    `picked up, ${counts.parks} parked issues${cutNote(digest.window)}`;
+    `picked up, ${counts.parks} parked issues${cutNote(digest.window)}${openCutNote(digest.openRead)}`;
   const state = nothing ? "quiet" : preview ? "preview" : "ready";
   return { state, reason, ...counts };
 }
