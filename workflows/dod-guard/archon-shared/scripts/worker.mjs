@@ -33,6 +33,7 @@ export const WORKERS = {
   "pbi-build-queue": "pbi-build-work",
   "pbi-merge-queue": "pbi-merge-work",
   "pbi-discovery-queue": "pbi-discovery-work",
+  "pbi-follow-up-queue": "pbi-follow-up-work",
 };
 
 export const workerOf = (workflow) => WORKERS[workflow] ?? null;

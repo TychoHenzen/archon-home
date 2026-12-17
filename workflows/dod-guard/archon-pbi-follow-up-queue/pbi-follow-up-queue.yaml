@@ -1,0 +1,164 @@
+name: pbi-follow-up-queue
+description: |
+  Check the follow-up issues on the repository's Project. A follow-up is an
+  issue that names the issue it follows, says it changes no code, and holds
+  one Measured line with a command, such as "the next daily review over an
+  evening with several working runs shows no pick timeouts": a result that
+  only the merged fix can show. No queue refines or builds one
+  (archon-pbi/scripts/result-follow-up.mjs).
+
+  Once the issue a follow-up follows has closed, this queue runs the line's
+  command each day, and one fresh session judges the output against the line's
+  own words. Output that shows the result closes the follow-up with a comment
+  that quotes the command and the output, and nobody is asked. Output that
+  shows the result missed leaves the follow-up open and asks the owner, in a
+  question that quotes the line and the output. Output that cannot show the
+  result yet, such as a quiet evening, leaves the follow-up for the next day,
+  until ask_after_days days have passed since the followed issue closed: then
+  the queue asks the owner too. It asks about an issue once; the owner closes
+  it or files the fix.
+
+  This run is the tick: it reads GitHub from the repository's own checkout and
+  builds no worktree, so a tick that finds no follow-up due costs none. Once
+  collect has found follow-ups, the tick starts pbi-follow-up-work, which moves
+  a worktree of its own to the default branch, runs the commands there, judges
+  the output and writes the result, and ends. When Archon cannot build that
+  worktree, because its git was slow ("Timed out creating workspace") or its
+  submodule checkout failed ("Submodule initialization failed"), the tick
+  removes what was half built and ends completed, as busy, saying so; every
+  follow-up waits for the next tick. Any other failure to build, such as no
+  disk space, fails the run. While the worker works, the next tick finds the
+  queue busy.
+
+  Use when: a repository uses the pbi queues, usually from a timer binding
+  that fires once a day (pbi-dispatch's follow-up stage). NOT for: capturing a
+  new idea by hand (/add-backlog-idea or quick-pbi), or moving a result into a
+  follow-up (refinement and the build do that).
+
+  Run with: archon workflow run pbi-follow-up-queue
+  Add --input pick_only=true to see which follow-ups the run would check,
+  with nothing written on GitHub.
+
+inputs:
+  pick_only:
+    default: "false"
+    description: >-
+      true reports which follow-ups the run would check and stops: no command
+      runs, no session runs and nothing is written on GitHub.
+  limit:
+    default: "10"
+    description: The most follow-ups one run checks. The rest wait for the next run.
+  # ASSUMPTION: 14 days is the owner's starting value (design decision 4 of
+  # #162), two weeks of daily runs: long enough for a result that waits on a
+  # busy evening, short enough that a fix which never produced the output is
+  # not forgotten.
+  ask_after_days:
+    default: "14"
+    description: >-
+      The queue asks the owner about a follow-up when this many days have passed
+      since the issue it follows closed and no output has shown the result.
+
+returns: report
+
+model: small
+
+
+# The tick builds no worktree: it only reads GitHub and starts the worker run
+# that does the work, and Archon builds that run's worktree. A tick runs in
+# the repository's own checkout, and every tick of every queue of the
+# repository does, so, as for pbi-ask, none may count as one that changes
+# files there: Archon cancels a run that changes files in a checkout another
+# live run is in. No node here changes a file in the checkout.
+worktree:
+  enabled: false
+
+mutates_checkout: false
+
+nodes:
+  # A token that can read the repository, and the linked Project a closed
+  # follow-up is set Done on. There is no worktree to check: the worker run
+  # that checks the follow-ups proves its own (pbi-follow-up-work). No push:
+  # this queue writes only issues and comments. It first pins the run to
+  # dod-guard's master on GitHub as it is now (dod-guard-copy.mjs): every
+  # script and session of the run reads that export, so a merged dod-guard fix
+  # needs no manual pull, and a run keeps its export to its end, the worker
+  # too, which copies the pin. A queue copy that cannot be brought to master,
+  # or a GitHub that refuses the read, stops the run here, before any session.
+  - id: preflight
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi/scripts/pack-sync.mjs" sync --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" preflight --dir="$ARTIFACTS_DIR/follow-up" --in-place=true
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+        dod_guard: { type: string }
+      required: [repository, dod_guard]
+
+  # The follow-ups this run checks, or why there are none: another live run of
+  # this queue, no follow-up whose followed issue has closed, or every such
+  # follow-up already asked about. Each follow-up's followed issue and
+  # comments are read here, so the worker starts only for work.
+  - id: collect
+    depends_on: [preflight]
+    bash: |
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" collect \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/follow-up" \
+        --workflow=pbi-follow-up-queue --pick-only="${INPUTS_PICK_ONLY:-false}" \
+        --limit="${INPUTS_LIMIT:-10}" --ask-after-days="${INPUTS_ASK_AFTER_DAYS:-14}"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [busy, idle, ready, preview] }
+        count: { type: integer }
+        reason: { type: string }
+      required: [state, count, reason]
+
+  # The worker run that checks the follow-ups, and the only place the run asks
+  # Archon for a worktree. It starts pbi-follow-up-work in the repository's
+  # checkout with its own branch and waits until Archon has built that run's
+  # worktree, 15 minutes at most (work.mjs), and then the tick is done. When
+  # Archon cannot build the worktree in one of the two ways that give up a
+  # tick, this node still succeeds and says "gave-up", after removing what was
+  # half built. The node's timeout is the wait plus the cleanup.
+  - id: work
+    depends_on: [preflight, collect]
+    when: "$collect.output.state == 'ready'"
+    timeout: 1200000
+    bash: |
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" work --workflow=pbi-follow-up-queue \
+        --dir="$ARTIFACTS_DIR/follow-up" --source="$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [started, gave-up] }
+        run: { type: string }
+        reason: { type: string }
+      required: [outcome, run, reason]
+
+  # Reads the files collect and work wrote, not their outputs: Archon
+  # refuses a reference to a failed node's output. A tick that gave up for
+  # its worktree reports busy with that reason, which daily-review counts
+  # apart from a failure. The script loads no dod-guard, so the report still
+  # runs when the run's pin failed.
+  - id: report
+    depends_on: [preflight, collect, work]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check-report.mjs" report --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        state: { type: string }
+        reason: { type: string }
+        closed: { type: array }
+        asked: { type: array }
+        waiting: { type: array }
+        problems: { type: array }
+        summary: { type: string }
+      required: [state, reason, closed, asked, waiting, problems, summary]

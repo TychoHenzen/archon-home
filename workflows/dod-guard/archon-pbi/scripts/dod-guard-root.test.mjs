@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const pbi = (name) => `archon-pbi-${name}/pbi-${name}.yaml`;
-const QUEUES = ["refine", "build", "merge", "discovery", "upkeep"]
+const QUEUES = ["refine", "build", "merge", "discovery", "follow-up", "upkeep"]
   .map((queue) => pbi(`${queue}-queue`));
 const PIN = 'node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" ' +
   'pin --dir="$ARTIFACTS_DIR"';

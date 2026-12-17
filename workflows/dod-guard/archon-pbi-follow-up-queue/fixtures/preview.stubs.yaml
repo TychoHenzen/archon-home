@@ -1,0 +1,4 @@
+# --input pick_only=true: collect names the follow-ups and the run stops.
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+collect: { state: preview, count: 1, reason: "would check 1 of the 1 due: #121 (follows #200, closed 1 days ago)" }
+report: { state: preview, reason: "would check 1 of the 1 due: #121 (follows #200, closed 1 days ago)", closed: [], asked: [], waiting: [], problems: [], summary: "" }

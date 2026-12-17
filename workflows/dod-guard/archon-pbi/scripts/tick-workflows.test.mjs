@@ -24,6 +24,7 @@ const TICKS = [
   { name: "pbi-build-queue", folder: "archon-pbi-build-queue", finds: "pick", state: "picked" },
   { name: "pbi-merge-queue", folder: "archon-pbi-merge-queue", finds: "pick", state: "picked" },
   { name: "pbi-discovery-queue", folder: "archon-pbi-discovery-queue", finds: "collect", state: "ready" },
+  { name: "pbi-follow-up-queue", folder: "archon-pbi-follow-up-queue", finds: "collect", state: "ready" },
 ];
 // The upkeep queue has no worker: it only reads and writes GitHub. Nor has the
 // dispatch run, which only reads GitHub and fires the stages' bindings.

@@ -1,0 +1,154 @@
+name: pbi-follow-up-work
+description: |
+  The work of one pbi-follow-up-queue tick that found follow-up issues due: its
+  worktree is moved to the default branch, a script runs each follow-up's
+  command there, one fresh session judges each output against the follow-up's
+  line, and a script closes a follow-up whose result shows or asks the owner
+  about one whose result missed. pbi-follow-up-queue starts this run itself,
+  once its collect has found follow-ups, so that Archon builds a worktree (and
+  the Assets submodule) only for a tick that has something to check, since the
+  commands read the code the merged fix changed
+  (archon-shared/scripts/worker.mjs).
+
+  Use when: pbi-follow-up-queue starts it, with the tick's run folder as `source`.
+  NOT for: running by hand; start pbi-follow-up-queue instead.
+
+inputs:
+  source:
+    description: The run folder of the pbi-follow-up-queue tick that found the follow-ups, which this run copies.
+
+returns: report
+
+model: small
+
+nodes:
+  # The tick's run folder, copied into this run's own: collected.json and
+  # queue.json under follow-up/, and the dod-guard pin. A tick that found no
+  # follow-up, or a source that is this run's own folder, fails the run here,
+  # before any session.
+  - id: collect
+    bash: |
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" adopt --source="${INPUTS_SOURCE:-}" --dir="$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [ready] }
+        count: { type: integer }
+        reason: { type: string }
+      required: [state, count, reason]
+
+  # A token that can read the repository, a worktree of the run's own and a
+  # clean checkout, as every pbi queue checks. The pin step keeps the tick's
+  # dod-guard export, since the folder it copied holds the tick's pin.
+  - id: preflight
+    depends_on: [collect]
+    # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
+    timeout: 46800000
+    bash: |
+      set -euo pipefail
+      node "$PACK_DIR/archon-shared/scripts/dod-guard-copy.mjs" pin --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" preflight --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        repository: { type: string }
+        dod_guard: { type: string }
+      required: [repository, dod_guard]
+
+  # The worker's worktree is detached at the default branch, so each command
+  # runs the merged fix, and its commit goes into queue.json beside the
+  # follow-ups.
+  - id: base
+    depends_on: [preflight]
+    bash: |
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" base --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        branch: { type: string }
+        sha: { type: string }
+      required: [branch, sha]
+
+  # Runs each follow-up's command in this worktree, with a time limit, and
+  # keeps what it printed in a file of its own. A command that exits non-zero
+  # is not a failure of the run: its output is what the session judges.
+  - id: execute
+    depends_on: [base]
+    # Each command may run 5 minutes (execute.mjs), and a run checks up to 10.
+    timeout: 3600000
+    bash: |
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" execute --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        count: { type: integer }
+        failed: { type: integer }
+      required: [count, failed]
+
+  # One fresh session reads each line and its output and writes
+  # verdicts.json. It writes nothing on GitHub.
+  - id: judge
+    depends_on: [preflight, execute]
+    command: judge
+    # Every AI node here waits out a provider outage of about half an hour:
+    # Archon's own default retries twice, 3 and 6 seconds apart, and in
+    # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
+    # node, a writer too, after a transient failure, so a longer wait
+    # changes only when the next attempt starts.
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
+    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
+    settingSources: [project]
+    with:
+      dod_guard: "$preflight.output.dod_guard"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  # Checks every verdict, then closes, asks and records. A check that fails
+  # writes nothing, and every follow-up is checked again on the next run.
+  - id: apply
+    depends_on: [preflight, judge]
+    when: "$judge.output.outcome == 'written'"
+    bash: |
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" apply \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        closed: { type: array }
+        asked: { type: array }
+        waiting: { type: array }
+        problems: { type: array }
+        summary: { type: string }
+      required: [closed, asked, waiting, problems, summary]
+
+  # Reads the files collect and apply wrote, not their outputs: Archon
+  # refuses a reference to a failed node's output. The script loads no
+  # dod-guard, so the report still runs when the run's pin failed.
+  - id: report
+    depends_on: [collect, base, judge, apply]
+    trigger_rule: all_done
+    bash: |
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check-report.mjs" report --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        state: { type: string }
+        reason: { type: string }
+        closed: { type: array }
+        asked: { type: array }
+        waiting: { type: array }
+        problems: { type: array }
+        summary: { type: string }
+      required: [state, reason, closed, asked, waiting, problems, summary]

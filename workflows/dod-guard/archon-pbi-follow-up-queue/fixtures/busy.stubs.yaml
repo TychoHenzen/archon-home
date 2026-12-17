@@ -1,0 +1,4 @@
+# Another run of this queue is live, so this one checks nothing.
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+collect: { state: busy, count: 0, reason: "pbi-follow-up-queue is already running (run-9)" }
+report: { state: busy, reason: "pbi-follow-up-queue is already running (run-9)", closed: [], asked: [], waiting: [], problems: [], summary: "" }

@@ -1,0 +1,9 @@
+# E4: the command's output shows the result, so apply closes the follow-up
+# with a comment that quotes the command and the output, and asks nobody.
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+base: { branch: main, sha: abc123 }
+collect: { state: ready, count: 1, reason: "1 of the 1 due: #121 (follows #200, closed 1 days ago), read at main abc123" }
+execute: { count: 1, failed: 0 }
+judge: { outcome: written, summary: "1 shown" }
+apply: { closed: [{ issue: 121, follows: "#200" }], asked: [], waiting: [], problems: [], summary: "closed #121" }
+report: { state: ready, reason: "1 of the 1 due: #121 (follows #200, closed 1 days ago), read at main abc123", closed: [{ issue: 121, follows: "#200" }], asked: [], waiting: [], problems: [], summary: "closed #121" }
