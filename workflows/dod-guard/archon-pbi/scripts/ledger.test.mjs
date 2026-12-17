@@ -255,6 +255,19 @@ test("an issue no queue will take is stuck, with the reason", () => {
   assert.deepEqual(result.issues.map((row) => row.state), ["stuck", "stuck", "stuck"]);
 });
 
+// A follow-up changes no code, so no issue queue takes it (result-follow-up.mjs);
+// pbi-follow-up-queue checks it once the issue it follows closes. Its row says
+// that, so the Pipeline page does not call it an issue no queue will take.
+test("a follow-up waits for the follow-up queue, and is not stuck", () => {
+  const followUp = { follows: { repository: null, number: 200 }, line: "Measured: ...", command: "node a.mjs" };
+  const groups = [group(121, "eligible", "Todo", { projectStatus: "Todo", followUp })];
+  const result = read({ groups });
+  assert.deepEqual(
+    [rowOf(result, 121).state, rowOf(result, 121).queue, rowOf(result, 121).detail],
+    ["queued", null, "a follow-up of #200: pbi-follow-up-queue checks its result once #200 has closed"],
+  );
+});
+
 // write-off on 2026-12-05: closed issues the classifier still held, and a
 // chain of blocked issues behind one running root, read as 32 stuck issues.
 test("a closed root is done, even while the classifier holds it", () => {

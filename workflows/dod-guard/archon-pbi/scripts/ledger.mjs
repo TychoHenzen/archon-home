@@ -16,6 +16,7 @@ import { awaitedOf, holdOf } from "./parks.mjs";
 import { pickOf } from "./idle.mjs";
 import { classify, readinessOf, snapshot } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
+import { referenceOf } from "./result-follow-up.mjs";
 import { holderOf, inFlightRoots, queueOf, startable } from "./route.mjs";
 import { worktreeBranches } from "./runs.mjs";
 import { flowOf } from "./spec.mjs";
@@ -419,6 +420,12 @@ function rootState(group, context) {
     return wait
       ? { state: "queued", queue: null, detail: `waits for ${wait.on} to close, then goes back to its queue: ${wait.reason}` }
       : { state: "stuck", queue: null, detail: `parked, and nothing is asking you: ${parks[0].blocked}` };
+  }
+  if (at === "follow-up") {
+    // It changes no code, so none of the issue queues takes it; the follow-up
+    // queue runs its command each day once the issue it follows has closed.
+    const follows = referenceOf(group.followUp.follows);
+    return { state: "queued", queue: null, detail: `a follow-up of ${follows}: pbi-follow-up-queue checks its result once ${follows} has closed` };
   }
   if (!ISSUE_QUEUES.has(at)) {
     return { state: "stuck", queue: null, detail: `its Project status is ${group.status}, which no queue takes` };
