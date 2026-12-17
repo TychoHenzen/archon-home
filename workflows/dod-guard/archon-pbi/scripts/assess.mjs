@@ -16,6 +16,7 @@
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
+import { waitingDirection } from "./directions.mjs";
 import { oneLine, specBuild } from "./route.mjs";
 import { BUILDS } from "./spec.mjs";
 
@@ -54,14 +55,6 @@ const ISSUE = /^[1-9]\d*$/u;
 // past these reads the session reads it again rather than the script guess.
 const MERGEABLE_READS = 4;
 const MERGEABLE_WAIT_MS = 3000;
-// The inputs that name a comment whose text directs the step (pending.mjs).
-// Each as its input's name and how the reason names it.
-const DIRECTED_BY = [
-  ["answer", "answer"],
-  ["follow-up", "follow-up"],
-  ["retry-note", "retry note"],
-];
-
 const short = (sha) => String(sha).slice(0, 7);
 
 function decided(owner, { pull, branch, findings = "" }, reason) {
@@ -367,11 +360,13 @@ export function assess(inputs, gh, wait) {
   // The owner's answer, the resolver's follow-up and the reason in the retry
   // note are free text that directs this step, which only the session can
   // follow, so nothing is read for them: a scripted pick could start a review
-  // or a merge, which never reads a direction.
-  const directed = DIRECTED_BY.find(([name]) => Number(inputs[name] ?? 0) > 0);
+  // or a merge, which a script reads no direction for. The session's pick of
+  // either is safe all the same: a merge with a direction waiting goes to the
+  // session that follows it (complete.mjs), and a review leaves the answer and
+  // the follow-up waiting for the next step that reads them (directions.mjs).
+  const directed = waitingDirection(inputs);
   if (directed) {
-    const [name, what] = directed;
-    return undecided(`the ${what} in comment ${inputs[name]} directs this step`);
+    return undecided(directed);
   }
   const chose = inputs.chose ?? "";
   try {

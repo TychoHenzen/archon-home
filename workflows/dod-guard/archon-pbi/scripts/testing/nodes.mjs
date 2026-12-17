@@ -36,11 +36,12 @@ export function yamlNode(file, id) {
   return lines.slice(start, end === -1 ? undefined : end).join("\n");
 }
 
-// The script of the node's `bash: |` block, without its indentation.
-export function bashOf(file, id) {
+// The script of the node's `bash: |` block, or of its `script: |` block (a bun
+// node's) when `key` is "script", without its indentation.
+export function bashOf(file, id, key = "bash") {
   const lines = yamlNode(file, id).split("\n");
-  const at = lines.findIndex((line) => /^\s+bash: \|\s*$/u.test(line));
-  assert.notEqual(at, -1, `${id} has no bash block`);
+  const at = lines.findIndex((line) => RegExp(`^\\s+${key}: \\|\\s*$`, "u").test(line));
+  assert.notEqual(at, -1, `${id} has no ${key} block`);
   const indent = /^ */u.exec(lines[at + 1])[0].length;
   const body = [];
   for (const line of lines.slice(at + 1)) {
