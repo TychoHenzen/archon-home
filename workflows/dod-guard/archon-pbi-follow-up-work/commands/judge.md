@@ -59,7 +59,8 @@ checks the file and closes the follow-up or asks the owner.
 - `evidence` for `shown` and `missed` is copied from the follow-up's output
   word for word, at most 1500 characters. Copy only the lines that matter;
   the script checks that they are in the output and refuses a verdict that
-  quotes anything else. For `not-yet` it may be empty.
+  quotes anything else. For `not-yet` leave it empty: nothing checks it, so
+  no comment or question ever quotes it, and `reason` says what is missing.
 
 Declare `outcome: written` once the file is written, with the counts of each
 verdict in `summary`. Declare `blocked` only when you could not read the queue

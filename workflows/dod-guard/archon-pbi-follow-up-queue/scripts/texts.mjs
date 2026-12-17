@@ -28,6 +28,12 @@ function clipped(text, limit) {
   return line.length <= limit ? line : `${line.slice(0, limit - 3)}...`;
 }
 
+// The excerpt a text may quote as the command's output, or "" for none. Only a
+// shown or missed verdict carries an excerpt that verdicts.mjs checked against
+// the output word for word. A not-yet verdict is never checked, so what it
+// carries is the session's own words and no text quotes it as output.
+const outputOf = ({ verdict, evidence }) => (verdict === "not-yet" ? "" : String(evidence ?? ""));
+
 // A code fence longer than any run of backticks inside the text.
 function fenced(text) {
   const longest = Math.max(2, ...[...String(text).matchAll(/`+/gu)].map(([run]) => run.length));
@@ -79,7 +85,8 @@ export function askedComment({ followUp, ran, verdict, why, date, base, days }) 
         `Its output shows the result missed, ${stops}`
       : `${days} days have passed since ${followed} closed, and no run of this follow-up's command has printed ` +
         `output that can show the result, ${stops}`;
-  const excerpt = verdict.evidence ? ["", "Output, the part that matters:", "", fenced(verdict.evidence)] : [];
+  const shown = outputOf(verdict);
+  const excerpt = shown ? ["", "Output, the part that matters:", "", fenced(shown)] : [];
   const reason = `Why: ${oneLine(verdict.reason)}`;
   const record = [ASKED.heading, "", ASKED.marker, "", lead, "", ...facts({ followUp, ran })];
   return [...record, ...excerpt, "", reason].join("\n");
@@ -94,7 +101,8 @@ export function question({ issue, followUp, verdict, why, days }) {
       ? `Follow-up #${issue} did not get its result after ${followed} closed. The command's output shows it missed.`
       : `Follow-up #${issue} has waited ${days} days since ${followed} closed, and no run of its command has ` +
         "printed output that can show its result.";
-  const output = verdict.evidence ? ` The output said: "${clipped(verdict.evidence, QUESTION_EXCERPT)}"` : "";
+  const shown = outputOf(verdict);
+  const output = shown ? ` The output said: "${clipped(shown, QUESTION_EXCERPT)}"` : "";
   const ending = "Should the fix be revisited, or should this follow-up be closed?";
   const line = `Its line reads: ${clipped(followUp.line, 400)}`;
   return `${head} ${line}${output} Why: ${clipped(verdict.reason, 300)} ${ending}`;

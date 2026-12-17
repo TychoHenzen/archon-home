@@ -71,10 +71,48 @@ function askOne(run, { repository, issue, ask, cwd, texts, scratch }) {
   if (!result.asked && !result.parked) {
     return { recorded: false, problem: result.problem };
   }
-  if (!hasRecord(run, repository, issue, ASKED)) {
-    postComment(run, { repository, issue, body: texts.comment, scratch });
+  // The question is out by now, so a record that cannot be posted is a problem
+  // to report and not a reason to say nobody was asked.
+  try {
+    if (!hasRecord(run, repository, issue, ASKED)) {
+      postComment(run, { repository, issue, body: texts.comment, scratch });
+    }
+  } catch (error) {
+    const problem = `the owner was asked, but the record was not posted: ${oneLine(error.message)}`;
+    return { recorded: false, problem: [result.problem, problem].filter(Boolean).join("; ") };
   }
   return { recorded: true, problem: result.problem };
+}
+
+// What one follow-up's verdict did, as the one list of `written` it joins and
+// the problem to report with it, if any.
+function applyOne(run, { repository, queue, ran, scratch, ask, cwd, date, followUp, verdict }) {
+  const { issue } = followUp;
+  const action = actionOf(followUp, verdict, queue.askAfterDays);
+  const common = { followUp, ran: ran.get(issue), verdict, date, base: queue.base };
+  if (action.kind === "close") {
+    const problem = closeOne(run, { repository, issue, text: shownComment(common), scratch });
+    return { closed: { issue, follows: followUp.follows }, problem };
+  }
+  if (action.kind === "ask") {
+    const detail = { ...common, why: action.why, days: followUp.days };
+    const texts = { question: question({ issue, ...detail }), comment: askedComment(detail) };
+    const { recorded, problem } = askOne(run, { repository, issue, ask, cwd, texts, scratch });
+    return { asked: { issue, why: action.why, recorded }, problem: problem ? `#${issue}: ${problem}` : "" };
+  }
+  return { waiting: { issue, reason: oneLine(verdict.reason) }, problem: "" };
+}
+
+// applyOne, or the problem that stopped it. One follow-up's failed call must
+// not cost the others their writes, nor the report what was written: a run
+// with no applied.json says "nothing was applied" (check-report.mjs). What the
+// failed follow-up already wrote stands, and the next run finishes the rest.
+function tryOne(run, args) {
+  try {
+    return applyOne(run, args);
+  } catch (error) {
+    return { problem: `#${args.followUp.issue}: ${oneLine(error.message)}` };
+  }
 }
 
 // Every check runs before the first write. `ran` and `outputs` are maps from
@@ -89,26 +127,15 @@ export function applyVerdicts(
   if (problems.length > 0) {
     throw new Error(`nothing was written: ${problems.join("; ")}`);
   }
-  const date = new Date(now).toISOString().slice(0, 10);
+  const env = { repository, queue, ran, scratch, ask, cwd, date: new Date(now).toISOString().slice(0, 10) };
   const written = { closed: [], asked: [], waiting: [], problems: [] };
   for (const followUp of queue.followUps) {
-    const { issue } = followUp;
-    const verdict = verdicts.find((entry) => entry.issue === issue);
-    const action = actionOf(followUp, verdict, queue.askAfterDays);
-    const common = { followUp, ran: ran.get(issue), verdict, date, base: queue.base };
-    if (action.kind === "close") {
-      const problem = closeOne(run, { repository, issue, text: shownComment(common), scratch });
-      written.closed.push({ issue, follows: followUp.follows });
-      written.problems.push(...(problem ? [problem] : []));
-    } else if (action.kind === "ask") {
-      const detail = { ...common, why: action.why, days: followUp.days };
-      const texts = { question: question({ issue, ...detail }), comment: askedComment(detail) };
-      const { recorded, problem } = askOne(run, { repository, issue, ask, cwd, texts, scratch });
-      written.asked.push({ issue, why: action.why, recorded });
-      written.problems.push(...(problem ? [`#${issue}: ${problem}`] : []));
-    } else {
-      written.waiting.push({ issue, reason: oneLine(verdict.reason) });
+    const verdict = verdicts.find((entry) => entry.issue === followUp.issue);
+    const { problem, ...done } = tryOne(run, { ...env, followUp, verdict });
+    for (const [list, entry] of Object.entries(done)) {
+      written[list].push(entry);
     }
+    written.problems.push(...(problem ? [problem] : []));
   }
   return { ...written, runId };
 }

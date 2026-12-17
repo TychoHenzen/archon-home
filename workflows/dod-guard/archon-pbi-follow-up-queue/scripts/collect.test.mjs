@@ -3,38 +3,15 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { classify } from "../../archon-pbi/scripts/queue.mjs";
 import { followUpBody } from "../../archon-pbi/scripts/testing/follow-up-body.mjs";
-import { issue, item, REPO } from "../../archon-pbi/scripts/testing/fake-project.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { daysSince, followUpGroups, gather } from "./collect.mjs";
 import { ASKED } from "./texts.mjs";
+import { board, closed, NOW } from "./testing/collect-board.mjs";
 import { comment, fakeGitHub } from "./testing/github.mjs";
 
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
-
-const NOW = Date.parse("2026-12-12T12:00:00Z");
-
-// Follow-up 7 follows #200, follow-up 8 follows #201, and root 1 is an
-// ordinary Backlog issue, all on one Project.
-function board(extra = {}) {
-  return classify({
-    repository: REPO,
-    defaultBranch: "main",
-    today: "2026-12-12",
-    items: [item(1, "Backlog"), item(7, "Backlog"), item(8, "Todo")],
-    issues: [
-      issue(1),
-      issue(7, { body: followUpBody({ first: "Follow-up of #200: the fix." }), ...extra[7] }),
-      issue(8, { body: followUpBody({ first: "Follow-up of #201: the other fix." }), ...extra[8] }),
-    ],
-    pullRequests: [],
-    branches: [],
-  });
-}
-
-const closed = (closedAt) => ({ state: "CLOSED", closedAt });
 
 test("the follow-ups are the open roots that say they follow an issue, oldest first", () => {
   assert.deepEqual(followUpGroups(board()).map(({ rootIssueNumber }) => rootIssueNumber), [7, 8]);
