@@ -1,4 +1,4 @@
-import { record } from "./github.mjs";
+import { record } from "./comments.mjs";
 
 export const QUEUE = {
   repository: "o/r",

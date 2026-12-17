@@ -6,8 +6,10 @@ import { discoveriesOf } from "../../archon-pbi/scripts/discoveries.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { applyDecisions } from "./apply.mjs";
 import { COMBINED_BODY_LIMIT } from "./decisions.mjs";
+import { correctionOf } from "./housekeeping.mjs";
 import { FILE, QUEUE, TRACK, WIDE } from "./testing/decisions.mjs";
-import { fakeGitHub, record, recordComment, splitComment, supersedes, trackedComment } from "./testing/github.mjs";
+import { record, recordComment, splitComment, supersedes, trackedComment } from "./testing/comments.mjs";
+import { fakeGitHub } from "./testing/github.mjs";
 
 // `given.comments` adds to the discoveries comments of issues 12 and 15.
 function github(given = {}) {
@@ -221,6 +223,49 @@ test("a correction already listed in an issue this token filed is not moved into
   apply(t, gh, [FILE, TRACK]);
   assert.equal(gh.count("issue create"), 1);
   assert.doesNotMatch(bodyOf(gh), /Left after the split|Moved from/u);
+});
+
+// A run files one combined issue, and a later run tracks records on it as
+// comments, so a correction that does not fit its body can only be delivered as one.
+test("E4: a correction too long for the new body becomes a comment on it, and the later ones are listed", (t) => {
+  const long = `- ${"A long correction. ".repeat(210)}`;
+  const comments = {
+    15: [recordComment(200, 15, [record("C"), record("E"), record("F")])],
+    52: [
+      splitComment(900),
+      trackedComment(901, ["15/200/0"], long),
+      trackedComment(902, ["15/200/1"], "- A short one."),
+    ],
+  };
+  const gh = github({ ...COMBINED, comments });
+  const written = apply(t, gh, [FILE, TRACK]);
+  assert.deepEqual(written.filed, [{ key: "retry-flag-comment", issue: 40 }]);
+  const body = bodyOf(gh);
+  assert.ok(body.length <= COMBINED_BODY_LIMIT, `the body is ${body.length} characters`);
+  assert.ok(body.includes("\n- A short one.\n"), "a later correction that fits is listed");
+  assert.doesNotMatch(body, /A long correction/u);
+  const [comment, ...more] = commentsOn(gh, 40);
+  assert.equal(more.length, 0, "one comment, for the one that did not fit");
+  assert.ok(comment.body.startsWith("<!-- pbi-discovery 15/200/0 -->\n- A long correction."), comment.body.slice(0, 80));
+  assert.match(comment.body, /\nMoved from #52, which was split before this correction was added to it; added by pbi-discovery-queue run `d1`\.$/u);
+  assert.deepEqual(commentsOn(gh, 52), [], "nothing is posted on the split issue");
+  assert.equal(correctionOf({ author_association: "OWNER", body: comment.body }).text, long.slice(2).trim());
+});
+
+test("a rerun after the new issue was filed comments the correction that did not fit once", (t) => {
+  const long = `- ${"A long correction. ".repeat(210)}`;
+  const comments = { 52: [splitComment(900), trackedComment(901, ["15/200/0"], long)] };
+  const first = github({ ...COMBINED, comments });
+  apply(t, first, [FILE, TRACK]);
+  const made = { number: 40, body: bodyOf(first) };
+  const posted = commentsOn(first, 40).map(({ body }, id) => ({ id: 700 + id, author_association: "OWNER", body }));
+  const again = github({ ...COMBINED, comments: { ...comments, 40: posted }, earlier: [made] });
+  apply(t, again, [FILE, TRACK]);
+  assert.equal(again.count("issue create"), 0, "the issue is found, not filed twice");
+  assert.equal(commentsOn(again, 40).length, 0, "the comment is already there");
+  const lost = github({ ...COMBINED, comments, earlier: [made] });
+  apply(t, lost, [FILE, TRACK]);
+  assert.equal(commentsOn(lost, 40).length, 1, "a pass that stopped before commenting posts it now");
 });
 
 // Keeps: a run still files at most one housekeeping issue in a repository, and

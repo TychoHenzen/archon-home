@@ -25,7 +25,7 @@ import {
   replyLine,
 } from "../../archon-shared/scripts/backlog.mjs";
 import { checkDecisions, HOUSEKEEPING, targetOf, text } from "./decisions.mjs";
-import { combinedIssues, trackedBody } from "./housekeeping.mjs";
+import { combinedIssues, movedFrom, trackedBody } from "./housekeeping.mjs";
 import { issueTextOf, sourcesOf } from "./issue-text.mjs";
 import { appliedPath, decisionsPath, queuePath, readJson, writeJson } from "./run-files.mjs";
 
@@ -97,52 +97,81 @@ function housekeepingLabel(run, repository) {
   }
 }
 
+// The issue an earlier pass filed for this decision, put back on the board if
+// it fell off, and the refs it holds; null when there is none.
+function filedBefore(run, { repository, decision, earlier, project }) {
+  const markers = decision.refs.map(refMarker);
+  const found = earlier.find(({ body }) => markers.some((marker) => String(body).includes(marker)));
+  if (!found) {
+    return null;
+  }
+  if (readIssueItem(run, { repository, issue: found.number, project }).item === null) {
+    inBacklog(run, { repository, issue: found.number, project });
+  }
+  const named = (ref) => String(found.body).includes(refMarker(ref));
+  return { issue: found.number, refs: decision.kind === "housekeeping" ? decision.refs.filter(named) : decision.refs };
+}
+
+// A comment with the records' markers on an open issue, once: one that already
+// carries one of the markers is left as it is.
+function commentOnce(run, { repository, issue, markers, comment, from, scratch }) {
+  const posted = listComments(run, repository, issue).some(({ body }) =>
+    markers.some((marker) => String(body).includes(marker)),
+  );
+  if (!posted) {
+    postComment(run, { repository, issue, body: trackedBody({ markers, comment, from }), scratch });
+  }
+}
+
+// The corrections that did not fit the new combined issue's body go on it as
+// comments, like any record added to an open combined issue. No later run
+// moves them: once this issue is open and built, runs track records on it.
+function commentLeft(run, { repository, issue, left, runId, scratch }) {
+  for (const { refs, text: line, from } of left) {
+    const markers = refs.map(refMarker);
+    commentOnce(run, { repository, issue, markers, comment: `- ${line}`, from: movedFrom(from, runId), scratch });
+  }
+}
+
 // Files the decision's issue, or finds the one an earlier pass filed, and
 // returns its number with the refs it holds. A combined housekeeping issue
 // holds only the items that fit (issueTextOf), so those are the refs it
 // decides; the others wait for the next run. `carried` are the corrections to
-// move into it from a split combined issue.
-function fileOne(run, { repository, decision, issueText, carried, earlier, project, scratch }) {
-  const markers = decision.refs.map(refMarker);
-  const found = earlier.find(({ body }) => markers.some((marker) => String(body).includes(marker)));
-  if (found) {
-    if (readIssueItem(run, { repository, issue: found.number, project }).item === null) {
-      inBacklog(run, { repository, issue: found.number, project });
-    }
-    const named = (ref) => String(found.body).includes(refMarker(ref));
-    const refs = decision.kind === "housekeeping" ? decision.refs.filter(named) : decision.refs;
-    return { issue: found.number, refs };
+// move into it from a split combined issue. Those that do not fit its body are
+// commented on it. An issue filed earlier already lists the ones that fit, so
+// every correction still carried is one that did not.
+function fileOne(run, given) {
+  const { repository, decision, issueText, carried, project, scratch, runId } = given;
+  const before = filedBefore(run, given);
+  if (before) {
+    commentLeft(run, { repository, issue: before.issue, left: carried, runId, scratch });
+    return before;
   }
-  const { title, body, refs } = issueText(decision, carried);
+  const { title, body, refs, over } = issueText(decision, carried);
   const labels = decision.kind === "housekeeping" ? [HOUSEKEEPING] : [];
   if (labels.length > 0) {
     housekeepingLabel(run, repository);
   }
   const number = createIssue(run, { repository, title, body, labels, scratch, what: `filing ${decision.key}` });
   inBacklog(run, { repository, issue: number, project });
+  commentLeft(run, { repository, issue: number, left: over, runId, scratch });
   return { issue: number, refs };
 }
 
-// New evidence goes to the open issue once: a comment that already carries
-// one of the markers is left as it is. This is also how a record joins an open
-// combined housekeeping issue that is still built, whatever its Status. ASSUMPTION: past Backlog
-// that issue's spec is settled and refinement does not read it again, so a
-// record added then reaches whoever builds or reviews it through the comment
-// alone. The owner chose adding to the open issue over filing a second one.
+// New evidence goes to the open issue once. This is also how a record joins an
+// open combined housekeeping issue that is still built, whatever its Status.
+// ASSUMPTION: past Backlog that issue's spec is settled and refinement does not
+// read it again, so a record added then reaches whoever builds or reviews it
+// through the comment alone. The owner chose adding to the open issue over
+// filing a second one.
 function trackOne(run, { repository, decision, queue, runId, scratch }) {
   const comment = text(decision.comment);
-  if (comment === "") {
-    return;
+  if (comment !== "") {
+    const sources = sourcesOf(decision.refs, queue, repository);
+    const from = `Found by ${sources}; added by pbi-discovery-queue run \`${runId}\`.`;
+    const markers = decision.refs.map(refMarker);
+    commentOnce(run, { repository, issue: decision.issue, markers, comment, from, scratch });
   }
-  const markers = decision.refs.map(refMarker);
-  const posted = listComments(run, repository, decision.issue).some(({ body }) =>
-    markers.some((marker) => String(body).includes(marker)),
-  );
-  if (posted) {
-    return;
-  }
-  const from = `Found by ${sourcesOf(decision.refs, queue, repository)}; added by pbi-discovery-queue run \`${runId}\`.`;
-  postComment(run, { repository, issue: decision.issue, body: trackedBody({ markers, comment, from }), scratch });
 }
 
 // Each decision goes into the comment its record came from, read again first
@@ -223,7 +252,7 @@ export function applyDecisions(run, { repository, queue, decisions, runId, scrat
     if (decision.outcome === "file") {
       const carried = carriedTo(target, decision);
       const given = { repository: target, decision, issueText, carried, earlier: earlier.get(target) };
-      ({ issue, refs: decided } = fileOne(run, { ...given, project: projects.get(target), scratch }));
+      ({ issue, refs: decided } = fileOne(run, { ...given, project: projects.get(target), scratch, runId }));
     } else if (decision.outcome === "track") {
       trackOne(run, { repository: target, decision, queue, runId, scratch });
       issue = decision.issue;

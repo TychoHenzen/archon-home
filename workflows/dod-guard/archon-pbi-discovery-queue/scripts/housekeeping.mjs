@@ -15,12 +15,17 @@ import { HOUSEKEEPING, oneLine } from "./decisions.mjs";
 const { indexSnapshot } = await importDodGuard("lib", "closure-index.mjs");
 const { rootsNaming, supersedesRecords } = await importDodGuard("lib", "supersedes-record.mjs");
 
-const FOUND_BY = /^Found by .+; added by pbi-discovery-queue run `[^`]*`\.$/u;
+const FOUND_BY = /^(?:Found by|Moved from) .+; added by pbi-discovery-queue run `[^`]*`\.$/u;
 const MARKER_LINE = /^<!-- pbi-discovery \d+\/\d+\/\d+ -->$/u;
 
 // The comment a run posts on an open combined issue for the records it adds:
 // one marker per record, the new evidence, and where it was found.
 export const trackedBody = ({ markers, comment, from }) => [...markers, comment, "", from].join("\n");
+
+// The line that ends such a comment for a correction moved from `issue`, a
+// combined issue refinement split (correctionOf reads it as a source line).
+export const movedFrom = (issue, runId) =>
+  `Moved from #${issue}, which was split before this correction was added to it; added by pbi-discovery-queue run \`${runId}\`.`;
 
 // The correction such a comment holds: the refs it was posted for and its text
 // as one line, or null for any other comment, a stranger's included.

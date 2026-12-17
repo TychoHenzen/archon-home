@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { combinedIssues, correctionOf, housekeepingSummary, openHousekeeping } from "./housekeeping.mjs";
-import { fakeGitHub, splitComment, supersedes, trackedComment } from "./testing/github.mjs";
+import { combinedIssues, correctionOf, housekeepingSummary, movedFrom, openHousekeeping } from "./housekeeping.mjs";
+import { splitComment, supersedes, trackedComment } from "./testing/comments.mjs";
+import { fakeGitHub } from "./testing/github.mjs";
 
 // The build queue skips an issue that was split and one that another open
 // issue replaces, so a run adds no record to either (design decision 3 of
@@ -32,7 +33,7 @@ test("the corrections left on a split issue are the ones this queue posted after
       trackedComment(800, ["9/9/0"], "- Added before the split, which refinement saw."),
       splitComment(900),
       trackedComment(901, ["15/200/1"], "- The smoke check names a removed flag\n  (src/s.ts:3)."),
-      trackedComment(902, ["15/200/9"], "- A stranger's text.", "NONE"),
+      { ...trackedComment(902, ["15/200/9"], "- A stranger's text."), author_association: "NONE" },
       { id: 903, author_association: "OWNER", body: "A person's note with no marker." },
       trackedComment(904, ["15/200/2", "15/200/3"], "- Two records, one item."),
     ],
@@ -60,4 +61,9 @@ test("a correction is the text of a tracked comment without its markers and its 
   const owner = (body) => ({ author_association: "OWNER", body });
   assert.equal(correctionOf(owner("<!-- pbi-discovery 1/2/3 -->")), null, "a marker with no text");
   assert.equal(correctionOf(owner("Text with no marker.")), null);
+});
+
+test("a correction moved to a new combined issue reads as the same correction there", () => {
+  const body = ["<!-- pbi-discovery 15/200/1 -->", "- A correction.", "", movedFrom(52, "d1")].join("\n");
+  assert.deepEqual(correctionOf({ author_association: "OWNER", body }), { refs: ["15/200/1"], text: "A correction." });
 });

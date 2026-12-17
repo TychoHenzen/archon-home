@@ -16,12 +16,10 @@ const KINDS = ["player", "housekeeping"];
 // owner ruled that one run files at most one housekeeping issue, and that
 // while it is open later runs add their records to it.
 export const HOUSEKEEPING = "pbi-housekeeping";
-// The longest body a combined housekeeping issue is filed with. #134 was filed
-// at 10773 characters, and refinement, which quotes a body whole under its
-// `## Request`, had to split it into #139 to #143. ASSUMPTION: the quote and
-// the spec share the refined body's 8000-character cap (dod-guard
-// lib/github-text.mjs, issueBody), and the specs of #140 to #143 ran to 1500
-// to 3200 characters, so 4000 leaves the quote about half of the cap.
+// The longest body a combined housekeeping issue is filed with: #134 was filed
+// at 10773 characters, too long for refinement to quote, and was split into #139
+// to #143. ASSUMPTION: the quote and a spec of up to 3200 characters (#140 to
+// #143) share the refined body's 8000-character cap, so 4000 leaves room.
 export const COMBINED_BODY_LIMIT = 4000;
 // The longest one item of that issue, so that several fit one body and no
 // item is ever cut to fit. ASSUMPTION: a record's own text (title, places,
@@ -52,22 +50,37 @@ export function itemsOf(decision) {
   return given.map((item) => ({ refs: Array.isArray(item?.refs) ? item.refs : [], text: oneLine(item?.text) }));
 }
 
-function itemProblem(decision) {
-  const items = itemsOf(decision);
-  if (items.length === 0) {
-    return "a housekeeping filing needs its items: one entry with its refs and its text for each defect";
+// The first problem that any of `checks` finds in `args`, or "".
+function firstProblem(checks, ...args) {
+  for (const check of checks) {
+    const problem = check(...args);
+    if (problem !== "") {
+      return problem;
+    }
   }
-  if (items.some(({ refs, text: line }) => refs.length === 0 || line === "")) {
-    return "every item needs the refs it covers and its text";
-  }
+  return "";
+}
+
+const noItems = (decision, items) =>
+  items.length === 0 ? "a housekeeping filing needs its items: one entry with its refs and its text for each defect" : "";
+
+const partialItem = (decision, items) =>
+  items.some(({ refs, text: line }) => refs.length === 0 || line === "")
+    ? "every item needs the refs it covers and its text"
+    : "";
+
+function longItem(decision, items) {
   const long = items.find(({ text: line }) => line.length > ITEM_LIMIT);
-  if (long) {
-    return `an item is ${long.text.length} characters, over the ${ITEM_LIMIT} one item may take: state it shorter`;
-  }
+  return long ? `an item is ${long.text.length} characters, over the ${ITEM_LIMIT} one item may take: state it shorter` : "";
+}
+
+function strayRefs(decision, items) {
   const named = items.flatMap(({ refs }) => refs);
   const exact = named.length === decision.refs.length && decision.refs.every((ref) => named.includes(ref));
   return exact ? "" : "the items' refs must be the filing's refs, each in exactly one item";
 }
+
+const itemProblem = (decision) => firstProblem([noItems, partialItem, longItem, strayRefs], decision, itemsOf(decision));
 
 function shapeProblems(decision, at) {
   const problems = [];
@@ -103,37 +116,43 @@ function keptProblems(decision, queue) {
   return problems;
 }
 
+const titleProblem = (decision) => {
+  const title = text(decision.title);
+  const bad = title === "" || title.includes("\n") || title.length > TITLE_LIMIT;
+  return bad ? `a filed discovery needs a one-line title under ${TITLE_LIMIT} characters` : "";
+};
+
+// A combined housekeeping issue lists its items instead of a context.
+const ideaProblem = (decision) => {
+  const context = decision.kind === "housekeeping" || text(decision.context) !== "";
+  return text(decision.idea) === "" || !context ? "a filed discovery needs its idea and context" : "";
+};
+
+const questionProblem = ({ questions }) => {
+  const bad = !Array.isArray(questions) || questions.some((question) => text(question) === "");
+  return bad ? "questions must be a list of non-empty lines" : "";
+};
+
+const itemsProblem = (decision) => (decision.kind === "housekeeping" ? itemProblem(decision) : "");
+
+function fileProblems(decision, issueText) {
+  const problem =
+    firstProblem([titleProblem, ideaProblem, questionProblem, itemsProblem], decision) || issueText(decision).problem;
+  return problem ? [`${decision.key}: ${problem}`] : [];
+}
+
+const trackProblems = ({ key, issue }) =>
+  Number.isInteger(issue) && issue > 0 ? [] : [`${key}: a tracked discovery needs the open issue's number`];
+
 function outcomeProblems(decision, queue, issueText) {
-  const { key, outcome } = decision;
-  if (outcome !== "drop") {
-    const kept = keptProblems(decision, queue);
-    if (kept.length > 0) {
-      return kept;
-    }
+  const kept = decision.outcome === "drop" ? [] : keptProblems(decision, queue);
+  if (kept.length > 0) {
+    return kept;
   }
-  if (outcome === "file") {
-    const title = text(decision.title);
-    if (title === "" || title.includes("\n") || title.length > TITLE_LIMIT) {
-      return [`${key}: a filed discovery needs a one-line title under ${TITLE_LIMIT} characters`];
-    }
-    // A combined housekeeping issue lists its items instead of a context.
-    const housekeeping = decision.kind === "housekeeping";
-    if (text(decision.idea) === "" || (!housekeeping && text(decision.context) === "")) {
-      return [`${key}: a filed discovery needs its idea and context`];
-    }
-    if (!Array.isArray(decision.questions) || decision.questions.some((question) => text(question) === "")) {
-      return [`${key}: questions must be a list of non-empty lines`];
-    }
-    if (housekeeping && itemProblem(decision) !== "") {
-      return [`${key}: ${itemProblem(decision)}`];
-    }
-    const { problem } = issueText(decision);
-    return problem ? [`${key}: ${problem}`] : [];
+  if (decision.outcome === "file") {
+    return fileProblems(decision, issueText);
   }
-  if (outcome === "track" && !(Number.isInteger(decision.issue) && decision.issue > 0)) {
-    return [`${key}: a tracked discovery needs the open issue's number`];
-  }
-  return [];
+  return decision.outcome === "track" ? trackProblems(decision) : [];
 }
 
 // One run files at most one housekeeping issue in each repository, with every
@@ -153,6 +172,33 @@ function housekeepingFilings(queue, decisions) {
     .map(([target, keys]) => `${keys.join(", ")} each file a housekeeping issue in ${target}; file one there that names every item`);
 }
 
+const keyProblems = (decision, keys) => {
+  const used = keys.has(decision?.key);
+  keys.add(decision?.key);
+  return used ? [`${decision.key}: the key is used twice`] : [];
+};
+
+function refProblems(decision, { queued, decided }) {
+  const refs = Array.isArray(decision?.refs) ? decision.refs : [];
+  return refs.flatMap((ref) => {
+    const earlier = decided.has(ref) ? [decided.get(ref)] : [];
+    decided.set(ref, decision?.key);
+    if (!queued.has(ref)) {
+      return [`${decision.key}: ${ref} is not in the queue`];
+    }
+    return earlier.map((key) => `${ref} is decided by both ${key} and ${decision.key}`);
+  });
+}
+
+// Every problem of one decision. A ref that is not in the queue is already a
+// problem, and has no record to name the issue's sources from.
+function decisionProblems(decision, at, run) {
+  const shape = shapeProblems(decision, at);
+  const own = [...shape, ...keyProblems(decision, run.keys), ...refProblems(decision, run)];
+  const ready = shape.length === 0 && decision.refs.every((ref) => run.queued.has(ref));
+  return ready ? [...own, ...outcomeProblems(decision, run.queue, run.issueText)] : own;
+}
+
 // Every check that needs no GitHub read: each queued ref is decided exactly
 // once, keys are valid and unique, each outcome has what it writes, and a run
 // files at most one housekeeping issue in a repository.
@@ -161,34 +207,9 @@ export function checkDecisions(queue, decisions, issueText) {
     return ["decisions.json has no decisions list"];
   }
   const queued = new Set(queue.records.map(({ ref }) => ref));
-  const seenKeys = new Set();
-  const decided = new Map();
-  const problems = [];
-  decisions.forEach((decision, at) => {
-    const shape = shapeProblems(decision, at);
-    problems.push(...shape);
-    if (seenKeys.has(decision?.key)) {
-      problems.push(`${decision.key}: the key is used twice`);
-    }
-    seenKeys.add(decision?.key);
-    for (const ref of Array.isArray(decision?.refs) ? decision.refs : []) {
-      if (!queued.has(ref)) {
-        problems.push(`${decision.key}: ${ref} is not in the queue`);
-      } else if (decided.has(ref)) {
-        problems.push(`${ref} is decided by both ${decided.get(ref)} and ${decision.key}`);
-      }
-      decided.set(ref, decision?.key);
-    }
-    // A ref that is not in the queue is already a problem above, and has no
-    // record to name the issue's sources from.
-    if (shape.length === 0 && decision.refs.every((ref) => queued.has(ref))) {
-      problems.push(...outcomeProblems(decision, queue, issueText));
-    }
-  });
-  const missing = [...queued].filter((ref) => !decided.has(ref));
-  if (missing.length > 0) {
-    problems.push(`no decision covers ${missing.join(", ")}`);
-  }
-  problems.push(...housekeepingFilings(queue, decisions));
-  return problems;
+  const run = { queue, queued, issueText, keys: new Set(), decided: new Map() };
+  const problems = decisions.flatMap((decision, at) => decisionProblems(decision, at, run));
+  const missing = [...queued].filter((ref) => !run.decided.has(ref));
+  const uncovered = missing.length > 0 ? [`no decision covers ${missing.join(", ")}`] : [];
+  return [...problems, ...uncovered, ...housekeepingFilings(queue, decisions)];
 }

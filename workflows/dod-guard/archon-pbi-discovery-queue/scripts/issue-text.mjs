@@ -1,9 +1,10 @@
-// The issue a filed discovery becomes: its layout for refinement, the sources
-// it names, and, for a combined housekeeping issue, the items that fit its
-// size limit.
+// The issue a filed discovery becomes: its layout for refinement and the
+// sources it names. A combined housekeeping issue is fitted to its size limit
+// in combined-fit.mjs.
 import { refMarker } from "../../archon-pbi/scripts/discoveries.mjs";
 import { pbiIssue } from "../../archon-shared/scripts/backlog.mjs";
-import { COMBINED_BODY_LIMIT, itemsOf, targetOf, text } from "./decisions.mjs";
+import { combinedText } from "./combined-fit.mjs";
+import { targetOf, text } from "./decisions.mjs";
 
 // Where the records came from: each root and the run that found it there. In
 // an issue filed in another repository a bare #12 would name that
@@ -24,6 +25,11 @@ export function sourcesOf(refs, queue, target) {
   return parts.join(", ");
 }
 
+const NOTE =
+  "This is the combined housekeeping issue: nothing in it changes what a player or user sees. " +
+  "While it is open and still built, pbi-discovery-queue adds each new housekeeping record to it " +
+  "as a comment instead of filing another issue.";
+
 // What a combined housekeeping issue says about the corrections that an earlier
 // combined issue took after refinement split it.
 const movedLines = (moved) =>
@@ -34,84 +40,62 @@ const movedLines = (moved) =>
     ...moved.filter((item) => item.from === from).map(({ text: line }) => `- ${line}`),
   ]);
 
+// A combined issue lists its items where another issue has its context.
+function contextLines(decision, { items, moved }) {
+  if (decision.kind !== "housekeeping") {
+    return [text(decision.context)];
+  }
+  const context = text(decision.context);
+  const list = items.map(({ text: line }) => `- ${line}`);
+  return [...(context === "" ? [] : [context, ""]), ...list, ...movedLines(moved)];
+}
+
+function questionLines(decision) {
+  const questions = (decision.questions ?? []).map((question) => `- ${text(question)}`);
+  return questions.length > 0 ? ["", "## Open questions", "", ...questions] : [];
+}
+
+// `Found by` names the sources of the records that made it in, and the branch
+// the issue was checked against.
+function foundLine(queue, decision, refs) {
+  const target = targetOf(queue, decision.repository) || queue.repository;
+  const at = target === queue.repository ? queue.base.branch : `${queue.repository}'s ${queue.base.branch}`;
+  const sources = sourcesOf(refs, queue, target);
+  return `Found by ${sources}, and checked against ${at} at ${queue.base.sha} by pbi-discovery-queue.`;
+}
+
 // A filed discovery's issue, in add-backlog-idea's layout so the refine queue
 // takes it from Backlog. The markers let a pass that stopped after the create
 // find the issue again instead of filing it twice, and the build queue reads
 // them to take the issue after the owner's own (route.mjs). A combined
-// housekeeping issue says that later runs add to it.
-//
-// A combined issue lists its items and stays within COMBINED_BODY_LIMIT, so
-// refinement can quote it whole. `carried` holds the corrections to move into
-// it, each `{ refs, text, from }`, oldest first. The first item always goes in
-// (a body that cannot hold even that is a problem), then the carried ones, then
-// the other items in order, each only while the body still fits. The result's
-// `refs` are the records whose items made it in, and `moved` the carried
-// corrections that did; every other record waits for a later run.
+// housekeeping issue says that later runs add to it. `fit` holds the combined
+// issue's `items` and the corrections `moved` into it, each `{ refs, text, from }`.
+function layOut(queue, decision, fit) {
+  const combined = decision.kind === "housekeeping";
+  const refs = combined ? fit.items.flatMap((item) => item.refs) : decision.refs;
+  const lines = [
+    `# ${text(decision.title)}`,
+    ...[...refs, ...fit.moved.flatMap((item) => item.refs)].map(refMarker),
+    "## Idea",
+    "",
+    text(decision.idea),
+    "",
+    "## Context",
+    "",
+    ...contextLines(decision, fit),
+    "",
+    foundLine(queue, decision, refs),
+    ...(combined ? ["", NOTE] : []),
+    ...questionLines(decision),
+  ];
+  return { ...pbiIssue(lines.join("\n")), refs, moved: fit.moved, over: [] };
+}
+
+// `carried` holds the corrections to move into a combined issue, oldest first
+// (combinedText says which fit).
 export function issueTextOf(queue) {
   return (decision, carried = []) => {
-    const target = targetOf(queue, decision.repository) || queue.repository;
-    const questions = (decision.questions ?? []).map((question) => `- ${text(question)}`);
-    const at = target === queue.repository ? queue.base.branch : `${queue.repository}'s ${queue.base.branch}`;
-    const combined = decision.kind === "housekeeping";
-    const lay = (items, moved) => {
-      const refs = combined ? items.flatMap((item) => item.refs) : decision.refs;
-      const sources = sourcesOf(refs, queue, target);
-      const found = `Found by ${sources}, and checked against ${at} at ${queue.base.sha} by pbi-discovery-queue.`;
-      const context = text(decision.context);
-      const list = items.map(({ text: line }) => `- ${line}`);
-      const middle = combined ? [...(context === "" ? [] : [context, ""]), ...list, ...movedLines(moved)] : [context];
-      const lines = [
-        `# ${text(decision.title)}`,
-        ...[...refs, ...moved.flatMap((item) => item.refs)].map(refMarker),
-        "## Idea",
-        "",
-        text(decision.idea),
-        "",
-        "## Context",
-        "",
-        ...middle,
-        "",
-        found,
-        ...(combined
-          ? [
-              "",
-              "This is the combined housekeeping issue: nothing in it changes what a player or user sees. " +
-                "While it is open and still built, pbi-discovery-queue adds each new housekeeping record to it " +
-                "as a comment instead of filing another issue.",
-            ]
-          : []),
-        ...(questions.length > 0 ? ["", "## Open questions", "", ...questions] : []),
-      ];
-      return { ...pbiIssue(lines.join("\n")), refs, moved };
-    };
-    if (!combined) {
-      return lay([], []);
-    }
-    const items = itemsOf(decision);
-    const first = lay(items.slice(0, 1), []);
-    if (first.problem !== "") {
-      return first;
-    }
-    if (first.body.length > COMBINED_BODY_LIMIT) {
-      const size = `${first.body.length} characters with only its first item`;
-      const limit = `over the ${COMBINED_BODY_LIMIT} a combined housekeeping issue may take`;
-      return { ...first, problem: `the issue is ${size}, ${limit}: shorten its idea, context and questions` };
-    }
-    const kept = items.slice(0, 1);
-    const moved = [];
-    const fits = (next) => next.problem === "" && next.body.length <= COMBINED_BODY_LIMIT;
-    for (const item of carried) {
-      if (!fits(lay(kept, [...moved, item]))) {
-        break;
-      }
-      moved.push(item);
-    }
-    for (const item of items.slice(1)) {
-      if (!fits(lay([...kept, item], moved))) {
-        break;
-      }
-      kept.push(item);
-    }
-    return lay(kept, moved);
+    const lay = (fit) => layOut(queue, decision, fit);
+    return decision.kind === "housekeeping" ? combinedText(lay, decision, carried) : lay({ items: [], moved: [] });
   };
 }

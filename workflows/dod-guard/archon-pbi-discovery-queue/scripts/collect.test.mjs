@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { gather } from "./collect.mjs";
 import { openHousekeeping } from "./housekeeping.mjs";
-import { decided, fakeGitHub, record, recordComment } from "./testing/github.mjs";
+import { decided, record, recordComment } from "./testing/comments.mjs";
+import { fakeGitHub } from "./testing/github.mjs";
 
 test("gather takes undecided records from trusted comments and names settled and damaged issues", () => {
   const comments = {

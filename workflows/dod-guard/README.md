@@ -1060,7 +1060,7 @@ built, because later runs add their records to the open one as comments. A
 combined issue that refinement split, or that another open issue replaces in
 its supersedes record, is not built, so it takes no record: the next one is
 filed in a new combined issue, which lists the corrections left on the split
-one and says where they came from. A combined issue is filed at 4000
+one and says where they came from, and takes any that do not fit as comments. A combined issue is filed at 4000
 characters or less, so that refinement can quote it whole under its own cap of
 8000. The session lists its items, the script keeps the ones that fit in
 order, and the records of the rest wait and are added to the new issue as

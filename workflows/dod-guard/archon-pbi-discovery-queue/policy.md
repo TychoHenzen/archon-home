@@ -63,7 +63,9 @@ smoke check is always housekeeping.
   filed at 10773 characters and refinement had to split it into five issues.
 - When the combined issue before it was split, the corrections that runs added
   to it after the split are listed in the new issue, and the new issue says
-  which issue they came from. Their records keep the decision they have.
+  which issue they came from. One that does not fit the 4000 characters is
+  posted on the new issue as a comment, because no later run moves it. Their
+  records keep the decision they have.
 
 ## What to do with each record
 
