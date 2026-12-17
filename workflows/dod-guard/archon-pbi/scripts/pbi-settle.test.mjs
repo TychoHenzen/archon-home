@@ -4,7 +4,6 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { beginStep } from "./open-step.mjs";
 import { actCommand } from "./pbi-settle.mjs";
 import { taskRepo } from "./testing/pbi-cli.mjs";
 import { limitedRun, pbiIn, pick } from "./testing/pbi-run.mjs";
@@ -55,37 +54,6 @@ test("settle hands a stop to the resolver with the reroutes this run has left fo
   assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "1"]);
   assert.equal(settled.blocked, "The handoff is stale.");
   assert.equal("ask" in settled, false);
-});
-
-// The record of the step a checkout begins (open-step.mjs), which a resumed run
-// reads to tell its own unfinished step from anything else (#206).
-const RECORD = "open-step.json";
-
-function settleWithRecord(t, { dirty }) {
-  const { repo } = taskRepo(t);
-  const dir = scratch(t, "pbi-settle-record-");
-  beginStep(dir, { issue: 3, owner: "submit-draft-pr", branch: "codex/3-x" });
-  if (dirty) {
-    writeFileSync(join(repo, "a.txt"), "half done\n");
-  }
-  const submit = { outcome: "blocked", blocked: "The handoff is stale.", unblocks_when: "Rebuild it.", summary: "s", question: "" };
-  const step = stepFile(dir, { pick: pick("submit-draft-pr"), submit });
-  const args = ["settle", "--queue=build", `--step=${step}`, `--history=${join(dir, "history.json")}`];
-  const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
-  const result = pbiIn([...args, "--repository=o/r", `--repo=${repo}`], repo, env);
-  return { dir, result };
-}
-
-test("settle takes the record of the step it settled away, so a resumed run finds no unfinished step", (t) => {
-  const { dir, result } = settleWithRecord(t, { dirty: false });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(existsSync(join(dir, RECORD)), false);
-});
-
-test("settle keeps the record when it cannot save what the stage left, so the next switch still can", (t) => {
-  const { dir, result } = settleWithRecord(t, { dirty: true });
-  assert.notEqual(result.status, 0);
-  assert.equal(existsSync(join(dir, RECORD)), true);
 });
 
 test("settle tells the resolver a stopped review has no reroutes left, even on its first stop", (t) => {

@@ -51,7 +51,7 @@ test("E1: a resumed run saves its cut-off triage's staged merge on a kept/ branc
   assert.equal(git(repo, ["branch", "--list", "kept/*"]), "");
 });
 
-test("E2: a refused switch says in a sentence how many changed files the checkout held, and names the first few", (t) => {
+test("E2: a refused switch says in a sentence how many files the checkout held, and names the first few", (t) => {
   const { repo, base, checkout } = issueBranch(t, BRANCH);
   git(repo, ["switch", "-q", base]);
   writeAll(repo);
@@ -59,7 +59,8 @@ test("E2: a refused switch says in a sentence how many changed files the checkou
   assert.equal(result.status, 2);
   const first = [0, 1, 2, 3, 4].map(nameOf).join(", ");
   const left = "no step of this run left them, so the switch was refused and every file stays as it was";
-  const sentence = `The checkout held ${COUNT} changed files before the switch to ${BRANCH}, and ${left}: ${first} and 55 more.`;
+  const held = `The checkout held ${COUNT} changed files before the switch to ${BRANCH}`;
+  const sentence = `${held}, and ${left}: ${first} and 55 more.`;
   assert.equal(result.stderr.trim(), `branch.mjs: ${sentence}`);
   assert.equal(lines(git(repo, ["status", "--porcelain"])).length, COUNT);
   assert.equal(git(repo, ["branch", "--show-current"]), base);
@@ -70,7 +71,7 @@ test("E2: a refused switch says in a sentence how many changed files the checkou
 // at all, is E2's.
 const OTHERS = [
   ["a step that settled", (dir) => endStep(dir)],
-  ["an unfinished step of another issue", (dir) => beginStep(dir, { issue: 9, owner: "fix-pr-review", branch: "codex/9-x" })],
+  ["an unfinished step of another issue", (dir) => beginStep(dir, { issue: 9, owner: "fix-pr-review", branch: "x" })],
 ];
 
 for (const [who, prepare] of OTHERS) {

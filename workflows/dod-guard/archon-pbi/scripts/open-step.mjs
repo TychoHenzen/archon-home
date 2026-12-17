@@ -55,6 +55,8 @@ export function keepUnsettled(repo, { dir, issue }) {
 }
 
 export function unsettledNote({ owner, files, sha, branch }) {
-  const left = `The ${owner} step of this run stopped before it finished and left ${files} changed file${files === 1 ? "" : "s"}`;
-  return `${left} in the checkout. They are saved as commit ${sha} on ${branch}, and the step starts again from GitHub's copy.`;
+  const held = `${files} changed file${files === 1 ? "" : "s"}`;
+  const left = `The ${owner} step of this run stopped before it finished and left ${held} in the checkout.`;
+  const saved = `They are saved as commit ${sha} on ${branch}, and the step starts again from GitHub's copy.`;
+  return `${left} ${saved}`;
 }

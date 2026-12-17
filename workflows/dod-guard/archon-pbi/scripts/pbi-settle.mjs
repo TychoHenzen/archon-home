@@ -70,6 +70,9 @@ function keepWork(repo, step) {
 // also goes to SETTLED_FILE beside the history, where act reads it. Both
 // outgrow a Windows command line (32,767 characters) once a stage stops with
 // a long report.
+//
+// Once the stage's leftovers are kept the checkout holds nothing of the step,
+// so its record goes, and a resumed run finds no unfinished step (open-step.mjs).
 export function settleCommand({ step: stepFile, queue, history, repository, repo }) {
   const dir = dirname(history);
   rmSync(join(dir, RESOLVED_FILE), { force: true });
@@ -77,8 +80,6 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   const joined = readJson(stepFile);
   const step = stepOf(joined);
   const { kept, published } = keepWork(repo, step);
-  // The checkout holds nothing of this step now, so a resumed run has no
-  // unfinished step to save (open-step.mjs).
   endStep(dir);
   const limit = runLimitStop();
   // `published` says in the run's log where the branch's local commits went.
@@ -151,7 +152,8 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
   const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
   const isOpen = (ref) => (parks?.isOpen ?? issueOpen)(repository, ref);
   const takes = (to) => takesIssues(runProcess, to);
-  const decided = { queue, repository, issue: stop.issue, decision: stop, resolved, reroutes, isOpen, takesIssues: takes };
+  const { issue } = stop;
+  const decided = { queue, repository, issue, decision: stop, resolved, reroutes, isOpen, takesIssues: takes };
   const chosen = resolution(decided);
   const acted = { rerouted: false, owner: "", parked: false, asked: false, waits_on: "", moved_to: "", problem: "" };
   if (chosen.reroute) {
