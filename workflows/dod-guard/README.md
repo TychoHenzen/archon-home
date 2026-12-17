@@ -988,9 +988,15 @@ every root in a repository with no profile.
    of it, and a build that can change any file must not be able to change
    the tool that judges it, so the tool comes from the default branch. The
    start command first removes any worktree that a crashed run left behind,
-   and it writes the issue's examples to `pbi/render/<n>/examples.md`. In a
-   repository with no render profile it skips the gate before it reads
-   anything from GitHub.
+   reads which shot keys that tool knows from its scene script (`reader` in
+   `RENDER_PROFILES`, read by `shot-keys.mjs`) into `shotKeys` in
+   `state.json`, and writes the issue's examples to
+   `pbi/render/<n>/examples.md`. When the script uses a shot, or a value it
+   reads a key of, in a way the reader cannot follow (a loop over it,
+   `keys()`, or a key read through a variable), the command stops with a
+   message that names the line, because a partial list would refuse a key
+   the tool knows. In a repository with no render profile it skips the gate
+   before it reads anything from GitHub.
 2. The show session (`archon-pbi-step/commands/show.md`, medium tier) reads
    the examples and the branch's diff and writes up to 12 camera shots. It
    then runs `render-cli.mjs capture`, which renders every shot from the base
@@ -998,9 +1004,18 @@ every root in a repository with no profile.
    version that its own project pins (`engineOf` in `render.mjs`), so the
    commit that upgrades Godot renders its base with the old engine and its
    branch with the new one. The capture runs at a fixed frame rate, so the
-   same commit and shots give byte-identical frames. The session may move
-   the camera and render again, four times at most. The session may not
-   change the checkout, and the finish step checks that it did not.
+   same commit and shots give byte-identical frames. Before it renders, the
+   command refuses a shots file in which a shot uses a key that the default
+   branch's tool does not read, at the top of a shot or inside another key
+   such as `wreck`, because that tool ignores such a key and every frame would
+   come out the same before and after (write-off#145). It stops with one
+   error that names each such shot and key and says how to go on: reach the
+   game's state with keys the tool knows, such as a debug input action
+   through `press`, or land the new key in a pull request of its own first.
+   The tool stays the default branch's, so a key counts once it has landed
+   there. The session may move the camera and render again, four times at
+   most. The session may not change the checkout, and the finish step checks
+   that it did not.
 3. The look session (`archon-pbi-step/commands/look.md`, large tier) sees
    only the examples and the frames, never the code or what the show session
    said. It judges each example as `shown`, `missing`, or `offscreen` when no
@@ -1012,7 +1027,9 @@ every root in a repository with no profile.
    fixed with nothing on screen. The finish command comments the verdict on
    the issue, starting with `<!-- pbi-render passed -->` or
    `<!-- pbi-render held -->`, and names the folder that holds the frames.
-   It removes both worktrees whatever happened.
+   It also names each shot that the capture refused during the run, with the
+   key, whether the build passed or not, so that the next build does not look
+   for the fault in the game. It removes both worktrees whatever happened.
 
 When the verdict fails, the finish command blocks the issue, so no draft
 pull request opens, and the resolver reads the block to decide what happens
@@ -1408,10 +1425,35 @@ previews took, because nothing reads them.
 
 `archon trigger fire` exits 0 even when Archon refuses the start, so the run
 reads the receipt it prints. The run records a request as started when Archon
-admitted or queued it. It does not record one that the binding's overlap rule
+admitted or queued it, or is still preparing it. The run waits three minutes for
+each stage's answer and then leaves the start to finish by itself, because a
+start that is killed while Archon prepares it stays listed as under way until
+someone resets it. It does not record one that the binding's overlap rule
 skipped, so the next fire tries that stage again. The run treats any other
 receipt as a refusal, and a refused stage fails the `fire` node after the
 other stages have started, so the run's log and the daily review show it.
+
+Before it plans, the run checks how much memory and disk space the machine has
+left (`dispatch-room.mjs`). With less than 1 GB of memory and page file, or less
+than 5 GB of disk space, it starts no stage and records nothing, and the next
+fire checks again. Disk space does not come back by itself, so a full disk also
+starts one `pbi-queue-alert`, and another a day later if it is still that full.
+
+Before it starts the stages, the run resets every start on this machine whose
+process died while Archon was preparing it (`lost-starts.mjs`), whichever
+repository the start belongs to. Archon otherwise lists such a start as under way,
+and as a card in the owner's attention queue, until someone resets it by hand.
+
+The run also clears every run on this machine whose process died while Archon
+still lists it as running (`dead-runs.mjs`), again for every repository. A
+queue counts such a run as live work and starts nothing until it is gone. The
+sweep covers the runs that timers and queues start, and never a paused run or
+one the owner started by hand. A queue's tick or a dispatch run is abandoned,
+because the next one does the same work. Any other run is resumed, at
+most three times and at least half an hour apart. If it dies again after that,
+it is abandoned: Archon removes its worktree, with any uncommitted changes, and
+keeps its branch. Neither sweep runs
+in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:
 

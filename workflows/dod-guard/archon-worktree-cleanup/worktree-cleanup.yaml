@@ -95,6 +95,11 @@ inputs:
 worktree:
   enabled: false
 
+# No node changes a file in the checkout it starts in. The dispatch run
+# that starts this one is still live in the same checkout, and Archon skips a
+# start that may change files there.
+mutates_checkout: false
+
 returns: report
 
 nodes:

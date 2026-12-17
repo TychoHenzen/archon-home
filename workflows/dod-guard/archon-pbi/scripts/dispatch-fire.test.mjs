@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
 import { test } from "node:test";
-import { fireBinding, fireDecisions, readReceipt } from "./dispatch-fire.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { scratch } from "../../archon-shared/scripts/testing.mjs";
+import { fireBinding, fireDecisions, readReceipt, runToEnd } from "./dispatch-fire.mjs";
 
 const receipt = (more = {}, bindingMore = {}) =>
   JSON.stringify({
@@ -65,15 +70,47 @@ test("fireBinding fires the binding file from the checkout, with no item", () =>
   assert.equal(calls[0].file, "archon");
   assert.deepEqual(calls[0].args, ["trigger", "fire", "--binding", "C:/t/b.json", "--no-item"]);
   assert.equal(calls[0].options.cwd, "C:/repo");
-  assert.ok(calls[0].options.timeout > 0);
+  assert.ok(calls[0].options.waitMs > 0);
+  assert.equal(calls[0].options.timeout, undefined);
 });
 
-test("fireBinding refuses a fire that exits non-zero or cannot start, naming the first line of why", () => {
+test("fireBinding refuses a fire that prints no receipt or cannot start, naming the first line of why", () => {
   const failed = fireBinding({ file: "b", cwd: "c" }, runner({ status: 1, stdout: "", stderr: "no server\nmore" }));
   assert.deepEqual(failed, { status: "refused", run: null, reason: "archon trigger fire failed: no server" });
-  const gone = runner({ status: null, error: new Error("spawn archon ENOENT") });
+  const gone = runner({ stdout: "", stderr: "archon could not be started" });
   const missing = fireBinding({ file: "b", cwd: "c" }, gone);
-  assert.match(missing.reason, /spawn archon ENOENT/u);
+  assert.match(missing.reason, /archon could not be started/u);
+});
+
+test("fireBinding says preparing for a fire that has not answered yet", () => {
+  const slow = runner({ running: true, stdout: "", stderr: "" });
+  assert.deepEqual(fireBinding({ file: "b", cwd: "c" }, slow), { status: "preparing", run: null, reason: "" });
+});
+
+test("runToEnd returns what a command printed once it ends", (t) => {
+  const logs = scratch(t);
+  const ran = runToEnd(process.execPath, ["-e", "console.log('out'); console.error('err')"], { waitMs: 30_000, logs });
+  assert.deepEqual(ran, { running: false, stdout: "out\n", stderr: "err\n" });
+});
+
+test("runToEnd leaves a command that takes too long to finish its work", async (t) => {
+  const logs = scratch(t);
+  const mark = join(logs, "done.txt");
+  const work = "setTimeout(() => require('node:fs').writeFileSync(process.argv[1], 'x'), 1500)";
+  const ran = runToEnd(process.execPath, ["-e", work, mark], { waitMs: 300, logs });
+  assert.equal(ran.running, true);
+  assert.equal(existsSync(mark), false);
+  for (let tries = 0; tries < 100 && !existsSync(mark); tries += 1) {
+    await delay(100);
+  }
+  assert.equal(existsSync(mark), true);
+  await delay(500); // the command still holds its output files until it ends
+});
+
+test("runToEnd says so when the command cannot be started", (t) => {
+  const ran = runToEnd("no-such-command-here", [], { waitMs: 1000, logs: scratch(t) });
+  assert.equal(ran.running, false);
+  assert.match(ran.stderr, /no-such-command-here could not be started/u);
 });
 
 test("fireDecisions fires only the stages that say fire, in order, and a refusal does not stop the rest", () => {
