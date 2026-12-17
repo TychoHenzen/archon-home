@@ -1399,6 +1399,17 @@ skipped, so the next fire tries that stage again. The run treats any other
 receipt as a refusal, and a refused stage fails the `fire` node after the
 other stages have started, so the run's log and the daily review show it.
 
+Before it plans, the run checks how much memory and disk space the machine has
+left (`dispatch-room.mjs`). With less than 1 GB of memory and page file, or less
+than 5 GB of disk space, it starts no stage and records nothing, and the next
+fire checks again. Disk space does not come back by itself, so a full disk also
+starts one `pbi-queue-alert`, which tells the owner at most once a day.
+
+Before it starts the stages, the run resets every start on this machine whose
+process died while Archon was preparing it (`lost-starts.mjs`), whichever
+repository the start belongs to. Archon otherwise lists such a start as under way,
+and as a card in the owner's attention queue, until someone resets it by hand.
+
 Here is an example binding for the dispatch run of one repository:
 
 ```json

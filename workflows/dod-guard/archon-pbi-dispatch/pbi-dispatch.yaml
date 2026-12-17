@@ -87,12 +87,16 @@ nodes:
 
   # Which stages to start and why. Each queue stage's preview pick may read the
   # whole Project, which stops at 8 minutes of its own (deadline.mjs), so the
-  # node has room for three of them.
+  # node has room for three of them. While the machine is short of memory or
+  # disk the run starts nothing (dispatch-room.mjs).
   - id: plan
     depends_on: [preflight]
     timeout: 1800000
     bash: |
+      set -euo pipefail
       repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi/scripts/dispatch-room.mjs" check --repository="$repository" \
+        --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" plan --repository="$repository" \
         --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}"
     output_format:
@@ -111,6 +115,10 @@ nodes:
     timeout: 1800000
     bash: |
       repository=$preflight.output.repository
+      # Starts whose process died are reset first (lost-starts.mjs). A sweep that
+      # fails says why in the node's log and stops no stage.
+      node "$PACK_DIR/archon-pbi/scripts/lost-starts.mjs" recover --dir="$ARTIFACTS_DIR" \
+        --dry-run="${INPUTS_DRY_RUN:-false}" || true
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" fire --repository="$repository" \
         --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
     output_format:

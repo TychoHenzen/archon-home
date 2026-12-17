@@ -61,11 +61,12 @@ nodes:
     bash: |
       node "$PACK_DIR/archon-shared/scripts/network.mjs" wait
 
-  # Twice Archon's default of five minutes: the verbose listing of a busy
-  # project's runs takes about a minute on its own.
+  # The verbose listing of a busy project's runs takes about a minute on its
+  # own. On 2026-12-17, on a machine out of memory, the node ran past ten
+  # minutes, and the same node took 26 seconds later that day.
   - id: record
     depends_on: [online]
-    timeout: 600000
+    timeout: 1800000
     mutates_checkout: false
     bash: |
       node "$PACK_DIR/archon-pbi-metrics/scripts/metrics.mjs" record --since="${INPUTS_SINCE:-90d}"
