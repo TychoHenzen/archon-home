@@ -54,8 +54,8 @@ function missing({ named, heading, wanted }) {
   if (named.length === 0) {
     return `no comment from the repository's owner or a collaborator starts with "${heading}"`;
   }
-  const lacking = wanted.filter((number) => !holds(named[0].body, number));
-  return `comment ${named[0].id} starts with "${heading}" but holds nothing for ${lacking.map((n) => `#${n}`).join(", ")}`;
+  const lacking = wanted.filter((number) => !holds(named[0].body, number)).map((number) => `#${number}`);
+  return `comment ${named[0].id} starts with "${heading}" but holds nothing for ${lacking.join(", ")}`;
 }
 
 // What the issue's comments say about one `Keeps:` line that headingOf reads:

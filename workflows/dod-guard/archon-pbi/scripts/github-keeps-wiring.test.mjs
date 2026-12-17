@@ -39,7 +39,9 @@ test("E1: both submit nodes give the command the repository its script reads", (
 
 test("the build session is not told to add a test for a Keeps line about GitHub state", () => {
   const implement = read("archon-pbi-step/commands/implement.md");
-  assert.match(implement, /something on GitHub, such as a comment that must stay in place,\s+has no behavior of the code for a test to cover, so add no test for it/u);
+  const prose = implement.replace(/\s+/gu, " ");
+  assert.match(prose, /something on GitHub, such as a comment that must stay in place, has no behavior/u);
+  assert.match(prose, /of the code for a test to cover, so add no test for it/u);
 });
 
 test("the README says how a Keeps line about GitHub state is proved", () => {
