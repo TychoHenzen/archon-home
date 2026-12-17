@@ -1418,9 +1418,10 @@ still lists it as running (`dead-runs.mjs`), again for every repository. A
 queue counts such a run as live work and starts nothing until it is gone. The
 sweep covers the runs that timers and queues start, and never a paused run or
 one the owner started by hand. A queue's tick or a dispatch run is abandoned,
-because the next one does the same work. Any other run is resumed once. If it is
-dead again half an hour or more later, it is abandoned: Archon removes its
-worktree, with any uncommitted changes, and keeps its branch. Neither sweep runs
+because the next one does the same work. Any other run is resumed, at
+most three times and at least half an hour apart. If it dies again after that,
+it is abandoned: Archon removes its worktree, with any uncommitted changes, and
+keeps its branch. Neither sweep runs
 in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:

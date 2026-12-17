@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { deadRuns, RESUME_GRACE_MS, sweepCommand } from "./dead-runs.mjs";
+import { deadRuns, RESUME_GRACE_MS, RESUMES, sweepCommand } from "./dead-runs.mjs";
 
 const HOST = "Laptop";
 const DEAD = 101;
@@ -67,21 +67,38 @@ function sweeper(t, runs, { status = 0 } = {}) {
     abandoned.push([file, ...args, options.cwd]);
     return { status, stderr: "refused" };
   };
-  const seams = { ...look, path: database(t, runs), state: scratch(t), run, resume: ({ id }) => resumed.push(id) };
+  const state = scratch(t);
+  const seams = { ...look, path: database(t, runs), state, run, resume: ({ id }) => resumed.push(id) };
   const sweep = (more = {}, options = {}) => sweepCommand({ dir, ...options }, { ...seams, ...more });
-  return { dir, resumed, abandoned, sweep };
+  // Makes every resume so far look as old as the grace it gets.
+  const age = () => {
+    const then = new Date(Date.now() - RESUME_GRACE_MS - 1000);
+    const marks = join(state, "resumed");
+    readdirSync(marks).forEach((name) => utimesSync(join(marks, name), then, then));
+  };
+  return { dir, resumed, abandoned, sweep, age };
 }
 
 const gaveUp = (id) => ["archon", "workflow", "abandon", id, "C:/repo"];
 
-test("a dead worker is resumed once, left alone while that resume starts, and then abandoned", (t) => {
+test("a dead worker is resumed, and left alone while that resume starts", (t) => {
   const { resumed, abandoned, sweep } = sweeper(t, [row("w")]);
   sweep();
   sweep();
   assert.deepEqual(resumed, ["w"]);
   assert.deepEqual(abandoned, []);
-  sweep({ now: Date.now() + RESUME_GRACE_MS + 60_000 });
-  assert.deepEqual(resumed, ["w"]);
+});
+
+test("a worker that keeps dying is resumed a few times and then abandoned", (t) => {
+  const { resumed, abandoned, sweep, age } = sweeper(t, [row("w")]);
+  for (let death = 0; death < RESUMES; death += 1) {
+    sweep();
+    age();
+  }
+  assert.equal(resumed.length, RESUMES);
+  assert.deepEqual(abandoned, []);
+  sweep();
+  assert.equal(resumed.length, RESUMES);
   assert.deepEqual(abandoned, [gaveUp("w")]);
 });
 

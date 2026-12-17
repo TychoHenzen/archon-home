@@ -8,9 +8,10 @@
 // What happens to a dead run depends on what it holds:
 // - A queue's tick and a dispatch run hold nothing a new one would not find
 //   again, and a tick's pick grows stale, so they are abandoned.
-// - Any other run is resumed once, which keeps the nodes it finished. Of the 11
-//   worker runs resumed after they died on 2026-12-16 and 17, 9 completed.
-// - A run that is dead again later is abandoned. Archon then removes its
+// - Any other run is resumed, which keeps the nodes it finished. Of the 11
+//   worker runs resumed after they died on 2026-12-16 and 17, 9 completed, one
+//   of them after its second resume.
+// - A run that is dead again after RESUMES resumes is abandoned. Archon then removes its
 //   worktree with any uncommitted changes and keeps its branch, and the queue
 //   takes the issue up again in a fresh worktree.
 import { spawn, spawnSync } from "node:child_process";
@@ -39,6 +40,10 @@ const OURS = new Set([
   "pbi-queue-alert",
 ]);
 
+// ASSUMPTION: a run that died three more times dies of its own work and not of
+// the machine's trouble.
+export const RESUMES = 3;
+
 // A resumed run gets a new process once Archon accepts it.
 // ASSUMPTION: that takes less than 30 minutes. It took under two on
 // 2026-12-17, but starts took up to 40 that morning while memory was short, and
@@ -47,6 +52,9 @@ export const RESUME_GRACE_MS = 30 * 60_000;
 // Archon's retention drops a run after three days, and its mark with it here.
 const KEEP_MARKS_MS = 7 * 24 * 60 * 60_000;
 const ABANDON_MS = 2 * 60_000;
+// The plan node has 30 minutes, most of them for its picks, so a sweep that has
+// worked this long leaves the rest to the next one.
+const SWEEP_MS = 5 * 60_000;
 
 // The runs at "running" whose process ran on this machine and is gone, with
 // the checkout of their project. A paused run has no process while it waits
@@ -76,21 +84,29 @@ export function deadRuns(path, { gone = isGone, host = hostname() } = {}) {
   }
 }
 
-// Claims the one resume a run gets, by making its mark. The mark is made in
-// one step that fails when it is there, so two dispatch runs never resume the
-// same run. Returns "resume", "wait" while an earlier resume may still be
-// under way, or "abandon" once that one is spent.
+// Claims the run's next resume by making its mark, <run id>.<number>. A mark is
+// made in one step that fails when it is there, so two dispatch runs never
+// claim the same one. Returns "resume", "wait" while the last resume may still
+// be under way, or "abandon" once all of them are spent.
 function claim(marks, id, now) {
-  const mark = join(marks, id);
+  const ages = Array.from({ length: RESUMES }, (_, index) => statSync(join(marks, `${id}.${index + 1}`), { throwIfNoEntry: false }))
+    .filter(Boolean)
+    .map(({ mtimeMs }) => now - mtimeMs);
+  if (ages.some((age) => age < RESUME_GRACE_MS)) {
+    return "wait";
+  }
+  if (ages.length >= RESUMES) {
+    return "abandon";
+  }
   try {
-    writeFileSync(mark, "", { flag: "wx" });
+    writeFileSync(join(marks, `${id}.${ages.length + 1}`), "", { flag: "wx" });
     return "resume";
   } catch (error) {
-    if (error.code !== "EEXIST") {
-      throw error;
+    if (error.code === "EEXIST") {
+      return "wait";
     }
+    throw error;
   }
-  return now - statSync(mark).mtimeMs < RESUME_GRACE_MS ? "wait" : "abandon";
 }
 
 function dropOldMarks(marks, now) {
@@ -133,9 +149,14 @@ export function sweepCommand({ dir, "dry-run": dry = "false" }, seams = {}) {
   const marks = join(state, "resumed");
   mkdirSync(marks, { recursive: true });
   dropOldMarks(marks, now);
+  const end = Date.now() + SWEEP_MS;
   for (const dead of deadRuns(path, look)) {
+    if (Date.now() > end) {
+      process.stderr.write("the sweep ran out of time, so the next one clears the rest\n");
+      break;
+    }
     const act = TICKS.has(dead.workflow) ? "abandon" : claim(marks, dead.id, now);
-    let said = "waits for the resume it was given";
+    let said = "waits for the resume it was given last";
     if (act === "resume") {
       resume(dead);
       said = "is being resumed";
