@@ -623,7 +623,9 @@ incomplete: read 62, Project reports 63", and no queue plans from a short or
 long list (dod-guard #1067). The pick ends busy, with a reason that starts
 "The Project changed while it was read", and `reask` skips the tick, so the
 turn reads the Project once. The route step stops with its root still in the
-queue. The next tick reads the Project again. A refused read, such as a token
+queue, and the close step leaves its root unparked. The discovery and follow-up
+queues' collect steps end busy. The next tick reads the Project again. A
+refused read, such as a token
 without the Project scope or an HTTP 403 or 404, still fails the run.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses

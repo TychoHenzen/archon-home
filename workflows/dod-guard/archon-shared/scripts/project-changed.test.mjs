@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { BudgetShort } from "./gh-budget.mjs";
 import {
   changedWhileRead,
   isProjectChanged,
   PROJECT_CHANGED,
   ProjectChanged,
   unlessChanged,
+  unlessDeferred,
 } from "./project-changed.mjs";
 
 const failure = (stderr) => Object.assign(new Error(`Command failed\n${stderr}`), { stderr });
@@ -51,6 +53,19 @@ test("unlessChanged gives the reason in place of a Project that changed and reth
   assert.equal(unlessChanged(() => "read", never), "read");
   const refused = new Error("gh: Not Found (HTTP 404)");
   assert.throws(() => unlessChanged(() => { throw refused; }, never), refused);
+});
+
+test("unlessDeferred gives the reason for a short budget or a changed Project, and rethrows the rest", () => {
+  const throws = (error) => () => {
+    throw error;
+  };
+  const shortBudget = new BudgetShort("GitHub's API budget is low");
+  assert.deepEqual(unlessDeferred(throws(shortBudget), (reason) => ({ busy: reason })), { busy: shortBudget.message });
+  const changed = changedWhileRead(failure(COUNTS));
+  assert.deepEqual(unlessDeferred(throws(changed), (reason) => ({ busy: reason })), { busy: changed.message });
+  assert.equal(unlessDeferred(() => "read", never), "read");
+  const refused = new Error("gh: Resource not accessible (HTTP 403)");
+  assert.throws(() => unlessDeferred(throws(refused), never), refused);
 });
 
 function never() {

@@ -10,6 +10,8 @@
 // (gh-budget.mjs) or a lost connection (network.mjs), and the next tick reads
 // the Project again.
 
+import { unlessShort } from "./gh-budget.mjs";
+
 // Every reason a tick that gave up for this gives starts this way, so
 // daily-review can count the ticks it cost.
 export const PROJECT_CHANGED = "The Project changed while it was read";
@@ -57,3 +59,8 @@ export function unlessChanged(work, deferred) {
     throw error;
   }
 }
+
+// Runs `work`, and gives back `deferred(reason)` when the Project cannot be
+// read this tick, for a short API budget or a change during the read. A step
+// that gave up for the first and not for the second would fail the run.
+export const unlessDeferred = (work, deferred) => unlessChanged(() => unlessShort(work, deferred), deferred);

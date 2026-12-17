@@ -2,9 +2,8 @@
 // goes to next, and whether the queue runs the owner that assess picked.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
-import { unlessChanged } from "../../archon-shared/scripts/project-changed.mjs";
+import { unlessDeferred } from "../../archon-shared/scripts/project-changed.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
 import { noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
@@ -35,10 +34,6 @@ function routeFacts({ classified, verdicts }, number, read) {
     build: group?.build ?? "plan",
   };
 }
-
-// Runs `work`, or gives `stopped(reason)` when the Project cannot be read now:
-// GitHub's API budget is short, or the Project changed while it was read.
-const unlessDeferred = (work, stopped) => unlessChanged(() => unlessShort(work, stopped), stopped);
 
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
