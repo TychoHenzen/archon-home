@@ -87,14 +87,22 @@ export function networkFailed(read, said) {
 // that was retried never ends in advice about a token or a Project link that works. A 502, 503 or 504
 // keeps serverFailed's message, and every other passing failure gets networkFailed's. `reply` looks like
 // spawnSync's, or is the error execFileSync throws. `read` and `said` are for the message, as in
-// serverFailed.
-export function outlastedRetries(reply, read, said) {
+// serverFailed. `retried` is the list the read's own retry asks again on.
+const outlasting = (retried) => (reply, read, said) => {
   const status = serverFailure(reply);
   if (status) {
     return serverFailed(status, read, said);
   }
-  return isTransientFailure(failureText(reply)) ? networkFailed(read, said) : "";
-}
+  return retried(failureText(reply)) ? networkFailed(read, said) : "";
+};
+
+// For every read that goes through retryingReads: this module's list, which adds network.mjs's words.
+export const outlastedRetries = outlasting(isTransientFailure);
+
+// For the closure snapshot, which retries dod-guard's list alone (snapshot-retry.mjs) and not network.mjs's
+// wider words. A failure outside that list was never asked again, so it is not reported as one that
+// outlasted the retries.
+export const outlastedSnapshotRetries = outlasting(snapshotRetries);
 
 // The gh subcommands that only ever read, whatever group they belong to: `gh issue list`, `gh repo
 // view`, `gh pr checks`. Every `gh search` reads too.
@@ -116,7 +124,10 @@ function methodOf(args) {
 
 // A GraphQL call is a POST either way, so its query says whether it reads.
 function graphqlReads(args) {
-  const queries = args.filter((arg, index) => index > 0 && /^(?:-f|-F|--field|--raw-field)$/u.test(args[index - 1]) && arg.startsWith("query="));
+  const fieldFlag = /^(?:-f|-F|--field|--raw-field)$/u;
+  const queries = args.filter(
+    (arg, index) => index > 0 && fieldFlag.test(args[index - 1]) && arg.startsWith("query="),
+  );
   return methodOf(args) === "" && queries.length === 1 && /^query=\s*query\b/u.test(queries[0]);
 }
 

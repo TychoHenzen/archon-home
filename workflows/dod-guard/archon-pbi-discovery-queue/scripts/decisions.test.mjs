@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkDecisions, issueTextOf } from "./decisions.mjs";
+import { checkDecisions, COMBINED_BODY_LIMIT, ITEM_LIMIT } from "./decisions.mjs";
+import { issueTextOf } from "./issue-text.mjs";
 import { DROP, FILE, QUEUE, TRACK } from "./testing/decisions.mjs";
 
 const check = (decisions) => checkDecisions(QUEUE, decisions, issueTextOf(QUEUE));
@@ -39,24 +40,47 @@ test("a kept record names its kind and one of three repositories, and a run file
   ]);
   assert.deepEqual(check([FILE, { ...TRACK, repository: "tychohenzen/DOD-GUARD" }]), []);
   assert.deepEqual(check([FILE, DROP]), [], "a drop needs neither");
-  const split = [{ ...FILE, refs: ["12/100/0"] }, { ...FILE, key: "second-cleanup", refs: ["12/100/1"] }, TRACK];
+  // A housekeeping filing lists an item for each of its refs.
+  const filing = (key, ref, extra = {}) => {
+    const items = FILE.items.filter((item) => item.refs[0] === ref);
+    return { ...FILE, key, refs: [ref], items, ...extra };
+  };
+  const split = [filing("retry-flag-comment", "12/100/0"), filing("second-cleanup", "12/100/1"), TRACK];
   assert.deepEqual(check(split), [
     "retry-flag-comment, second-cleanup each file a housekeeping issue in o/r; file one there that names every item",
   ]);
-  const apart = [{ ...FILE, refs: ["12/100/0"] }, { ...FILE, key: "pack-cleanup", refs: ["12/100/1"], repository: "TychoHenzen/archon-home" }];
+  const pack = filing("pack-cleanup", "12/100/1", { repository: "TychoHenzen/archon-home" });
+  const apart = [filing("retry-flag-comment", "12/100/0"), pack];
   assert.deepEqual(check([...apart, TRACK]), [], "one housekeeping issue in each repository");
   const players = [{ ...FILE, kind: "player", refs: ["12/100/0"] }, { ...FILE, kind: "player", key: "second-defect", refs: ["12/100/1"] }];
   assert.deepEqual(check([...players, TRACK]), [], "a defect a player notices gets its own issue");
 });
 
-test("a filed discovery is laid out for refinement, with its markers and where it came from", () => {
-  const { title, body, problem } = issueTextOf(QUEUE)(FILE);
-  assert.equal(problem, "");
-  assert.equal(title, "Housekeeping: sync comments");
-  assert.match(body, /^<!-- pbi-discovery 12\/100\/0 -->\n<!-- pbi-discovery 12\/100\/1 -->\n## Idea\n/u);
-  assert.match(body, /\n### Not a section\n/u);
-  assert.match(body, /Found by #12 \(pbi-build-queue run run-100\), and checked against main at abc123/u);
-  assert.match(body, /This is the combined housekeeping issue: nothing in it changes what a player or user sees\./u);
-  assert.match(body, /\n## Open questions\n\n- \(Low\) Rename or remove the flag\?$/u);
-  assert.doesNotMatch(issueTextOf(QUEUE)({ ...FILE, kind: "player" }).body, /combined housekeeping/u);
+// The script cannot cut an item to fit, so each item is checked whole, and a
+// filing's items must cover its refs exactly, or a record could be filed twice
+// or never.
+test("a housekeeping filing lists its items, each whole, and covers exactly its refs", () => {
+  const [first, second] = FILE.items;
+  const only = (problems, pattern) => assert.match(problems[0], pattern);
+  const items = (...list) => check([{ ...FILE, items: list }, TRACK]);
+  only(items(), /^retry-flag-comment: a housekeeping filing needs its items/u);
+  only(check([{ ...FILE, items: undefined }, TRACK]), /needs its items/u);
+  only(items(first, { refs: [], text: "x" }), /every item needs the refs it covers and its text/u);
+  only(items(first, { refs: second.refs, text: " " }), /every item needs the refs it covers and its text/u);
+  only(items(first), /the items' refs must be the filing's refs, each in exactly one item/u);
+  only(items(first, second, first), /each in exactly one item/u);
+  const long = { refs: second.refs, text: "x".repeat(ITEM_LIMIT + 1) };
+  const over = `an item is ${ITEM_LIMIT + 1} characters, over the ${ITEM_LIMIT} one item may take: state it shorter`;
+  assert.deepEqual(items(first, long), [`retry-flag-comment: ${over}`]);
+  assert.deepEqual(items(first, { refs: second.refs, text: "x".repeat(ITEM_LIMIT) }), []);
+  assert.deepEqual(check([{ ...FILE, context: "" }, TRACK]), [], "a combined issue lists its items, not a context");
+  only(check([{ ...FILE, kind: "player", context: "" }, TRACK]), /needs its idea and context/u);
+});
+
+test("a combined housekeeping issue whose own text leaves no room for an item is refused, not cut", () => {
+  const problems = check([{ ...FILE, idea: "x".repeat(COMBINED_BODY_LIMIT) }, TRACK]);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /^retry-flag-comment: the issue is \d+ characters with only its first item, over /u);
+  assert.match(problems[0], /over the 4000 a combined housekeeping issue may take/u);
+  assert.match(problems[0], /: shorten its idea, context and questions$/u);
 });

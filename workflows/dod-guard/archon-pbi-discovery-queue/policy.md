@@ -39,16 +39,33 @@ smoke check is always housekeeping.
 
 - `queue.json` names the product repository's open combined housekeeping
   issue under `housekeeping`, or holds `null` when there is none. To find
-  one in a tool's repository, run
-  `gh issue list --repo <tool repository> --label pbi-housekeeping --state open`.
-- While a repository has an open combined issue, track every new
-  housekeeping record for that repository on it, with a `comment` that names
-  each item: what is wrong, where it is, and how to tell it is done.
-- When a repository has no open combined issue, file one. Write one decision
-  that holds every housekeeping record for that repository in its `refs`,
-  title it `Housekeeping: <areas>`, and name every item with its evidence in
-  its `context`. A run files at most one housekeeping issue in each
+  one in a tool's repository, run the `housekeeping` command that decide.md
+  names.
+- A combined issue counts only while a queue still builds it. One that
+  refinement split (it carries a `<!-- pbi-split -->` comment) or that
+  another open issue replaces (that issue's supersedes record names it) is
+  held, whatever its Status: a comment added there is never delivered. The
+  command and `queue.json` leave a held issue out, and the script refuses a
+  record tracked on one.
+- While a repository has an open combined issue that is still built, track
+  every new housekeeping record for that repository on it, with a `comment`
+  that names each item: what is wrong, where it is, and how to tell it is
+  done.
+- When a repository has no such issue, file one. Write one decision that
+  holds every housekeeping record for that repository in its `refs`, title it
+  `Housekeeping: <areas>`, and list each item in its `items`, with the refs it
+  covers and its evidence. A run files at most one housekeeping issue in each
   repository, and the script refuses a second one.
+- A combined issue is filed at 4000 characters or less, so that refinement can
+  quote it whole under its own 8000-character cap. The script keeps the items
+  that fit, in order, and leaves the records of the rest undecided: the next
+  run, which finds the new issue open, adds them to it as comments. #134 was
+  filed at 10773 characters and refinement had to split it into five issues.
+- When the combined issue before it was split, the corrections that runs added
+  to it after the split are listed in the new issue, and the new issue says
+  which issue they came from. One that does not fit the 4000 characters is
+  posted on the new issue as a comment, because no later run moves it. Their
+  records keep the decision they have.
 
 ## What to do with each record
 

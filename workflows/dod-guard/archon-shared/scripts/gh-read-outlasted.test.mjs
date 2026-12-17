@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { networkFailed, outlastedRetries, serverFailed } from "./gh-read.mjs";
+import {
+  networkFailed,
+  outlastedRetries,
+  outlastedSnapshotRetries,
+  serverFailed,
+} from "./gh-read.mjs";
 
 const READ = "gh read the repository";
 const SAID = "gh repo view: said";
@@ -60,6 +65,32 @@ test(
     ];
     for (const reply of refused) {
       assert.equal(outlastedRetries(reply, READ, "said"), "");
+    }
+  },
+);
+
+test(
+  "outlastedSnapshotRetries reads the closure snapshot's own list of " +
+    "passing failures, and not network.mjs's wider words",
+  () => {
+    assert.equal(
+      outlastedSnapshotRetries(failed("gh: Server Error (HTTP 504)\n"), READ, SAID),
+      serverFailed("504", READ, SAID),
+    );
+    for (const stderr of NETWORK) {
+      assert.equal(
+        outlastedSnapshotRetries(failed(stderr), READ, SAID),
+        networkFailed(READ, SAID),
+      );
+    }
+    const unretried = [
+      "dial tcp: lookup api.github.com: no such host\n",
+      "read tcp: i/o timeout\n",
+      "Could not resolve host: github.com\n",
+      "gh: Server Error (HTTP 500)\n",
+    ];
+    for (const stderr of unretried) {
+      assert.equal(outlastedSnapshotRetries(failed(stderr), READ, SAID), "");
     }
   },
 );

@@ -24,6 +24,9 @@ export const LABEL = "pbi-discoveries";
 const FILED = "<!-- pbi-discovery ";
 export const refMarker = (ref) => `${FILED}${ref} -->`;
 export const discoveryFiled = (body) => String(body ?? "").includes(FILED);
+// The refs of the marker lines a body carries, in order.
+export const markedRefs = (body) =>
+  [...String(body ?? "").matchAll(/^<!-- pbi-discovery (\d+\/\d+\/\d+) -->[ \t]*$/gmu)].map((found) => found[1]);
 const KIND = Object.freeze({ heading: "## Discoveries", marker: "<!-- pbi-discoveries -->" });
 // The parked record's rule (dod-guard lib/parked-record.mjs): only a comment by
 // someone with write-level standing on the repository is a record, so a
