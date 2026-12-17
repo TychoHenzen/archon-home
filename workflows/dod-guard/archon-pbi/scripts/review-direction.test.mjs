@@ -84,8 +84,9 @@ test("Keeps: every other stage uses what it read, whatever it is", (t) => {
   }
 });
 
-test("Keeps: the planner takes the review note and no judge a note", () => {
-  assert.ok(yamlNode(STEP, "review-plan").includes("$pick.output.review_note"));
+test("Keeps: the planner takes the pick's note and no judge a note", () => {
+  assert.ok(yamlNode(STEP, "review-plan").includes('note: "$pick.output.note"'));
+  assert.doesNotMatch(yamlNode(STEP, "pick"), /review_note: \{ type/u, "pick outputs one note");
   for (const id of ["review-batches", "review-judging", "review-merging"]) {
     assert.doesNotMatch(yamlNode(STEP, id), /note|\$pick/u, id);
   }

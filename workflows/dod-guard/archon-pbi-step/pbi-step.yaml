@@ -95,7 +95,9 @@ nodes:
         # which settle records as read once the step advanced.
         note: { type: string }
         # The note of a review's planner: the reason in the retry note and
-        # the step's own direction, without the answer and the follow-up.
+        # the step's own direction, without the answer and the follow-up. The
+        # route does not know the stage, so pick takes it as the note when
+        # the stage is a review.
         review_note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
@@ -228,7 +230,12 @@ nodes:
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
       const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", review_note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
-      console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
+      const { review_note, ...pick } = assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed };
+      // The note is what the stage reads, and settle and the resolver record it
+      // as the direction the step followed: a review's planner reads only the
+      // review note (directions.mjs), so the answer and the follow-up are not
+      // in the note a review is given.
+      console.log(JSON.stringify(pick.owner === "review-pr" ? { ...pick, note: review_note } : pick));
     with:
       routed: "$route.output"
       assessed: { from: "$fit.output", if_skipped: null }
@@ -246,7 +253,6 @@ nodes:
         blocked: { type: string }
         unblocks_when: { type: string }
         note: { type: string }
-        review_note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
         retry_note: { type: integer }
@@ -936,9 +942,11 @@ nodes:
   # review-pr: review.mjs runs the skill's deterministic steps. The
   # planner, the four lens judges and the merge pass are separate sessions,
   # so no judge sees another lens's result or an owner's conclusion. The
-  # planner gets only the reason in a retry note (`review_note`), since the
-  # questions it plans go to the judges; the owner's answer and the resolver's
-  # follow-up stay waiting for the next step that reads them. The
+  # planner gets only the reason in a retry note, since the questions it plans
+  # go to the judges: pick sets the note of a review to that reason, so the
+  # owner's answer and the resolver's follow-up are neither given to the review
+  # nor recorded as followed, and stay waiting for the next step that reads
+  # them. The
   # skill's investigators and verifier do not run here: each judge answers
   # its own lens's questions (review-judge.mjs says why).
   - id: review-prep
@@ -974,7 +982,7 @@ nodes:
     with:
       dod_guard: "$INPUTS.dod_guard"
       dir: "$review-prep.output.dir"
-      note: "$pick.output.review_note"
+      note: "$pick.output.note"
     output_format:
       type: object
       properties:
