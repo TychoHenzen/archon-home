@@ -456,9 +456,12 @@ to Sonnet, large to Opus), by the kind of work it does:
 
 | Tier | Sessions |
 | --- | --- |
-| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, lens judges and merge pass, discovery decisions |
+| small: carry out a written plan or a scripted procedure, or judge where a miss costs little | step-plan tasks (first rungs), finish, submit-draft-pr, the design and hygiene lens judges, the review merge pass |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, feature and reliability lens judges, discovery decisions |
 | large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the render gate's judge, the last rung of every ladder |
+
+The plain build's implementation and fix-pr-review run at high effort, below
+the medium tier's xhigh, because they are the two costliest sessions.
 
 Refinement plans from reading the code and never tries a plan out: the work
 is done once, by implementation, and a plan it cannot carry out comes back
@@ -964,8 +967,14 @@ ordinary path. The test-first build runs these steps:
    has no handoff, and criterion `E<n>`'s evidence is its closing commit,
    together with the render check's comment when the implementer built the
    example for the render check with no test. A
-   `Keeps:` line's evidence is a passing test that submit names, and a
-   `Measured:` line's is its command's output at the head. After a plain
+   `Keeps:` line's evidence is a passing test that submit names, unless its
+   whole claim is about GitHub state, such as a comment that must stay in
+   place: no test shows that, so submit reads the issue's comments with
+   `archon-pbi/scripts/github-keeps.mjs`, ticks the line when the comment is
+   there and holds what the line says, and the draft names the comment it
+   read and what it held. When the comment is gone, the line stays unticked
+   and submit's summary names it. A `Measured:` line's evidence is its
+   command's output at the head. After a plain
    build, submit takes each criterion's evidence from the tests and
    commands the implementation session named, run again at the head.
 
