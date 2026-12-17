@@ -351,10 +351,13 @@ Recommended: `<option-id>` (<low, medium or high> confidence), <why, in a senten
 - Behavior the change must not break goes in a `Keeps:` line, and a result
   that only a measurement shows goes in a `Measured:` line with the command
   that measures it and the bound as the request states it. A `Measured:`
-  line is for a number that a command prints, never for how the game looks,
-  because the test-first build never builds that line. Write only the
-  ones the request or its sources name. Never write a line saying the checks
-  stay green, because every build already needs that.
+  line is for a number that a command prints at the pull request's newest
+  commit, never for how the game looks, because the test-first build never
+  builds that line. A result that only the merged code can show is no
+  `Measured:` line either: it goes to a follow-up issue, as "A result only
+  the merged code can show" below says. Write only the ones the request or
+  its sources name. Never write a line saying the checks stay green, because
+  every build already needs that.
 - When the request states a result, such as a number, a bound or a
   behavior, the spec keeps it as stated. When you think it cannot be met as
   written, or should be looser, do not loosen it or leave it out: declare
@@ -370,6 +373,62 @@ Recommended: `<option-id>` (<low, medium or high> confidence), <why, in a senten
   `node $INPUTS.dod_guard/lib/github-text-check.mjs --kind=issueBody --file=<path>`,
   apply it with `gh issue edit $INPUTS.issue --repo $INPUTS.repository --body-file <path>`,
   and read the body back.
+
+## A result only the merged code can show
+
+The merge check refuses a pull request while any line of its checklist is
+unticked, and the build ticks a `Measured:` line only with its command's
+output at the pull request's newest commit. So a request such as "Done when
+the next daily review over an evening with several working runs shows no
+pick timeouts" must never become an acceptance line. Only the merged fix,
+running in the queues, can produce that result, and a line like it stopped
+issue #89's pull request #108 at the merge check on every tick, until the
+owner moved the line to follow-up #121 by hand.
+
+A result belongs in a follow-up when no command run at the pull request's
+newest commit can print it, because it needs the merged code running in
+normal use over time: a later daily review, a later queue run, a busy
+evening. It stays a `Measured:` line when a command prints it at that
+commit, such as a count, a build time or a frame time, and it stays an
+example when a test of the change can show it. A look is neither: it is
+never a `Measured:` line and never moves to a follow-up, so a look stays an
+example, as above. When you cannot tell which a result is, treat it as one a
+command prints at the commit, so the line stays.
+
+For a result that belongs in a follow-up:
+
+1. Find the command that prints the result when run from the repository's
+   root on the default branch, as the request names it or as #121 names the
+   daily review's collect command. The follow-up queue runs that command
+   once this issue has closed.
+2. Write a JSON file, `$ARTIFACTS_DIR/pbi/follow-up.json`, with three
+   strings: `what` (what is measured, in a few words), `command` (the one
+   command, with no backtick in it) and `words` (the owner's bound on one
+   line, word for word, with no backtick in it).
+3. Run this, which files the follow-up on the Project in Backlog as an issue
+   that changes no code and that no queue refines or builds, and posts a
+   comment on this issue that names it:
+
+   ```
+   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/result-follow-up-file.mjs" file --repository=$INPUTS.repository --issue=$INPUTS.issue --spec="$ARTIFACTS_DIR/pbi/follow-up.json"
+   ```
+
+   It prints JSON. When it stops with an error after it filed the
+   follow-up, run it again with the same arguments: it finds the follow-up it
+   filed and finishes, and files no second one.
+4. Write the spec with no example and no acceptance line for that result,
+   and put the printed `outOfScope` line, as printed, in `## Out of scope`.
+5. When the body already holds a `Measured:` line for such a result, run the
+   same command with `move` in place of `file`: it also takes that line off
+   the checklist and adds the follow-up to `## Out of scope` itself. It takes
+   the line only when `words` is all of the line's bound, which is the text
+   after `Measured:` or after the command's closing backtick and colon.
+
+The owner's bound goes to the follow-up unchanged. Never shorten, loosen or
+drop it, as the rule above says. When the script refuses the words, as it
+does for a backtick, for more than one line, or for words that are only part
+of a line's bound, declare `blocked` and put the question for the owner in
+`question`. Name the follow-up and the moved result in `summary`.
 
 ## Questions for the owner
 
@@ -586,7 +645,9 @@ the stage rules' "Direction" says. Change the design decisions, examples
 and acceptance lines that a reply overrules to follow it, and nothing else.
 A reply that overrules nothing changes nothing: leave the body as it is and
 say so in `summary`. Change a `Keeps:` or `Measured:` line only when a reply
-says so.
+says so, except that a `Measured:` line whose result only the merged code
+can show moves to a follow-up, as "A result only the merged code can show"
+says.
 
 When you move an example to a `Keeps:` or `Measured:` line, delete its
 whole `### E<n>:` block and its `E<n>:` acceptance line, and leave every
@@ -598,11 +659,16 @@ the direction asked for one, headed `## Example moved to Keeps` or
 `## Example moved to Measured`, that names the example, says why no test of it
 can fail first on the default branch, and quotes the `Keeps:` or
 `Measured:` line that now holds it, so the owner can see what moved without
-being asked.
+being asked. An example whose result only the merged code can show leaves
+the spec for a follow-up instead, as "A result only the merged code can
+show" says, and the comment then quotes the follow-up's line.
 
-No later step checks a `Keeps:` or `Measured:` line, so nothing would catch
-one that a later pass loosened. Change those lines only as the owner's
-direction says.
+The build runs each `Measured:` line's command at the pull request's newest
+commit, and the merge check refuses a pull request with any unticked line.
+No step compares a `Keeps:` or `Measured:` line's words with the owner's
+request, so nothing would catch one that a later pass loosened. Change those
+lines only as the owner's direction says, and move a result only the merged
+code can show to a follow-up with its words unchanged.
 
 ## Refine requests, labels, closing
 

@@ -51,7 +51,11 @@ a passing test at the branch's head commit that exercises that behavior, and
 you name the test. For a `Measured:` criterion, run the command on its line at
 the head commit. Its output is the evidence and must fall within the bound the
 line states, and you give the value. When you cannot prove a criterion, leave
-it unchecked and name it in `summary`, so the review finds it.
+it unchecked and name it in `summary`, so the review finds it. The one
+exception is a `Measured:` line whose result only the merged code can show:
+move that line to a follow-up issue, as the last section of this command
+says, instead of leaving it unchecked, because the merge check refuses a pull
+request with any unchecked line.
 
 A `Keeps:` criterion whose whole claim is about something on GitHub, such as a
 comment that must stay in place, has no test to run, so it is not left
@@ -105,3 +109,52 @@ the tool does not cut it off at its 2-minute default. Then go on with what
 that call read.
 
 Declare `blocked` on any other stop the skill names.
+
+## A `Measured:` line only the merged code can show
+
+A result that only the merged code can show once it runs in normal use, such
+as "The next daily review over an evening with several working runs shows no
+pick timeouts.", has no command that prints it at the head commit. Its line
+would hold the pull request at the merge check on every tick until the owner
+answered, as it held issue #89's pull request #108. When you reach one, move
+it to a follow-up issue, word for word, and do not ask the owner.
+
+Move a line only when its result needs the merged code running over time or
+in real use. When the line's command runs at the head commit and prints a
+value outside the bound, the criterion has failed: leave it unchecked, name it
+in `summary`, and never move it. A look is never a `Measured:` line, so it is
+never moved. When you cannot tell, run the command and judge by its output.
+
+1. Find the command that prints the result when run from the repository's
+   root on the default branch, as the line names it, or as the issue's
+   request names it, or as #121 names the daily review's collect command.
+2. Write a JSON file, `$ARTIFACTS_DIR/pbi/follow-up.json`, with three
+   strings: `what` (what is measured, in a few words), `command` (the one
+   command, with no backtick in it) and `words` (the bound as the line
+   states it, on one line, word for word, with no backtick in it). When the
+   line has no command, `words` is the line's text after `Measured:`. When it
+   names its command, `words` is the text after the command's closing
+   backtick and colon. Either way `words` is all of the line's bound: the
+   script takes a line off a checklist only then, so a shorter bound is
+   refused and the owner's bound is never cut.
+3. Run this before you write the pull request body. It files the follow-up
+   on the Project in Backlog as an issue that changes no code and that no
+   queue refines or builds, takes the line off the issue's checklist, adds
+   the follow-up to the issue's `## Out of scope`, and posts a comment on the
+   issue that names the follow-up:
+
+   ```
+   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/result-follow-up-file.mjs" move --repository=$INPUTS.repository --issue=$INPUTS.issue --spec="$ARTIFACTS_DIR/pbi/follow-up.json"
+   ```
+
+   When the pull request already exists, add `--pull=<its number>`, so that
+   the line leaves its checklist too. When the script stops with an error
+   after it filed the follow-up, run it again with the same arguments: it
+   finds the follow-up it filed and finishes, and files no second one.
+4. Read the issue's and the pull request's `## Acceptance criteria` back.
+   They must list the same criteria. Check each remaining one as above, and
+   name the follow-up and the line you moved in `summary`.
+
+When the script refuses the words, as it does for a backtick, for more than
+one line, or for words that are only part of the line's bound, leave the line
+unchecked and name it in `summary`.

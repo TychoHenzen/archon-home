@@ -29,6 +29,7 @@ export function mainCheckout(cwd) {
 // folder and id, loop state) must not reach the run it starts, which gets its own.
 const RUN_VARS = new Set(["ARTIFACTS_DIR", "WORKFLOW_ID"]);
 const ownVariable = ([key]) => !key.startsWith("INPUTS_") && !key.startsWith("LOOP_") && !RUN_VARS.has(key);
+export const ownEnvironment = () => Object.fromEntries(Object.entries(process.env).filter(ownVariable));
 
 // Archon's --json mode can report a failed command as {"ok": false} with exit
 // 0, so every JSON answer is checked before it is read.
@@ -59,7 +60,7 @@ export function statusOf(stdout) {
 // options, such as the `--branch` a worker's worktree is built on.
 export function startRun(workflow, inputs, folder, extra = []) {
   const args = ["workflow", "run", workflow, "--detach", "--json", ...extra];
-  const env = Object.fromEntries(Object.entries(process.env).filter(ownVariable));
+  const env = ownEnvironment();
   const result = spawnSync("archon", [...args, ...inputs.flatMap((input) => ["--input", input])], {
     cwd: folder,
     env,

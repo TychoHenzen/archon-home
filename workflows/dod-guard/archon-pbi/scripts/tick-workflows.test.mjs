@@ -14,6 +14,7 @@ import {
   refusedIsolation,
   WORKERS,
 } from "../../archon-shared/scripts/worker.mjs";
+import { STAGES } from "./dispatch-stages.mjs";
 
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(join(PACK, path), "utf8").replaceAll("\r\n", "\n");
@@ -57,6 +58,16 @@ for (const tick of [...TICKS, ...NO_WORKER]) {
     assert.match(text, /^worktree:\n {2}enabled: false$/mu);
     assert.match(text, /^mutates_checkout: false$/mu);
     assert.doesNotMatch(text, /initSubmodules/u);
+  });
+}
+
+// The dispatch run fires every stage from the checkout it is live in itself, so
+// Archon skips a stage that may change files there, at every fire.
+for (const { workflow } of STAGES) {
+  test(`${workflow} can start while the dispatch run that fires it is live`, () => {
+    const text = textOf({ name: workflow, folder: `archon-${workflow}` });
+    assert.match(text, /^worktree:\n {2}enabled: false$/mu);
+    assert.match(text, /^mutates_checkout: false$/mu);
   });
 }
 
