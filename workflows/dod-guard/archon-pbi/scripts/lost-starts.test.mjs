@@ -18,9 +18,12 @@ function database(t, starts) {
   const db = new DatabaseSync(path);
   db.exec(
     "CREATE TABLE remote_agent_start_receipt_bindings (receipt_id TEXT, binding_id TEXT, host_id TEXT, " +
-      "preparation_status TEXT, preparation_owner TEXT, preparation_process TEXT, created_at TEXT)",
+      "preparation_status TEXT, preparation_owner TEXT, preparation_process TEXT, created_at TEXT, updated_at TEXT DEFAULT (datetime('now')))",
   );
-  const add = db.prepare("INSERT INTO remote_agent_start_receipt_bindings VALUES (?, ?, 'local', ?, ?, ?, ?)");
+  const add = db.prepare(
+    "INSERT INTO remote_agent_start_receipt_bindings (receipt_id, binding_id, host_id, preparation_status, " +
+      "preparation_owner, preparation_process, created_at) VALUES (?, ?, 'local', ?, ?, ?, ?)",
+  );
   starts.forEach(([binding, status, owner], index) => {
     add.run(`r-${binding}`, binding, status, `o-${binding}`, owner && JSON.stringify(owner), `2026-12-17 0${index}:00:00`);
   });
@@ -77,6 +80,18 @@ test("a start Archon would not reset does not fail the run, and nothing is drain
   assert.equal(recoverCommand({ dir }, seams), "");
   assert.equal(calls.length, 2);
   assert.deepEqual(drained, []);
+});
+
+test("a reset start whose drain died is drained again, and one that just fired is left alone", (t) => {
+  const { dir, calls, drained, seams } = recovery(t, [["a", "pending", null]]);
+  recoverCommand({ dir }, seams);
+  assert.deepEqual(drained, []);
+  const db = new DatabaseSync(seams.path);
+  db.exec("UPDATE remote_agent_start_receipt_bindings SET updated_at = datetime('now', '-11 minutes')");
+  db.close();
+  recoverCommand({ dir }, seams);
+  assert.deepEqual(drained, ["local"]);
+  assert.deepEqual(calls, []);
 });
 
 test("a dry run and a machine short of room reset nothing", (t) => {

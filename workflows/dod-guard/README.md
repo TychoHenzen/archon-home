@@ -1403,7 +1403,7 @@ Before it plans, the run checks how much memory and disk space the machine has
 left (`dispatch-room.mjs`). With less than 1 GB of memory and page file, or less
 than 5 GB of disk space, it starts no stage and records nothing, and the next
 fire checks again. Disk space does not come back by itself, so a full disk also
-starts one `pbi-queue-alert`, which tells the owner at most once a day.
+starts one `pbi-queue-alert`, and another a day later if it is still that full.
 
 Before it starts the stages, the run resets every start on this machine whose
 process died while Archon was preparing it (`lost-starts.mjs`), whichever

@@ -55,6 +55,14 @@ test("a disk that had room again and filled up again raises a new alert", (t) =>
   assert.equal(alerts.length, 2);
 });
 
+test("a disk that hovers around the reserve alerts once", (t) => {
+  const { alerts, check } = checker(t);
+  check({ freeMb: DISK_RESERVE_MB - 1 });
+  check({ freeMb: DISK_RESERVE_MB + 1 });
+  check({ freeMb: DISK_RESERVE_MB - 1, now: NOW + 1000 });
+  assert.equal(alerts.length, 1);
+});
+
 test("an alert that could not start is tried again, and does not fail the check", (t) => {
   const { dir, alerts, check } = checker(t);
   const broken = () => {

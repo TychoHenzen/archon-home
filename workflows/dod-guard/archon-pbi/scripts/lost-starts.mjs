@@ -68,16 +68,35 @@ export function lostStarts(path, { gone = isGone, host = hostname() } = {}) {
   }
 }
 
+// The hosts with a start that has waited to be prepared for ten minutes or
+// more, which is one whose drain died. A fire's own start waits only for the
+// moment before its process takes it.
+export function waitingHosts(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const rows = db
+      .prepare(
+        "SELECT DISTINCT host_id FROM remote_agent_start_receipt_bindings " +
+          "WHERE preparation_status = 'pending' AND host_id IS NOT NULL AND updated_at < datetime('now', '-10 minutes')",
+      )
+      .all();
+    return rows.map((row) => row.host_id);
+  } finally {
+    db.close();
+  }
+}
+
 // The drain prepares every reset start, which took three minutes for twelve.
 // Nothing here waits for it, because a drain that is killed strands the start
-// it was on.
+// it was on. Archon gives each start one owner, so two drains that overlap
+// never prepare the same one.
 function startDrain(host) {
   const child = spawn("archon", ["trigger", "drain", "--host", host], {
     detached: true,
     stdio: "ignore",
     windowsHide: true,
   });
-  child.on("error", () => {}); // the starts stay reset, and the next drain takes them
+  child.on("error", () => {}); // the starts stay reset, and waitingHosts finds them later
   child.unref();
 }
 
@@ -90,7 +109,7 @@ export function recoverCommand({ dir, "dry-run": dry = "false" }, seams = {}) {
   if (flagOption(dry, "dry_run") || shortOfRoom(dir) || !existsSync(path)) {
     return "";
   }
-  const hosts = new Set();
+  const hosts = new Set(waitingHosts(path));
   for (const { receipt, binding, owner, host } of lostStarts(path, look)) {
     const args = ["trigger", "recover-preparation", receipt, binding, "--owner", owner, "--yes"];
     const result = run("archon", args, { encoding: "utf8", timeout: RECOVER_MS });

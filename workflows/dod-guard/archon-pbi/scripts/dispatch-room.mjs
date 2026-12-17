@@ -47,12 +47,15 @@ const startAlert = (repository, message) => {
 
 // Tells the owner that the disk is short. One file serves every repository's
 // dispatch run, since they share the disk. It is written before the alert
-// starts, so a disk too full to write it raises no alert at every fire, and
-// is removed when the alert could not start or the disk has room again.
+// starts, so a disk too full to write it raises no alert at every fire. It is
+// removed when the alert could not start, and once twice the reserve is free,
+// so a disk that hovers around the reserve does not alert at every dip.
 export function warnDisk({ short, freeMb, repository, state, now }, start = startAlert) {
   const file = join(state, "disk-alert");
   if (!short) {
-    rmSync(file, { force: true });
+    if (freeMb >= 2 * DISK_RESERVE_MB) {
+      rmSync(file, { force: true });
+    }
     return false;
   }
   if (existsSync(file) && now - Number(readFileSync(file, "utf8")) < ALERT_AGAIN_MS) {
