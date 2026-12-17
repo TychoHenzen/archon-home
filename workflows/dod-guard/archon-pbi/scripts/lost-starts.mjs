@@ -34,7 +34,8 @@ export function isGone(pid) {
   }
 }
 
-function ownerOf(text) {
+// The JSON object in a database column, or {} when it holds none.
+export function objectIn(text) {
   try {
     return JSON.parse(text) ?? {};
   } catch {
@@ -56,7 +57,7 @@ export function lostStarts(path, { gone = isGone, host = hostname() } = {}) {
       )
       .all();
     return rows.flatMap((row) => {
-      const owner = ownerOf(row.preparation_process);
+      const owner = objectIn(row.preparation_process);
       const here = String(owner.host ?? "").toLowerCase() === host.toLowerCase();
       if (!here || !Number.isInteger(owner.pid) || !row.preparation_owner || !gone(owner.pid)) {
         return [];
