@@ -72,7 +72,9 @@ nodes:
     when: "$judge-plan.output.design == 'run'"
     command: judge
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
-    model: medium
+    # Small, unlike the feature and reliability judges: nearly all of this
+    # lens's findings are minor, so a missed one costs little.
+    model: small
     context: fresh
     mutates_checkout: false
     allowed_tools: *judge-tools
@@ -116,7 +118,9 @@ nodes:
     when: "$judge-plan.output.hygiene == 'run'"
     command: judge
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
-    model: medium
+    # Small, unlike the feature and reliability judges: nearly all of this
+    # lens's findings are minor, so a missed one costs little.
+    model: small
     context: fresh
     mutates_checkout: false
     allowed_tools: *judge-tools

@@ -606,6 +606,9 @@ nodes:
     # Judgement and code together: the design is settled, the files and
     # tests are not.
     model: medium
+    # High, not the medium tier xhigh: this node is one of the two that cost
+    # the most, and the review still checks what it pushes.
+    effort: high
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
@@ -839,6 +842,9 @@ nodes:
     command: fix
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
+    # High, not the medium tier xhigh: this node is one of the two that cost
+    # the most, and the review still checks what it pushes.
+    effort: high
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
