@@ -28,10 +28,20 @@ test("a move throws before it files anything when the checklist has no line with
 });
 
 test("a move refuses two lines that hold the words, rather than guess which to take", (t) => {
-  const twice = ISSUE_BODY.replace("## Out of scope", `- [ ] ${MEASURED} Again.\n\n## Out of scope`);
+  const twice = ISSUE_BODY.replace("## Out of scope", `- [ ] ${MEASURED}\n\n## Out of scope`);
   const gh = fakeGitHub({ issueBody: twice });
   assert.throws(() => move(t, gh), /has 2 Measured lines/u);
   assert.deepEqual(gh.state.filed, []);
+});
+
+test("a move with words shorter than the line's bound files nothing and leaves the line whole", (t) => {
+  const gh = fakeGitHub();
+  const shorter = "The next daily review over an evening with several working runs";
+  assert.throws(() => move(t, gh, { words: shorter }), /has 1 Measured line\(s\) that say more than those words/u);
+  assert.deepEqual(gh.state.filed, [], "no follow-up with the shorter bound");
+  assert.deepEqual(gh.state.comments, []);
+  assert.equal(gh.state.issueBody, ISSUE_BODY);
+  assert.equal(gh.state.edits.length, 0, "no checklist lost its line");
 });
 
 test("a Project that cannot be read leaves the line on the checklist, and the rerun files no second follow-up", (t) => {

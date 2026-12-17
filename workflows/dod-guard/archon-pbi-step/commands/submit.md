@@ -107,7 +107,11 @@ never moved. When you cannot tell, run the command and judge by its output.
    strings: `what` (what is measured, in a few words), `command` (the one
    command, with no backtick in it) and `words` (the bound as the line
    states it, on one line, word for word, with no backtick in it). When the
-   line has no command, `words` is the line's text after `Measured:`.
+   line has no command, `words` is the line's text after `Measured:`. When it
+   names its command, `words` is the text after the command's closing
+   backtick and colon. Either way `words` is all of the line's bound: the
+   script takes a line off a checklist only then, so a shorter bound is
+   refused and the owner's bound is never cut.
 3. Run this before you write the pull request body. It files the follow-up
    on the Project in Backlog as an issue that changes no code and that no
    queue refines or builds, takes the line off the issue's checklist, adds
@@ -126,5 +130,6 @@ never moved. When you cannot tell, run the command and judge by its output.
    They must list the same criteria. Check each remaining one as above, and
    name the follow-up and the line you moved in `summary`.
 
-When the script refuses the words, as it does for a backtick or for more than
-one line, leave the line unchecked and name it in `summary`.
+When the script refuses the words, as it does for a backtick, for more than
+one line, or for words that are only part of the line's bound, leave the line
+unchecked and name it in `summary`.

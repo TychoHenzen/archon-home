@@ -3,13 +3,12 @@
 // check reads, because they come from its own parser, so the line that
 // leaves is the line that check would have refused.
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { endingOf } from "./result-follow-up-section.mjs";
 import { normalized } from "./result-follow-up-text.mjs";
 
 const { acceptanceCriteria, markedLines, sectionBounds } = await importDodGuard("lib", "acceptance-criteria.mjs");
 
 const CHECKBOX = /^\s*- \[[ xX]\]/u;
-
-const endingOf = (body) => (String(body ?? "").includes("\r\n") ? "\r\n" : "\n");
 
 // The indices of the unfenced checkbox lines under `## Acceptance criteria`,
 // in order: one per item that acceptanceCriteria returns.
@@ -47,11 +46,31 @@ function itemsOf(body) {
   return items.map((item, n) => ({ ...item, at: extentOf(rows, firsts[n], item.text.split("\n").length - 1) }));
 }
 
-// The Measured items of a body that hold the owner's words.
+const LABEL = "Measured:";
+
+// What a Measured item says after its label, on one line, or null for any
+// other item.
+function measuredText(item) {
+  const text = normalized(item.text);
+  return text.startsWith(LABEL) ? text.slice(LABEL.length).trim() : null;
+}
+
+// The Measured items of a body that say more than the words, or the words.
+export function itemsMentioning(body, words) {
+  const wanted = normalized(words);
+  return itemsOf(body).filter((item) => measuredText(item)?.includes(wanted));
+}
+
+// The Measured items of a body whose whole bound is the owner's words: the
+// line's text after its label, or after the command that it names (`command`:
+// bound), is exactly the words. A line with more bound than the words, or the
+// words only as the end of a longer bound, is none: the move files the words
+// and takes the whole line off the checklist, so any other match would file
+// a shorter bound than the owner's.
 export function itemsHolding(body, words) {
   const wanted = normalized(words);
-  const holds = (text) => text.startsWith("Measured:") && text.includes(wanted);
-  return itemsOf(body).filter((item) => holds(normalized(item.text)));
+  const holds = (text) => text === wanted || text?.endsWith(`\`: ${wanted}`);
+  return itemsOf(body).filter((item) => holds(measuredText(item)));
 }
 
 // The body without the one Measured item that holds the words, and that
@@ -68,32 +87,4 @@ export function withoutLine(body, words) {
   const gone = new Set(held[0].at);
   const kept = markedLines(body).filter((_, at) => !gone.has(at));
   return { body: kept.map((row) => row.text).join(endingOf(body)), text: held[0].text };
-}
-
-function appended(lines, bounds, bullet) {
-  let at = bounds.end;
-  while (at > bounds.start + 1 && lines[at - 1].trim() === "") {
-    at -= 1;
-  }
-  return lines.toSpliced(at, 0, bullet);
-}
-
-function newSection(lines, notes, bullet) {
-  if (notes !== null) {
-    return lines.toSpliced(notes.start, 0, "## Out of scope", "", bullet, "");
-  }
-  const filled = lines.findLastIndex((line) => line.trim() !== "") + 1;
-  return [...lines.slice(0, filled), "", "## Out of scope", "", bullet];
-}
-
-// The body with `bullet` last in its `## Out of scope` list. A body with no
-// such section gets one, before `## Implementation notes` when it has that
-// section, as the refine command's layout puts it, and else at the end.
-export function withOutOfScope(body, bullet) {
-  const rows = markedLines(body);
-  const lines = rows.map((row) => row.text);
-  const bounds = sectionBounds(rows, "Out of scope");
-  const notes = sectionBounds(rows, "Implementation notes");
-  const next = bounds === null ? newSection(lines, notes, bullet) : appended(lines, bounds, bullet);
-  return next.join(endingOf(body));
 }

@@ -2,11 +2,7 @@
 // follow-up on the board, with the owner's words, and leaves the issue's body
 // to the refine session.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { classify } from "./queue.mjs";
 import { followUpOf } from "./result-follow-up.mjs";
@@ -59,18 +55,4 @@ test("E1: no queue refines, builds or merges the follow-up that refinement filed
   for (const queue of ["refine", "build", "merge"]) {
     assert.notEqual(pickRoot(queue, classified, new Map()).issue, 7, `the ${queue} queue took the follow-up`);
   }
-});
-
-test("the script's own command line refuses what it cannot read before it calls GitHub", (t) => {
-  const script = fileURLToPath(new URL("./result-follow-up-file.mjs", import.meta.url));
-  const spec = join(scratch(t, "pbi-rfu-cli-"), "spec.json");
-  writeFileSync(spec, "not json");
-  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
-  const bad = run("move", "--repository=o/r", `--issue=${ISSUE}`, `--spec=${spec}`);
-  assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /is not a JSON file/u);
-  const notANumber = run("move", "--repository=o/r", "--issue=abc", `--spec=${spec}`);
-  assert.match(notANumber.stderr, /--issue must be an issue or pull request/u);
-  assert.match(run("move", "--repository=o/r").stderr, /missing --issue/u);
-  assert.match(run("rewrite", "--repository=o/r", "--issue=1", "--spec=x").stderr, /unknown command: rewrite/u);
 });

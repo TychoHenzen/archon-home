@@ -53,10 +53,12 @@ const noteOf = (issue) =>
   "the command on the line, closes this issue when the output shows the result, and asks the owner when it does not.";
 
 // The body of a follow-up in the shape of archon-home #121, which the owner
-// filed by hand for #89. A body that does not read back as a follow-up of
-// `issue` with this very line throws instead of being filed.
-export function followUpBody({ issue, line }) {
-  const lines = [leadOf(issue), "", "## Acceptance criteria", "", `- [ ] ${line}`, "", "## Notes", "", noteOf(issue)];
+// filed by hand for #89, and ending in `mark`, the line by which a rerun finds
+// the follow-up (result-follow-up-mark.mjs). A body that does not read back
+// as a follow-up of `issue` with this very line throws instead of being filed.
+export function followUpBody({ issue, line, mark }) {
+  const criteria = ["## Acceptance criteria", "", `- [ ] ${line}`];
+  const lines = [leadOf(issue), "", ...criteria, "", "## Notes", "", noteOf(issue), "", mark];
   const body = lines.join("\n");
   const read = followUpOf(body);
   if (read?.line !== line || read.follows.number !== issue || read.follows.repository !== null) {

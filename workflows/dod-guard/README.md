@@ -1206,12 +1206,18 @@ bound word for word, so every follow-up has the shape above:
 | refine-spec | `file` | files the follow-up of the issue (`Follow-up of #N: <what>`, no labels), puts it on the Project in Backlog and comments `## Result moved to follow-up #M` on the issue. The spec has no example or line for the result, and its `## Out of scope` carries the printed bullet that names the follow-up. `move` takes its place when the body already holds the line. |
 | submit | `move` | does the same for a `Measured:` line it reaches that only the merged code can show, also takes the line off the issue's checklist and, with `--pull`, the pull request's, which the merge check compares line by line, and adds the bullet to the issue's `## Out of scope`. It asks nobody. |
 
-The comment carries a marker with the follow-up's number and a short key of
-the words, so a run that stopped halfway, run again with the same arguments,
-finds its follow-up and files no second one. The follow-up is on the Project
-before the line leaves a checklist, so a Project failure leaves the line where
-it was. The build (`implement.md`) leaves such a line alone and names it in its
-summary, and does not report blocked for it.
+The follow-up's own body ends in a hidden mark with the issue's number and a
+short key of the words, and the comment on the issue carries a second mark with
+the follow-up's number. A run that stopped halfway, at any step, run again with
+the same arguments, finds its follow-up by the mark in its body (a read of the
+repository's issue list, which shows a new issue at once, where a search can
+lag), posts the comment if it is missing, and files no second one. The follow-up
+is on the Project before the line leaves a checklist, so a Project failure
+leaves the line where it was. A `move` takes a line only when the `words` are
+its whole bound, after its `Measured:` label or after the command it names, so
+a shorter bound is refused and no part of the owner's bound is dropped. The
+build (`implement.md`) leaves such a line alone and names it in its summary,
+and does not report blocked for it.
 
 ### Metrics
 

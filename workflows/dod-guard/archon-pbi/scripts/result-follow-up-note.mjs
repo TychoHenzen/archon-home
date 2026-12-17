@@ -1,16 +1,12 @@
-// The comment that names a follow-up on the issue it follows (#163). Its
-// marker lets a run that stopped halfway finish without filing a second
-// follow-up: the marker holds the follow-up's number and a short key of the
-// owner's words.
-import { createHash } from "node:crypto";
+// The comment that names a follow-up on the issue it follows (#163). Its mark
+// says the note was posted, so a run that filed the follow-up and then failed
+// to post the note posts it on the rerun, and a run that finds the note posts
+// no second one. The follow-up itself is found by the mark in its own body
+// (result-follow-up-find.mjs), never by this comment.
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { normalized } from "./result-follow-up-text.mjs";
+import { holdsMark, noteMark } from "./result-follow-up-mark.mjs";
 
 const { requireCap } = await importDodGuard("lib", "github-text.mjs");
-
-const MARKER = /<!-- pbi-result-follow-up to=#(\d+) words=([0-9a-f]{12}) -->/gu;
-
-const keyOf = (words) => createHash("sha1").update(normalized(words)).digest("hex").slice(0, 12);
 
 // `took` says whether the result's line also left the issue's checklist and
 // its pull request's, or the spec never carried it.
@@ -24,16 +20,14 @@ export function movedNote({ issue, number, words, took }) {
     `## Result moved to follow-up #${number}`,
     `${why} cannot show it before it merges: ${words}`,
     `${where} follow-up queue checks once #${issue} has closed. ${after}`,
-    `<!-- pbi-result-follow-up to=#${number} words=${keyOf(words)} -->`,
+    noteMark({ number, words }),
   ].join("\n\n");
   return requireCap("comment", note, "the note on the issue");
 }
 
-// The follow-up an earlier run filed for these words, from the newest marker
-// among the issue's comment bodies, or null.
-export function filedFor(bodies, words) {
-  const key = keyOf(words);
-  const markers = bodies.flatMap((body) => [...String(body ?? "").matchAll(MARKER)]);
-  const found = markers.filter((match) => match[2] === key).at(-1);
-  return found ? Number(found[1]) : null;
-}
+// Whether one of the issue's comment bodies is the note of follow-up `number`
+// for these words.
+export const isNoted = (bodies, { number, words }) => {
+  const mark = noteMark({ number, words });
+  return bodies.some((body) => holdsMark(body, mark));
+};

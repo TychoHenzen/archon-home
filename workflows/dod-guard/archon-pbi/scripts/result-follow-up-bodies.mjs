@@ -4,7 +4,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
-import { withOutOfScope, withoutLine } from "./result-follow-up-checklist.mjs";
+import { withoutLine } from "./result-follow-up-checklist.mjs";
+import { withOutOfScope } from "./result-follow-up-section.mjs";
 
 const NAMES = { issues: "issue", pulls: "pull request" };
 

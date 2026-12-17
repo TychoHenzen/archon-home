@@ -33,14 +33,23 @@ function specOf(file) {
   }
 }
 
-function run(args, take) {
-  const request = {
+const COMMANDS = ["file", "move"];
+
+// The request that the command `name` (file or move) makes of fileFollowUp,
+// from its parsed options: only `move` takes the line off the checklists, and
+// only a `--pull` names a pull request whose checklist it leaves.
+export function requestOf(name, args) {
+  return {
     repository: args.repository,
     issue: numberOf(args.issue, "issue"),
     pull: args.pull === undefined ? null : numberOf(args.pull, "pull"),
     ...specOf(args.spec),
-    take,
+    take: name === "move",
   };
+}
+
+function run(name, args) {
+  const request = requestOf(name, args);
   const scratch = mkdtempSync(join(tmpdir(), "pbi-result-follow-up-"));
   try {
     return JSON.stringify(fileFollowUp(runProcess, { ...request, scratch }));
@@ -53,5 +62,5 @@ runCli({
   url: import.meta.url,
   name: "result-follow-up-file.mjs",
   required: ["repository", "issue", "spec"],
-  commands: { file: (args) => run(args, false), move: (args) => run(args, true) },
+  commands: Object.fromEntries(COMMANDS.map((name) => [name, (args) => run(name, args)])),
 });

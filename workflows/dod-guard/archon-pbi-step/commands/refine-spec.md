@@ -420,13 +420,15 @@ For a result that belongs in a follow-up:
    and put the printed `outOfScope` line, as printed, in `## Out of scope`.
 5. When the body already holds a `Measured:` line for such a result, run the
    same command with `move` in place of `file`: it also takes that line off
-   the checklist and adds the follow-up to `## Out of scope` itself.
+   the checklist and adds the follow-up to `## Out of scope` itself. It takes
+   the line only when `words` is all of the line's bound, which is the text
+   after `Measured:` or after the command's closing backtick and colon.
 
 The owner's bound goes to the follow-up unchanged. Never shorten, loosen or
 drop it, as the rule above says. When the script refuses the words, as it
-does for a backtick or for more than one line, declare `blocked` and put the
-question for the owner in `question`. Name the follow-up and the moved
-result in `summary`.
+does for a backtick, for more than one line, or for words that are only part
+of a line's bound, declare `blocked` and put the question for the owner in
+`question`. Name the follow-up and the moved result in `summary`.
 
 ## Questions for the owner
 

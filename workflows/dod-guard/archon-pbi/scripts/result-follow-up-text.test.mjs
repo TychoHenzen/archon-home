@@ -1,18 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { followUpOf } from "./result-follow-up.mjs";
-import { filedFor, movedNote } from "./result-follow-up-note.mjs";
+import { filingMark, holdsMark, noteMark } from "./result-follow-up-mark.mjs";
+import { isNoted, movedNote } from "./result-follow-up-note.mjs";
 import { followUpBody, followUpTitle, measuredLine, outOfScopeLine } from "./result-follow-up-text.mjs";
 import { COMMAND, LINE, WHAT, WORDS } from "./testing/result-follow-up-bodies.mjs";
 
 const PARTS = { what: WHAT, command: COMMAND, words: WORDS };
+const MARK = filingMark({ issue: 89, words: WORDS });
 
 test("the Measured line has the refine command's form: what, the one command, the owner's bound", () => {
   assert.equal(measuredLine(PARTS), LINE);
 });
 
 test("the follow-up body reads back as a follow-up of the issue with that very line", () => {
-  const body = followUpBody({ issue: 89, line: LINE });
+  const body = followUpBody({ issue: 89, line: LINE, mark: MARK });
   const read = followUpOf(body);
   assert.deepEqual(read.follows, { repository: null, number: 89 });
   assert.equal(read.line, LINE);
@@ -24,7 +26,17 @@ test("the follow-up body reads back as a follow-up of the issue with that very l
 });
 
 test("a line the follow-up queue could not read is refused instead of filed", () => {
-  assert.throws(() => followUpBody({ issue: 89, line: "Measured: no command here" }), /does not read as a follow-up/u);
+  const bad = { issue: 89, line: "Measured: no command here", mark: MARK };
+  assert.throws(() => followUpBody(bad), /does not read as a follow-up/u);
+});
+
+test("the follow-up's own body ends in the mark that a rerun finds it by, and the note's mark differs", () => {
+  const body = followUpBody({ issue: 89, line: LINE, mark: MARK });
+  assert.ok(body.endsWith(`\n\n${MARK}`), "the mark is the body's last line");
+  assert.match(MARK, /^<!-- pbi-result-follow-up of=#89 words=[0-9a-f]{12} -->$/u);
+  assert.notEqual(noteMark({ number: 89, words: WORDS }), MARK, "a note is no follow-up");
+  assert.equal(holdsMark(body, MARK), true);
+  assert.equal(holdsMark(null, MARK), false);
 });
 
 test("words, a command or a subject that would not read back as one are refused", () => {
@@ -45,13 +57,21 @@ test("the note starts with a heading, quotes the words and says what happened to
   assert.match(movedNote({ issue: 89, number: 120, words: WORDS, took: false }), /spec carries no line for it/u);
 });
 
-test("a marker names the newest follow-up for its words, however the words are spaced", () => {
+test("a note's mark names its follow-up and words, however the words are spaced", () => {
   const note = (number, words) => movedNote({ issue: 89, number, words, took: true });
   const respaced = ` ${WORDS.replaceAll(" ", "\n ")}\n`;
-  assert.equal(filedFor(["hello", null, note(120, WORDS)], respaced), 120);
-  assert.equal(filedFor([note(120, WORDS), note(130, WORDS)], WORDS), 130);
-  assert.equal(filedFor([note(140, "Another result.")], WORDS), null, "a marker for other words is no match");
-  assert.equal(filedFor([], WORDS), null);
+  assert.equal(isNoted(["hello", null, note(120, WORDS)], { number: 120, words: respaced }), true);
+  assert.equal(isNoted([note(140, "Another result.")], { number: 140, words: WORDS }), false, "other words");
+  assert.equal(isNoted([note(120, WORDS)], { number: 12, words: WORDS }), false, "another follow-up");
+  assert.equal(isNoted([], { number: 120, words: WORDS }), false);
+});
+
+test("the filing mark holds the issue and the words' key, however the words are spaced", () => {
+  const respaced = ` ${WORDS.replaceAll(" ", "\n ")}\n`;
+  assert.equal(filingMark({ issue: 89, words: respaced }), MARK);
+  assert.notEqual(filingMark({ issue: 8, words: WORDS }), MARK);
+  assert.notEqual(filingMark({ issue: 89, words: "Another result." }), MARK);
+  assert.equal(holdsMark(`x ${MARK} y`, filingMark({ issue: 8, words: WORDS })), false, "#8 is not #89");
 });
 
 test("the out-of-scope bullet names the follow-up in one line", () => {

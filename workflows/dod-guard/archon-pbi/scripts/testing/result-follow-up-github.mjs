@@ -5,18 +5,23 @@
 import { ISSUE_BODY, PULL_BODY } from "./result-follow-up-bodies.mjs";
 import { ROUTES } from "./result-follow-up-routes.mjs";
 
-// `project: false` makes every linked-Project read fail. `comments` are the
-// issue's earlier comments, bodies only.
-export function fakeGitHub({ issueBody = ISSUE_BODY, pullBody = PULL_BODY, comments = [], project = true } = {}) {
+// `project: false` makes every linked-Project read fail, and `failing` names
+// writes that fail ("create" for the follow-up's filing, "note" for the note on
+// the issue). `comments` are the issue's earlier comments, bodies only, and
+// `others` the issues and pull requests (with `pull_request`) that the
+// repository's list shows besides the follow-ups filed.
+export function fakeGitHub(settings = {}) {
+  const { issueBody = ISSUE_BODY, pullBody = PULL_BODY, comments = [], others = [] } = settings;
+  const { project = true, failing = [] } = settings;
   const earlier = comments.map((body) => ({ body }));
-  const state = { issueBody, pullBody, comments: earlier, filed: [], statuses: [], edits: [] };
+  const state = { issueBody, pullBody, comments: earlier, filed: [], others, statuses: [], edits: [] };
   const run = (command, args) => {
     const call = { command, args, joined: args.join(" ") };
     const route = ROUTES.find(([matches]) => matches(call));
     if (route === undefined) {
       throw new Error(`unexpected call: ${command} ${call.joined}`);
     }
-    return route[1](state, call, { project });
+    return route[1](state, call, { project, failing });
   };
   return { run, state };
 }
