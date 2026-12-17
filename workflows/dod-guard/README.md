@@ -456,9 +456,12 @@ to Sonnet, large to Opus), by the kind of work it does:
 
 | Tier | Sessions |
 | --- | --- |
-| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, lens judges and merge pass, discovery decisions |
+| small: carry out a written plan or a scripted procedure, or judge where a miss costs little | step-plan tasks (first rungs), finish, submit-draft-pr, the design and hygiene lens judges, the review merge pass |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, feature and reliability lens judges, discovery decisions |
 | large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the render gate's judge, the last rung of every ladder |
+
+The plain build's implementation and fix-pr-review run at high effort, below
+the medium tier's xhigh, because they are the two costliest sessions.
 
 Refinement plans from reading the code and never tries a plan out: the work
 is done once, by implementation, and a plan it cannot carry out comes back
