@@ -9,6 +9,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { git } from "./build-start.mjs";
+import { readShotKeys } from "./shot-keys.mjs";
+import { refusalLines } from "./shot-refusal.mjs";
 import { CHORE, RENDER_HELD, RENDER_PASSED, specKind } from "./spec.mjs";
 
 // ASSUMPTION: the gate runs on write-off alone, like the test-first profiles
@@ -24,7 +26,13 @@ import { CHORE, RENDER_HELD, RENDER_PASSED, specKind } from "./spec.mjs";
 const godotConsole = (version) => `C:/Development/Godot_v${version}-stable_mono_win64/Godot_v${version}-stable_mono_win64_console.exe`;
 
 export const RENDER_PROFILES = {
-  "TychoHenzen/write-off": { tool: "tools/godot-capture/capture.mjs", project: "WriteOff.csproj", godot: godotConsole },
+  "TychoHenzen/write-off": {
+    tool: "tools/godot-capture/capture.mjs",
+    // The scene script that reads each shot, which says what keys a shot may have.
+    reader: "tools/godot-capture/capture.gd",
+    project: "WriteOff.csproj",
+    godot: godotConsole,
+  },
 };
 
 // The engine that renders one side: the version the side's own project pins
@@ -94,6 +102,24 @@ export function mountTool(repo, toolDir, ref, tool) {
   git(repo, ["worktree", "add", "--detach", "-f", toolDir, ref]);
   if (!existsSync(join(toolDir, tool))) {
     throw new Error(`${ref} has no ${tool}, the capture tool the render check runs`);
+  }
+}
+
+// The shot keys the default branch's capture tool knows, read from the tool's
+// own scene script in its worktree and never from the issue's branch. A key
+// that script does not read is ignored, so a shots file may not use one.
+export function toolKeys(profile, toolDir, ref) {
+  const file = join(toolDir, profile.reader);
+  if (!existsSync(file)) {
+    throw new Error(`${ref} has no ${profile.reader}, the script that says which shot keys the capture tool knows`);
+  }
+  try {
+    return readShotKeys(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `${profile.reader} on ${ref} reads its shots in a way the render check cannot follow (${error.message}), ` +
+        "so the check cannot tell which shot keys the capture tool knows",
+    );
   }
 }
 
@@ -218,7 +244,7 @@ export const problemsOf = (verdict) => verdict.problems.map((problem) => problem
 
 // The issue comment that tells the owner what the gate saw and where the
 // frames are. Archon runs on the owner's machine, so the folder is theirs.
-export function commentOf({ verdict, dir, base, head, branch }) {
+export function commentOf({ verdict, dir, base, head, branch, refused = [] }) {
   const rows = verdict.results.map(
     (result) => `| ${result.id} | ${result.verdict} | ${cell(result.shots.join(", ")) || "none"} | ${cell(result.reason)} |`,
   );
@@ -236,6 +262,7 @@ export function commentOf({ verdict, dir, base, head, branch }) {
     ...rows,
     "",
     outcome,
+    ...refusalLines(refused),
     "",
     `The frames are on the owner's machine in \`${dir}\`: \`before/\` holds the base and \`after/\` the branch.`,
   ].join("\n");
