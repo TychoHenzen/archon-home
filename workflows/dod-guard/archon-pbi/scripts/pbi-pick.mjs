@@ -59,24 +59,30 @@ const pluginListing = (repo) => run("claude", ["plugin", "list", "--json"], repo
 // the listing starts the Claude CLI, so a tick that picked nothing runs
 // neither, and neither does a pick-only run, which runs no step. The refine
 // queue edits only issues. `probe` and `listing` are the tests' seams.
-export function provePicked({ state }, { queue, registry }, { probe = pushProblem, listing = pluginListing } = {}) {
+export function provePicked({ state }, { queue, registry }, seams = {}) {
   if (state !== "picked" || queue === "refine") {
     return;
   }
   if (!registry) {
     throw new Error(`the ${queue} queue's pick needs --registry, the file the plugin list is saved to`);
   }
-  const repo = process.cwd();
-  const refused = probe(repo);
-  if (refused) {
-    throw new Error(refused);
-  }
-  const listed = listing(repo);
-  writeFileSync(registry, `${listed}\n`);
-  const problem = guardProblem(JSON.parse(listed));
+  const problem = accessProblem(registry, seams);
   if (problem) {
     throw new Error(problem);
   }
+}
+
+// Why this run cannot push or review, or "": the push probe first, and then
+// the plugin list, which is saved at `registry` whatever it holds.
+function accessProblem(registry, { probe = pushProblem, listing = pluginListing }) {
+  const repo = process.cwd();
+  const refused = probe(repo);
+  if (refused) {
+    return refused;
+  }
+  const listed = listing(repo);
+  writeFileSync(registry, `${listed}\n`);
+  return guardProblem(JSON.parse(listed));
 }
 
 // This run's id, which Archon gives every node as WORKFLOW_ID.
@@ -226,7 +232,14 @@ export function pickCommand(options) {
   // `waiting` is for idle.mjs, and `ranOut`, `offline` and `changed` for
   // reask, which read them from pick.json. `unchangedSince` names the saved
   // snapshot a fire that found nothing read.
-  const { waiting: _waiting, ranOut: _ranOut, offline: _offline, changed: _changed, unchangedSince: _unchanged, ...shown } = picked;
+  const {
+    waiting: _waiting,
+    ranOut: _ranOut,
+    offline: _offline,
+    changed: _changed,
+    unchangedSince: _unchanged,
+    ...shown
+  } = picked;
   return JSON.stringify(shown);
 }
 

@@ -54,14 +54,11 @@ function pickWritten(chosen) {
 const SKIPS = "the sweep skips this tick too, rather than read the Project";
 
 // Why reask skips a tick whose pick lost its connection (`offline`), found the
-// Project changed under its read (`changed`) or ran out of time (pbi-pick.mjs
-// pickRead's `ranOut`), or "". With no connection there is nothing to read. A
-// pick that found the Project changed saved no snapshot, and a read of
-// reask's own would be the second of one tick, on a Project that is still
-// changing. A pick that ran out of time saved no whole snapshot, and a read of
-// the Project of reask's own would add load to the machine that made the pick
-// run out. The next tick sweeps again. `chosen` is the pick.json that pick
-// wrote.
+// Project changed (`changed`) or ran out of time (pbi-pick.mjs pickRead's
+// `ranOut`), or "". None saved a whole snapshot, so a read of the Project of
+// reask's own would be a second one in the tick, or load on the machine that
+// made the pick run out. The next tick sweeps again. `chosen` is the pick.json
+// that pick wrote.
 export function lateSweep(chosen) {
   const { offline, changed, ranOut, reason } = pickWritten(chosen) ?? {};
   if (offline || changed) {

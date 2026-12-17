@@ -27,30 +27,26 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 // try, and the error says so with that line. Every other failure, and every
 // failure of the commands that read the saved snapshot or write, is
 // execFileSync's own error, which carries the same line.
-// A snapshot that read fewer or more items than the Project reports ("item
-// list is incomplete: read 62, Project reports 63") read while another
-// queue added or took off an item. That is no fault, so it throws
-// ProjectChanged, which the queue's tick ends on (project-changed.mjs).
 function failure(args, error) {
-  if (args[0] !== "snapshot") {
-    return error;
-  }
   const said = String(error.stderr).trim().split("\n")[0];
   const what = "the closure snapshot read the Project";
-  const outlasted = outlastedSnapshotRetries(error, what, said);
-  const gaveUp = outlasted ? new Error(outlasted, { cause: error }) : error;
-  return changedWhileRead(error) ?? gaveUp;
+  const outlasted =
+    args[0] === "snapshot" ? outlastedSnapshotRetries(error, what, said) : "";
+  return outlasted ? new Error(outlasted, { cause: error }) : error;
 }
 
 // Runs one closure command and returns what it printed. A pick passes its
 // `deadline` (deadline.mjs): no command starts after it, and one still
-// running then is stopped and throws OutOfTime. `run` is the tests' seam.
+// running then is stopped and throws OutOfTime. A snapshot that read an
+// incomplete item list read while the Project changed (project-changed.mjs).
+// `run` is the tests' seam.
 export function closure(args, run = execFileSync, deadline = null) {
   const timeout = timeoutFor(deadline);
   try {
     return run(process.execPath, [CLOSURE, ...args], { ...PIPED, timeout });
   } catch (error) {
-    throw stoppedLate(error, deadline) ?? failure(args, error);
+    const changed = args[0] === "snapshot" ? changedWhileRead(error) : null;
+    throw stoppedLate(error, deadline) ?? changed ?? failure(args, error);
   }
 }
 

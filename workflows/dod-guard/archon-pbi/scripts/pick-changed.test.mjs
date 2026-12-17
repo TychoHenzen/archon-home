@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { OFFLINE, unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { lateSweep } from "./reask-tick.mjs";
-import { changing, failingSnapshot } from "./testing/failing-snapshot.mjs";
+import { changing, failingSnapshot, READ, saysChanged } from "./testing/failing-snapshot.mjs";
 import { pickOf, writePick } from "./testing/slow-github.mjs";
 
 const PBI = fileURLToPath(new URL("./pbi.mjs", import.meta.url));
@@ -25,18 +25,15 @@ function node(dir, command, ...args) {
   return JSON.parse(ran.stdout);
 }
 
-const CHANGED =
-  /^The Project changed while it was read \(the read found 62 items and the Project reports 63\), .*the next tick reads the Project again$/u;
-
 for (const queue of ["refine", "build", "merge"]) {
-  test(`E1: a ${queue} queue pick that found the Project changed is busy and chooses no issue, and the run completes`, (t) => {
+  test(`E1: a ${queue} queue pick that found the Project changed is busy, chooses no issue and completes`, (t) => {
     const dir = scratch(t, "pbi-changed-");
     const { ran, reads } = changing(62, 63);
 
     const picked = pickOf(queue, dir, { reads, deadline: null });
 
     assert.deepEqual([picked.state, picked.issue, picked.changed], ["busy", null, true]);
-    assert.match(picked.reason, CHANGED);
+    assert.match(picked.reason, saysChanged(62, 63));
     assert.deepEqual(Object.keys(picked).sort(), ["changed", "issue", "reason", "state"]);
     // Keeps: a short list is never planned from, so the merge queue neither
     // plans nor applies the closure plan.
@@ -53,21 +50,21 @@ for (const queue of ["refine", "build", "merge"]) {
   });
 }
 
-test("E1: the sweep of parked issues skips the tick whose pick found the Project changed, and takes no read", (t) => {
+test("E1: the sweep of parked issues skips the tick whose pick found the Project changed", (t) => {
   const dir = scratch(t, "pbi-changed-sweep-");
   const { reads } = changing(62, 63);
   const picked = pickOf("build", dir, { reads, deadline: null });
   const chosen = writePick(dir, { queue: "build", ...picked });
 
   assert.equal(lateSweep(chosen), picked.reason);
-  assert.match(lateSweep(chosen), CHANGED);
+  assert.match(lateSweep(chosen), saysChanged(62, 63));
 });
 
 test("Keeps: a snapshot that fails with a refusal or a missing scope still fails the pick", (t) => {
   const refusals = [
-    "closure snapshot failed: closure snapshot read failed: graphql repository.projectsV2: gh: Resource not accessible by personal access token (HTTP 403)",
-    "closure snapshot failed: closure snapshot read failed: graphql repository.projectsV2: gh: Not Found (HTTP 404)",
-    "closure snapshot failed: closure snapshot read failed: graphql repository.projectsV2: gh: your authentication token is missing required scopes [read:project]",
+    `${READ}gh: Resource not accessible by personal access token (HTTP 403)`,
+    `${READ}gh: Not Found (HTTP 404)`,
+    `${READ}gh: your authentication token is missing required scopes [read:project]`,
   ];
   for (const line of refusals) {
     const { reads } = failingSnapshot(line);
@@ -82,9 +79,8 @@ test("Keeps: a snapshot that fails with a refusal or a missing scope still fails
 
 test("Keeps: a lost connection and a read that ran out of retries still end the tick as offline", (t) => {
   const lines = [
-    "closure snapshot failed: closure snapshot read failed: graphql repository.projectsV2: dial tcp: lookup api.github.com: no such host",
-    "closure snapshot failed: closure snapshot read failed: graphql repository.projectsV2: " +
-      'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+    `${READ}dial tcp: lookup api.github.com: no such host`,
+    `${READ}Post "https://api.github.com/graphql": net/http: TLS handshake timeout`,
   ];
   for (const line of lines) {
     const { reads } = failingSnapshot(line);

@@ -36,6 +36,10 @@ function routeFacts({ classified, verdicts }, number, read) {
   };
 }
 
+// Runs `work`, or gives `stopped(reason)` when the Project cannot be read now:
+// GitHub's API budget is short, or the Project changed while it was read.
+const unlessDeferred = (work, stopped) => unlessChanged(() => unlessShort(work, stopped), stopped);
+
 // One step's route for the root the run holds. It is written beside the
 // history so close can tell a run that stopped from one that did not.
 // When GitHub's API budget is too low to read the Project, the route stops
@@ -51,8 +55,7 @@ export function routeOf(options, seams = {}) {
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
-  const take = () => unlessShort(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
-  const queued = unlessChanged(take, stopped);
+  const queued = unlessDeferred(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
   if (queued.action === "stop") {
     return queued;
   }
