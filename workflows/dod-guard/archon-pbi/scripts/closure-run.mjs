@@ -110,3 +110,20 @@ export function fullSnapshot(options, github = GITHUB) {
   const pending = options.plan ? planned(taken, github.run, options.deadline) : null;
   return { read, pending };
 }
+
+// A saved snapshot that patch.mjs changed, annotated again (annotate derives
+// activeCheckpoint and trustedHeadSha from the comments the patch replaced)
+// and, with `plan` set, with the closes its plan holds now. Both commands read
+// the file they are given and nothing on GitHub, so this costs no request.
+// The epics are the patch's own, as takeSnapshot reads them into the snapshot.
+// It writes the files takeSnapshot does, which a run that found nothing drops
+// when it reports (pbi-report.mjs).
+export function reannotate(patched, { dir, plan = false, deadline = null }, { run } = GITHUB) {
+  const taken = join(dir, "snapshot.json");
+  const annotated = join(dir, "annotated.json");
+  writeFileSync(taken, JSON.stringify(patched));
+  logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`], run, deadline);
+  const read = { ...readJson(annotated), epics: patched.epics };
+  writeFileSync(annotated, `${JSON.stringify(read, null, 2)}\n`);
+  return { read, pending: plan ? planned(annotated, run, deadline) : null };
+}

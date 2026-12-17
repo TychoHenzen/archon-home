@@ -1,26 +1,25 @@
 // The pick's read of the queue. An idle fire should cost a handful of
 // GitHub reads, not the whole Project (unchanged.mjs), so the pick first
-// asks GitHub whether anything changed since the repository's queues saved
-// their last snapshot. When nothing did and that snapshot holds nothing to
-// do, the fire ends there, with the snapshot copied to `dir` for the build
-// queue's sweep (reask-tick.mjs). Any other fire reads the whole Project
-// before it acts and saves it for the next fire. The merge queue reads it
-// while a saved snapshot still holds closes to apply.
+// asks GitHub what changed since the repository's queues saved their last
+// snapshot, and the fire ends there when nothing that changed could give its
+// own queue work. That takes two steps. When the answer matches the saved one
+// and holds nothing to do, the saved snapshot stands. When it does not, the
+// pick reads again only the active issues that changed, applies them to the
+// saved snapshot and decides on that (pick-changes.mjs): a fire whose queue is
+// still idle ends there, with the patched snapshot copied to `dir` for the
+// build queue's sweep (reask-tick.mjs). Any other fire reads the whole
+// Project before it acts and saves it for the next fire. The merge queue
+// reads it while a saved snapshot still holds closes to apply.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { fullSnapshot } from "./closure-run.mjs";
 import { inTime } from "./deadline.mjs";
+import { patchedSnapshot, reads } from "./pick-changes.mjs";
 import { classify, readinessOf } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
-import {
-  probe,
-  readStored,
-  stillCurrent,
-  storeDir,
-  storeEntry,
-} from "./unchanged.mjs";
+import { comparable, isAged, probe, readStored, storeDir, storeEntry, unchanged } from "./unchanged.mjs";
 
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");
 
@@ -30,8 +29,7 @@ function probed(repository, gh) {
   try {
     return probe(repository, gh ? { gh } : {});
   } catch (error) {
-    const said = error.message.trim();
-    process.stderr.write(`pick reads the whole Project: ${said}\n`);
+    reads(error.message);
     return null;
   }
 }
@@ -39,10 +37,12 @@ function probed(repository, gh) {
 // The pick's decision. `decide({ classified, verdicts })` is pickFrom's. The
 // pick's `deadline` (deadline.mjs) bounds the whole read, as it does in
 // queue.mjs readQueue: no read starts after it, and it throws OutOfTime.
-// `seams` are the tests': `gh` answers the change query, `take` takes the
-// whole snapshot as closure-run.mjs fullSnapshot does, `readPulls` is
-// ghPulls's, `store` the folder the snapshots are saved in ("" for none),
-// `now` the clock, and `limits` gh-budget.mjs's.
+// `seams` are the tests': `gh` answers the change query and the read of the
+// changed issues, `details` and `annotate` stand in for details.mjs
+// readDetails and closure-run.mjs reannotate, `take` takes the whole
+// snapshot as closure-run.mjs fullSnapshot does, `readPulls` is ghPulls's,
+// `store` the folder the snapshots are saved in ("" for none), `now` the
+// clock, and `limits` gh-budget.mjs's.
 export function pickQueue(options, seams = {}) {
   const budget = seams.limits ? { limits: seams.limits } : {};
   return withinBudget(() => pickRead(options, seams), budget);
@@ -52,40 +52,55 @@ function pickRead(options, seams) {
   const { store = storeDir(), now = Date.now } = seams;
   const at = now();
   const { repository } = options;
-  const fingerprint = store ? probed(repository, seams.gh) : null;
+  const looked = store ? probed(repository, seams.gh) : null;
   const saved = store ? readStored(store, repository) : null;
-  const fire = { at, today: localDate(new Date(at)), fingerprint, store };
-  return fromSaved(options, saved, fire) ?? fromWhole(options, seams, fire);
+  const fire = { at, today: localDate(new Date(at)), looked, saved, store };
+  return fromSaved(options, seams, fire) ?? fromWhole(options, seams, fire);
 }
 
-// Whether `saved` still shows GitHub (unchanged.mjs stillCurrent) and, for
-// the merge queue, holds no closes to apply.
-function trusted({ queue, apply = true }, saved, { at, today, fingerprint }) {
+// Whether the saved snapshot can be judged against what GitHub shows now
+// (unchanged.mjs comparable) and, for the merge queue, holds no closes to
+// apply.
+function trusted({ queue, apply = true }, { saved, at, today, looked }) {
   const closing = queue === "merge" && apply && saved?.pending !== 0;
-  return !closing && stillCurrent(saved, fingerprint, { now: at, today });
+  return !closing && comparable(saved, looked, { now: at, today });
 }
 
-// The pick from the saved snapshot when the pick may trust it and finds
-// nothing to do there, or null.
-function fromSaved(options, saved, fire) {
-  if (!trusted(options, saved, fire)) {
-    return null;
-  }
-  const { repository, dir, flow = "plan", decide } = options;
-  const classified = classify(saved.snapshot, { flow, repository });
+// The pick on `snapshot` when it finds nothing to do there, or null.
+function idleOn({ repository, flow = "plan", decide }, snapshot, saved) {
+  const classified = classify(snapshot, { flow, repository });
   const picked = decide({ classified, verdicts: new Map(saved.verdicts) });
-  if (picked.state !== "idle") {
+  return picked.state === "idle" ? picked : null;
+}
+
+// The idle pick, with `snapshot` copied to `dir` for the build queue's sweep.
+function settled({ dir }, picked, { saved, snapshot, why }) {
+  writeFileSync(join(dir, "annotated.json"), JSON.stringify(snapshot));
+  process.stderr.write(`pick found nothing to do in the Project snapshot of ${saved.at}: ${why}\n`);
+  return { ...picked, unchangedSince: saved.at };
+}
+
+// The pick from the saved snapshot, or null when the fire reads the whole
+// Project: the saved snapshot holds work, or what changed since could give
+// the queue some.
+function fromSaved(options, seams, fire) {
+  const { saved, looked, at } = fire;
+  const idle = trusted(options, fire) ? idleOn(options, saved.snapshot, saved) : null;
+  if (idle === null) {
     return null;
   }
-  writeFileSync(join(dir, "annotated.json"), JSON.stringify(saved.snapshot));
-  const note = `nothing to do in the Project snapshot of ${saved.at}`;
-  process.stderr.write(`pick found ${note}: GitHub shows no change since\n`);
-  return { ...picked, unchangedSince: saved.at };
+  if (!isAged(saved, at) && unchanged(saved, looked)) {
+    return settled(options, idle, { saved, snapshot: saved.snapshot, why: "GitHub shows no change since" });
+  }
+  const snapshot = patchedSnapshot(options, seams, fire);
+  const picked = snapshot === saved.snapshot ? idle : snapshot && idleOn(options, snapshot, saved);
+  const why = "what changed since gives it no work";
+  return picked ? settled(options, picked, { saved, snapshot, why }) : null;
 }
 
 // The pick from a read of the whole Project, saved for the repository's
 // next fire whenever the change query answered.
-function fromWhole(options, seams, { at, today, fingerprint, store }) {
+function fromWhole(options, seams, { at, today, looked, store }) {
   const { queue, repository, dir, apply = true, flow = "plan", deadline = null } = options;
   const { take = fullSnapshot, readPulls = ghPulls(repository) } = seams;
   const plan = Boolean(store);
@@ -96,9 +111,10 @@ function fromWhole(options, seams, { at, today, fingerprint, store }) {
     return readPulls(branch);
   };
   const verdicts = readinessOf(classified, timed);
-  if (fingerprint) {
+  if (looked) {
     const when = { at: new Date(at).toISOString(), on: today };
-    const saved = { repository, ...when, fingerprint, pending, snapshot: read };
+    const { fingerprint, watch } = looked;
+    const saved = { repository, ...when, fingerprint, watch, pending, snapshot: read };
     storeEntry(store, { ...saved, verdicts: [...verdicts] });
   }
   return options.decide({ classified, verdicts });
