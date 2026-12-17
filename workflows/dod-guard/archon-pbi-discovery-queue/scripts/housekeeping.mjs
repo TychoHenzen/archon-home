@@ -24,8 +24,10 @@ export const trackedBody = ({ markers, comment, from }) => [...markers, comment,
 
 // The line that ends such a comment for a correction moved from `issue`, a
 // combined issue refinement split (correctionOf reads it as a source line).
-export const movedFrom = (issue, runId) =>
-  `Moved from #${issue}, which was split before this correction was added to it; added by pbi-discovery-queue run \`${runId}\`.`;
+export const movedFrom = (issue, runId) => {
+  const why = "which was split before this correction was added to it";
+  return `Moved from #${issue}, ${why}; added by pbi-discovery-queue run \`${runId}\`.`;
+};
 
 // The correction such a comment holds: the refs it was posted for and its text
 // as one line, or null for any other comment, a stranger's included.

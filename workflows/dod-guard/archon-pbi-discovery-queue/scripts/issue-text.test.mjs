@@ -86,5 +86,6 @@ test("E4: a carried correction too long for the body is handed back, and the lat
 test("a filing with no corrections to carry hands back none", () => {
   const { queue, filing } = WIDE(3, 300);
   assert.deepEqual(issueTextOf(queue)(filing).over, []);
-  assert.deepEqual(issueTextOf(queue)({ ...filing, kind: "player" }, [{ refs: ["9/9/0"], text: "t", from: 1 }]).over, []);
+  const player = { ...filing, kind: "player" };
+  assert.deepEqual(issueTextOf(queue)(player, [{ refs: ["9/9/0"], text: "t", from: 1 }]).over, []);
 });

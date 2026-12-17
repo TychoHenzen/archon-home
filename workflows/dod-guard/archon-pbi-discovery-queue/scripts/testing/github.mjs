@@ -7,15 +7,12 @@ const ok = (stdout) => ({
   stderr: "",
 });
 const PROJECT = { ownerLogin: "o", basePath: "users/o", number: 2, title: "p" };
-const FIELDS = [
-  { id: 2, node_id: "PVTSSF_status", name: "Status", options: [{ id: "aa", name: { raw: "Backlog" } }] },
-];
+const STATUS = { id: 2, node_id: "PVTSSF_status", name: "Status", options: [{ id: "aa", name: { raw: "Backlog" } }] };
 const bodyOf = (file) => JSON.parse(readFileSync(file, "utf8")).body;
 
-// How the fake answers a call. The first route whose pattern matches the
-// call's text (`node ...` for a node script, else the gh arguments) answers
-// with `(world, match, args)`, where `match` holds the pattern's groups.
-// Order matters where two patterns could match the same call.
+// How the fake answers a call: the first route whose pattern matches the
+// call's text (`node ...` for a script, else the gh arguments) answers with
+// `(world, match, args)`, so order matters where two patterns overlap.
 const ROUTES = [
   [/^node .*linked-project\.mjs/u, () => ok({ project: PROJECT })],
   [/^node /u, () => ok({})],
@@ -66,15 +63,14 @@ const ROUTES = [
       return ok({ data: { repository: { issue } } });
     },
   ],
-  [/\/fields/u, () => ok(FIELDS)],
+  [/\/fields/u, () => ok([STATUS])],
   [/^issue edit/u, () => ok("")],
 ];
 
 // A fake GitHub holding issue comments by issue number, in any repository.
 // Edits replace the comment in place, so a later read sees what apply wrote.
-// `housekeeping` lists each repository's open combined housekeeping issues,
-// `openIssues` each repository's other open issues with their bodies, and
-// `labels` the label names of an issue read by number.
+// `housekeeping` lists each repository's open combined issues, `openIssues` its
+// other open issues with their bodies, and `labels` an issue's label names.
 export function fakeGitHub(options = {}) {
   const world = {
     comments: {},

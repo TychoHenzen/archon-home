@@ -66,10 +66,9 @@ function foundLine(queue, decision, refs) {
 
 // A filed discovery's issue, in add-backlog-idea's layout so the refine queue
 // takes it from Backlog. The markers let a pass that stopped after the create
-// find the issue again instead of filing it twice, and the build queue reads
-// them to take the issue after the owner's own (route.mjs). A combined
-// housekeeping issue says that later runs add to it. `fit` holds the combined
-// issue's `items` and the corrections `moved` into it, each `{ refs, text, from }`.
+// find the issue again, and the build queue reads them to take the issue after
+// the owner's own (route.mjs). `fit` holds a combined issue's `items` and the
+// corrections `moved` into it, each `{ refs, text, from }`.
 function layOut(queue, decision, fit) {
   const combined = decision.kind === "housekeeping";
   const refs = combined ? fit.items.flatMap((item) => item.refs) : decision.refs;

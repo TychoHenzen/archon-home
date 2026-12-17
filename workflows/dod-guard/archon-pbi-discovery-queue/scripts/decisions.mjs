@@ -61,8 +61,8 @@ function firstProblem(checks, ...args) {
   return "";
 }
 
-const noItems = (decision, items) =>
-  items.length === 0 ? "a housekeeping filing needs its items: one entry with its refs and its text for each defect" : "";
+const NEEDS_ITEMS = "a housekeeping filing needs its items: one entry with its refs and its text for each defect";
+const noItems = (decision, items) => (items.length === 0 ? NEEDS_ITEMS : "");
 
 const partialItem = (decision, items) =>
   items.some(({ refs, text: line }) => refs.length === 0 || line === "")
@@ -71,7 +71,8 @@ const partialItem = (decision, items) =>
 
 function longItem(decision, items) {
   const long = items.find(({ text: line }) => line.length > ITEM_LIMIT);
-  return long ? `an item is ${long.text.length} characters, over the ${ITEM_LIMIT} one item may take: state it shorter` : "";
+  const limit = `over the ${ITEM_LIMIT} one item may take: state it shorter`;
+  return long ? `an item is ${long.text.length} characters, ${limit}` : "";
 }
 
 function strayRefs(decision, items) {
@@ -80,7 +81,8 @@ function strayRefs(decision, items) {
   return exact ? "" : "the items' refs must be the filing's refs, each in exactly one item";
 }
 
-const itemProblem = (decision) => firstProblem([noItems, partialItem, longItem, strayRefs], decision, itemsOf(decision));
+const ITEM_CHECKS = [noItems, partialItem, longItem, strayRefs];
+const itemProblem = (decision) => firstProblem(ITEM_CHECKS, decision, itemsOf(decision));
 
 function shapeProblems(decision, at) {
   const problems = [];

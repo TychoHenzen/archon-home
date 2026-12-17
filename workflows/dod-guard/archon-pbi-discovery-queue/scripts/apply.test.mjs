@@ -246,8 +246,10 @@ test("E4: a correction too long for the new body becomes a comment on it, and th
   assert.doesNotMatch(body, /A long correction/u);
   const [comment, ...more] = commentsOn(gh, 40);
   assert.equal(more.length, 0, "one comment, for the one that did not fit");
-  assert.ok(comment.body.startsWith("<!-- pbi-discovery 15/200/0 -->\n- A long correction."), comment.body.slice(0, 80));
-  assert.match(comment.body, /\nMoved from #52, which was split before this correction was added to it; added by pbi-discovery-queue run `d1`\.$/u);
+  const opening = "<!-- pbi-discovery 15/200/0 -->\n- A long correction.";
+  assert.ok(comment.body.startsWith(opening), comment.body.slice(0, 80));
+  const note = "Moved from #52, which was split before this correction was added to it;";
+  assert.ok(comment.body.endsWith(`\n${note} added by pbi-discovery-queue run \`d1\`.`));
   assert.deepEqual(commentsOn(gh, 52), [], "nothing is posted on the split issue");
   assert.equal(correctionOf({ author_association: "OWNER", body: comment.body }).text, long.slice(2).trim());
 });
