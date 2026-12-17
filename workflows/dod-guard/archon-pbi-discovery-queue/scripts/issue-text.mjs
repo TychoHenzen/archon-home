@@ -12,17 +12,8 @@ import { targetOf, text } from "./decisions.mjs";
 export function sourcesOf(refs, queue, target) {
   const byRef = new Map(queue.records.map((record) => [record.ref, record]));
   const home = target && target !== queue.repository ? queue.repository : "";
-  const seen = new Set();
-  const parts = [];
-  for (const ref of refs) {
-    const record = byRef.get(ref);
-    const label = `${home}#${record.issue} (${record.queue ? `pbi-${record.queue}-queue ` : ""}run ${record.run})`;
-    if (!seen.has(label)) {
-      seen.add(label);
-      parts.push(label);
-    }
-  }
-  return parts.join(", ");
+  const label = ({ issue, queue: kind, run }) => `${home}#${issue} (${kind ? `pbi-${kind}-queue ` : ""}run ${run})`;
+  return [...new Set(refs.map((ref) => label(byRef.get(ref))))].join(", ");
 }
 
 const NOTE =

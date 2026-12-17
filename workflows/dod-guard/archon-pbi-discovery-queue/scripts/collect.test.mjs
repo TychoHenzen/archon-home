@@ -11,7 +11,7 @@ import { fakeGitHub } from "./testing/github.mjs";
 
 test("gather takes undecided records from trusted comments and names settled and damaged issues", () => {
   const comments = {
-    12: [recordComment(100, 12, [record("A"), { ...record("B"), decision: decided }]), recordComment(101, 12, [record("C")], "NONE")],
+    12: [recordComment(100, 12, [record("A"), { ...record("B"), decision: decided }]), { ...recordComment(101, 12, [record("C")]), author_association: "NONE" }],
     15: [recordComment(200, 15, [{ ...record("D"), decision: decided }])],
     18: [{ id: 300, author_association: "OWNER", body: "## Discoveries\n\n<!-- pbi-discoveries -->\n\nno block" }],
   };

@@ -7,9 +7,9 @@ export const record = (title) => {
   const found = { title, where: ["src/a.ts:1"], evidence: "e", effect: "none visible" };
   return recordOf("x.json", JSON.stringify(found));
 };
-export const recordComment = (id, issue, records, association = "OWNER") => ({
+export const recordComment = (id, issue, records) => ({
   id,
-  author_association: association,
+  author_association: "OWNER",
   body: renderComment({ run: `run-${id}`, queue: "build", issue, left: 0, records }),
 });
 export const decided = { outcome: "drop", issue: null, reason: "fixed", run: "old", sha: "s" };
