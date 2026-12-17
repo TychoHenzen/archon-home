@@ -8,7 +8,7 @@ import { fakeGitHub } from "./testing/result-follow-up-github.mjs";
 import { move, texts } from "./testing/result-follow-up-run.mjs";
 
 test("Keeps: no stage loosens a result the request states: the follow-up carries the words exactly", (t) => {
-  const awkward = 'Over "several" working runs the next review shows 0 pick timeouts (not 1) - and under 5% skipped; done.';
+  const awkward = 'Over "several" runs the next review shows 0 pick timeouts (not 1) - and under 5% skipped; done.';
   const gh = fakeGitHub({ issueBody: `## Acceptance criteria\n\n- [ ] Measured: ${awkward}\n` });
   move(t, gh, { words: awkward, pull: null });
   assert.equal(followUpOf(gh.state.filed[0].body).line, `Measured: ${WHAT}, by \`${COMMAND}\`: ${awkward}`);

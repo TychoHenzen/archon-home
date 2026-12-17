@@ -18,11 +18,11 @@ export function movedNote({ issue, number, words, took }) {
   const after = took
     ? "The line is off this issue's checklist and its pull request's, so the pull request can merge."
     : "This issue's spec carries no line for it, so its pull request can merge.";
-  const why = `Only the merged code running in normal use can show this result, so the pull request of #${issue} cannot`;
+  const why = `Only the merged code running in normal use can show this result, so the pull request of #${issue}`;
   const where = `It waits word for word in follow-up #${number}, which no queue refines or builds, and which the`;
   const note = [
     `## Result moved to follow-up #${number}`,
-    `${why} show it before it merges: ${words}`,
+    `${why} cannot show it before it merges: ${words}`,
     `${where} follow-up queue checks once #${issue} has closed. ${after}`,
     `<!-- pbi-result-follow-up to=#${number} words=${keyOf(words)} -->`,
   ].join("\n\n");
