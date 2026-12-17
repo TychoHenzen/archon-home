@@ -55,22 +55,31 @@ const continues = (line) => line.trim() === "" || /^\s/u.test(line);
 function headOf(line) {
   const head = FUNC_HEAD.exec(line);
   const params = head ? splitTop(inside(line, head[0].length)).map(paramName) : [];
-  return head && { name: head[1], params, body: "" };
+  return head && { name: head[1], params };
+}
+
+// The lines of each top-level statement: its first line, and the indented
+// lines that follow it.
+function chunksOf(text) {
+  const chunks = [];
+  for (const line of text.split("\n")) {
+    const last = chunks.at(-1);
+    if (last && continues(line)) {
+      last.push(line);
+      continue;
+    }
+    chunks.push([line]);
+  }
+  return chunks;
 }
 
 // Each function of the script by name, with its parameters and its body.
 export function functionsOf(text) {
   const funcs = new Map();
-  let current = null;
-  for (const line of text.split("\n")) {
-    const head = headOf(line);
+  for (const [first, ...rest] of chunksOf(text)) {
+    const head = headOf(first);
     if (head) {
-      current = head;
-      funcs.set(head.name, head);
-    } else if (current && continues(line)) {
-      current.body += `${line}\n`;
-    } else {
-      current = null;
+      funcs.set(head.name, { ...head, body: `${rest.join("\n")}\n` });
     }
   }
   return funcs;

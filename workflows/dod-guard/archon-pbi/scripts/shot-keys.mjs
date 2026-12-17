@@ -27,7 +27,8 @@ function rootOf(funcs, text) {
   throw new Error(`it never loops over ${list}`);
 }
 
-// The keys a body reads from the variable `name`.
+// Only a key read from the variable itself counts: `bay.size` and `x.name.size`
+// are not keys of the shot that `name` holds.
 function keysRead(body, name) {
   const access = `\\.(?:has|get)\\(\\s*"(\\w+)"|\\["(\\w+)"\\]|\\.(\\w+)\\b(?!\\s*\\()`;
   const read = new RegExp(`(?<![\\w.])${name}(?:${access})`, "gu");
