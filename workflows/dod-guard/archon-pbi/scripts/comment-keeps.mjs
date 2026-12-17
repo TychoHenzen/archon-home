@@ -4,21 +4,28 @@
 // a comment is still on GitHub, so submit proves such a line from this read.
 import { TRUSTED_AUTHORS } from "./discoveries.mjs";
 
-const CODE_SPAN = /`([^`]+)`/gu;
-const COMMENT = /\bcomment\b/iu;
-const STAYS = /\b(?:stays?|remains?|is kept|are kept)\b/iu;
 const MARKER = /<!--\s*([^>]*?)\s*-->/gu;
 const SHOWN = 6;
 
 const unique = (items) => [...new Set(items)];
 
+// The one shape of line that a read can prove: the heading in backticks, then
+// "comment", then a stay verb, as in "Keeps: the `## X` comment on this issue
+// stays in place", with only a "because" reason after it. An actor, a condition
+// or a code span says what something does, which only a test can show.
+const SHAPE = new RegExp(
+  [
+    "^Keeps:\\s+(?:the\\s+)?`(## [^`]+)`\\s+comment(?:\\s+on\\s+this\\s+issue)?",
+    "\\s+(?:stays?|remains?|is kept)(?:\\s+in\\s+place)?",
+    "(?:,?\\s+because\\s+[^`]+)?\\.?\\s*$",
+  ].join(""),
+  "iu",
+);
+
 // The heading of the comment that the line says stays, or "" when the line
-// says anything else. Every code span in the line must be that one heading,
-// so a line that names code, which only a test can show, is never read here.
+// says anything else.
 export function headingOf(line) {
-  const spans = unique([...line.matchAll(CODE_SPAN)].map(([, text]) => text));
-  const whole = spans.length === 1 && spans[0].startsWith("## ");
-  return whole && COMMENT.test(line) && STAYS.test(line) ? spans[0] : "";
+  return SHAPE.exec(line)?.[1] ?? "";
 }
 
 // The numbers the line names with a #, such as the alerts it says are tracked.

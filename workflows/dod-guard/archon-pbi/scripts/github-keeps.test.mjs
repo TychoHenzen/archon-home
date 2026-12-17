@@ -76,9 +76,11 @@ test("Keeps: a line about what the code does is left to a passing test, never pr
   const spans = "Keeps: the build stays green and the `## Dependabot alerts` comment is written by `texts.mjs`.";
   const plain = "Keeps: the upkeep queue still files one issue per package.";
   const noStay = "Keeps: the queue posts a `## Dependabot alerts` comment when it files.";
-  const given = fakeRun(bodyOf(CODE, spans, plain, noStay), [ledger()]);
+  const when = "Keeps: the `## Dependabot alerts` comment is kept when the queue repairs markers.";
+  const actor = "Keeps: the `## Dependabot alerts` comment stays in place and the queue repairs it when it is gone.";
+  const given = fakeRun(bodyOf(CODE, spans, plain, noStay, when, actor), [ledger()]);
   const { lines } = proveKeeps(given.run, { repository: REPOSITORY, issue: 181, head: HEAD });
-  assert.deepEqual(lines.map(({ how }) => how), ["test", "test", "test", "test"]);
+  assert.deepEqual(lines.map(({ how }) => how), ["test", "test", "test", "test", "test", "test"]);
   assert.ok(lines.every((entry) => !("proved" in entry) && !("evidence" in entry)));
   assert.equal(given.seen.some((call) => call.includes("comments")), false, "no comment was read");
 });
