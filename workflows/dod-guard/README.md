@@ -986,7 +986,10 @@ every root in a repository with no profile.
    of it, and a build that can change any file must not be able to change
    the tool that judges it, so the tool comes from the default branch. The
    start command first removes any worktree that a crashed run left behind,
-   and it writes the issue's examples to `pbi/render/<n>/examples.md`. In a
+   reads which shot keys that tool knows from its scene script (`reader` in
+   `RENDER_PROFILES`, read by `shot-keys.mjs`) into `shotKeys` in
+   `state.json`, and writes the issue's examples to
+   `pbi/render/<n>/examples.md`. In a
    repository with no render profile it skips the gate before it reads
    anything from GitHub.
 2. The show session (`archon-pbi-step/commands/show.md`, medium tier) reads
@@ -996,9 +999,18 @@ every root in a repository with no profile.
    version that its own project pins (`engineOf` in `render.mjs`), so the
    commit that upgrades Godot renders its base with the old engine and its
    branch with the new one. The capture runs at a fixed frame rate, so the
-   same commit and shots give byte-identical frames. The session may move
-   the camera and render again, four times at most. The session may not
-   change the checkout, and the finish step checks that it did not.
+   same commit and shots give byte-identical frames. Before it renders, the
+   command refuses a shots file in which a shot uses a key that the default
+   branch's tool does not read, at the top of a shot or inside another key
+   such as `wreck`, because that tool ignores such a key and every frame would
+   come out the same before and after (write-off#145). It stops with one
+   error that names each such shot and key and says how to go on: reach the
+   game's state with keys the tool knows, such as a debug input action
+   through `press`, or land the new key in a pull request of its own first.
+   The tool stays the default branch's, so a key counts once it has landed
+   there. The session may move the camera and render again, four times at
+   most. The session may not change the checkout, and the finish step checks
+   that it did not.
 3. The look session (`archon-pbi-step/commands/look.md`, large tier) sees
    only the examples and the frames, never the code or what the show session
    said. It judges each example as `shown`, `missing`, or `offscreen` when no
@@ -1010,7 +1022,9 @@ every root in a repository with no profile.
    fixed with nothing on screen. The finish command comments the verdict on
    the issue, starting with `<!-- pbi-render passed -->` or
    `<!-- pbi-render held -->`, and names the folder that holds the frames.
-   It removes both worktrees whatever happened.
+   It also names each shot that the capture refused during the run, with the
+   key, whether the build passed or not, so that the next build does not look
+   for the fault in the game. It removes both worktrees whatever happened.
 
 When the verdict fails, the finish command blocks the issue, so no draft
 pull request opens, and the resolver reads the block to decide what happens
