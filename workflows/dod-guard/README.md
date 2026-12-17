@@ -989,9 +989,12 @@ every root in a repository with no profile.
    reads which shot keys that tool knows from its scene script (`reader` in
    `RENDER_PROFILES`, read by `shot-keys.mjs`) into `shotKeys` in
    `state.json`, and writes the issue's examples to
-   `pbi/render/<n>/examples.md`. In a
-   repository with no render profile it skips the gate before it reads
-   anything from GitHub.
+   `pbi/render/<n>/examples.md`. When the script uses a shot, or a value it
+   reads a key of, in a way the reader cannot follow (a loop over it,
+   `keys()`, or a key read through a variable), the command stops with a
+   message that names the line, because a partial list would refuse a key
+   the tool knows. In a repository with no render profile it skips the gate
+   before it reads anything from GitHub.
 2. The show session (`archon-pbi-step/commands/show.md`, medium tier) reads
    the examples and the branch's diff and writes up to 12 camera shots. It
    then runs `render-cli.mjs capture`, which renders every shot from the base

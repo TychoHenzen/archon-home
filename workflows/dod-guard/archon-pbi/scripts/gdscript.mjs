@@ -27,34 +27,40 @@ export function inside(text, from) {
   return text.slice(from);
 }
 
-// A list split at the commas that are not inside a bracket.
+// A list split at the commas that are not inside a bracket, each part trimmed
+// and with the offset in `text` that it starts at.
 export function splitTop(text) {
-  const parts = [];
+  const bounds = [];
   let depth = 0;
   let start = 0;
   for (let at = 0; at < text.length; at += 1) {
     depth += opens(text[at]);
     if (text[at] === "," && depth === 0) {
-      parts.push(text.slice(start, at));
+      bounds.push([start, at]);
       start = at + 1;
     }
   }
-  return [...parts, text.slice(start)].map((part) => part.trim()).filter((part) => part !== "");
+  return [...bounds, [start, text.length]]
+    .map(([from, to]) => {
+      const raw = text.slice(from, to);
+      return { text: raw.trim(), at: from + raw.length - raw.trimStart().length };
+    })
+    .filter((part) => part.text !== "");
 }
 
-// Each call in a body, with its arguments.
+// Each call in a body, with its arguments and where each one starts in the body.
 export const callsIn = (body) =>
-  [...body.matchAll(/(?<![\w.])(\w+)\s*\(/gu)].map((match) => ({
-    callee: match[1],
-    args: splitTop(inside(body, match.index + match[0].length)),
-  }));
+  [...body.matchAll(/(?<![\w.])(\w+)\s*\(/gu)].map((match) => {
+    const open = match.index + match[0].length;
+    return { callee: match[1], args: splitTop(inside(body, open)).map(({ text, at }) => ({ text, at: open + at })) };
+  });
 
 const paramName = (param) => /^\w+/u.exec(param)?.[0] ?? "";
 const continues = (line) => line.trim() === "" || /^\s/u.test(line);
 
 function headOf(line) {
   const head = FUNC_HEAD.exec(line);
-  const params = head ? splitTop(inside(line, head[0].length)).map(paramName) : [];
+  const params = head ? splitTop(inside(line, head[0].length)).map(({ text }) => paramName(text)) : [];
   return head && { name: head[1], params };
 }
 
