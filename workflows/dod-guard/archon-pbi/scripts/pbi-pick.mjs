@@ -229,19 +229,14 @@ export function pickCommand(options) {
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
   }
-  // `waiting` is for idle.mjs, and `ranOut`, `offline` and `changed` for
-  // reask, which read them from pick.json. `unchangedSince` names the saved
-  // snapshot a fire that found nothing read.
-  const {
-    waiting: _waiting,
-    ranOut: _ranOut,
-    offline: _offline,
-    changed: _changed,
-    unchangedSince: _unchanged,
-    ...shown
-  } = picked;
-  return JSON.stringify(shown);
+  return JSON.stringify(shownOf(picked));
 }
+
+// `waiting` is for idle.mjs, and `ranOut`, `offline` and `changed` for reask,
+// which read them from pick.json. `unchangedSince` names the saved snapshot a
+// fire that found nothing read. None of them belongs in the node's output.
+const FILE_ONLY = ["waiting", "ranOut", "offline", "changed", "unchangedSince"];
+const shownOf = (picked) => Object.fromEntries(Object.entries(picked).filter(([key]) => !FILE_ONLY.includes(key)));
 
 // Tells the owner when the queue has held ready work back for hours
 // (idle.mjs). The alert is beside the pick, never part of it: a tick whose
