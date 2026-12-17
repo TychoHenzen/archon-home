@@ -13,6 +13,7 @@ import { holdIssue } from "./hold.mjs";
 import { keepLeftovers } from "./kept.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
+import { endStep } from "./open-step.mjs";
 import { historyOf, readJson, writeJson } from "./pbi-io.mjs";
 import { reroutesOf } from "./pbi-route.mjs";
 import { settleMarks } from "./pending.mjs";
@@ -76,6 +77,9 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   const joined = readJson(stepFile);
   const step = stepOf(joined);
   const { kept, published } = keepWork(repo, step);
+  // The checkout holds nothing of this step now, so a resumed run has no
+  // unfinished step to save (open-step.mjs).
+  endStep(dir);
   const limit = runLimitStop();
   // `published` says in the run's log where the branch's local commits went.
   const pushed = published ? publishNote(published) : "";
