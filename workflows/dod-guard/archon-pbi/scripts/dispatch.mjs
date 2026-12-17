@@ -11,6 +11,7 @@ import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { fireDecisions } from "./dispatch-fire.mjs";
 import { planStages } from "./dispatch-plan.mjs";
+import { shortOfRoom } from "./dispatch-room.mjs";
 import { readState, stateDir, writeState } from "./dispatch-state.mjs";
 import { chosenStages, inputOf, stageBindings, triggersFolder } from "./dispatch-stages.mjs";
 import { repositoryOf } from "./repository.mjs";
@@ -79,6 +80,13 @@ function dropPreviews(dir) {
   }
 }
 
+// The plan of a run on a machine short of memory or disk: it starts nothing,
+// reads nothing and remembers nothing, so the next run decides afresh.
+const heldPlan = (stages, reason) => ({
+  decisions: stages.map(({ name, id, file }) => ({ stage: name, id, file, action: "skip", reason })),
+  remember: [],
+});
+
 // Decides the run's stages and saves the plan for fire. `seams` are the tests':
 // the triggers and record folders, the clock and the preview.
 export function planCommand({ dir, repository, stages = "" }, seams = {}) {
@@ -90,7 +98,8 @@ export function planCommand({ dir, repository, stages = "" }, seams = {}) {
   }
   let plan;
   try {
-    plan = planStages({ stages: found, state: readState(state, repository), now, preview });
+    const short = shortOfRoom(dir);
+    plan = short ? heldPlan(found, short) : planStages({ stages: found, state: readState(state, repository), now, preview });
   } finally {
     dropPreviews(dir);
   }

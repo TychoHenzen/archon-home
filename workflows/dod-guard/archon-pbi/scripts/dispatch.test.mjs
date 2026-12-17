@@ -99,6 +99,17 @@ test("plan writes what it chose and lists the stages to fire", (t) => {
   assert.equal(saved.decisions.length, 2);
 });
 
+test("plan starts nothing and previews nothing while the machine is short of room", (t) => {
+  const { triggers, state, dir } = layout(t);
+  mkdirSync(join(dir, "dispatch"));
+  writeFileSync(join(dir, "dispatch", "room.json"), JSON.stringify({ short: "low on disk" }));
+  const preview = () => assert.fail("a pick was previewed");
+  const out = JSON.parse(planCommand({ dir, repository: REPO }, { triggers, state, now: NOW, pack: PACK, preview }));
+  assert.deepEqual(out, { fire: [], reason: "merge skip: low on disk; metrics skip: low on disk" });
+  const saved = JSON.parse(readFileSync(join(dir, "dispatch", "plan.json"), "utf8"));
+  assert.deepEqual(saved.remember, []);
+});
+
 test("plan narrows to the stages the stages input lists, and fails when no binding is here", (t) => {
   const { triggers, state, dir } = layout(t);
   const preview = () => ({ state: "idle", issue: null, reason: "idle" });
