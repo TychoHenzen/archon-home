@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghLimits } from "../../archon-shared/scripts/gh-budget.mjs";
 import { outlastedSnapshotRetries } from "../../archon-shared/scripts/gh-read.mjs";
+import { changedWhileRead } from "../../archon-shared/scripts/project-changed.mjs";
 import { inTime, stoppedLate, timeoutFor } from "./deadline.mjs";
 import { readEpics } from "./epic.mjs";
 import { ghPulls } from "./ready.mjs";
@@ -26,12 +27,19 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 // try, and the error says so with that line. Every other failure, and every
 // failure of the commands that read the saved snapshot or write, is
 // execFileSync's own error, which carries the same line.
+// A snapshot that read fewer or more items than the Project reports ("item
+// list is incomplete: read 62, Project reports 63") read while another
+// queue added or took off an item. That is no fault, so it throws
+// ProjectChanged, which the queue's tick ends on (project-changed.mjs).
 function failure(args, error) {
+  if (args[0] !== "snapshot") {
+    return error;
+  }
   const said = String(error.stderr).trim().split("\n")[0];
   const what = "the closure snapshot read the Project";
-  const outlasted =
-    args[0] === "snapshot" ? outlastedSnapshotRetries(error, what, said) : "";
-  return outlasted ? new Error(outlasted, { cause: error }) : error;
+  const outlasted = outlastedSnapshotRetries(error, what, said);
+  const gaveUp = outlasted ? new Error(outlasted, { cause: error }) : error;
+  return changedWhileRead(error) ?? gaveUp;
 }
 
 // Runs one closure command and returns what it printed. A pick passes its
