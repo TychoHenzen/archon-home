@@ -84,9 +84,9 @@ const isCurrent = ({ saved, looked, at }) => !isAged(saved, at) && unchanged(sav
 
 // The idle pick on the snapshot the fire judges by, and why that snapshot is enough: the saved one when
 // GitHub shows no change since, else the saved one patched with what changed. `idle` is the pick on the saved
-// one. The pick is null when what changed gives the queue work or cannot be patched.
-function judged(options, seams, fire, idle) {
-  const { saved } = fire;
+// one, and travels in `fire`. The pick is null when what changed gives the queue work or cannot be patched.
+function judged(options, seams, fire) {
+  const { saved, idle } = fire;
   if (isCurrent(fire)) {
     return { picked: idle, snapshot: saved.snapshot, why: "GitHub shows no change since" };
   }
@@ -100,7 +100,7 @@ function judged(options, seams, fire, idle) {
 function fromSaved(options, seams, fire) {
   const { saved } = fire;
   const idle = trusted(options, fire) && idleOn(options, saved.snapshot, saved);
-  const found = idle && judged(options, seams, fire, idle);
+  const found = idle && judged(options, seams, { ...fire, idle });
   return found?.picked ? settled(options, found.picked, { saved, ...found }) : null;
 }
 
