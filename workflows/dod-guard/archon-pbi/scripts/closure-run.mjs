@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghLimits } from "../../archon-shared/scripts/gh-budget.mjs";
 import { outlastedSnapshotRetries } from "../../archon-shared/scripts/gh-read.mjs";
+import { changedWhileRead } from "../../archon-shared/scripts/project-changed.mjs";
 import { inTime, stoppedLate, timeoutFor } from "./deadline.mjs";
 import { readEpics } from "./epic.mjs";
 import { ghPulls } from "./ready.mjs";
@@ -36,13 +37,16 @@ function failure(args, error) {
 
 // Runs one closure command and returns what it printed. A pick passes its
 // `deadline` (deadline.mjs): no command starts after it, and one still
-// running then is stopped and throws OutOfTime. `run` is the tests' seam.
+// running then is stopped and throws OutOfTime. A snapshot that read an
+// incomplete item list read while the Project changed (project-changed.mjs).
+// `run` is the tests' seam.
 export function closure(args, run = execFileSync, deadline = null) {
   const timeout = timeoutFor(deadline);
   try {
     return run(process.execPath, [CLOSURE, ...args], { ...PIPED, timeout });
   } catch (error) {
-    throw stoppedLate(error, deadline) ?? failure(args, error);
+    const changed = args[0] === "snapshot" ? changedWhileRead(error) : null;
+    throw stoppedLate(error, deadline) ?? changed ?? failure(args, error);
   }
 }
 
