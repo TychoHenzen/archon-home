@@ -1394,7 +1394,10 @@ previews took, because nothing reads them.
 
 `archon trigger fire` exits 0 even when Archon refuses the start, so the run
 reads the receipt it prints. The run records a request as started when Archon
-admitted or queued it. It does not record one that the binding's overlap rule
+admitted or queued it, or is still preparing it. The run waits three minutes for
+each stage's answer and then leaves the start to finish by itself, because a
+start that is killed while Archon prepares it stays listed as under way until
+someone resets it. It does not record one that the binding's overlap rule
 skipped, so the next fire tries that stage again. The run treats any other
 receipt as a refusal, and a refused stage fails the `fire` node after the
 other stages have started, so the run's log and the daily review show it.

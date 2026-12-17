@@ -107,9 +107,10 @@ nodes:
       required: [fire, reason]
 
   # Starts them, one after another. Archon prepares each run before it answers,
-  # about 17 seconds for an idle queue, so eight stages need at most 24 minutes
-  # at the limit of 3 each. A refused stage fails this node after the others
-  # have started, and report still says what the run did.
+  # about 17 seconds for an idle queue, and the node waits at most 3 minutes
+  # for each of them. A start that takes longer goes on by itself and is listed
+  # as preparing. A refused stage fails this node after the others have
+  # started, and report still says what the run did.
   - id: fire
     depends_on: [preflight, plan]
     timeout: 1800000

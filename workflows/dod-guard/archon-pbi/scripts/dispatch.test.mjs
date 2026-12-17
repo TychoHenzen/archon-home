@@ -153,6 +153,14 @@ test("a dry run starts nothing and records nothing", (t) => {
   assert.throws(() => fireCommand({ dir, repository: REPO, "dry-run": "yes" }, { state, now: NOW, run }), /dry_run/u);
 });
 
+test("a stage Archon is still preparing counts as started, and does not fail the node", (t) => {
+  const { dir, state } = planned(t);
+  const run = () => ({ running: true, stdout: "", stderr: "" });
+  const out = JSON.parse(fireCommand({ dir, repository: REPO }, { state, now: NOW, run }));
+  assert.deepEqual(out.fired, [{ stage: "merge", status: "preparing", run: null }]);
+  assert.deepEqual(readState(state, REPO).stages.merge, { at: new Date(NOW).toISOString(), run: null });
+});
+
 test("a refused stage fails the node after the record keeps what did start", (t) => {
   const { triggers, state, dir } = layout(t);
   bind(triggers, "o-build", "pbi-build-queue", { inputs: { flow: "spec" } });
