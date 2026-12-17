@@ -951,8 +951,14 @@ ordinary path. The test-first build runs these steps:
    has no handoff, and criterion `E<n>`'s evidence is its closing commit,
    together with the render check's comment when the implementer built the
    example for the render check with no test. A
-   `Keeps:` line's evidence is a passing test that submit names, and a
-   `Measured:` line's is its command's output at the head. After a plain
+   `Keeps:` line's evidence is a passing test that submit names, unless its
+   whole claim is about GitHub state, such as a comment that must stay in
+   place: no test shows that, so submit reads the issue's comments with
+   `archon-pbi/scripts/github-keeps.mjs`, ticks the line when the comment is
+   there and holds what the line says, and the draft names the comment it
+   read and what it held. When the comment is gone, the line stays unticked
+   and submit's summary names it. A `Measured:` line's evidence is its
+   command's output at the head. After a plain
    build, submit takes each criterion's evidence from the tests and
    commands the implementation session named, run again at the head.
 

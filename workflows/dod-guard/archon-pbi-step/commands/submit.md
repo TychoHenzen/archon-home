@@ -46,12 +46,37 @@ both. A
 spec issue built by the plain build has no such trailers. For each of its
 criteria, run at the head commit the test or the check that the criterion
 names or that exercises it, and name the test or give the output as its
-evidence. For a `Keeps:` criterion, the evidence is a passing test at the branch's
-head commit that exercises that behavior, and you name the test. For a
-`Measured:` criterion, run the command on its line at the head commit. Its
-output is the evidence and must fall within the bound the line states, and
-you give the value. When you cannot prove a criterion, leave it unchecked
-and name it in `summary`, so the review finds it.
+evidence. For a `Keeps:` criterion about what the code does, the evidence is
+a passing test at the branch's head commit that exercises that behavior, and
+you name the test. For a `Measured:` criterion, run the command on its line at
+the head commit. Its output is the evidence and must fall within the bound the
+line states, and you give the value. When you cannot prove a criterion, leave
+it unchecked and name it in `summary`, so the review finds it.
+
+A `Keeps:` criterion whose whole claim is about something on GitHub, such as a
+comment that must stay in place, has no test to run, so it is not left
+unchecked for that. On the ordinary path and after a plain build alike, its
+evidence is a read of that state from GitHub while the branch's head is the
+commit you submit, and the draft names what you read and what it held. Read the
+issue's comments against its own `Keeps:` lines:
+
+```
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/github-keeps.mjs" prove --repository=$INPUTS.repository --issue=$INPUTS.issue --repo="$(pwd)"
+```
+
+It prints each `Keeps:` line of the issue with a `how`. A line with
+`how: "read-back"` is about a comment that must stay on the issue, and the
+read proves it only when its `proved` is `true`. Check that line in the
+draft's `## Acceptance criteria`, and copy its `evidence` sentence into the
+draft's verification lines, so the draft names the comment that was read and
+what it held and the merge step finds no unchecked line. When `proved` is
+`false`, leave the line unchecked and name it and its `reason` in `summary`.
+A line with `how: "test"` needs its passing test as above, except one whose
+whole claim is another state on GitHub, such as a label or the issue's state:
+read that with `gh issue view $INPUTS.issue --repo $INPUTS.repository --json
+labels,state`, check the line only when what you read shows what the line
+says, and name what you read. Never check a `Keeps:` line without one of the
+two kinds of evidence.
 
 The base branch may have moved since the handoff was written, which leaves
 the issue branch behind it. A moved base does not stop you at this stage.
