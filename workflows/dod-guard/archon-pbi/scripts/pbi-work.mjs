@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
-import { recordRoot } from "./pbi-close.mjs";
+import { recordRoot } from "./roots.mjs";
 import { readJson, writeJson } from "./pbi-io.mjs";
 import { ownersOf } from "./route.mjs";
 import { flowOf } from "./spec.mjs";

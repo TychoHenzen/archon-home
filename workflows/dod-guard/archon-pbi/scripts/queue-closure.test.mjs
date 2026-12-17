@@ -1,27 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { closure } from "./closure-run.mjs";
-
-// dod-guard's closure.mjs as these tests need it. Given --say=<line>, it
-// fails the way closure.mjs fails: that one line on stderr, and exit 1.
-// Otherwise it prints an empty plan.
-const FAKE = [
-  'const said = process.argv.find((arg) => arg.startsWith("--say="));',
-  "if (said) {",
-  "  process.stderr.write(`${said.slice(6)}\\n`);",
-  "  process.exitCode = 1;",
-  "} else {",
-  "  process.stdout.write('{\"closes\":[]}\\n');",
-  "}",
-].join(" ");
-const say = (line) => `--say=${line}`;
-
-// Runs the fake in place of closure.mjs through the real execFileSync, with
-// the options closure() passes. A closure() that stopped piping stderr would
-// leave the thrown error without closure's line.
-const fake = (file, [, ...args], options) =>
-  execFileSync(file, ["-e", FAKE, "--", ...args], options);
+import { fake, say } from "./testing/closure-fake.mjs";
 
 test(
   "a Project snapshot that GitHub's server failed with 504 on every try " +

@@ -161,12 +161,13 @@ nodes:
   # Reads the files collect and work wrote, not their outputs: Archon
   # refuses a reference to a failed node's output. A tick that gave up for
   # its worktree reports busy with that reason, which daily-review counts
-  # apart from a failure.
+  # apart from a failure. The script loads no dod-guard, so the report still
+  # runs when the run's pin failed.
   - id: report
     depends_on: [preflight, collect, work]
     trigger_rule: all_done
     bash: |
-      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery.mjs" report --dir="$ARTIFACTS_DIR/discovery"
+      node "$PACK_DIR/archon-pbi-discovery-queue/scripts/discovery-report.mjs" report --dir="$ARTIFACTS_DIR/discovery"
     output_format:
       type: object
       properties:

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { READS_FILE } from "../../archon-shared/scripts/gh-tally.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { NO_WORKTREE, gaveUp } from "../../archon-shared/scripts/worker.mjs";
+import { pbiReport } from "./testing/pbi-cli.mjs";
 
 // What a queue's tick leaves in its own run folder and says at its end, and
 // what its worker run takes from that folder. The tick runs in the repository's
@@ -30,7 +31,7 @@ const tickFolder = (t, pick, work) => {
   return { root, dir };
 };
 
-const reportOf = (dir) => JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout);
+const reportOf = (dir) => JSON.parse(pbiReport(dir).stdout);
 
 // E1: a fire with nothing to do starts no worker, so Archon builds no worktree.
 // Its close and report say it found nothing, as a queue run's did.
@@ -94,7 +95,7 @@ test("a tick that chose nothing says so", (t) => {
   const root = scratch(t, "pbi-tick-none-");
   const dir = join(root, "pbi");
   pbi(["tick", `--dir=${dir}`], root);
-  assert.equal(JSON.parse(pbi(["report", `--dir=${dir}`], root).stdout).state, "none");
+  assert.equal(JSON.parse(pbiReport(dir, root).stdout).state, "none");
 });
 
 test("a tick drops its Project snapshots when it gave up, as it does when it found nothing", (t) => {

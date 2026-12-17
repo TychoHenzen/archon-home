@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { setAside } from "./pbi-close.mjs";
-import { pbi } from "./testing/pbi-cli.mjs";
+import { pbi, pbiReport } from "./testing/pbi-cli.mjs";
 import { limitedRun, pbiIn } from "./testing/pbi-run.mjs";
 
 const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", ...fields });
@@ -102,7 +102,7 @@ test("close settles the run's one root, and report lists it as the only root the
       released: "",
       steps: [step(10, "advanced")],
     });
-    const report = pbi(["report", `--dir=${dir}`], dir).stdout;
+    const report = pbiReport(dir).stdout;
     const only = { state: "picked", issue: 10, reason, roots: [10] };
     assert.deepEqual(JSON.parse(report), only, queue);
   }
@@ -110,7 +110,7 @@ test("close settles the run's one root, and report lists it as the only root the
 
 test("report says so when the run closed no root", (t) => {
   const dir = scratch(t, "pbi-report-none-");
-  assert.deepEqual(JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout), {
+  assert.deepEqual(JSON.parse(pbiReport(dir).stdout), {
     state: "none",
     issue: null,
     reason: "the run took no root; its log says why",
@@ -118,7 +118,7 @@ test("report says so when the run closed no root", (t) => {
   });
   writeFileSync(join(dir, "pick.json"), picked({ queue: "refine", state: "idle", issue: null, reason: "no root waits" }));
   pbi(["close", `--dir=${dir}`, "--max-steps=3"], dir);
-  const idle = JSON.parse(pbi(["report", `--dir=${dir}`], dir).stdout);
+  const idle = JSON.parse(pbiReport(dir).stdout);
   assert.deepEqual([idle.state, idle.issue, idle.reason], ["idle", null, "idle: no root waits"]);
 });
 
@@ -134,7 +134,7 @@ test("report drops the Project snapshots of a run that found nothing to do, and 
     if (roots) {
       writeFileSync(join(dir, "roots.json"), JSON.stringify(roots));
     }
-    const result = pbi(["report", `--dir=${dir}`], dir);
+    const result = pbiReport(dir);
     assert.equal(result.status, 0, result.stderr);
     return files.filter((file) => existsSync(join(dir, file)));
   };
