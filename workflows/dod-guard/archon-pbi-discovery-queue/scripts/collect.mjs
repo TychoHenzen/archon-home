@@ -20,17 +20,10 @@ import { countOption } from "../../archon-shared/scripts/cli.mjs";
 import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { HOUSEKEEPING } from "./decisions.mjs";
+import { openHousekeeping } from "./housekeeping.mjs";
 import { collectedPath, queuePath, writeJson } from "./run-files.mjs";
 
 const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-
-// The open combined housekeeping issues in `repository`, oldest first.
-export function openHousekeeping(run, repository) {
-  const args = ["issue", "list", "--repo", repository, "--label", HOUSEKEEPING, "--state", "open", "--limit", "100"];
-  const listed = ghJson(run, [...args, "--json", "number"], `listing ${repository}'s open ${HOUSEKEEPING} issues`);
-  return listed.map(({ number }) => number).sort((a, b) => a - b);
-}
 
 // The undecided records on every labelled issue, oldest issue first. An issue
 // whose records are all decided is `settled`: it kept the label only because
@@ -118,6 +111,8 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
   if (preview) {
     return { state: "preview", count: records.length, reason: `would decide ${taken}: ${records.map(({ ref }) => ref).join(", ")}${unread}` };
   }
+  // The combined issue a run adds records to: one that was split or replaced
+  // is not built, so queue.json names none and the session files a new one.
   const [housekeeping = null] = openHousekeeping(runProcess, repository);
   writeJson(queuePath(dir), { repository, base: null, housekeeping, records });
   return { state: "ready", count: records.length, reason: `${taken}${unread}` };

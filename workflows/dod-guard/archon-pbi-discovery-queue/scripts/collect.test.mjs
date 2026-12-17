@@ -4,12 +4,14 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { gather, openHousekeeping } from "./collect.mjs";
-import { decided, fakeGitHub, record, recordComment } from "./testing/github.mjs";
+import { gather } from "./collect.mjs";
+import { openHousekeeping } from "./housekeeping.mjs";
+import { decided, record, recordComment } from "./testing/comments.mjs";
+import { fakeGitHub } from "./testing/github.mjs";
 
 test("gather takes undecided records from trusted comments and names settled and damaged issues", () => {
   const comments = {
-    12: [recordComment(100, 12, [record("A"), { ...record("B"), decision: decided }]), recordComment(101, 12, [record("C")], "NONE")],
+    12: [recordComment(100, 12, [record("A"), { ...record("B"), decision: decided }]), { ...recordComment(101, 12, [record("C")]), author_association: "NONE" }],
     15: [recordComment(200, 15, [{ ...record("D"), decision: decided }])],
     18: [{ id: 300, author_association: "OWNER", body: "## Discoveries\n\n<!-- pbi-discoveries -->\n\nno block" }],
   };
