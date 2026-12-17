@@ -1503,17 +1503,56 @@ snapshot.
 So `pick` (`archon-pbi/scripts/pick-queue.mjs` `pickQueue`) first asks GitHub
 one GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and
 pull request update, the last push and the branch count, and each linked
-Project's last update and item count. When the answer matches the one saved
-with the repository's last snapshot, on the same local date and less than
-two hours ago, the pick decides from that snapshot. A fire that finds
-nothing to do ends there, after the budget check, that query and the
-preflight's `gh repo view`, however large the Project. The build queue's
-sweep of parked issues (`reask`) then reads the same snapshot: a park that
-waits for an issue the snapshot holds takes that issue's state from it, so
-only a wait on another repository's issue or on a pull request costs one
-read each fire. A fire that finds
-work, or that GitHub changed under, reads the whole Project before it acts
-and saves it for the repository's next fire of any queue. The merge queue
+Project's last update and item count. That is the fingerprint. The same query
+also reads the watch: the open pull requests, and every Project item that is
+not Done with its Status, state, comment count, parent, and its counts of
+sub-issues and blockers. When the answer matches the one saved with the
+repository's last snapshot, on the same local date and less than two hours
+ago, the pick decides from that snapshot. A fire that finds nothing to do ends
+there, after the budget check, that query and the preflight's `gh repo view`,
+however large the Project.
+
+On 2026-12-14 that was not enough on a busy day. Any change at all made the
+fire read the whole Project again, so archon-home's build queue, held by the
+merge gate in 22 of its 24 fires, averaged 13 requests a fire, and
+write-off's merge queue 14 over 59 idle fires, with a full read of 45 to 49
+requests every two hours for the snapshot's age alone (#168). Now a change
+makes the fire read the whole Project only when it could give the queue work.
+When the answer differs, or the snapshot is two hours old, the pick works out
+what changed from the watch (`archon-pbi/scripts/changes.mjs`):
+
+- A branch made or deleted, a change to the open pull requests, an issue that
+  closed or reopened, and an item that joined or left the active items read
+  the whole Project. A Backlog item that joins or leaves is no change to the
+  build or the merge queue. A push that makes no branch, and a change to a
+  Done item, read nothing.
+- Every other change names the active issues that changed, and the pick reads
+  just those in one more query (`archon-pbi/scripts/patch.mjs`): their title,
+  body, comments, parent, sub-issues and blockers. It applies them to the
+  saved snapshot, and the Status that moved to the issue's Project item, and
+  decides again with the classifier on the result. A comment, an edit, a
+  Status move, a sub-issue or a blocker linked or unlinked is judged by what
+  it does to the classification, not by a list of the changes that matter. A
+  fire whose queue is still idle ends there, so it costs the preflight, the
+  change query and that one read: 4 requests, not the 13 to 49 of a whole
+  read. A fire that finds work in the saved snapshot or in the changed one
+  reads the whole Project before it acts, as before.
+- A saved snapshot that is two hours old reads every active issue again, so a
+  change that no count shows, such as a comment edited in place, is seen at
+  most two hours late. That replaces the whole read the age used to cause.
+- A change the patch cannot place (more than one page of comments, sub-issues
+  or blockers, a sub-issue link whose other end is not an active issue, more
+  active issues than one read holds) reads the whole Project too.
+
+The saved snapshot is not rewritten by a fire that only patched it, so every
+fire judges the changes since the last whole read, and the three queues of a
+repository still share that one snapshot. The build queue's sweep of parked
+issues (`reask`) then reads the snapshot the pick left in the run's folder, the
+patched one when the pick patched it: a park that waits for an issue the
+snapshot holds takes that issue's state from it, so only a wait on another
+repository's issue or on a pull request costs one read each fire. A fire that
+finds work, or that a change gave work, reads the whole Project before it
+acts and saves it for the repository's next fire of any queue. The merge queue
 also reads the whole Project while the saved snapshot holds closes to apply.
 The snapshots live in `archon-pbi/snapshots` under `LOCALAPPDATA`,
 `XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_SNAPSHOT_CACHE` names;
