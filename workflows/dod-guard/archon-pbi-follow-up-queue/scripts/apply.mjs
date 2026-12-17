@@ -1,0 +1,151 @@
+// pbi-follow-up-queue's apply node: carries out what the judging session
+// decided. It checks every verdict first (verdicts.mjs), then, for each
+// follow-up:
+//
+// - shown (E4): comments with the command and the output that shows the
+//   result, closes the issue as completed and sets it Done on the Project;
+// - missed (E5), or not yet shown after `askAfterDays` days (design decision
+//   4): asks the owner, in a question that quotes the line and the output,
+//   and leaves a record so no later run asks again;
+// - not yet shown, inside the days: writes nothing, and the next day's run
+//   checks again.
+import { existsSync, readFileSync } from "node:fs";
+import process from "node:process";
+import { askOwner } from "../../archon-pbi/scripts/ask.mjs";
+import { listComments, postComment, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
+import { inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
+import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { checkVerdicts } from "./verdicts.mjs";
+import { appliedPath, outputPath, queuePath, ranPath, readJson, verdictsPath, writeJson } from "./run-files.mjs";
+import { ASKED, askedComment, oneLine, question, SHOWN, shownComment } from "./texts.mjs";
+
+const { trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
+
+// What a verdict does to its follow-up: "close", "ask" (with why it asks:
+// "missed" or "overdue"), or "wait".
+export function actionOf(followUp, { verdict }, askAfterDays) {
+  if (verdict === "shown") {
+    return { kind: "close" };
+  }
+  if (verdict === "missed") {
+    return { kind: "ask", why: "missed" };
+  }
+  return followUp.days >= askAfterDays ? { kind: "ask", why: "overdue" } : { kind: "wait" };
+}
+
+function call(run, args, what) {
+  const reply = run("gh", args);
+  if (reply.status !== 0) {
+    throw new Error(`${what} failed: ${replyLine(reply)}`);
+  }
+}
+
+// A Project write that fails leaves the close standing: the issue is closed
+// either way, and the problem says what a person should finish.
+function setDone(run, { repository, issue }) {
+  try {
+    inStatus(run, { repository, issue, project: linkedProject(run, repository), name: "Done" });
+    return "";
+  } catch (error) {
+    return `#${issue} was not set to Done on its Project: ${oneLine(error.message)}`;
+  }
+}
+
+const hasRecord = (run, repository, issue, kind) =>
+  trustedRecords(listComments(run, repository, issue), kind).length > 0;
+
+function closeOne(run, { repository, issue, text, scratch }) {
+  if (!hasRecord(run, repository, issue, SHOWN)) {
+    postComment(run, { repository, issue, body: text, scratch });
+  }
+  const close = ["api", "--method", "PATCH", `repos/${repository}/issues/${issue}`];
+  call(run, [...close, "-f", "state=closed", "-f", "state_reason=completed"], `closing #${issue}`);
+  return setDone(run, { repository, issue });
+}
+
+// The question goes first: it parks the issue, so a run that stops before the
+// record lands finds the park next time and asks nothing twice. An issue the
+// owner could not be asked about gets no record, so the next run asks again.
+function askOne(run, { repository, issue, ask, cwd, texts, scratch }) {
+  const result = ask({ repository, issue, question: texts.question, cwd });
+  if (!result.asked && !result.parked) {
+    return { recorded: false, problem: result.problem };
+  }
+  if (!hasRecord(run, repository, issue, ASKED)) {
+    postComment(run, { repository, issue, body: texts.comment, scratch });
+  }
+  return { recorded: true, problem: result.problem };
+}
+
+// Every check runs before the first write. `ran` and `outputs` are maps from
+// issue number to what execute.mjs wrote. `ask`, `cwd`, `now` and `base` are
+// the worker's: the question seam, its worktree, the time and the commit its
+// commands ran at.
+export function applyVerdicts(
+  run,
+  { repository, queue, ran, outputs, verdicts, runId, scratch, ask = askOwner, cwd = process.cwd(), now = Date.now() },
+) {
+  const problems = checkVerdicts(queue, { ran, outputs }, verdicts);
+  if (problems.length > 0) {
+    throw new Error(`nothing was written: ${problems.join("; ")}`);
+  }
+  const date = new Date(now).toISOString().slice(0, 10);
+  const written = { closed: [], asked: [], waiting: [], problems: [] };
+  for (const followUp of queue.followUps) {
+    const { issue } = followUp;
+    const verdict = verdicts.find((entry) => entry.issue === issue);
+    const action = actionOf(followUp, verdict, queue.askAfterDays);
+    const common = { followUp, ran: ran.get(issue), verdict, date, base: queue.base };
+    if (action.kind === "close") {
+      const problem = closeOne(run, { repository, issue, text: shownComment(common), scratch });
+      written.closed.push({ issue, follows: followUp.follows });
+      written.problems.push(...(problem ? [problem] : []));
+    } else if (action.kind === "ask") {
+      const detail = { ...common, why: action.why, days: followUp.days };
+      const texts = { question: question({ issue, ...detail }), comment: askedComment(detail) };
+      const { recorded, problem } = askOne(run, { repository, issue, ask, cwd, texts, scratch });
+      written.asked.push({ issue, why: action.why, recorded });
+      written.problems.push(...(problem ? [`#${issue}: ${problem}`] : []));
+    } else {
+      written.waiting.push({ issue, reason: oneLine(verdict.reason) });
+    }
+  }
+  return { ...written, runId };
+}
+
+const outputOf = (dir, issue) => {
+  const file = outputPath(dir, issue);
+  return existsSync(file) ? readFileSync(file, "utf8") : "";
+};
+const readOutputs = (dir, queue) => new Map(queue.followUps.map(({ issue }) => [issue, outputOf(dir, issue)]));
+
+function summaryOf({ closed, asked, waiting }) {
+  const parts = [
+    closed.length > 0 ? `closed ${closed.map(({ issue }) => `#${issue}`).join(", ")}` : "",
+    asked.length > 0 ? `asked the owner about ${asked.map(({ issue }) => `#${issue}`).join(", ")}` : "",
+    waiting.length > 0 ? `left ${waiting.map(({ issue }) => `#${issue}`).join(", ")} for the next day` : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join("; ") : "nothing to write";
+}
+
+export function applyCommand({ repository, dir }) {
+  if (!existsSync(verdictsPath(dir))) {
+    throw new Error("the judging session wrote no verdicts.json");
+  }
+  const queue = readJson(queuePath(dir));
+  const ran = readJson(ranPath(dir));
+  const { verdicts } = readJson(verdictsPath(dir));
+  const runId = process.env.WORKFLOW_ID ?? "unknown";
+  const written = applyVerdicts(runProcess, {
+    repository,
+    queue,
+    ran: new Map(Object.entries(ran).map(([issue, one]) => [Number(issue), one])),
+    outputs: readOutputs(dir, queue),
+    verdicts,
+    runId,
+    scratch: dir,
+  });
+  const applied = { ...written, summary: summaryOf(written) };
+  writeJson(appliedPath(dir), applied);
+  return JSON.stringify(applied);
+}
