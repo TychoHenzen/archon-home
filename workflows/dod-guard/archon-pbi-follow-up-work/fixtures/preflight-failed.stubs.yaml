@@ -1,0 +1,9 @@
+# The worker's preflight failed, which the missing preflight stub stands for:
+# the adopted collect passed but the worker's worktree is not usable, so the
+# commands, the session and the checks are skipped rather than failed, and
+# report says every follow-up is checked again.
+fixture:
+  expect: failed
+  fail-node: [preflight]
+collect: { state: ready, count: 1, reason: "1 of the 1 due: #121 (follows #200, closed 1 days ago)" }
+report: { state: ready, reason: "1 of the 1 due: #121 (follows #200, closed 1 days ago); nothing was applied, so every follow-up is checked again on the next run", closed: [], asked: [], waiting: [], problems: [], summary: "" }

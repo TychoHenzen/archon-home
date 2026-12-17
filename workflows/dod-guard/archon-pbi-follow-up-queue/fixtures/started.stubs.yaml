@@ -1,0 +1,10 @@
+# Keeps: a tick whose collect found a due follow-up starts pbi-follow-up-work,
+# whose worktree Archon builds then, and ends once that worktree is built. The
+# commands, the session, the checks and the writes are the worker's (see
+# ../../archon-pbi-follow-up-work/fixtures).
+fixture:
+  reached: [collect, work, report]
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+collect: { state: ready, count: 1, reason: "1 of the 1 due: #121 (follows #200, closed 1 days ago)" }
+work: { outcome: started, run: run-w1, reason: "worker run run-w1 checks them in a worktree of its own" }
+report: { state: ready, reason: "1 of the 1 due: #121 (follows #200, closed 1 days ago); worker run run-w1 checks them in a worktree of its own", closed: [], asked: [], waiting: [], problems: [], summary: "" }

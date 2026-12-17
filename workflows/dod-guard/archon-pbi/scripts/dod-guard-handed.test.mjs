@@ -11,7 +11,7 @@ const pbi = (name) => `archon-pbi-${name}/pbi-${name}.yaml`;
 const INCLUDED = ["step", "task", "review-judge", "review-merge"]
   .concat("tdd-example")
   .map(pbi);
-const QUEUES = ["refine", "build", "merge", "discovery", "upkeep"]
+const QUEUES = ["refine", "build", "merge", "discovery", "follow-up", "upkeep"]
   .map((queue) => pbi(`${queue}-queue`));
 const HANDED = /^dod_guard: "\$(INPUTS|preflight\.output)\.dod_guard"$/u;
 const INPUT = /\ninputs:\n(?:.*\n)*? {2}dod_guard:\n/u;

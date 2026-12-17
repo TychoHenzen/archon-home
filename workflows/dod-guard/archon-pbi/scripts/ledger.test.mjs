@@ -255,6 +255,42 @@ test("an issue no queue will take is stuck, with the reason", () => {
   assert.deepEqual(result.issues.map((row) => row.state), ["stuck", "stuck", "stuck"]);
 });
 
+// A follow-up changes no code, so no issue queue takes it (result-follow-up.mjs);
+// pbi-follow-up-queue checks it once the issue it follows closes. Its row says
+// that, so the Pipeline page does not call it an issue no queue will take.
+test("a follow-up waits for the follow-up queue, and is not stuck", () => {
+  const followUp = { follows: { repository: null, number: 200 }, line: "Measured: ...", command: "node a.mjs" };
+  const groups = [group(121, "eligible", "Todo", { projectStatus: "Todo", followUp })];
+  const result = read({ groups });
+  assert.deepEqual(
+    [rowOf(result, 121).state, rowOf(result, 121).queue, rowOf(result, 121).detail],
+    ["queued", null, "a follow-up of #200: pbi-follow-up-queue checks its result once #200 has closed"],
+  );
+});
+
+// E5 of #162: once the follow-up queue asks the owner it parks the follow-up on
+// the question and checks it no more, so the row must say the owner is asked,
+// not that the queue will check it.
+test("a follow-up the queue asked the owner about is asking, and stuck when no question waits", () => {
+  const followUp = { follows: { repository: null, number: 200 }, line: "Measured: ...", command: "node a.mjs" };
+  const groups = [group(121, "eligible", "Todo", { projectStatus: "Todo", followUp })];
+  const question = "Follow-up #121 did not get its result after #200 closed.";
+  const waiting = parked(`The workflow is waiting for your answer to this question: ${question}`);
+  const issues = [{ number: 121, title: "Pick timeouts", comments: [waiting] }];
+  const inputs = { issue: "121" };
+  const ask = { id: "ask-9", workflow_name: "pbi-ask", status: "paused", inputs, pick: null, progress: null };
+  const asking = rowOf(read({ groups, issues, live: [ask] }), 121);
+  assert.deepEqual([asking.state, asking.run, asking.queue], ["asking", "ask-9", null]);
+  assert.match(asking.detail, /did not get its result after #200 closed/u);
+  const unasked = rowOf(read({ groups, issues }), 121);
+  assert.equal(unasked.state, "stuck");
+  assert.match(unasked.detail, /^parked, and nothing is asking you: /u);
+  // A question that waits in Archon after the park was deleted by hand is still asked.
+  const unparked = [{ number: 121, title: "Pick timeouts", comments: [] }];
+  const noPark = rowOf(read({ groups, issues: unparked, live: [ask] }), 121);
+  assert.deepEqual([noPark.state, noPark.run], ["asking", "ask-9"]);
+});
+
 // write-off on 2026-12-05: closed issues the classifier still held, and a
 // chain of blocked issues behind one running root, read as 32 stuck issues.
 test("a closed root is done, even while the classifier holds it", () => {

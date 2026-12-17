@@ -91,6 +91,12 @@ export function queueOf(group, ready = false) {
   if (kind === "complete") {
     return "done";
   }
+  // A follow-up changes no code, so no queue refines or builds it, whatever
+  // its Project status or a reply on it. pbi-follow-up-queue runs its command
+  // once the issue it follows has closed (result-follow-up.mjs).
+  if (group.followUp) {
+    return "follow-up";
+  }
   if (unfinishedTodo(group)) {
     return "build";
   }
@@ -302,7 +308,8 @@ export function pickRoot(queue, { groups, missingEvidence }, readiness, held = n
 // its root, never on its own.
 export function waitingRoots({ groups }) {
   const takes = (queue) => groups.filter((group) => group.status !== "In Progress" && queueOf(group) === queue).length;
-  const inStatus = (status) => groups.filter((group) => group.kind !== "complete" && group.projectStatus === status).length;
+  // A follow-up is no root a queue takes (queueOf), so it is no Todo or Backlog root either.
+  const inStatus = (status) => groups.filter((group) => group.kind !== "complete" && !group.followUp && group.projectStatus === status).length;
   const answering = groups.filter((group) => group.kind !== "complete" && group.awaitingAnswers === true).length;
   return { build: takes("build"), refine: takes("refine"), todo: inStatus("Todo"), backlog: inStatus("Backlog"), answering };
 }
