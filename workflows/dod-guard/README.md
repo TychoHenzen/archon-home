@@ -615,6 +615,17 @@ low on memory (`archon-shared/scripts/memory.mjs`), whose reason starts with
 would take is the one that `pick` skipped to spare the machine. The next
 tick checks again and sweeps again.
 
+A Project that changed while a queue read it ends the tick the same way
+(`archon-shared/scripts/project-changed.mjs`). Refinement, discovery and merge
+run in the same Project, so an item added or taken off during a read is
+expected. dod-guard's closure snapshot then stops with "item list is
+incomplete: read 62, Project reports 63", and no queue plans from a short or
+long list (dod-guard #1067). The pick ends busy, with a reason that starts
+"The Project changed while it was read", and `reask` skips the tick, so the
+turn reads the Project once. The route step stops with its root still in the
+queue. The next tick reads the Project again. A refused read, such as a token
+without the Project scope or an HTTP 403 or 404, still fails the run.
+
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
 resumes the run and routes the same root again. `limit.mjs` finds the stop in
