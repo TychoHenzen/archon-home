@@ -17,7 +17,7 @@ const issue = (number, status, extra = {}) => ({
   ...extra,
 });
 const watch = (...items) => ({ branches: 2, pulls: [{ number: 9, head: "codex/1-x", cross: false }], items });
-const diff = (saved, now, queue = "build", aged = false) => diffWatch(saved, now, { queue, aged });
+const diff = (saved, now, options = {}) => diffWatch(saved, now, { queue: "build", ...options });
 
 test("a watch that did not change, or only in a comment or a Status move, lists the issues to read again", () => {
   const saved = watch(issue(1, "Todo"), issue(2, "Todo"), issue(3, "Backlog"));
@@ -31,12 +31,12 @@ test("a watch that did not change, or only in a comment or a Status move, lists 
 test("a snapshot two hours old lists every active issue, and not a pull request item", () => {
   const request = { project: 1, number: 7, kind: "PullRequest", status: "Todo", state: "OPEN", updatedAt: "x" };
   const saved = watch(issue(1, "Todo"), issue(2, "In Progress"), request);
-  assert.deepEqual(diff(saved, saved, "build", true).changed.map(({ number }) => number), [1, 2]);
+  assert.deepEqual(diff(saved, saved, { aged: true }).changed.map(({ number }) => number), [1, 2]);
 });
 
 test("a change that a patch cannot express names why the whole Project is read", () => {
   const saved = watch(issue(1, "Todo"), issue(2, "Todo"));
-  const reads = (now, queue, pattern) => assert.match(diff(saved, now, queue).whole, pattern);
+  const reads = (now, queue, pattern) => assert.match(diff(saved, now, { queue }).whole, pattern);
   reads(watch(issue(1, "Todo")), "build", /#2 left the active items from Todo/u);
   reads(watch(issue(1, "Todo"), issue(2, "Todo"), issue(4, "Todo")), "build", /#4 joined the active items as Todo/u);
   reads(watch(issue(1, "Todo", { state: "CLOSED" }), issue(2, "Todo")), "build", /#1 was closed, reopened/u);
@@ -51,10 +51,10 @@ test("a Backlog root that joins or leaves is no change to the build or merge que
   const saved = watch(issue(1, "Todo"));
   const joined = watch(issue(1, "Todo"), issue(5, "Backlog"));
   for (const queue of ["build", "merge"]) {
-    assert.deepEqual(diff(saved, joined, queue), { changed: [] }, queue);
-    assert.deepEqual(diff(joined, saved, queue), { changed: [] }, queue);
+    assert.deepEqual(diff(saved, joined, { queue }), { changed: [] }, queue);
+    assert.deepEqual(diff(joined, saved, { queue }), { changed: [] }, queue);
   }
-  assert.match(diff(saved, joined, "refine").whole, /#5 joined/u);
+  assert.match(diff(saved, joined, { queue: "refine" }).whole, /#5 joined/u);
 });
 
 test("more changed issues than one read holds read the whole Project", () => {

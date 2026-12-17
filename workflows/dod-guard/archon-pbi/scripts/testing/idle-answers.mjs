@@ -36,30 +36,33 @@ const pullNode = ({ number }) => ({
   isCrossRepository: false,
 });
 
-// The change query's answer for `state`: the fingerprint's values and the watch's.
-export function probeAnswer({ issues: rows, changed, moved, pushed }) {
-  const pulls = rows.filter((row) => row.pull);
-  const newestPull = pulls.length ? [{ number: 1000 + pulls.at(-1).number, updatedAt: pushed }] : [];
+// The Project's row in the change query: its fingerprint values and the active items of the watch.
+function projectOf(rows, { changed, moved }) {
   const active = rows.filter((row) => row.status !== "Done");
-  const project = {
+  return {
     number: 1,
     updatedAt: moved > changed ? moved : changed,
     items: { totalCount: rows.length },
     active: { totalCount: active.length, nodes: active.map((row) => activeNode(rows, row)) },
   };
-  return {
-    data: {
-      repository: {
-        pushedAt: pushed,
-        refs: { totalCount: 1 + pulls.length },
-        issues: { totalCount: rows.length, nodes: [{ number: rows.length, updatedAt: changed }] },
-        pullRequests: { totalCount: pulls.length, nodes: newestPull },
-        openPulls: { totalCount: pulls.length, nodes: pulls.map(pullNode) },
-        projectsV2: { totalCount: 1, nodes: [project] },
-      },
-    },
-  };
 }
+
+const repositoryOf = (rows, state) => {
+  const { changed, pushed } = state;
+  const pulls = rows.filter((row) => row.pull);
+  const newest = pulls.length ? [{ number: 1000 + pulls.at(-1).number, updatedAt: pushed }] : [];
+  return {
+    pushedAt: pushed,
+    refs: { totalCount: 1 + pulls.length },
+    issues: { totalCount: rows.length, nodes: [{ number: rows.length, updatedAt: changed }] },
+    pullRequests: { totalCount: pulls.length, nodes: newest },
+    openPulls: { totalCount: pulls.length, nodes: pulls.map(pullNode) },
+    projectsV2: { totalCount: 1, nodes: [projectOf(rows, state)] },
+  };
+};
+
+// The change query's answer for `state`: the fingerprint's values and the watch's.
+export const probeAnswer = (state) => ({ data: { repository: repositoryOf(state.issues, state) } });
 
 const named = (number) => ({ number, repository: { nameWithOwner: REPO } });
 const comment = ({ id, body, author_association: by }) => ({ databaseId: id, body, authorAssociation: by ?? "OWNER" });

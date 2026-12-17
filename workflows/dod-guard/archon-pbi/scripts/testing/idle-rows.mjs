@@ -4,38 +4,31 @@
 // issue it is a sub-issue of, and `pull` gives the root an open pull request on its codex/<number>-x branch.
 import { importDodGuard } from "../../../archon-shared/scripts/dod-guard.mjs";
 import { stuckPark, waitPark } from "../parks.mjs";
+import { issue as plainIssue, item as plainItem, REPO } from "./fake-project.mjs";
 
 const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
-export const REPO = "o/r";
+export { REPO };
 export const reference = (number) => ({ repository: REPO, number });
 
-const item = (number, status, parent) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: parent ? reference(parent) : null },
-    { name: "Linked pull requests", value: [] },
-  ],
-});
+// fake-project.mjs's item with the Parent issue field naming `parent`.
+const item = (number, status, parent) => {
+  const made = plainItem(number, status);
+  const named = (field) => (field.name === "Parent issue" && parent ? { ...field, value: reference(parent) } : field);
+  return { ...made, fields: made.fields.map(named) };
+};
 
 // The sub-issues of `row`: the ones it names itself, or the rows that name it as their parent.
 export const childrenOf = (rows, row) =>
   row.issue?.children ?? rows.filter(({ parent }) => parent === row.number).map(({ number }) => reference(number));
 
 const issue = (rows, row) => ({
-  number: row.number,
-  repository: REPO,
-  state: row.state,
-  state_reason: row.state === "closed" ? "not_planned" : null,
-  title: `issue ${row.number}`,
-  body: null,
-  parent: row.parent ? reference(row.parent) : null,
-  blockedBy: [],
-  comments: [],
+  ...plainIssue(row.number, {
+    state: row.state,
+    state_reason: row.state === "closed" ? "not_planned" : null,
+    body: null,
+    parent: row.parent ? reference(row.parent) : null,
+  }),
   ...row.issue,
   children: childrenOf(rows, row),
 });

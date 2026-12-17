@@ -63,20 +63,25 @@ function pairs(saved, now) {
   return now.items.filter((item) => before.has(keyOf(item))).map((item) => [before.get(keyOf(item)), item]);
 }
 
+// The active issues to read again, or why there are too many to.
+function listed(both, aged) {
+  const issues = both.filter(([was, item]) => item.kind === "Issue" && (aged || !sameJson(was, item)));
+  if (issues.length > MAX_CHANGED) {
+    return { whole: `${issues.length} active issues changed or aged, more than ${MAX_CHANGED}` };
+  }
+  return { changed: issues.map(([was, item]) => ({ ...item, was })) };
+}
+
 // What changed between the saved watch `saved` and the one the fire read, `now`, for `queue`: `{ whole }`
 // names why the snapshot cannot be patched and the Project is read again, and `{ changed }` lists the
 // active issues to read again and patch. With `aged` every active issue is listed, so an in-place edit
 // that no count shows is seen at most MAX_AGE_MS late (unchanged.mjs).
 export function diffWatch(saved, now, { queue, aged = false }) {
   const whole = unjudgeable(saved, now) || moved(saved, now, queue);
-  const both = whole ? [] : pairs(saved, now);
-  const reason = whole || both.map(([was, item]) => unpatchable(was, item)).find(Boolean);
-  if (reason) {
-    return { whole: reason };
+  if (whole) {
+    return { whole };
   }
-  const issues = both.filter(([was, item]) => item.kind === "Issue" && (aged || !sameJson(was, item)));
-  if (issues.length > MAX_CHANGED) {
-    return { whole: `${issues.length} active issues changed or aged, more than ${MAX_CHANGED}` };
-  }
-  return { changed: issues.map(([was, item]) => ({ ...item, was })) };
+  const both = pairs(saved, now);
+  const unpatched = both.map(([was, item]) => unpatchable(was, item)).find(Boolean);
+  return unpatched ? { whole: unpatched } : listed(both, aged);
 }

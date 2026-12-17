@@ -4,39 +4,9 @@
 // Status and Parent issue fields in its Project item when they moved, and its place among the open epics.
 // Anything it cannot place in the saved snapshot makes it answer `whole`, and the pick reads the whole
 // Project: an issue the snapshot lacks, more than one page of comments, sub-issues or blockers, an issue
-// that closed or reopened, and a sub-issue link whose other end the pick did not read again.
-import { PAGE } from "./details.mjs";
-import { EPIC_LABEL } from "./epic.mjs";
-
-const lower = (value) => String(value ?? "").toLowerCase();
-const sameRepository = (left, right) => lower(left) === lower(right);
-const reference = ({ repository, number }) => ({ repository: repository.nameWithOwner, number });
-const cut = (list) => list.totalCount > list.nodes.length;
-const comment = ({ databaseId, body, authorAssociation }) => {
-  return { id: databaseId, body, author_association: authorAssociation };
-};
-const blocker = (found) => ({ ...reference(found), state: lower(found.state) });
-
-// The saved issue `record` as GitHub reads it now (`read`), or why it cannot say.
-function recordOf(record, read) {
-  if (lower(read.state) !== lower(record.state)) {
-    return { whole: `#${record.number} was closed or reopened` };
-  }
-  if ([read.comments, read.subIssues, read.blockedBy].some(cut)) {
-    return { whole: `#${record.number} has more than ${PAGE} comments, sub-issues or blockers` };
-  }
-  return {
-    record: {
-      ...record,
-      title: read.title,
-      body: read.body === "" ? null : read.body,
-      parent: read.parent ? reference(read.parent) : null,
-      children: read.subIssues.nodes.map(reference),
-      blockedBy: read.blockedBy.nodes.map(blocker),
-      comments: read.comments.nodes.map(comment),
-    },
-  };
-}
+// that closed or reopened, and a sub-issue link whose other end the pick did not read again (links.mjs).
+import { agrees } from "./links.mjs";
+import { isEpic, recordOf, sameRepository } from "./record.mjs";
 
 // The item's fields with the ones in `moved` (a name and its new value) set, or null when it lacks one.
 function fieldsOf(item, moved) {
@@ -67,29 +37,6 @@ function patchedPair({ issue, item }, change, read) {
   return { issue: patched.record, item: { ...item, fields } };
 }
 
-// The [parent, child] records of every sub-issue link that a record of `here` names at either end.
-function linksOf(here, ours) {
-  return [...here.values()].flatMap((one) => [
-    ...one.children.filter(ours).map((child) => [one, here.get(child.number)]),
-    ...(ours(one.parent) ? [[here.get(one.parent.number), one]] : []),
-  ]);
-}
-
-const bothEnds = (parent, child) =>
-  parent?.children.some(({ number }) => number === child?.number) && child?.parent?.number === parent.number;
-
-// Whether the issues around a changed one still agree on who is whose child. The classifier reads the
-// Project's Parent issue field, a parent's children and a child's parent, and holds a root whose three
-// disagree, so a link the pick read at one end only (a sub-issue that is Done, or a parent that is not
-// active) cannot be patched. Only the links that touch a changed issue are checked.
-function agrees(issues, repository, changed) {
-  const numbers = new Set(changed.map(({ number }) => number));
-  const ours = (link) => Boolean(link) && sameRepository(link.repository, repository);
-  const here = new Map(issues.filter(ours).map((one) => [one.number, one]));
-  const touching = ([parent, child]) => numbers.has(parent?.number) || numbers.has(child?.number);
-  return linksOf(here, ours).filter(touching).every(([parent, child]) => bothEnds(parent, child));
-}
-
 // The position of each issue and each item of `repository` in the snapshot, by issue number.
 function positions({ issues, items }, repository) {
   const indexed = (list, found, numberOf) =>
@@ -99,8 +46,6 @@ function positions({ issues, items }, repository) {
     items: indexed(items, (one) => one.content?.repository, (one) => one.content.number),
   };
 }
-
-const isEpic = (read) => lower(read.state) === "open" && read.labels.nodes.some(({ name }) => name === EPIC_LABEL);
 
 // Applies one change to `state` in place, or answers why it cannot.
 function applyOne({ state, at }, change, read) {

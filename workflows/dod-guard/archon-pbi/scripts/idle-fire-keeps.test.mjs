@@ -18,7 +18,7 @@ test("Keeps: a comment edited in place, which no count shows, is seen once the s
   const { hub, store, picked } = started(t, [...finished(3), parkedRoot]);
   assert.equal(picked.state, "idle");
 
-  happen.rewrite(hub, 50, 7, "## Refinement decisions\n\n1. The park was resolved.");
+  happen.rewrite(hub, 50, { id: 7, body: "## Refinement decisions\n\n1. The park was resolved." });
   hub.state.now += MAX_AGE_MS - 60_000;
   assert.equal(fire(t, "build", hub, store).picked.state, "idle", "less than two hours on");
   assert.equal(hub.taken.length, 1);

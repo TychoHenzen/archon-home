@@ -21,7 +21,7 @@ export const happen = {
     change(hub, number, (row) => ({ ...withIssue(row, { comments: comments(row) }), touched: at }));
     hub.state.changed = at;
   },
-  rewrite(hub, number, id, body) {
+  rewrite(hub, number, { id, body }) {
     const edit = (comment) => (comment.id === id ? { ...comment, body } : comment);
     change(hub, number, (row) => withIssue(row, { comments: row.issue.comments.map(edit) }));
   },

@@ -80,22 +80,28 @@ function settled({ dir }, picked, { saved, snapshot, why }) {
   return { ...picked, unchangedSince: saved.at };
 }
 
-// The pick from the saved snapshot, or null when the fire reads the whole
-// Project: the saved snapshot holds work, or what changed since could give
-// the queue some.
-function fromSaved(options, seams, fire) {
-  const { saved, looked, at } = fire;
-  const idle = trusted(options, fire) ? idleOn(options, saved.snapshot, saved) : null;
-  if (idle === null) {
-    return null;
-  }
-  if (!isAged(saved, at) && unchanged(saved, looked)) {
-    return settled(options, idle, { saved, snapshot: saved.snapshot, why: "GitHub shows no change since" });
+const isCurrent = ({ saved, looked, at }) => !isAged(saved, at) && unchanged(saved, looked);
+
+// The idle pick on the snapshot the fire judges by, and why that snapshot is enough: the saved one when
+// GitHub shows no change since, else the saved one patched with what changed. `idle` is the pick on the saved
+// one. The pick is null when what changed gives the queue work or cannot be patched.
+function judged(options, seams, fire, idle) {
+  const { saved } = fire;
+  if (isCurrent(fire)) {
+    return { picked: idle, snapshot: saved.snapshot, why: "GitHub shows no change since" };
   }
   const snapshot = patchedSnapshot(options, seams, fire);
-  const picked = snapshot === saved.snapshot ? idle : snapshot && idleOn(options, snapshot, saved);
-  const why = "what changed since gives it no work";
-  return picked ? settled(options, picked, { saved, snapshot, why }) : null;
+  const picked = snapshot && idleOn(options, snapshot, saved);
+  return { picked, snapshot, why: "what changed since gives it no work" };
+}
+
+// The pick from the saved snapshot, or null when the fire reads the whole Project: the saved snapshot holds
+// work, or what changed since could give the queue some.
+function fromSaved(options, seams, fire) {
+  const { saved } = fire;
+  const idle = trusted(options, fire) && idleOn(options, saved.snapshot, saved);
+  const found = idle && judged(options, seams, fire, idle);
+  return found?.picked ? settled(options, found.picked, { saved, ...found }) : null;
 }
 
 // The pick from a read of the whole Project, saved for the repository's
