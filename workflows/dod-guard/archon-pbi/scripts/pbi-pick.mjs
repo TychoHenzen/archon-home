@@ -7,6 +7,7 @@ import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { availableMb, headroomMb, memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
+import { unlessChanged } from "../../archon-shared/scripts/project-changed.mjs";
 import { checkoutReady, repositoryReady, run } from "./checkout.mjs";
 import { PICK_MS, unlessLate } from "./deadline.mjs";
 import { idleAlert } from "./idle.mjs";
@@ -134,6 +135,9 @@ function choose(options) {
 // GitHub's API budget cannot pay for is busy, and so is one whose read runs
 // past the pick's own limit, `deadline` (deadline.mjs): the next tick picks.
 // `ranOut` says when that limit passed, and reask then skips the tick too.
+// A read that found the Project changed under it (project-changed.mjs) is
+// busy as well: nothing is chosen from a short or long list, and `changed`
+// makes reask skip the tick, so the next tick reads the Project once.
 // The read itself is pick-queue.mjs pickQueue's, which reads the whole
 // Project only when GitHub changed since the repository's last snapshot or
 // the queue has work. `held` is the tests' seam, and `seams` are pickQueue's.
@@ -142,6 +146,7 @@ export function pickRead(
   { held = heldElsewhere, ...seams } = {},
 ) {
   const busy = (reason) => ({ state: "busy", issue: null, reason });
+  const changed = (reason) => ({ ...busy(reason), changed: true });
   const late = (error) => {
     const ranOut = new Date(error.deadline).toISOString();
     return { ...busy(error.message), ranOut };
@@ -154,7 +159,8 @@ export function pickRead(
     const query = { queue, repository, dir, apply: !preview, flow, deadline, decide };
     return pickQueue(query, seams);
   };
-  return unlessLate(() => unlessShort(picked, busy), late);
+  const read = () => unlessShort(picked, busy);
+  return unlessLate(() => unlessChanged(read, changed), late);
 }
 
 // --todo-limit belongs to the refine queue alone and --merge-limit to the
@@ -217,10 +223,10 @@ export function pickCommand(options) {
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });
   }
-  // `waiting` is for idle.mjs and `ranOut` for reask, which read them from
-  // pick.json. `unchangedSince` names the saved snapshot a fire that found
-  // nothing read.
-  const { waiting: _waiting, ranOut: _ranOut, offline: _offline, unchangedSince: _unchanged, ...shown } = picked;
+  // `waiting` is for idle.mjs, and `ranOut`, `offline` and `changed` for
+  // reask, which read them from pick.json. `unchangedSince` names the saved
+  // snapshot a fire that found nothing read.
+  const { waiting: _waiting, ranOut: _ranOut, offline: _offline, changed: _changed, unchangedSince: _unchanged, ...shown } = picked;
   return JSON.stringify(shown);
 }
 
