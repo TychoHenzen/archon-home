@@ -10,47 +10,40 @@ import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { flagOption } from "../../archon-shared/scripts/cli.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { installedOf, projectRepositories, readBindings, repositoryOf, runRepository, TRIGGERS } from "./bindings.mjs";
-import { REPOSITORY } from "./decisions.mjs";
-import { itemState, parkedIn } from "./issues.mjs";
-import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry, staleOf, worktreeState } from "./run-entries.mjs";
+import { parkedIn } from "./issues.mjs";
+import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry } from "./run-entries.mjs";
 import { files, writeJson } from "./run-files.mjs";
 import { bindingOf } from "./run-nodes.mjs";
+import { readOpen } from "./run-open.mjs";
 import { githubReads, readsOf, workflowStats } from "./run-stats.mjs";
 import { listingRun, runsOfWindow } from "./run-window.mjs";
 
 const WORKFLOW = "daily-review";
 
 const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
-// The most open runs collect reads, which collect's 10 minute timeout
-// (daily-review.yaml) decides. An open run with an issue costs a GitHub lookup
-// (0.9 seconds on 2026-12-14) and every one a worktree check. All 357 open runs
-// on 2026-12-17, 49 of them with a lookup, took collect 81 seconds with the
-// window read; 400 runs that all had a lookup would take 6 minutes. A list that
-// reaches the ceiling is said to be cut.
-const OPEN_LIMIT = 400;
+
+// The newest `limit` runs Archon lists, narrowed by the options in `extra`.
+function runsListed(run, extra, limit) {
+  const args = ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)];
+  return archonJson(run, args).runs;
+}
 
 export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf }) {
   const since = now - hours * HOUR_MS;
-  const listing = (extra, limit) => archonJson(run, ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)]).runs;
-  const { runs: newest, complete } = runsOfWindow((limit) => listing([], limit), { now, since });
+  const { runs: newest, complete } = runsOfWindow((limit) => runsListed(run, [], limit), { now, since });
   const listed = newest.filter(({ id }) => id !== self);
   const recent = listed.filter((r) => Date.parse(r.started_at) >= since);
   const bindings = readBindings(git, triggersDir);
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
   const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
   const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
-  const openRuns = listing(["--open"], OPEN_LIMIT);
-  const open = openRuns.map((r) => {
-    const entry = runEntry(r, now, repositoryOfRun);
-    const issueState = entry.issue && REPOSITORY.test(entry.project ?? "") ? itemState(run, entry.project, entry.issue) : null;
-    return { ...entry, stale: staleOf(r, { ...known, issueState }), issueState, worktree: worktreeState(git, r.working_path) };
-  });
+  const open = readOpen((limit) => runsListed(run, ["--open"], limit), { run, git, now, known, repositoryOfRun });
   const failed = recent.filter(
     (r) => r.status === "failed" && !gaveUpForWorktree(r),
   );
   const failures = failed.map((r) => runEntry(r, now, repositoryOfRun));
-  const gaveUp = new Set(openRuns.filter(gaveUpForWorktree).map((r) => r.id));
-  const stillOpen = open.filter(({ id }) => !gaveUp.has(id));
+  const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
+  const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
   return {
@@ -67,9 +60,8 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
     githubReads: fired,
     failures,
     failureGroups: failureGroups([...failures, ...stillOpen]),
-    open,
-    // A listing as long as its limit may have left runs out, and cannot tell.
-    openRead: { complete: openRuns.length < OPEN_LIMIT, runsRead: openRuns.length },
+    open: open.entries,
+    openRead: open.read,
     parks: bound.flatMap((repository) => parkedIn(run, repository, listed)),
   };
 }
