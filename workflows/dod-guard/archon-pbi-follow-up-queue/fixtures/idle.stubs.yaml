@@ -1,0 +1,5 @@
+# No follow-up is due, such as one whose followed issue is still open: no
+# command runs, no session runs and nothing is written.
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+collect: { state: idle, count: 0, reason: "no follow-up is due; not due: #121 waits for #200 to close" }
+report: { state: idle, reason: "no follow-up is due; not due: #121 waits for #200 to close", closed: [], asked: [], waiting: [], problems: [], summary: "" }

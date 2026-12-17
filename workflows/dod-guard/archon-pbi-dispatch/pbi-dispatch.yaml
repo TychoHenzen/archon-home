@@ -1,7 +1,7 @@
 name: pbi-dispatch
 description: |
   The one run a repository's timer fires for all of its pbi stages. It starts
-  the refine, build, merge, discovery and upkeep queues, pbi-metrics,
+  the refine, build, merge, discovery, follow-up and upkeep queues, pbi-metrics,
   worktree-cleanup and, in the archon-home repository, daily-review, each
   through the trigger binding that used to have a timer of its own. Because it
   fires the binding, a stage keeps its resource, its capacity, its overlap
@@ -46,7 +46,7 @@ inputs:
     default: ""
     description: >-
       The stages to start, as names split by commas or spaces: merge, build,
-      refine, discovery, upkeep, metrics, cleanup, review. Empty starts every
+      refine, discovery, follow-up, upkeep, metrics, cleanup, review. Empty starts every
       stage that has a binding for this checkout.
 
   dry_run:

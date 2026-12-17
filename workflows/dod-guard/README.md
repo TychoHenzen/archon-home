@@ -4,7 +4,7 @@ This folder is an Archon workflow pack (`archon-plugin.json`). It holds only the
 workflows. dod-guard is a separate repository, and these workflows read its
 skills, agent instructions, standards and scripts from a copy of it.
 
-The pbi queues (refine, build, merge, discovery and upkeep) read a copy that
+The pbi queues (refine, build, merge, discovery, follow-up and upkeep) read a copy that
 only they update. Each run's preflight first runs
 `archon-shared/scripts/dod-guard-copy.mjs pin`, which fetches dod-guard's
 master from GitHub into the clone at `~/.archon/dod-guard/clone`,
@@ -43,7 +43,8 @@ checkout.
 A queue's `report` node runs even when the pin failed, so the run still says
 why it stopped, and its script loads no dod-guard at all: `pbi-report.mjs` for
 the build, refine and merge queues and their worker runs,
-`discovery-report.mjs` for the discovery queue and its worker run, and
+`discovery-report.mjs` for the discovery queue and its worker run,
+`check-report.mjs` for the follow-up queue and its worker run, and
 `upkeep-report.mjs` for the upkeep queue. A run with no pin file would read
 your checkout, which a report that loaded dod-guard would crash on whenever
 that checkout is on a branch where its modules fail to load. Each report has a
@@ -191,7 +192,8 @@ failed with nothing done and left a locked, half-built worktree behind
   runs `pick`. A tick that picks nothing (idle, busy, or short of API budget
   or memory) ends there, and costs no worktree.
 - The **worker** (`pbi-refine-work`, `pbi-build-work`, `pbi-merge-work`;
-  `pbi-discovery-work` for the discovery queue) is the run the tick starts,
+  `pbi-discovery-work` for the discovery queue, `pbi-follow-up-work` for the
+  follow-up queue) is the run the tick starts,
   detached, once its pick or collect has found work. Archon builds its
   worktree, with the submodules, as for any run, so the work still happens in
   a worktree of its own, isolated from the other queues'. Its first node copies
@@ -1122,6 +1124,70 @@ the `security_events` scope (`gh auth refresh -s security_events`), a
 fine-grained one Dependabot alerts read access. Preflight stops with GitHub's
 message when it cannot read them, rather than reading that as no alerts.
 
+### Follow-ups
+
+A result that only a merged fix can show, such as "the next daily review over
+an evening with several working runs shows no pick timeouts", cannot be shown
+by the pull request that carries the fix, so a pull request cannot wait for
+it. Such a result lives in a **follow-up**: an issue that changes no code,
+that no queue refines or builds, and that `pbi-follow-up-queue` checks (owner,
+2026-12-13, on #145: "the queues check it, meaning once the fix merges, a
+queue runs its command and closes it or asks you"). #121, which follows #89, is
+the model:
+
+- a line that starts `Follow-up of #89` (or `Follow-up of owner/name#89`),
+  which names the issue it follows;
+- the words "changes no code";
+- one checklist line that starts `Measured:`, with the command that prints
+  the result in one pair of backticks.
+
+`archon-pbi/scripts/result-follow-up.mjs` reads that shape. A root on the
+Project that has it is no root of the refine, build or merge queue
+(`route.mjs queueOf` says "follow-up"), whatever its Status or any reply on
+it, and the Pipeline page lists it as queued for the follow-up queue, not as
+stuck. A body that lacks any of the three parts is an ordinary issue.
+
+```bash
+archon workflow run pbi-follow-up-queue
+```
+
+It is a tick and a worker like the other queues ("A tick and its worker"
+above), run once a day by a binding or by the dispatch run's `follow-up`
+stage. The tick reads the Project, then the issue each follow-up follows and
+the follow-up's own comments. A follow-up is due once the followed issue has
+closed. One that the queue already asked the owner about, or that waits on a
+question to the owner, is not. Output that can show nothing yet leaves a
+follow-up for the next day, so a run with nothing due ends there and costs no
+worktree. `pbi-follow-up-work` then moves a worktree to the default branch and
+runs each due command there in bash, five minutes at most each. One fresh
+session reads each line and its output and writes a verdict for each
+follow-up, judged by the line's own words and never loosening its bound
+(`archon-pbi-follow-up-work/commands/judge.md`):
+
+| Verdict | The output | The script then |
+| --- | --- | --- |
+| `shown` | covers the situation the line names, and the result holds | comments with the command and the lines that show it, closes the issue as completed and sets it Done, and asks nobody |
+| `missed` | covers the situation and the result did not come | asks the owner, in a question that quotes the line and the output, and leaves a record |
+| `not-yet` | cannot show it yet, such as a quiet evening | writes nothing, and the next day's run checks again |
+
+A `shown` or `missed` verdict carries an excerpt of the output, and the script
+refuses every verdict of the run, writing nothing, when an excerpt is not in
+the output word for word or the command timed out or printed nothing. A
+follow-up still `not-yet` when `ask_after_days` days have passed since the
+followed issue closed is asked about too. The default is 14, a starting value
+the owner has not yet confirmed. The question goes through `askOwner`, which
+parks the issue and puts the question in Archon's attention queue. The record
+(`## Follow-up result not shown`) means the queue asks about an issue once:
+whatever the owner answers, the owner closes it or files the fix. A question
+that could not be asked leaves no record, so the next run asks again.
+
+A follow-up that is not on the Project board is not seen, so #121, which the
+owner filed by hand and keeps off the board, stays the owner's to close.
+Putting a result into a follow-up during refinement or the build is
+`#163`'s change; this queue only checks one that exists. A follow-up's command
+runs as written, the way a build runs a `Measured:` line's command, so only
+issues on the owner's own Project count.
+
 ### Metrics
 
 `pbi-metrics` records what the queues delivered as Archon metrics, so the
@@ -1242,7 +1308,9 @@ own. `pbi-discovery-queue` takes the same shape with resource
 `pbi:github.com/<owner>/<repo>:discovery` and 86400 seconds, once a day,
 since it only decides what the other three found and its combined
 housekeeping issue collects a day's records at a time.
-`pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
+`pbi-follow-up-queue` takes resource `pbi:github.com/<owner>/<repo>:follow-up`
+and 86400 seconds, once a day, since a follow-up's result is read from a daily
+review or a similar report. `pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
 86400 seconds, once a day. `pbi-metrics` takes resource
 `pbi:github.com/<owner>/<repo>:metrics`, 86400 seconds and no worktree
 isolation, since it reads GitHub and Archon and no checkout.
@@ -1262,12 +1330,12 @@ dispatch run does none of a stage's work.
 
 The stages are the bindings in `~/.archon/triggers/` that start
 `pbi-merge-queue`, `pbi-build-queue`, `pbi-refine-queue`,
-`pbi-discovery-queue`, `pbi-upkeep-queue`, `pbi-metrics`, `worktree-cleanup`
-or `daily-review` from the dispatch binding's own `cwd`. Their timers are
+`pbi-discovery-queue`, `pbi-follow-up-queue`, `pbi-upkeep-queue`, `pbi-metrics`,
+`worktree-cleanup` or `daily-review` from the dispatch binding's own `cwd`. Their timers are
 removed, because the dispatch run now fires them, and their files stay,
 because it reads them. The `stages` input of the dispatch binding narrows the
 list to the names it gives (`merge`, `build`, `refine`, `discovery`,
-`upkeep`, `metrics`, `cleanup`, `review`), so leaving a name out switches that
+`follow-up`, `upkeep`, `metrics`, `cleanup`, `review`), so leaving a name out switches that
 stage off. A name that no binding here starts is an error that fails the run,
 so a stage is never lost without a sign.
 
@@ -1402,6 +1470,8 @@ what one run of it does:
 | Workflow | One run of it is |
 | --- | --- |
 | `pbi-refine-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-follow-up-queue` | preflight, then the follow-ups whose followed issue has closed collected, and a worker run started for them, then report |
+| `pbi-follow-up-work` | the worker of one follow-up tick: the default branch checked out, each due command run, one session's verdicts checked, then each follow-up closed, asked about or left for the next day, then report |
 | `pbi-merge-queue` | preflight, then one root picked, stepped and closed, or with no root one dependabot pull request merged, then report |
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
@@ -1413,7 +1483,7 @@ what one run of it does:
 | `pbi-metrics-test-value` | one judge run per delivery pull request merged in its window, recorded as test counts |
 | `pbi-queue-alert` | one alert that the build queue has held ready Todo roots back for hours, which waits until the owner has seen it |
 
-Only the three queues, `pbi-discovery-queue`, `pbi-upkeep-queue` and the two
+Only the three queues, `pbi-discovery-queue`, `pbi-follow-up-queue`, `pbi-upkeep-queue` and the two
 metrics workflows are meant to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
 because a paused queue run would hold its queue and every other issue would
 wait behind the question. Archon allows at most three levels of include, which is why each
@@ -1459,7 +1529,8 @@ build queue never runs; a render gate that passes a build, one that holds a
 build back, and one whose capture failed; review-pr, and complete-pr by script and by session;
 for the
 discovery queue, a pass that files, tracks and drops, and one whose session
-stopped; and for the upkeep queue, a pass that files one package and comments
+stopped; for the follow-up queue, a follow-up closed, one asked about and one left for the next day;
+and for the upkeep queue, a pass that files one package and comments
 on another:
 
 ```bash
@@ -1467,6 +1538,8 @@ archon workflow test pbi-refine-queue
 archon workflow test pbi-build-queue
 archon workflow test pbi-merge-queue
 archon workflow test pbi-discovery-queue
+archon workflow test pbi-follow-up-queue
+archon workflow test pbi-follow-up-work
 archon workflow test pbi-upkeep-queue
 archon workflow test pbi-ask
 archon workflow test pbi-queue-alert

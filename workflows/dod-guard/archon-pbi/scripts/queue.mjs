@@ -13,6 +13,7 @@ import { asksOwner, awaitedBy, flightFacts, inFlightBranch, ownBranch } from "./
 import { readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
 import { replyGroup } from "./reply.mjs";
+import { followUpOf } from "./result-follow-up.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { TEST_FIRST } from "./tdd.mjs";
 
@@ -100,6 +101,10 @@ function summarizer({ flow, repository, epics, states }) {
       // Whether pbi-discovery-queue filed the root, by the marker it leaves
       // (discoveries.mjs discoveryFiled); the build queue takes it last.
       discovered: discoveryFiled(root?.issue?.body),
+      // What the root says when it is a follow-up, an issue that holds one
+      // result only a merged fix can show (result-follow-up.mjs). No refine,
+      // build or merge queue takes it; pbi-follow-up-queue checks it.
+      followUp: followUpOf(root?.issue?.body),
     };
     const split = { comments: root?.issue?.comments ?? [], states };
     return epicGroup(spec ? specGroup(group, root?.issue, structured) : group, epics, split);
