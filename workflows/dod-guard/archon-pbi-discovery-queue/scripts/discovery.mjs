@@ -19,6 +19,7 @@ import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { applyCommand } from "./apply.mjs";
 import { collectCommand, detachAtBase } from "./collect.mjs";
+import { housekeepingSummary } from "./housekeeping.mjs";
 import { collectedPath, queuePath, readJson, workPath, writeJson } from "./run-files.mjs";
 
 // The repository, checked the way every pbi queue checks it, without push
@@ -98,6 +99,17 @@ function baseCommand({ dir }) {
   return JSON.stringify(base);
 }
 
+// Where a housekeeping record of `repository` goes: the combined issue to track
+// it on, or null when the session files a new one, and the combined issues that
+// were split or replaced, which take no record. queue.json names this for the
+// product's repository only, so the session asks for a tool's.
+function housekeepingCommand({ repository }) {
+  if (!repository) {
+    throw new Error("missing --repository");
+  }
+  return JSON.stringify(housekeepingSummary(runProcess, repository));
+}
+
 runCli({
   url: import.meta.url,
   name: "discovery.mjs",
@@ -107,6 +119,7 @@ runCli({
     apply: applyCommand,
     adopt: adoptCommand,
     base: baseCommand,
+    housekeeping: housekeepingCommand,
     work: workCommand,
   },
 });

@@ -87,11 +87,18 @@ nodes:
         # the follow-up the resolver left beside a hold that waited for
         # another issue (follow-up.mjs), then the reason in the note that
         # released a quiet hold (retry.mjs), which the stage follows, and the
-        # ids of the comments that hold them. settle marks all three used. A
+        # ids of the comments that hold them. settle marks each used that the
+        # stage read: a review reads only the reason in the retry note, so
+        # it leaves the other two waiting (directions.mjs). A
         # refine step also gets the owner's plain replies that no refinement
         # has read (reply.mjs), and `replies` is the id of the newest one,
         # which settle records as read once the step advanced.
         note: { type: string }
+        # The note of a review's planner: the reason in the retry note and
+        # the step's own direction, without the answer and the follow-up. The
+        # route does not know the stage, so pick takes it as the note when
+        # the stage is a review.
+        review_note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
         retry_note: { type: integer }
@@ -105,9 +112,12 @@ nodes:
   # handoff, the pull request and its review read together. A script applies
   # assess.md's rules to that read (assess.mjs). Only what the rules cannot
   # settle on it goes to the assess session: the owner's pending answer, the
-  # resolver's pending follow-up or the reason in a retry note, which a review
-  # or a merge would never read, a failed read, two branches or pull
-  # requests, or a mergeability GitHub has not worked out yet.
+  # resolver's pending follow-up or the reason in a retry note, which a script
+  # reads no comment for, a failed read, two branches or pull requests, or a
+  # mergeability GitHub has not worked out yet. The session may then pick a
+  # review or a merge: the merge node below hands a waiting direction to the
+  # session that follows it, and a review leaves the answer and the follow-up
+  # waiting.
   - id: assess-read
     depends_on: [route]
     when: "$route.output.action == 'assess'"
@@ -219,8 +229,13 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
-      console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", review_note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
+      const { review_note, ...pick } = assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed };
+      // The note is what the stage reads, and settle and the resolver record it
+      // as the direction the step followed: a review's planner reads only the
+      // review note (directions.mjs), so the answer and the follow-up are not
+      // in the note a review is given.
+      console.log(JSON.stringify(pick.owner === "review-pr" ? { ...pick, note: review_note } : pick));
     with:
       routed: "$route.output"
       assessed: { from: "$fit.output", if_skipped: null }
@@ -841,8 +856,11 @@ nodes:
   # so the node allows two full waits and the reads around them. A structured
   # ticket, or one the proof refuses, goes on to the session below with
   # route "session", after complete.mjs has waited up to 40 minutes for the
-  # required checks at the head, so the session does not poll for them. The
-  # head is the one checkout just verified against origin.
+  # required checks at the head, so the session does not poll for them. A
+  # merge with the owner's answer, the resolver's follow-up or a retry note
+  # waiting goes there too, since only the session reads a direction, and
+  # settle marks it used after that session ran. The head is the one checkout
+  # just verified against origin.
   - id: merge
     depends_on: [checkout]
     when: "$pick.output.owner == 'complete-pr'"
@@ -850,8 +868,12 @@ nodes:
     bash: |
       set -euo pipefail
       pr=$pick.output.pull_request
+      answer=$pick.output.answer
+      follow_up=$pick.output.follow_up
+      retry_note=$pick.output.retry_note
       node "$PACK_DIR/archon-pbi/scripts/complete.mjs" run --repository=$INPUTS.repository \
-        --pr="$pr" --head="$(git rev-parse HEAD)"
+        --pr="$pr" --answer="$answer" --follow-up="$follow_up" --retry-note="$retry_note" \
+        --head="$(git rev-parse HEAD)"
     output_format:
       type: object
       properties:
@@ -920,6 +942,11 @@ nodes:
   # review-pr: review.mjs runs the skill's deterministic steps. The
   # planner, the four lens judges and the merge pass are separate sessions,
   # so no judge sees another lens's result or an owner's conclusion. The
+  # planner gets only the reason in a retry note, since the questions it plans
+  # go to the judges: pick sets the note of a review to that reason, so the
+  # owner's answer and the resolver's follow-up are neither given to the review
+  # nor recorded as followed, and stay waiting for the next step that reads
+  # them. The
   # skill's investigators and verifier do not run here: each judge answers
   # its own lens's questions (review-judge.mjs says why).
   - id: review-prep
