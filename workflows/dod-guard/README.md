@@ -1544,9 +1544,13 @@ what changed from the watch (`archon-pbi/scripts/changes.mjs`):
   or blockers, a sub-issue link whose other end is not an active issue, more
   active issues than one read holds) reads the whole Project too.
 
-The saved snapshot is not rewritten by a fire that only patched it, so every
-fire judges the changes since the last whole read, and the three queues of a
-repository still share that one snapshot. The build queue's sweep of parked
+A fire that patched the snapshot and found nothing to do saves the patched
+snapshot with the fingerprint and watch it looked at, so the next fire does not
+read the same issues again (`archon-pbi/scripts/pick-save.mjs`). It keeps the
+saved time, so the two hours still count from the last read of every active
+issue, unless the fire read every active issue again for the snapshot's age: then
+it saves the time of that fire. The three queues of a repository still share that
+one snapshot. The build queue's sweep of parked
 issues (`reask`) then reads the snapshot the pick left in the run's folder, the
 patched one when the pick patched it: a park that waits for an issue the
 snapshot holds takes that issue's state from it, so only a wait on another
