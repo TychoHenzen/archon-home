@@ -34,7 +34,7 @@ export function readPending(repository, issue, run = gh) {
 
 // The routes that run a stage on the root. Only they carry the directions,
 // so a route that stops leaves them for the queue that takes the root next.
-const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
+export const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
 const NOTHING = Object.freeze({ answer: null, followUp: null, retry: null, replies: null });
 
 // The directions for a route whose action is `action`, as `read` reads them.
