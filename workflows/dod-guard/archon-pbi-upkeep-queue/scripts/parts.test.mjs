@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { alertOf } from "./alerts.mjs";
 import { ISSUE_BODY_LIMIT } from "./parts.mjs";
+import { issueTextOf } from "./texts.mjs";
 import { apply, done, fakeGitHub, raw } from "./testing/github.mjs";
 
 const KEY = "npm/lodash/package-lock.json";
@@ -15,6 +16,31 @@ const markers = (text) =>
   [...text.matchAll(/<!-- pbi-upkeep dependabot:(\d+) -->/gu)].map(([, number]) => Number(number));
 const titlesOf = (gh) =>
   gh.calls.filter((call) => call.startsWith("issue create")).map((call) => /--title (.*) --body-file/u.exec(call)[1]);
+
+// An issue text of exactly `length` characters for SIZED low alerts of one package:
+// every summary is padded by an even share of what the unpadded text lacks, so
+// the length is the bound itself or one over it, not a size the dealing chose.
+const SIZED = 11;
+const padded = (number, extra) =>
+  raw(number, {
+    name: "lodash",
+    severity: "low",
+    security_advisory: {
+      ...raw(number).security_advisory,
+      severity: "low",
+      summary: `${SUMMARY.slice(0, -1)}${"y".repeat(extra)}.`,
+    },
+  });
+const issueLength = (alerts) => issueTextOf({ key: KEY, alerts }, "run-1").body.length;
+function sized(length) {
+  const build = (extras) => extras.map((extra, at) => alertOf(padded(at + 1, extra)));
+  const room = length - issueLength(build(Array(SIZED).fill(0)));
+  assert.ok(room > 0 && room < SIZED * 100, `${room} characters to pad`);
+  const alerts = build(Array.from({ length: SIZED }, (_, at) => Math.floor(room / SIZED) + (at < room % SIZED ? 1 : 0)));
+  assert.equal(issueLength(alerts), length);
+  return alerts;
+}
+const numbersOf = (count) => Array.from({ length: count }, (_, at) => at + 1);
 
 test("E1: 40 alerts are filed as several issues of at most 4000 characters, each alert in full in exactly one", (t) => {
   assert.equal(SUMMARY.length, 83);
@@ -99,12 +125,62 @@ test("Keeps: a new alert on a package whose parts wait in Backlog is added to th
   assert.deepEqual(written, { ...done(), commented: [{ key: KEY, issue: 40, alerts: [99] }] });
 });
 
-test("a filing that stops between its parts is finished without filing an alert twice", (t) => {
-  const gh = fakeGitHub({ failComment: 41 });
+test("Keeps: a package whose issue text is exactly 4000 characters is filed as one issue, worded as before", (t) => {
+  const gh = fakeGitHub();
+  const written = apply(gh, t, sized(ISSUE_BODY_LIMIT));
+  assert.deepEqual(written.filed, [{ key: KEY, issue: 40, alerts: numbersOf(SIZED) }]);
+  const [issue] = gh.state.issues;
+  // createIssue ends the body file with a newline, which GitHub trims.
+  assert.equal(issue.body.trimEnd().length, ISSUE_BODY_LIMIT);
+  assert.doesNotMatch(issue.body, /part \d+ of|other parts/u);
+  assert.deepEqual(titlesOf(gh), [`Upgrade lodash in package-lock.json: ${SIZED} Dependabot alerts, low`]);
+});
+
+test("E1: a package whose issue text is 4001 characters is filed as parts of at most 4000, each alert in one", (t) => {
+  const gh = fakeGitHub();
+  const written = apply(gh, t, sized(ISSUE_BODY_LIMIT + 1));
+  const { issues } = gh.state;
+  assert.ok(issues.length > 1, `${issues.length} issues`);
+  for (const [at, issue] of issues.entries()) {
+    assert.ok(issue.body.length <= ISSUE_BODY_LIMIT, `part ${at + 1} has ${issue.body.length} characters`);
+    assert.deepEqual(markers(issue.body), written.filed[at].alerts);
+  }
+  assert.deepEqual(issues.flatMap(({ body }) => markers(body)).sort((a, b) => a - b), numbersOf(SIZED));
+  titlesOf(gh).forEach((title, at, titles) => assert.ok(title.endsWith(`, part ${at + 1} of ${titles.length}`), title));
+});
+
+// Part 1 (#40) is filed whole and in Backlog, and the run stops while it comments
+// on part 2 (#41), as `failComment` does. `items` is the Project the fake reads,
+// where production's inBacklog has put #40.
+const stopped = (t, status) => {
+  const items = {};
+  const gh = fakeGitHub({ failComment: 41, items });
   assert.throws(() => apply(gh, t, forty()), /commenting on #41 failed/u);
-  apply(gh, t, forty());
+  assert.deepEqual(gh.state.issues.map(({ number }) => number), [40, 41]);
+  items[40] = status;
+  const unfiled = numbersOf(40).filter((number) => !gh.state.issues.some(({ body }) => markers(body).includes(number)));
+  assert.ok(unfiled.length > 0 && unfiled.length < 40, `${unfiled.length} alerts not yet filed`);
+  return { gh, unfiled };
+};
+
+test("a filing that stops between its parts adds the unfiled alerts as a comment on the part waiting in Backlog", (t) => {
+  const { gh, unfiled } = stopped(t, "Backlog");
+  const written = apply(gh, t, forty());
+  assert.deepEqual(written, { ...done(), repaired: [41], commented: [{ key: KEY, issue: 40, alerts: unfiled }] });
+  assert.equal(gh.state.issues.length, 2);
+  assert.deepEqual(markers(gh.state.comments[40].at(-1).body), unfiled);
+  const marked = [...gh.state.issues.flatMap(({ body }) => markers(body)), ...unfiled];
+  assert.deepEqual(marked.sort((a, b) => a - b), numbersOf(40));
+  assert.deepEqual(apply(gh, t, forty()), done());
+});
+
+test("a filing that stops between its parts files the unfiled alerts as new parts once part 1 left Backlog", (t) => {
+  const { gh, unfiled } = stopped(t, "In progress");
+  const written = apply(gh, t, forty());
+  assert.equal(written.repaired[0], 41);
+  assert.deepEqual(written.commented, []);
+  assert.deepEqual(written.filed.flatMap(({ alerts }) => alerts).sort((a, b) => a - b), unfiled);
   const marked = gh.state.issues.flatMap(({ body }) => markers(body));
-  assert.equal(marked.length, 40);
-  assert.equal(new Set(marked).size, 40);
+  assert.deepEqual([...marked].sort((a, b) => a - b), numbersOf(40));
   assert.deepEqual(apply(gh, t, forty()), done());
 });
