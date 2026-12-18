@@ -1,0 +1,36 @@
+// The failed runs nothing has picked up, as the digest lists them: each with
+// its issue's state, whether anybody still needs it, and its worktree.
+import { REPOSITORY } from "./decisions.mjs";
+import { itemState } from "./issues.mjs";
+import { runEntry, staleOf, worktreeState } from "./run-entries.mjs";
+
+// The most open runs collect reads, which collect's 10 minute timeout
+// (daily-review.yaml) decides. An open run with an issue costs a GitHub lookup,
+// 0.9 seconds on 2026-12-14. All 357 open runs took collect 81 seconds on
+// 2026-12-17 (49 lookups); 400 runs with a lookup each would take 6 minutes.
+const OPEN_LIMIT = 400;
+
+function openEntry(r, { run, git, now, known, repositoryOfRun }) {
+  const entry = runEntry(r, now, repositoryOfRun);
+  const lookup = entry.issue && REPOSITORY.test(entry.project ?? "");
+  const issueState = lookup ? itemState(run, entry.project, entry.issue) : null;
+  return {
+    ...entry,
+    stale: staleOf(r, { ...known, issueState }),
+    issueState,
+    worktree: worktreeState(git, r.working_path),
+  };
+}
+
+// The newest open runs, up to OPEN_LIMIT, as Archon listed them (`runs`) and as
+// the digest lists them (`entries`). A listing as long as its limit may have
+// left runs out and cannot tell, so `read` says it is cut. `listing(limit)`
+// lists the newest `limit` open runs; `context` is what an entry is built from.
+export function readOpen(listing, context) {
+  const runs = listing(OPEN_LIMIT);
+  return {
+    runs,
+    entries: runs.map((r) => openEntry(r, context)),
+    read: { complete: runs.length < OPEN_LIMIT, runsRead: runs.length },
+  };
+}

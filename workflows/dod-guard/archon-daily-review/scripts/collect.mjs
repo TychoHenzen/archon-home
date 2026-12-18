@@ -10,41 +10,40 @@ import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { flagOption } from "../../archon-shared/scripts/cli.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { installedOf, projectRepositories, readBindings, repositoryOf, runRepository, TRIGGERS } from "./bindings.mjs";
-import { REPOSITORY } from "./decisions.mjs";
-import { itemState, parkedIn } from "./issues.mjs";
-import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry, staleOf, worktreeState } from "./run-entries.mjs";
+import { parkedIn } from "./issues.mjs";
+import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry } from "./run-entries.mjs";
 import { files, writeJson } from "./run-files.mjs";
 import { bindingOf } from "./run-nodes.mjs";
+import { readOpen } from "./run-open.mjs";
 import { githubReads, readsOf, workflowStats } from "./run-stats.mjs";
 import { listingRun, runsOfWindow } from "./run-window.mjs";
 
 const WORKFLOW = "daily-review";
 
 const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
-const OPEN_LIMIT = 200;
+
+// The newest `limit` runs Archon lists, narrowed by the options in `extra`.
+function runsListed(run, extra, limit) {
+  const args = ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)];
+  return archonJson(run, args).runs;
+}
 
 export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf }) {
   const since = now - hours * HOUR_MS;
-  const listing = (extra, limit) => archonJson(run, ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)]).runs;
-  const { runs: newest, complete } = runsOfWindow((limit) => listing([], limit), { now, since });
+  const { runs: newest, complete } = runsOfWindow((limit) => runsListed(run, [], limit), { now, since });
   const listed = newest.filter(({ id }) => id !== self);
   const recent = listed.filter((r) => Date.parse(r.started_at) >= since);
   const bindings = readBindings(git, triggersDir);
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
   const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
   const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
-  const openRuns = listing(["--open"], OPEN_LIMIT);
-  const open = openRuns.map((r) => {
-    const entry = runEntry(r, now, repositoryOfRun);
-    const issueState = entry.issue && REPOSITORY.test(entry.project ?? "") ? itemState(run, entry.project, entry.issue) : null;
-    return { ...entry, stale: staleOf(r, { ...known, issueState }), issueState, worktree: worktreeState(git, r.working_path) };
-  });
+  const open = readOpen((limit) => runsListed(run, ["--open"], limit), { run, git, now, known, repositoryOfRun });
   const failed = recent.filter(
     (r) => r.status === "failed" && !gaveUpForWorktree(r),
   );
   const failures = failed.map((r) => runEntry(r, now, repositoryOfRun));
-  const gaveUp = new Set(openRuns.filter(gaveUpForWorktree).map((r) => r.id));
-  const stillOpen = open.filter(({ id }) => !gaveUp.has(id));
+  const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
+  const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
   return {
@@ -61,7 +60,8 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
     githubReads: fired,
     failures,
     failureGroups: failureGroups([...failures, ...stillOpen]),
-    open,
+    open: open.entries,
+    openRead: open.read,
     parks: bound.flatMap((repository) => parkedIn(run, repository, listed)),
   };
 }
@@ -78,6 +78,10 @@ function whole(value, name, { min, max }) {
 const cutNote = ({ complete, runsRead }) =>
   complete ? "" : `; only the newest ${runsRead} runs were read`;
 
+// What collect says of an open list that reached its limit.
+const openCutNote = ({ complete, runsRead }) =>
+  complete ? "" : `; only ${runsRead} of the failed runs nothing picked up were read`;
+
 // What collect tells the workflow about a digest: whether a session should go
 // on, and the counts its one-line reason reports.
 export function collected(digest, preview = false) {
@@ -91,7 +95,7 @@ export function collected(digest, preview = false) {
   const reason =
     `${counts.runs} runs in the last ${digest.window.hours} hours ` +
     `(${counts.failed} failed), ${counts.open} failed runs nothing ` +
-    `picked up, ${counts.parks} parked issues${cutNote(digest.window)}`;
+    `picked up, ${counts.parks} parked issues${cutNote(digest.window)}${openCutNote(digest.openRead)}`;
   const state = nothing ? "quiet" : preview ? "preview" : "ready";
   return { state, reason, ...counts };
 }
