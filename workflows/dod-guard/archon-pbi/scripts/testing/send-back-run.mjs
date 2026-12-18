@@ -19,7 +19,8 @@ export function sentBack(dir, note = DIRECTION, owner = "complete-pr") {
   writeFileSync(join(dir, REROUTE_FILE), JSON.stringify([sent]));
 }
 
-export const followedIn = (dir) => JSON.parse(readFileSync(join(dir, REROUTE_FILE), "utf8")).map(({ followed }) => followed);
+const saved = (dir) => JSON.parse(readFileSync(join(dir, REROUTE_FILE), "utf8"));
+export const followedIn = (dir) => saved(dir).map(({ followed }) => followed);
 
 // Settle's run on the merge step of #50 that carried `pick`; `env` says whether
 // a usage limit cut the step off.
