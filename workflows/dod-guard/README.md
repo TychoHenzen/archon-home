@@ -1467,6 +1467,16 @@ skipped, so the next fire tries that stage again. The run treats any other
 receipt as a refusal, and a refused stage fails the `fire` node after the
 other stages have started, so the run's log and the daily review show it.
 
+A start that Archon is still preparing after three minutes is recorded as
+started, together with the folder where its process goes on writing the
+receipt (`dispatch-late.mjs`). The next dispatch run to find that process
+ended reads the receipt as it reads a timely one. An admitted or queued start
+stays a start. A skipped or refused start is taken back out of the record, which
+returns to the start before it, so the stage fires again as soon as it is due.
+A refusal also fails the `fire` node of the run that finds it, naming the stage
+and Archon's reason, and no later run reports it again. A process that ended
+without a readable receipt counts as a refusal.
+
 Before it plans, the run checks how much memory and disk space the machine has
 left (`dispatch-room.mjs`). With less than 1 GB of memory and page file, or less
 than 5 GB of disk space, it starts no stage and records nothing, and the next

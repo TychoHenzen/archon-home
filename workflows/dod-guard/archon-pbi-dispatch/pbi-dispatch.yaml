@@ -85,10 +85,13 @@ nodes:
         repository: { type: string }
       required: [repository]
 
-  # Which stages to start and why. Each queue stage's preview pick may read the
-  # whole Project, which stops at 8 minutes of its own (deadline.mjs), so the
-  # node has room for three of them. While the machine is short of memory or
-  # disk the run starts nothing (dispatch-room.mjs).
+  # Which stages to start and why. First it reads the answers of earlier runs'
+  # fires that Archon was still preparing when those runs stopped waiting: a
+  # refusal fails this run's fire node, and a stage whose start was refused or
+  # skipped is due again (dispatch-late.mjs). Each queue stage's preview pick
+  # may read the whole Project, which stops at 8 minutes of its own
+  # (deadline.mjs), so the node has room for three of them. While the machine
+  # is short of memory or disk the run starts nothing (dispatch-room.mjs).
   - id: plan
     depends_on: [preflight]
     timeout: 1800000
@@ -103,7 +106,7 @@ nodes:
       node "$PACK_DIR/archon-pbi/scripts/dead-runs.mjs" sweep --dir="$ARTIFACTS_DIR" \
         --dry-run="${INPUTS_DRY_RUN:-false}" || true
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" plan --repository="$repository" \
-        --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}"
+        --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}" --dry-run="${INPUTS_DRY_RUN:-false}"
     output_format:
       type: object
       properties:

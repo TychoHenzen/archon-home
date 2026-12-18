@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { fireDecisions } from "./dispatch-fire.mjs";
+import { forgetFires, settleFires, withFire } from "./dispatch-late.mjs";
 import { planStages } from "./dispatch-plan.mjs";
 import { shortOfRoom } from "./dispatch-room.mjs";
 import { readState, stateDir, writeState } from "./dispatch-state.mjs";
@@ -22,6 +23,7 @@ const FIRED_FILE = "fired.json";
 // A pick that reads the whole Project stops at 8 minutes (deadline.mjs), so a
 // preview that runs longer than that is stuck, and the stage decides.
 const PREVIEW_MS = 9 * 60_000;
+const LATE = "after that run had stopped waiting for its answer";
 
 const folderOf = (dir) => join(dir, "dispatch");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -87,24 +89,42 @@ const heldPlan = (stages, reason) => ({
   remember: [],
 });
 
+// Reads the answers of earlier runs' fires that were still preparing when those
+// runs stopped waiting (dispatch-late.mjs), and saves the record without them,
+// so that the stages that answer put back are decided as due again. A dry run
+// reads them and saves nothing. `late` is what each answered, for the fire node.
+function settleEarlier({ state, repository, dry, alive }) {
+  const settled = settleFires(readState(state, repository), { alive });
+  if (!dry && settled.ended.length > 0) {
+    writeState(state, repository, settled.state);
+    forgetFires(settled.ended);
+  }
+  return settled;
+}
+
 // Decides the run's stages and saves the plan for fire. `seams` are the tests':
-// the triggers and record folders, the clock and the preview.
-export function planCommand({ dir, repository, stages = "" }, seams = {}) {
-  const { triggers = triggersFolder(), state = stateDir(), now = Date.now(), pack = PACK } = seams;
+// the triggers and record folders, the clock, the preview and the check that a
+// fire's process is still going.
+export function planCommand({ dir, repository, stages = "", "dry-run": dry = "false" }, seams = {}) {
+  const { triggers = triggersFolder(), state = stateDir(), now = Date.now(), pack = PACK, alive } = seams;
   const { preview = (stage) => previewPick(stage, { repository, dir, pack }) } = seams;
   const found = chosenStages(stageBindings(triggers, process.cwd()), stages);
   if (found.length === 0) {
     throw new Error(`no binding in ${triggers} starts a stage from ${process.cwd()}`);
   }
   let plan;
+  let late = [];
   try {
     const short = shortOfRoom(dir);
-    plan = short ? heldPlan(found, short) : planStages({ stages: found, state: readState(state, repository), now, preview });
+    const dryRun = flagOption(dry, "dry_run");
+    const settled = settleEarlier({ state, repository, dry: dryRun, alive });
+    late = dryRun ? [] : settled.late;
+    plan = short ? heldPlan(found, short) : planStages({ stages: found, state: settled.state, now, preview });
   } finally {
     dropPreviews(dir);
   }
   mkdirSync(folderOf(dir), { recursive: true });
-  writeJson(join(folderOf(dir), PLAN_FILE), { repository, at: new Date(now).toISOString(), ...plan });
+  writeJson(join(folderOf(dir), PLAN_FILE), { repository, at: new Date(now).toISOString(), late, ...plan });
   const listed = plan.decisions.filter(({ action }) => action === "fire").map(({ stage }) => stage);
   const reason = plan.decisions.map(({ stage, action, reason: why }) => `${stage} ${action}: ${why}`).join("; ");
   return JSON.stringify({ fire: listed, reason });
@@ -114,17 +134,20 @@ export function planCommand({ dir, repository, stages = "" }, seams = {}) {
 // this run, and starting the stage again next time would add a second one.
 const hasStarted = ({ status }) => ["admitted", "queued", "preparing"].includes(status);
 
-// What the record keeps after a run: the first sight of an interval stage and
-// the start of each stage a run was admitted for.
+// What the record keeps after a run: the first sight of an interval stage, the
+// start of each stage a run was admitted for, and where each fire that Archon
+// is still preparing goes on writing its answer (dispatch-late.mjs).
 function recorded(state, { remember, fired }, at) {
   const stages = { ...state.stages };
   for (const name of remember) {
     stages[name] = { at };
   }
-  for (const { stage, run } of fired.filter(hasStarted)) {
+  let fires = state.fires ?? [];
+  for (const { stage, run, pending } of fired.filter(hasStarted)) {
+    fires = withFire({ stages: state.stages, fires }, { stage, at, pending });
     stages[stage] = { at, run };
   }
-  return { stages };
+  return { stages, ...(fires.length > 0 ? { fires } : {}) };
 }
 
 // Saves the record of what this run started, and says why when it cannot. A
@@ -143,21 +166,28 @@ function keepRecord({ state, repository, plan, fired, now }) {
 }
 
 // Starts the planned stages and keeps the record. A run with --dry-run=true
-// starts nothing and keeps nothing. A refused stage, or a record that cannot be
-// saved, fails the node after the stages that could start have started, so the
-// owner sees it in the run's log and in daily-review's list of failed runs.
+// starts nothing and keeps nothing. A refused stage, a refusal that Archon
+// answered after an earlier run stopped waiting for it, or a record that cannot
+// be saved, fails the node after the stages that could start have started, so
+// the owner sees it in the run's log and in daily-review's list of failed runs.
 export function fireCommand({ dir, repository, "dry-run": dry = "false" }, seams = {}) {
   const { state = stateDir(), now = Date.now(), run } = seams;
   const plan = readJson(join(folderOf(dir), PLAN_FILE));
   const dryRun = flagOption(dry, "dry_run");
   // The run folder itself, because report empties the folder the plan is in while
   // a slow fire may still be writing its output.
-  const fired = dryRun ? [] : fireDecisions(plan.decisions, { cwd: process.cwd(), run, logs: dir });
+  // The fires write beside the record and not in the run's folder, because the
+  // run that finds a slow fire's answer is a later one (dispatch-late.mjs).
+  const fired = dryRun ? [] : fireDecisions(plan.decisions, { cwd: process.cwd(), run, logs: join(state, "fires") });
   const unsaved = dryRun ? "" : keepRecord({ state, repository, plan, fired, now });
   writeJson(join(folderOf(dir), FIRED_FILE), { dryRun, fired });
   const refused = fired.filter(({ status }) => status === "refused");
   const out = JSON.stringify({ fired: fired.map(({ stage, status, run: id }) => ({ stage, status, run: id })) });
-  const problems = [...refused.map(({ stage, reason }) => `${stage} was refused: ${reason}`), unsaved].filter(Boolean);
+  const lateRefusals = (plan.late ?? [])
+    .filter(({ status }) => status === "refused")
+    .map(({ stage, at, reason }) => `${stage}: Archon refused the start the run of ${at} fired, ${LATE}: ${reason}`);
+  const refusals = refused.map(({ stage, reason }) => `${stage} was refused: ${reason}`);
+  const problems = [...refusals, ...lateRefusals, unsaved].filter(Boolean);
   return problems.length === 0 ? out : { out, code: 1, err: problems.join("; ") };
 }
 

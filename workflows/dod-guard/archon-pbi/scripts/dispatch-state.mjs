@@ -20,12 +20,17 @@ export function stateDir(env = process.env) {
 
 const fileOf = (dir, repository) => join(dir, `${String(repository).toLowerCase().replace("/", "__")}.json`);
 
-// The record of `repository`: { stages: { <name>: { at, run } } }. A file that
-// is missing or does not read is an empty record.
+// The record of `repository`: { stages: { <name>: { at, run } } }, and, only
+// while a fire has not answered yet, `fires`: [{ stage, at, dir, pid, before }]
+// (dispatch-late.mjs). A file that is missing or does not read is an empty record.
 export function readState(dir, repository) {
   try {
     const state = JSON.parse(readFileSync(fileOf(dir, repository), "utf8"));
-    return { stages: state?.stages && typeof state.stages === "object" ? state.stages : {} };
+    const fires = Array.isArray(state?.fires) ? state.fires : [];
+    return {
+      stages: state?.stages && typeof state.stages === "object" ? state.stages : {},
+      ...(fires.length > 0 ? { fires } : {}),
+    };
   } catch {
     return { stages: {} };
   }

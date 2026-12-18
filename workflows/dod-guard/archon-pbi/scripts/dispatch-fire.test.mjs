@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { fireBinding, fireDecisions, readReceipt, runToEnd } from "./dispatch-fire.mjs";
+import { answerOf, fireBinding, fireDecisions, isLive, readReceipt, runToEnd } from "./dispatch-fire.mjs";
 
 const receipt = (more = {}, bindingMore = {}) =>
   JSON.stringify({
@@ -90,7 +90,9 @@ test("fireBinding says preparing for a fire that has not answered yet", () => {
 test("runToEnd returns what a command printed once it ends", (t) => {
   const logs = scratch(t);
   const ran = runToEnd(process.execPath, ["-e", "console.log('out'); console.error('err')"], { waitMs: 30_000, logs });
-  assert.deepEqual(ran, { running: false, stdout: "out\n", stderr: "err\n" });
+  const { dir, pid, ...said } = ran;
+  assert.deepEqual(said, { running: false, stdout: "out\n", stderr: "err\n" });
+  assert.ok(dir.startsWith(logs) && Number.isInteger(pid));
 });
 
 test("runToEnd leaves a command that takes too long to finish its work", async (t) => {
@@ -126,4 +128,38 @@ test("fireDecisions fires only the stages that say fire, in order, and a refusal
   const fired = fireDecisions(decisions, { cwd: "C:/repo", run });
   assert.deepEqual(fired.map(({ stage, status }) => [stage, status]), [["merge", "refused"], ["refine", "admitted"]]);
   assert.deepEqual(calls.map(({ args }) => args[3]), ["m.json", "r.json"]);
+});
+
+test("fireBinding says where a fire that has not answered goes on writing, and deletes the folder of one that has", (t) => {
+  const slow = runner({ running: true, stdout: "", stderr: "", dir: "C:/f/fire-1", pid: 31 });
+  const fired = fireBinding({ file: "b", cwd: "c" }, slow);
+  assert.deepEqual(fired, { status: "preparing", run: null, reason: "", pending: { dir: "C:/f/fire-1", pid: 31 } });
+  const dir = scratch(t);
+  writeFileSync(join(dir, "stdout.txt"), receipt());
+  const quick = runner({ running: false, stdout: receipt(), stderr: "", dir, pid: 32 });
+  assert.equal(fireBinding({ file: "b", cwd: "c" }, quick).status, "admitted");
+  assert.equal(existsSync(dir), false);
+});
+
+test("answerOf reads a receipt, and refuses a fire that printed none with the first line of its stderr", () => {
+  assert.equal(answerOf({ stdout: receipt(), stderr: "" }).status, "admitted");
+  assert.deepEqual(answerOf({ stdout: "", stderr: "" }), {
+    status: "refused",
+    run: null,
+    reason: "archon trigger fire failed: it printed nothing",
+  });
+  assert.match(answerOf({ stdout: "", stderr: "no server\nmore" }).reason, /failed: no server$/u);
+});
+
+test("runToEnd names the folder and process of a fire that is still going, in a logs folder it creates", async (t) => {
+  const logs = join(scratch(t), "not", "yet");
+  const ran = runToEnd(process.execPath, ["-e", "setTimeout(() => {}, 700)"], { waitMs: 100, logs });
+  assert.equal(ran.running, true);
+  assert.ok(ran.dir.startsWith(logs));
+  assert.ok(existsSync(join(ran.dir, "stdout.txt")));
+  assert.equal(isLive(ran.pid), true);
+  for (let tries = 0; tries < 100 && isLive(ran.pid); tries += 1) {
+    await delay(100);
+  }
+  assert.equal(isLive(ran.pid), false);
 });
