@@ -16,6 +16,7 @@ import { retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
 
 const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
 const readGh = retryingReads(spawnSync);
+const PAGE = 100;
 
 function notReady(reason, pullRequest = 0, reviewed = false) {
   return { ready: false, pullRequest, reason, reviewed };
@@ -54,12 +55,17 @@ export function readiness(issue, branches, readPulls) {
   return pullReadiness(pulls[0]);
 }
 
+// One page of the repository's open pull requests, with what pullReadiness reads of each. A whole
+// read asks for every In Progress root's pull request, so the read lists the open pull requests
+// once and sorts them by head branch, instead of asking once per delivery branch (#212).
 export const PULL_REQUEST_QUERY = `
-query($owner: String!, $name: String!, $branch: String!) {
+query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, headRefName: $branch, first: 5) {
+    pullRequests(states: OPEN, first: ${PAGE}, after: $after) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         number
+        headRefName
         isCrossRepository
         reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId body } }
       }
@@ -67,16 +73,43 @@ query($owner: String!, $name: String!, $branch: String!) {
   }
 }`;
 
-// The GitHub read behind readiness, one GraphQL call per delivery branch.
-export function ghPulls(repository) {
-  const [owner, name] = repository.split("/");
-  return (branch) => {
-    const args = ["api", "graphql", "-f", `query=${PULL_REQUEST_QUERY}`];
-    args.push("-f", `owner=${owner}`, "-f", `name=${name}`, "-f", `branch=${branch}`);
-    const result = readGh("gh", args, { encoding: "utf8" });
-    if (result.status !== 0) {
-      throw new Error(`gh could not read the pull requests of ${branch}: ${result.stderr.trim()}`);
+// One page of open pull requests: `after` is the cursor the page before it gave, or null for the first.
+function readPage(gh, { owner, name }, after) {
+  const fields = { owner, name, ...(after === null ? {} : { after }) };
+  const args = ["api", "graphql", "-f", `query=${PULL_REQUEST_QUERY}`];
+  for (const [key, value] of Object.entries(fields)) {
+    args.push("-f", `${key}=${value}`);
+  }
+  const result = gh("gh", args, { encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(`gh could not read the open pull requests of ${owner}/${name}: ${result.stderr.trim()}`);
+  }
+  return JSON.parse(result.stdout).data.repository.pullRequests;
+}
+
+// Every open pull request of the repository, grouped by head branch.
+function readAll(gh, repository) {
+  const found = new Map();
+  let after = null;
+  do {
+    const { nodes, pageInfo } = readPage(gh, repository, after);
+    for (const pull of nodes) {
+      found.set(pull.headRefName, [...(found.get(pull.headRefName) ?? []), pull]);
     }
-    return JSON.parse(result.stdout).data.repository.pullRequests.nodes;
+    after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+  } while (after !== null);
+  return found;
+}
+
+// The GitHub read behind readiness. The first call reads every open pull request of the repository,
+// 100 to a page, and every call after it answers from that list, so the requests a whole read spends
+// depend on the open pull requests, never on the In Progress roots that ask. A read that asks nothing,
+// because no root has a delivery branch, spends no request. `gh` is the test seam.
+export function ghPulls(repository, gh = readGh) {
+  const [owner, name] = repository.split("/");
+  let byBranch = null;
+  return (branch) => {
+    byBranch ??= readAll(gh, { owner, name });
+    return byBranch.get(branch) ?? [];
   };
 }
