@@ -10,7 +10,7 @@
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { changedPaths } from "./checkout.mjs";
-import { beginStep, keepUnsettled, unsettledNote } from "./open-step.mjs";
+import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
 
@@ -57,6 +57,14 @@ export function checkoutBranch(repo, { branch, issue, owner, dir }) {
   if (dirty.length > 0) {
     throw new Error(refusal(branch, dirty));
   }
+  try {
+    return switchTo(repo, { branch, issue, owner, dir, interrupted });
+  } catch (error) {
+    throw withSaveNote(error, interrupted);
+  }
+}
+
+function switchTo(repo, { branch, issue, owner, dir, interrupted }) {
   fetchBranch(repo, branch);
   const published = publishBranch(repo, { branch, issue });
   levelWithGitHub(repo, branch, published);

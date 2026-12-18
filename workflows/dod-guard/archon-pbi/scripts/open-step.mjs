@@ -60,3 +60,13 @@ export function unsettledNote({ owner, files, sha, branch }) {
   const saved = `They are saved as commit ${sha} on ${branch}, and the step starts again from GitHub's copy.`;
   return `${left} ${saved}`;
 }
+
+// The save is already on GitHub and a retry finds a clean checkout, so the
+// message of a switch that fails after the save is the only place left that
+// names the kept/ branch.
+export function withSaveNote(error, interrupted) {
+  if (!interrupted) {
+    return error;
+  }
+  return new Error(`${error.message} ${unsettledNote(interrupted)}`, { cause: error });
+}
