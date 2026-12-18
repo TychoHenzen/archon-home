@@ -2,7 +2,7 @@
 // on GitHub's copy of it (#111), and the trailer that marks a red test.
 import { spawnSync } from "node:child_process";
 import process from "node:process";
-import { reapHelpers, timeLeft } from "../../archon-shared/scripts/time-box.mjs";
+import { reapHelpers, stallLimits, timeLeft } from "../../archon-shared/scripts/time-box.mjs";
 
 const run = (repo, args, env) => {
   const result = spawnSync("git", args, {
@@ -10,7 +10,7 @@ const run = (repo, args, env) => {
     encoding: "utf8",
     windowsHide: true,
     timeout: timeLeft(),
-    ...(env ? { env: { ...process.env, ...env } } : {}),
+    env: { ...process.env, ...stallLimits(), ...env },
   });
   reapHelpers(result);
   return result;

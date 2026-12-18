@@ -24,6 +24,24 @@ export function within(ms, work) {
 // millisecond, or undefined, which means no limit, outside every stretch.
 export const timeLeft = () => (endsAt === Infinity ? undefined : Math.max(1, endsAt - Date.now()));
 
+// What a git call in the open stretch is told so that a transfer that stalls
+// ends by itself: git gives up on an HTTP(S) transfer that moves less than 1
+// byte a second for a third of the time left, well before the call's timeout.
+// A call killed at its timeout leaves its helpers behind on Windows, so the
+// timeout is only the backstop, for what this does not reach, such as ssh.
+// These are environment variables, so every git the call starts inherits them.
+// Outside every stretch there is nothing to add.
+export function stallLimits() {
+  const left = timeLeft();
+  if (left === undefined) {
+    return {};
+  }
+  return {
+    GIT_HTTP_LOW_SPEED_LIMIT: "1",
+    GIT_HTTP_LOW_SPEED_TIME: String(Math.max(1, Math.floor(left / 3000))),
+  };
+}
+
 // A call that timed out is killed, but on Windows the helper it started stays
 // alive and holds the call's folder: killing `git push` leaves git-remote-http
 // waiting on the stalled connection, and Archon cannot remove a worktree that a

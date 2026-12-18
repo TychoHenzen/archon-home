@@ -11,7 +11,8 @@ import process from "node:process";
 
 export function scratch(t, prefix = "archon-") {
   const dir = mkdtempSync(join(tmpdir(), prefix));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Windows lets go of a folder a moment after the process in it has ended.
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return dir;
 }
 
