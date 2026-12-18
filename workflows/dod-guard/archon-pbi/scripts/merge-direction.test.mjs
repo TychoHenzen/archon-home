@@ -28,6 +28,7 @@ function flagsOf(t, pick) {
     "$pick.output.answer": at("answer"),
     "$pick.output.follow_up": at("follow_up"),
     "$pick.output.retry_note": at("retry_note"),
+    "$pick.output.rerouted": String(pick.rerouted ?? 0),
     "$INPUTS.repository": quoted(repository),
   };
   const script = `${FAKES}\n${bashOf(STEP, "merge")}`;
@@ -75,7 +76,7 @@ test("Keeps: with no direction waiting the script merges", (t) => {
   assert.deepEqual(ids, [0, 0, 0]);
   const pick = { ...first, owner: "complete-pr", pull_request: 70 };
   const args = { ...flagsOf(t, pick), head: HEAD };
-  assert.equal(args.answer + args["follow-up"] + args["retry-note"], "000");
+  assert.equal(args.answer + args["follow-up"] + args["retry-note"] + args.rerouted, "0000");
   const { result, calls } = merged(args);
   assert.equal(result.route, "merged", result.summary);
   assert.deepEqual(calls, ["ordinary-proof.mjs", "complete-pr.mjs"]);

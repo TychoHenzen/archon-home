@@ -103,6 +103,11 @@ nodes:
         follow_up: { type: integer }
         retry_note: { type: integer }
         replies: { type: integer }
+        # The place, counted from 1, of the resolver's send-back whose written
+        # direction this step follows, or 0 (pbi-route.mjs reroutedOf). Unlike
+        # the comments above it is a run file, and settle marks it followed
+        # once the step ran, so a step a usage limit cut off gets it again.
+        rerouted: { type: integer }
         # The stage a reroute chose, which the scripted assess follows; empty
         # when the step has no reroute.
         chose: { type: string }
@@ -229,7 +234,7 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", review_note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", review_note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, rerouted: 0, ...routed };
       const { review_note, ...pick } = assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed };
       // The note is what the stage reads, and settle and the resolver record it
       // as the direction the step followed: a review's planner reads only the
@@ -257,6 +262,7 @@ nodes:
         follow_up: { type: integer }
         retry_note: { type: integer }
         replies: { type: integer }
+        rerouted: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
   # Stages on an existing pull request work on its head branch, from
@@ -865,9 +871,10 @@ nodes:
   # ticket, or one the proof refuses, goes on to the session below with
   # route "session", after complete.mjs has waited up to 40 minutes for the
   # required checks at the head, so the session does not poll for them. A
-  # merge with the owner's answer, the resolver's follow-up or a retry note
-  # waiting goes there too, since only the session reads a direction, and
-  # settle marks it used after that session ran. The head is the one checkout
+  # merge with the owner's answer, the resolver's follow-up, a retry note or
+  # the resolver's send-back to this stage waiting goes there too, since only
+  # the session reads a direction, and settle marks it used after that
+  # session ran. The head is the one checkout
   # just verified against origin.
   - id: merge
     depends_on: [checkout]
@@ -879,9 +886,10 @@ nodes:
       answer=$pick.output.answer
       follow_up=$pick.output.follow_up
       retry_note=$pick.output.retry_note
+      rerouted=$pick.output.rerouted
       node "$PACK_DIR/archon-pbi/scripts/complete.mjs" run --repository=$INPUTS.repository \
         --pr="$pr" --answer="$answer" --follow-up="$follow_up" --retry-note="$retry_note" \
-        --head="$(git rev-parse HEAD)"
+        --rerouted="$rerouted" --head="$(git rev-parse HEAD)"
     output_format:
       type: object
       properties:

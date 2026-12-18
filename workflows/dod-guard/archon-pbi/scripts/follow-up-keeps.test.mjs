@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { answerBody } from "./answers.mjs";
+import { markFollowed } from "./pbi-route.mjs";
 import { followed } from "./pending.mjs";
 import { REROUTE_FILE, reroutesLeft } from "./resolve.mjs";
 import { fakeIssue, parksOn, post } from "./testing/fake-issue.mjs";
@@ -61,8 +62,14 @@ test("a send-back within the same run reaches its stage as before", (t) => {
   const routed = route(hub, dir);
   const got = [routed.action, routed.note, routed.follow_up];
   assert.deepEqual(got, ["next-ticket", direction, 0]);
+  // #191: the route only hands the direction over. The send-back counts as
+  // followed once settle has recorded the step that read it.
   const [kept] = JSON.parse(readFileSync(join(dir, REROUTE_FILE), "utf8"));
-  assert.equal(kept.followed, true);
+  assert.equal(kept.followed, false);
+  assert.equal(routed.rerouted, 1);
+  markFollowed(dir, routed.rerouted);
+  const [done] = JSON.parse(readFileSync(join(dir, REROUTE_FILE), "utf8"));
+  assert.equal(done.followed, true);
 });
 
 // #54 merged while the resolver ran, so the workflow refuses the wait and

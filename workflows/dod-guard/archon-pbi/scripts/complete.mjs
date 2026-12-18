@@ -164,8 +164,8 @@ function spawn(file, args, { timeout } = {}) {
 }
 
 // The merge node's `run`: its flags, of which --answer, --follow-up and
-// --retry-note name the comments of the directions waiting on the issue (0
-// for none). `run` stands in for spawn in the tests.
+// --retry-note name the comments of the directions waiting on the issue, and
+// --rerouted the resolver's send-back to the merge (0 for none). `run` stands in for spawn in the tests.
 export function runCommand(args, run = spawn) {
   const { repository, pr, head } = args;
   return JSON.stringify(complete({ repository, pr, head, run, directed: waitingDirection(args) }));

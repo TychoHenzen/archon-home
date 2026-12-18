@@ -2,12 +2,16 @@
 // which. A direction is marked used only by a stage that read it (#157): one
 // that read none leaves it waiting for the next step that reads it.
 //
-// Each direction is its key in a pick, the flag that names its comment in a
-// script node, and how a reason names it.
+// Each direction is its key in a pick, the flag that names it in a script
+// node, and how a reason names it: three are comments, and the resolver's
+// send-back is a numbered entry of the run's reroutes (#191). Only a merge
+// is handed the send-back's flag. Assess is not, since it follows the
+// send-back's choice of stage itself (assess.mjs followReroute).
 export const DIRECTIONS = [
-  { key: "answer", flag: "answer", what: "answer" },
-  { key: "follow_up", flag: "follow-up", what: "follow-up" },
-  { key: "retry_note", flag: "retry-note", what: "retry note" },
+  { key: "answer", flag: "answer", what: "answer", where: "comment" },
+  { key: "follow_up", flag: "follow-up", what: "follow-up", where: "comment" },
+  { key: "retry_note", flag: "retry-note", what: "retry note", where: "comment" },
+  { key: "rerouted", flag: "rerouted", what: "direction", where: "send-back" },
 ];
 
 // A review's planner reads the reason in a retry note, so a retried review
@@ -28,5 +32,5 @@ export function reads(owner, key) {
 // the step goes to the session that does.
 export function waitingDirection(inputs) {
   const found = DIRECTIONS.find(({ flag }) => Number(inputs[flag] ?? 0) > 0);
-  return found ? `the ${found.what} in comment ${inputs[found.flag]} directs this step` : "";
+  return found ? `the ${found.what} in ${found.where} ${inputs[found.flag]} directs this step` : "";
 }
