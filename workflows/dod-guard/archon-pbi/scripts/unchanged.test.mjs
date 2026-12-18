@@ -1,192 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { stuckPark, waitPark } from "./parks.mjs";
-import { pickFrom } from "./pbi-pick.mjs";
 import { pickQueue } from "./pick-queue.mjs";
 import { classify } from "./queue.mjs";
-import { reaskPlan, sweep } from "./reask.mjs";
-import { sweepSnapshot } from "./reask-tick.mjs";
+import { decider, fire, sweptAfter } from "./testing/idle-fire.mjs";
+import { github, HOUR, MORNING, PREFLIGHT_READS } from "./testing/idle-github.mjs";
+import { finished, parked, REPO, snapshotOf } from "./testing/idle-rows.mjs";
 import { MAX_AGE_MS, PROBE_QUERY, probe, readStored, storeDir } from "./unchanged.mjs";
-import { waitStates } from "./waited.mjs";
 
-const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
-
-const REPO = "o/r";
 const QUEUES = ["refine", "build", "merge"];
-const HOUR = 3600 * 1000;
-// 15:00 UTC on 2026-12-06, when the budget refills.
-const RESET = Date.UTC(2026, 11, 6, 15) / 1000;
-
-const item = (number, status) => ({
-  id: `I${number}`,
-  contentType: "Issue",
-  repository: REPO,
-  content: { number, repository: REPO },
-  fields: [
-    { name: "Status", value: status },
-    { name: "Parent issue", value: null },
-    { name: "Linked pull requests", value: [] },
-  ],
-});
-const issue = (number, state, extra = {}) => ({
-  number,
-  repository: REPO,
-  state,
-  state_reason: state === "closed" ? "not_planned" : null,
-  title: `issue ${number}`,
-  body: "",
-  parent: null,
-  children: [],
-  blockedBy: [],
-  comments: [],
-  ...extra,
-});
-
-// A Project on which no queue has work: every issue closed and Done.
-const finished = (size) => Array.from({ length: size }, (_, index) => ({ number: index + 1, status: "Done", state: "closed" }));
-
-// An open Todo issue that its newest comment parks, as the owner's token
-// writes parks.
-const held = (number, { blocked, unblocks_when: unblocksWhen }) => {
-  const body = renderParkedRecord({ blocked, unblocksWhen });
-  const comments = [{ id: number, author_association: "OWNER", body }];
-  return { number, status: "Todo", state: "open", issue: { comments } };
-};
-
-// The Project `finished` gives, and a held pair for every 25 issues: a
-// root that waits for the other to close, and the other, held for good.
-// No queue takes either, and the build queue's sweep reads both each fire.
-function parked(size) {
-  const roots = Array.from({ length: size / 25 }, (_, at) => 1001 + 2 * at);
-  const pairs = roots.flatMap((root) => [
-    held(root, waitPark(`#${root + 1}`, "it builds on it")),
-    held(root + 1, stuckPark("review-pr stopped again")),
-  ]);
-  return [...finished(size), ...pairs];
-}
-
-function snapshotOf(issues) {
-  return {
-    repository: REPO,
-    defaultBranch: "main",
-    items: issues.map(({ number, status }) => item(number, status)),
-    issues: issues.map(({ number, state, ...extra }) => issue(number, state, extra.issue)),
-    pullRequests: [],
-    branches: [],
-    epics: [],
-  };
-}
-
-const budget = (remaining) => ({
-  core: { remaining, limit: 5000, reset: RESET },
-  graphql: { remaining: 5000, limit: 5000, reset: RESET },
-});
-
-// A stubbed GitHub that records every call the pick makes. `state.issues` is
-// the Project as GitHub has it, and the change query answers from `state`.
-// The whole snapshot reads as dod-guard's closure snapshot does: a page of
-// Project items per 100, each issue's sub-issues, comments and blockers, the
-// open pull requests and branches, and the epic search.
-function github(issues) {
-  const calls = [];
-  const state = { issues, changed: "2026-12-10T10:00:00Z", pending: 0, remaining: 4000, now: Date.parse("2026-12-10T12:00:00Z") };
-  const gh = (args) => {
-    calls.push(args.join(" "));
-    if (args.includes(`query=${PROBE_QUERY}`)) {
-      const count = state.issues.length;
-      return JSON.stringify({
-        data: {
-          repository: {
-            pushedAt: "2026-12-10T09:00:00Z",
-            refs: { totalCount: 1 },
-            issues: { totalCount: count, nodes: [{ number: count, updatedAt: state.changed }] },
-            pullRequests: { totalCount: 0, nodes: [] },
-            projectsV2: { totalCount: 1, nodes: [{ number: 1, updatedAt: state.changed, items: { totalCount: count } }] },
-          },
-        },
-      });
-    }
-    return "[]";
-  };
-  const taken = [];
-  const take = (options) => {
-    taken.push(options);
-    for (let page = 0; page <= Math.floor(state.issues.length / 100); page += 1) {
-      gh(["api", `users/o/projectsV2/1/items?page=${page}`]);
-    }
-    for (const { number } of state.issues) {
-      for (const read of ["sub_issues", "comments", "dependencies/blocked_by"]) {
-        gh(["api", `repos/${REPO}/issues/${number}/${read}`]);
-      }
-    }
-    gh(["api", `repos/${REPO}/pulls?state=open`]);
-    gh(["api", `repos/${REPO}/branches`]);
-    gh(["search", "issues", "--label", "Effort 13"]);
-    const read = snapshotOf(state.issues);
-    writeFileSync(join(options.dir, "annotated.json"), JSON.stringify(read));
-    return { read, pending: state.pending };
-  };
-  const limits = () => {
-    calls.push("api rate_limit");
-    return budget(state.remaining);
-  };
-  const readPulls = (branch) => {
-    gh(["api", "graphql", `branch=${branch}`]);
-    return [];
-  };
-  return { calls, state, taken, seams: { gh, take, limits, readPulls, now: () => state.now } };
-}
-
-const decider = (queue) => (read) =>
-  pickFrom(queue, {
-    ...read,
-    held: new Map(),
-    preview: false,
-    todoLimit: queue === "refine" ? 8 : null,
-    mergeLimit: queue === "build" ? 3 : null,
-  });
-
-// One fire's pick of `queue`, with the repository's snapshots saved in `store`.
-function fire(t, queue, hub, store) {
-  const dir = scratch(t, "pbi-fire-");
-  return { dir, picked: pickQueue({ queue, repository: REPO, dir, decide: decider(queue) }, { ...hub.seams, store }) };
-}
-
-// The build queue's sweep after its pick (pbi.mjs reask), as an idle fire
-// runs it: it reads the snapshot the pick left in `dir`. Each GitHub read
-// and each write it makes goes to `hub.calls`.
-function sweptAfter(hub, dir) {
-  const picked = join(dir, "annotated.json");
-  const whole = () => assert.fail("the sweep read the whole Project");
-  const where = { picked, repository: REPO, dir };
-  const taken = sweepSnapshot(where, { take: whole });
-  const groups = classify(taken).groups;
-  const asking = new Set();
-  const planned = reaskPlan({ groups, issues: taken.issues, asking });
-  const plan = waitStates(planned, taken);
-  const call = (name, answer) => (...args) => {
-    hub.calls.push(`${name} ${JSON.stringify(args)}`);
-    return answer;
-  };
-  const deps = {
-    answer: call("comments", null),
-    put: call("put", undefined),
-    park: call("park", { ok: true }),
-    isOpen: call("issue", true),
-    note: call("note", undefined),
-    now: () => 0,
-  };
-  return sweep({ plan, repository: REPO, cwd: dir, deadline: 1 }, deps);
-}
-
-// Every fire's preflight names the repository with one `gh repo view`
-// (repository.mjs repositoryOf), whatever the Project holds.
-const PREFLIGHT_READS = 1;
 
 test("an idle fire of each queue makes as many GitHub reads on a Project of 25 issues as on one of 100, and at most 10", (t) => {
   for (const queue of QUEUES) {
@@ -219,7 +44,7 @@ test("an idle fire that GitHub shows no change for hands the saved snapshot to t
   const { dir, picked } = fire(t, "build", hub, store);
 
   assert.equal(hub.taken.length, 1);
-  assert.equal(picked.unchangedSince, "2026-12-10T12:00:00.000Z");
+  assert.equal(picked.unchangedSince, new Date(MORNING).toISOString());
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "annotated.json"), "utf8")), snapshotOf(finished(3)));
 });
 
@@ -251,25 +76,30 @@ test("a fire GitHub changed under reads the whole Project and saves it for the n
   assert.equal(readStored(store, REPO).snapshot.issues.length, 4);
 });
 
-test("a saved snapshot is read again in full once it is MAX_AGE_MS old, on the next date, or when the change query fails", (t) => {
+// "A saved snapshot's age alone no longer triggers a whole read" (#168): at MAX_AGE_MS the fire reads the
+// active issues again (idle-fire.test.mjs), which in a Project of Done issues is none.
+test("a saved snapshot is read again in full on the next date and when the change query fails, not for its age", (t) => {
   const hub = github(finished(3));
   const store = scratch(t, "pbi-store-");
   // The classifier reads the local date, so these are local times.
-  hub.state.now = new Date(2026, 11, 10, 20, 0).getTime();
+  const evening = new Date(2026, 11, 10, 20, 0);
+  hub.state.now = evening.getTime();
   fire(t, "build", hub, store);
   hub.state.now += MAX_AGE_MS - 60_000;
   fire(t, "build", hub, store);
   assert.equal(hub.taken.length, 1, "less than two hours on");
   hub.state.now += 60_000;
-  fire(t, "build", hub, store);
-  assert.equal(hub.taken.length, 2, "two hours on");
+  const aged = fire(t, "build", hub, store).picked;
+  assert.equal(hub.taken.length, 1, "two hours on");
+  assert.equal(aged.unchangedSince, evening.toISOString());
 
   hub.state.now = new Date(2026, 11, 10, 23, 30).getTime();
   hub.state.changed = "2026-12-10T22:29:00Z";
   fire(t, "build", hub, store);
+  assert.equal(hub.taken.length, 1, "a change no active issue shows, 3.5 hours on");
   hub.state.now += HOUR / 2 + 10 * 60_000;
   fire(t, "build", hub, store);
-  assert.equal(hub.taken.length, 4, "40 minutes on, past midnight");
+  assert.equal(hub.taken.length, 2, "40 minutes on, past midnight");
 
   const failing = {
     ...hub.seams,
@@ -279,7 +109,7 @@ test("a saved snapshot is read again in full once it is MAX_AGE_MS old, on the n
     },
   };
   pickQueue({ queue: "build", repository: REPO, dir: scratch(t, "pbi-fire-"), decide: decider("build") }, failing);
-  assert.equal(hub.taken.length, 5, "after a failed change query");
+  assert.equal(hub.taken.length, 3, "after a failed change query");
 });
 
 test("the closure rules still read the comments, blockers and sub-issues they need", (t) => {
@@ -296,8 +126,9 @@ test("the closure rules still read the comments, blockers and sub-issues they ne
   // The merge queue alone applies the closure plan, so while the saved
   // snapshot holds closes to apply it reads the whole Project and applies
   // them; the other queues still decide from the saved one.
+  // A new Todo root is a change that could give a queue work, so this fire reads the whole Project.
   hub.state.pending = 2;
-  hub.state.changed = "2026-12-10T11:00:00Z";
+  hub.state.issues = [...hub.state.issues, { number: 61, status: "Todo", state: "open" }];
   fire(t, "build", hub, store);
   hub.state.pending = 0;
   fire(t, "build", hub, store);
@@ -364,7 +195,30 @@ test("the change query reads equal only while nothing it shows has changed", () 
     });
 
   assert.deepEqual(read("2026-12-10T13:48:41Z"), read("2026-12-10T13:48:41Z"));
-  assert.notDeepEqual(read("2026-12-10T13:48:41Z"), read("2026-12-10T14:02:00Z"));
+  assert.notDeepEqual(read("2026-12-10T13:48:41Z").fingerprint, read("2026-12-10T14:02:00Z").fingerprint);
   assert.deepEqual(asked[0].slice(-4), ["-f", "owner=TychoHenzen", "-f", "name=write-off"]);
   assert.throws(() => probe(REPO, { gh: () => '{"data":{"repository":null}}' }), /without the repository/u);
+});
+
+test("the watch reads the open pull requests and active items sorted, and reads a list GitHub cut as none", () => {
+  const issue = (number, status, extra = {}) => ({
+    status: { name: status },
+    content: { __typename: "Issue", number, state: "OPEN", updatedAt: "2026-12-10T13:00:00Z", ...extra },
+  });
+  const project = (active) => ({ number: 3, updatedAt: "x", items: { totalCount: 9 }, active });
+  const read = (active, openPulls) => {
+    const repository = { projectsV2: { nodes: [project(active)] }, openPulls };
+    return probe(REPO, { gh: () => JSON.stringify({ data: { repository } }) }).watch;
+  };
+  const pull = (number) => ({ number, headRefName: `codex/${number}-x`, isCrossRepository: false });
+  const draft = { status: { name: "Todo" }, content: { __typename: "DraftIssue" } };
+
+  const listed = { totalCount: 3, nodes: [issue(8, "Todo"), draft, issue(2, "Backlog")] };
+  const watch = read(listed, { totalCount: 2, nodes: [pull(5), pull(4)] });
+  assert.deepEqual(watch.items.map(({ number, status }) => [number, status]), [[2, "Backlog"], [8, "Todo"]]);
+  assert.deepEqual(watch.pulls.map(({ number }) => number), [4, 5]);
+  assert.equal(watch.items[1].comments, null, "an issue's counts are null when the query did not answer them");
+
+  const cut = read({ totalCount: 101, nodes: [issue(1, "Todo")] }, { totalCount: 101, nodes: [pull(1)] });
+  assert.deepEqual([cut.items, cut.pulls], [null, null]);
 });
