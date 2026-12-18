@@ -23,6 +23,7 @@ import { changedPaths } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
 import {
   BASE_PREFIX,
+  brokenFrames,
   commentOf,
   engineOf,
   gateOf,
@@ -156,6 +157,10 @@ function captureCommand({ dir, shots }) {
   renderSide(state, "before", state.baseDir, dir);
   renderSide(state, "after", state.repo, dir);
   const pairs = pairsOf(dir, list);
+  const broken = brokenFrames(pairs);
+  if (broken) {
+    throw new Error(broken);
+  }
   const lines = pairs.map(
     (pair, index) =>
       `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ${pair.changed ? "changed" : "unchanged"}`,
@@ -187,6 +192,10 @@ function verdictFor(state, dir, look) {
   }
   const shots = JSON.parse(readFileSync(shotsPath(dir), "utf8"));
   const pairs = pairsOf(dir, shots);
+  const broken = brokenFrames(pairs);
+  if (broken) {
+    return { stop: broken };
+  }
   const absent = pairs.filter((pair) => !pair.present).map((pair) => pair.name);
   if (absent.length > 0 || pngCount(join(dir, "after")) !== shots.length) {
     return { stop: `The frames of ${absent.join(", ") || "some shots"} are missing.` };
