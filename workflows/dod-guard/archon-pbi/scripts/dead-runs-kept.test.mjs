@@ -29,7 +29,8 @@ test("E1: a run with its resumes spent has its unsaved edits on a kept/ branch b
   );
   assert.equal(git(origin, ["show", `${sha}:new.txt`]), "half done");
   const said = sweeping.logged.at(-1);
-  assert.match(said, new RegExp(`was abandoned; its 3 unsaved files are kept as ${sha.slice(0, 12)} on ${kept}\\n$`, "u"));
+  const at = `${sha.slice(0, 12)} on ${kept}`;
+  assert.match(said, new RegExp(`was abandoned; its 3 unsaved files are kept as ${at}\\n$`, "u"));
   assert.equal(git(worktree, ["status", "--porcelain"]), "");
 });
 

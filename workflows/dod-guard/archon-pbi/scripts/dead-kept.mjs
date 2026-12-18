@@ -60,6 +60,15 @@ function lostWith(worktree, before, error) {
   return `its edits could not be saved (${reason})${named}`;
 }
 
+// The paths the run's worktree holds changes to. The project's own checkout
+// and a worktree that is gone hold none that Archon's removal takes.
+function unsaved(worktree) {
+  if (!worktree || !existsSync(worktree) || !isLinkedWorktree(worktree)) {
+    return [];
+  }
+  return changedPaths(worktree);
+}
+
 // Saves the edits that the run's worktree holds, and returns the sentence for
 // the sweep's log: where they are kept, or why they could not be and which
 // files are lost with the worktree. Returns "" when there is nothing to save,
@@ -67,10 +76,7 @@ function lostWith(worktree, before, error) {
 export function keepDeadWork({ workflow, worktree }) {
   let paths = [];
   try {
-    if (!worktree || !existsSync(worktree) || !isLinkedWorktree(worktree)) {
-      return "";
-    }
-    paths = changedPaths(worktree);
+    paths = unsaved(worktree);
     if (paths.length === 0) {
       return "";
     }

@@ -38,7 +38,8 @@ export function database(t, runs) {
     "INSERT INTO remote_agent_workflow_runs VALUES (?, 'c', ?, ?, ?, datetime('now'), datetime('now', ?), ?)",
   );
   for (const { id, workflow, status, owner, quiet, worktree } of runs) {
-    add.run(id, workflow, status, JSON.stringify(owner ? { execution_owner: owner } : {}), `-${quiet} minutes`, worktree);
+    const metadata = JSON.stringify(owner ? { execution_owner: owner } : {});
+    add.run(id, workflow, status, metadata, `-${quiet} minutes`, worktree);
   }
   db.close();
   return path;
