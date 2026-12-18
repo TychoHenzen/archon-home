@@ -7,13 +7,13 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import process from "node:process";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
-import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
+import { classify } from "../../archon-pbi/scripts/queue.mjs";
 import { referenceOf } from "../../archon-pbi/scripts/result-follow-up.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
+import { tickSnapshot } from "../../archon-pbi/scripts/tick-snapshot.mjs";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { isNetworkFailure, unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { collectedPath, queuePath, writeJson } from "./run-files.mjs";
@@ -124,17 +124,13 @@ function choose({ repository, dir, workflow, preview, max, askAfterDays, now }) 
     const ids = busy.map(({ id }) => id).join(", ");
     return { state: "busy", count: 0, reason: `${workflow} is already running (${ids})` };
   }
-  // A tick GitHub's API budget cannot pay for is busy too: the next one reads.
-  let project;
-  try {
-    project = snapshot({ queue: "follow-up", repository, dir, apply: false });
-  } catch (error) {
-    if (isBudgetShort(error)) {
-      return { state: "busy", count: 0, reason: error.message };
-    }
-    throw error;
+  // A tick GitHub's API budget cannot pay for, or whose read found the Project
+  // changed, is busy too: the next one reads.
+  const read = tickSnapshot({ queue: "follow-up", repository, dir, apply: false });
+  if (read.busy) {
+    return read.busy;
   }
-  const { due, waiting } = gather(runProcess, { repository, classified: classify(project), now });
+  const { due, waiting } = gather(runProcess, { repository, classified: classify(read.project), now });
   const left = waiting.length > 0 ? `; not due: ${waiting.join("; ")}` : "";
   if (due.length === 0) {
     return { state: "idle", count: 0, reason: `no follow-up is due${left}` };

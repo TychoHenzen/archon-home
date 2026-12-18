@@ -2,8 +2,8 @@
 // goes to next, and whether the queue runs the owner that assess picked.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
+import { unlessDeferred } from "../../archon-shared/scripts/project-changed.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
 import { noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
@@ -39,7 +39,9 @@ function routeFacts({ classified, verdicts }, number, read) {
 // history so close can tell a run that stopped from one that did not.
 // When GitHub's API budget is too low to read the Project, the route stops
 // with the root still in this queue, so close leaves it unparked and the
-// queue's next run carries on with it. A route that runs a stage carries
+// queue's next run carries on with it. So does a read that found the Project
+// changed under it (project-changed.mjs): the root itself is fine, and the
+// next run reads the Project again. A route that runs a stage carries
 // the directions waiting on the root (pending.mjs), and stops when their
 // read finds the issue gone. `queueOf` and `pendingOf` are the tests' seams.
 export function routeOf(options, seams = {}) {
@@ -48,7 +50,7 @@ export function routeOf(options, seams = {}) {
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
-  const queued = unlessShort(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
+  const queued = unlessDeferred(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
   if (queued.action === "stop") {
     return queued;
   }

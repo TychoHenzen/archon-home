@@ -456,9 +456,12 @@ to Sonnet, large to Opus), by the kind of work it does:
 
 | Tier | Sessions |
 | --- | --- |
-| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, lens judges and merge pass, discovery decisions |
+| small: carry out a written plan or a scripted procedure, or judge where a miss costs little | step-plan tasks (first rungs), finish, submit-draft-pr, the design and hygiene lens judges, the review merge pass |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, feature and reliability lens judges, discovery decisions |
 | large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the render gate's judge, the last rung of every ladder |
+
+The plain build's implementation and fix-pr-review run at high effort, below
+the medium tier's xhigh, because they are the two costliest sessions.
 
 Refinement plans from reading the code and never tries a plan out: the work
 is done once, by implementation, and a plan it cannot carry out comes back
@@ -614,6 +617,19 @@ low on memory (`archon-shared/scripts/memory.mjs`), whose reason starts with
 "This machine is low on memory": the read of the whole Project that `reask`
 would take is the one that `pick` skipped to spare the machine. The next
 tick checks again and sweeps again.
+
+A Project that changed while a queue read it ends the tick the same way
+(`archon-shared/scripts/project-changed.mjs`). Refinement, discovery and merge
+run in the same Project, so an item added or taken off during a read is
+expected. dod-guard's closure snapshot then stops with "item list is
+incomplete: read 62, Project reports 63", and no queue plans from a short or
+long list (dod-guard #1067). The pick ends busy, with a reason that starts
+"The Project changed while it was read", and `reask` skips the tick, so the
+turn reads the Project once. The route step stops with its root still in the
+queue, and the close step leaves its root unparked. The discovery and follow-up
+queues' collect steps end busy. The next tick reads the Project again. A
+refused read, such as a token
+without the Project scope or an HTTP 403 or 404, still fails the run.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
@@ -951,8 +967,14 @@ ordinary path. The test-first build runs these steps:
    has no handoff, and criterion `E<n>`'s evidence is its closing commit,
    together with the render check's comment when the implementer built the
    example for the render check with no test. A
-   `Keeps:` line's evidence is a passing test that submit names, and a
-   `Measured:` line's is its command's output at the head. After a plain
+   `Keeps:` line's evidence is a passing test that submit names, unless its
+   whole claim is about GitHub state, such as a comment that must stay in
+   place: no test shows that, so submit reads the issue's comments with
+   `archon-pbi/scripts/github-keeps.mjs`, ticks the line when the comment is
+   there and holds what the line says, and the draft names the comment it
+   read and what it held. When the comment is gone, the line stays unticked
+   and submit's summary names it. A `Measured:` line's evidence is its
+   command's output at the head. After a plain
    build, submit takes each criterion's evidence from the tests and
    commands the implementation session named, run again at the head.
 
