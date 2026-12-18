@@ -19,8 +19,9 @@ import {
 } from "./refs.mjs";
 
 // #88 names a kept branch the same way: outside the codex/<issue>- names, so
-// no queue takes it for the issue's own branch, and one per kept commit.
-export const keptName = (issue, sha) => `kept/${issue}-${sha.slice(0, 12)}`;
+// no queue takes it for the issue's own branch, and one per kept commit. Work
+// that belongs to no issue's branch (#214) is named for its commit alone.
+export const keptName = (issue, sha) => `kept/${issue ? `${issue}-` : ""}${sha.slice(0, 12)}`;
 
 // ASSUMPTION: a commit GitHub's copy held at the last fetch is still on
 // GitHub, since nothing force-pushes an issue branch. So a branch the last

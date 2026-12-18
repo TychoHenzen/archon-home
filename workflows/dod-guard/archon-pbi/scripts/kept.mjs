@@ -14,7 +14,7 @@ import { keptName } from "./publish.mjs";
 import { git, pushTo } from "./refs.mjs";
 
 export const keptSubject = (issue, owner) =>
-  `Keep the unfinished work on #${issue} after ${owner} stopped`;
+  `Keep the unfinished work${issue ? ` on #${issue}` : ""} after ${owner} stopped`;
 
 const gitPath = (repo, name) =>
   resolve(repo, git(repo, ["rev-parse", "--git-path", name]));
@@ -61,7 +61,9 @@ function pushKept(repo, { sha, branch }) {
 }
 
 // Puts the checkout's edits on a new pushed kept/ branch, then makes the
-// checkout match HEAD again. Returns `{ sha, branch }`. The checkout is only
+// checkout match HEAD again. `issue` is empty for a checkout that is on no
+// issue's branch, and the branch is then named for the commit alone. Returns
+// `{ sha, branch }`. The checkout is only
 // cleaned once GitHub is read back with the commit.
 // An edit that `add -A` cannot record, one inside a submodule or inside a
 // nested repository, stays in the checkout, and this throws naming its path,
