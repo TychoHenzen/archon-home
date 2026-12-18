@@ -80,7 +80,8 @@ function choose({ repository, dir, workflow, preview, max, waiting }, { live, re
   }
   const busy = busyWith(live(), workflow, self);
   if (busy.length > 0) {
-    return { state: "busy", count: 0, reason: `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})` };
+    const ids = busy.map(({ id }) => id).join(", ");
+    return { state: "busy", count: 0, reason: `${workflow} is already running (${ids})` };
   }
   // A tick GitHub's API budget cannot pay for, or whose read found the Project
   // changed, is busy too: the next one reads.
@@ -105,7 +106,8 @@ function choose({ repository, dir, workflow, preview, max, waiting }, { live, re
   }
   const taken = `${records.length} of the ${found.records.length} waiting`;
   if (preview) {
-    return { state: "preview", count: records.length, reason: `would decide ${taken}: ${records.map(({ ref }) => ref).join(", ")}${unread}` };
+    const refs = records.map(({ ref }) => ref).join(", ");
+    return { state: "preview", count: records.length, reason: `would decide ${taken}: ${refs}${unread}` };
   }
   // The combined issue a run adds records to: one that was split or replaced
   // is not built, so queue.json names none and the session files a new one.

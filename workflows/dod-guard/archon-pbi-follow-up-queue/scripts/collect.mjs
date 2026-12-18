@@ -159,7 +159,8 @@ export function collectCommand(
   // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
   const preview = pickOnly === "true";
   const { live = () => liveRuns(process.cwd()), read = snapshot } = reads;
-  const take = () => choose({ repository, dir, workflow, preview, max, askAfterDays, now: Number(now) }, { live, read });
+  const options = { repository, dir, workflow, preview, max, askAfterDays, now: Number(now) };
+  const take = () => choose(options, { live, read });
   const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);

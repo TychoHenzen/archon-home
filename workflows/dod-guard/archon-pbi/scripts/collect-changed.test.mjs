@@ -42,15 +42,7 @@ const readsOf = (reads, limits = reads.limits) => ({
 
 // Runs `queue`'s collect step in a fresh run folder with `reads`.
 function collecting(t, queue, reads) {
-  const previous = process.env.WORKFLOW_ID;
-  process.env.WORKFLOW_ID = "tick-12345678";
-  t.after(() => {
-    if (previous === undefined) {
-      delete process.env.WORKFLOW_ID;
-    } else {
-      process.env.WORKFLOW_ID = previous;
-    }
-  });
+  t.mock.property(process.env, "WORKFLOW_ID", "tick-12345678");
   const dir = scratch(t, "collect-changed-");
   const options = { repository: "o/r", dir, ...queue.args };
   return { dir, collect: () => JSON.parse(queue.collect(options, reads)) };
