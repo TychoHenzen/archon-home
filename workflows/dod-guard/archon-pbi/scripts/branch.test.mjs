@@ -73,8 +73,10 @@ test("Keeps: uncommitted paths stop the switch and stay in place", (t) => {
   writeFileSync(join(repo, "stray.txt"), "x\n");
   const result = checkout();
   assert.equal(result.status, 2);
-  const clean = `checkout is not clean before switching to ${BRANCH}`;
-  assert.ok(result.stderr.includes(`${clean}:\n?? stray.txt`), result.stderr);
+  const held = `The checkout held 1 changed file before the switch to ${BRANCH}, and no step of this run left it`;
+  const why = `${held}, so the switch was refused and every file stays as it was: stray.txt.`;
+  assert.ok(result.stderr.includes(why), result.stderr);
+  assert.equal(readFileSync(join(repo, "stray.txt"), "utf8"), "x\n");
   assert.equal(git(repo, ["branch", "--show-current"]), base);
 });
 
@@ -90,6 +92,9 @@ test("pbi-step's checkout node switches through branch.mjs", () => {
   assert.match(node, /\n\s+branch=\$pick\.output\.branch\n/u);
   assert.ok(node.includes(`${run} --branch="$branch" \\\n`));
   assert.match(node, /\n\s+issue=\$pick\.output\.issue\n/u);
-  const issue = /\n\s+--issue="\$issue" --repo="\$\(pwd\)"\n/u;
-  assert.match(node, issue);
+  assert.match(node, /\n\s+owner=\$pick\.output\.owner\n/u);
+  // The node records the step it begins in the run's pbi folder, where settle
+  // takes the record away (open-step.mjs).
+  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)"\n/u;
+  assert.match(node, rest);
 });

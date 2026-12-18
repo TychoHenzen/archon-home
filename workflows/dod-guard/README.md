@@ -424,6 +424,28 @@ nested repository is in no commit of the issue's repository, so it stays in
 the checkout, and then `settle` fails and names it, which keeps the stop from
 being reported as saved. The next run redoes the cut-off task from the start
 of its step plan, and nothing continues it from the kept edits.
+A stage that dies instead of stopping never reaches `settle`, so its edits are
+still in the checkout when Archon resumes the run. The switch to a pull
+request's branch (`branch.mjs`) records the step it begins in the run's
+`pbi/open-step.json` (`open-step.mjs`), and `settle` takes that record away
+once it has kept what the stage left. A resumed run's loop starts the step
+over, and its switch finds the record of the step that never settled. The
+paths in the checkout are that step's own then, because only a step of the run
+writes in the run's worktree. They go to a pushed `kept/<issue>-<commit>`
+branch as a stopped stage's do, the checkout is clean with no merge in
+progress, the node's report names the branch and the commit, and the stage
+starts again from GitHub's copy of the branch. write-off #149 failed at this
+switch on 2026-12-17 and was held, with a conflict triage's staged merge of
+about 60 files in the checkout (#206). A path that no unfinished step of the
+run left, such as a run that starts in a dirty checkout, still refuses the
+switch and stays where it is. The refusal is one sentence that says how many
+changed files the checkout held and names the first five, because Archon shows
+only the last 2,000 characters of a failed node's stderr as its error, and the
+hold reads that. If GitHub cannot take the kept commit, the switch fails and
+says so, with every file still in the checkout. The start of a build
+(`next-ticket`) has no such switch and keeps its own stop for a dirty
+checkout. A run that dies again after its last resume is abandoned with its
+worktree (`dead-runs.mjs`), and nothing saves its edits first.
 A branch that an earlier queue run left a kept commit on, as its newest commit
 or its newest few, gets one commit on top that undoes them when a build starts
 (`kept-undo.mjs undo`, from the `plans` node of pbi-step and from the start
