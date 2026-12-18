@@ -4,7 +4,9 @@ description: |
   GitHub Project, so pbi-refine-queue, pbi-build-queue and pbi-merge-queue
   refine, build and merge each upgrade. One issue covers one package in one
   manifest, with each alert's advisory, severity, vulnerable range and first
-  patched version under ## Context. A new alert on a package whose issue
+  patched version under ## Context. An issue is held to 4000 characters, so a
+  package whose alerts do not fit is filed as several parts, most severe alerts
+  first, each alert in exactly one part. A new alert on a package whose issue
   still waits in Backlog goes to that issue as a comment instead; once the
   issue has left Backlog, the alert gets an issue of its own that names it.
 

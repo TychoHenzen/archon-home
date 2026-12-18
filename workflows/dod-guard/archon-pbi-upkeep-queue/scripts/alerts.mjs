@@ -102,10 +102,15 @@ export function readFiled(run, repository, project) {
     });
 }
 
-// One issue per package and manifest: one upgrade fixes every alert on it.
+// One group per package and manifest: one upgrade fixes every alert on it. A
+// group too big for one issue is filed as parts (parts.mjs), each marked with
+// the same group key.
 const keyOf = ({ ecosystem, name, manifest }) => [ecosystem, name, manifest].map(encodeURIComponent).join("/");
 export const topSeverity = (alerts) => [...alerts].sort((a, b) => rank(a.severity) - rank(b.severity))[0].severity;
-const oldest = (alerts) => alerts.map(({ created }) => created).sort()[0];
+// Most severe first, then the lowest alert number: the order a split package's
+// alerts are dealt into its parts.
+export const bySeverity = (a, b) => rank(a.severity) - rank(b.severity) || a.number - b.number;
+const oldest =(alerts) => alerts.map(({ created }) => created).sort()[0];
 
 // What a run does, from the open alerts and the issues filed before:
 // - repairs: an open issue whose body marks alerts that no queue comment
