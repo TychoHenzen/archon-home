@@ -19,7 +19,7 @@ import { inTime } from "./deadline.mjs";
 import { patchedSnapshot, reads } from "./pick-changes.mjs";
 import { savePatched } from "./pick-save.mjs";
 import { classify, readinessOf } from "./queue.mjs";
-import { ghPulls } from "./ready.mjs";
+import { ghPulls } from "./open-pulls.mjs";
 import { comparable, isAged, probe, readStored, storeDir, storeEntry, unchanged } from "./unchanged.mjs";
 
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");

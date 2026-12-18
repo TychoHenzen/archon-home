@@ -10,7 +10,7 @@ import { outlastedSnapshotRetries } from "../../archon-shared/scripts/gh-read.mj
 import { changedWhileRead } from "../../archon-shared/scripts/project-changed.mjs";
 import { inTime, stoppedLate, timeoutFor } from "./deadline.mjs";
 import { readEpics } from "./epic.mjs";
-import { ghPulls } from "./ready.mjs";
+import { ghPulls } from "./open-pulls.mjs";
 import { countedSnapshot } from "./snapshot.mjs";
 
 const CLOSURE = dodGuardPath("skills", "complete-pr", "scripts", "closure.mjs");
