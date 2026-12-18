@@ -6,7 +6,7 @@ import { classify } from "./queue.mjs";
 import { fire } from "./testing/idle-fire.mjs";
 import { HOUR, readsOf } from "./testing/idle-github.mjs";
 import { happen } from "./testing/idle-happen.mjs";
-import { REPO, snapshotOf } from "./testing/idle-rows.mjs";
+import { finished, REPO, snapshotOf } from "./testing/idle-rows.mjs";
 import { annotated, BUDGET, gated, open, REFINED_BODY, started } from "./testing/idle-worlds.mjs";
 import { MAX_AGE_MS } from "./unchanged.mjs";
 
@@ -66,5 +66,19 @@ test("Keeps: a blocker unlinked since the snapshot gives the build queue work, a
   happen.unblock(hub, 50);
   hub.state.now += HOUR / 2;
   assert.equal(fire(t, "build", hub, store).picked.issue, 50);
+  assert.equal(hub.taken.length, 2);
+});
+test("Keeps: a sub-issue linked since the snapshot gives the build queue work, and the fire sees it", (t) => {
+  // Root 5 is in flight on a branch with no pull request and waits for #6, so no other Todo root starts.
+  const waits = { repository: REPO, number: 6, state: "open" };
+  const flying = open(5, "Todo", { branch: true, issue: { body: REFINED_BODY, blockedBy: [waits] } });
+  const rows = [...finished(3), flying, open(6, "Backlog"), open(7, "Todo", { issue: { body: REFINED_BODY } })];
+  const { hub, store, picked } = started(t, rows);
+  assert.equal(picked.state, "idle");
+  // Linking #7 under #6 updates neither issue, so only the sub-issue count of #6 in the watch shows it.
+  // A root that a root in flight waits for, through a sub-issue, is one the build queue starts.
+  happen.adopt(hub, 7, 6);
+  hub.state.now += HOUR / 2;
+  assert.equal(fire(t, "build", hub, store).picked.issue, 7);
   assert.equal(hub.taken.length, 2);
 });

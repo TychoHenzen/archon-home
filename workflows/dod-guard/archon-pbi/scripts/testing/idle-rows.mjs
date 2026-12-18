@@ -1,7 +1,7 @@
 // The Project as the stubbed GitHub of the idle-fire tests (idle-github.mjs) holds it, and the snapshot a
 // whole read of it takes. A row is one issue: `{ number, status, state, issue, parent, pull }`. `issue` holds
 // what the closure snapshot records beyond that (comments, blockers, body, children), `parent` names the
-// issue it is a sub-issue of, and `pull` gives the root an open pull request on its codex/<number>-x branch.
+// issue it is a sub-issue of, `pull` gives the root an open pull request on its codex/<number>-x branch, and `branch` gives it that branch alone.
 import { importDodGuard } from "../../../archon-shared/scripts/dod-guard.mjs";
 import { stuckPark, waitPark } from "../parks.mjs";
 import { issue as plainIssue, item as plainItem, REPO } from "./fake-project.mjs";
@@ -56,7 +56,7 @@ export function parked(size) {
   return [...finished(size), ...pairs];
 }
 
-const branch = (number) => ({ name: `codex/${number}-x`, openPullRequest: true });
+const branch = (number, pull) => ({ name: `codex/${number}-x`, openPullRequest: pull });
 
 // The snapshot a whole read of `rows` takes.
 export function snapshotOf(rows) {
@@ -66,7 +66,7 @@ export function snapshotOf(rows) {
     items: rows.map(({ number, status, parent }) => item(number, status, parent)),
     issues: rows.map((row) => issue(rows, row)),
     pullRequests: [],
-    branches: rows.filter((row) => row.pull).map(({ number }) => branch(number)),
+    branches: rows.filter((row) => row.pull || row.branch).map(({ number, pull }) => branch(number, pull === true)),
     epics: [],
   };
 }

@@ -53,7 +53,7 @@ const repositoryOf = (rows, state) => {
   const newest = pulls.length ? [{ number: 1000 + pulls.at(-1).number, updatedAt: pushed }] : [];
   return {
     pushedAt: pushed,
-    refs: { totalCount: 1 + pulls.length },
+    refs: { totalCount: 1 + rows.filter((row) => row.pull || row.branch).length },
     issues: { totalCount: rows.length, nodes: [{ number: rows.length, updatedAt: changed }] },
     pullRequests: { totalCount: pulls.length, nodes: newest },
     openPulls: { totalCount: pulls.length, nodes: pulls.map(pullNode) },
