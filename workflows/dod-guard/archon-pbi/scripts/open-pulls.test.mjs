@@ -14,7 +14,8 @@ const reply = (nodes, from, size) => {
   const hasNextPage = from + size < nodes.length;
   const pageInfo = { hasNextPage, endCursor: String(from + size) };
   const pullRequests = { pageInfo, nodes: nodes.slice(from, from + size) };
-  return { status: 0, stdout: JSON.stringify({ data: { repository: { pullRequests } } }), stderr: "" };
+  const data = { repository: { pullRequests } };
+  return { status: 0, stdout: JSON.stringify({ data }), stderr: "" };
 };
 
 // A GitHub that lists `open` a page at a time and records each request.
