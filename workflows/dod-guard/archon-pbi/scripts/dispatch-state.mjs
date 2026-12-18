@@ -20,17 +20,18 @@ export function stateDir(env = process.env) {
 
 const fileOf = (dir, repository) => join(dir, `${String(repository).toLowerCase().replace("/", "__")}.json`);
 
-// The record of `repository`: { stages: { <name>: { at, run } } }, and, only
-// while a fire has not answered yet, `fires`: [{ stage, at, dir, pid, before }]
-// (dispatch-late.mjs). A file that is missing or does not read is an empty record.
+const objectOf = (value) => (value && typeof value === "object" ? value : {});
+const listOf = (value) => (Array.isArray(value) ? value : []);
+
+// The record of `repository`: { stages: { <name>: { at, run } } }, and a list
+// `fires` of the fires that Archon has not answered yet, which dispatch-late.mjs
+// describes, present only while there are some. A file that is missing or does
+// not read is an empty record.
 export function readState(dir, repository) {
   try {
     const state = JSON.parse(readFileSync(fileOf(dir, repository), "utf8"));
-    const fires = Array.isArray(state?.fires) ? state.fires : [];
-    return {
-      stages: state?.stages && typeof state.stages === "object" ? state.stages : {},
-      ...(fires.length > 0 ? { fires } : {}),
-    };
+    const fires = listOf(state?.fires);
+    return { stages: objectOf(state?.stages), ...(fires.length > 0 ? { fires } : {}) };
   } catch {
     return { stages: {} };
   }

@@ -35,7 +35,8 @@ test("withFire adds a fire only when Archon has not answered, with the start bef
 });
 
 test("a fire whose process is alive is left alone", () => {
-  const state = { stages: { review: { at: T1, run: null } }, fires: [{ stage: "review", at: T1, dir: "d", pid: 1, before: OLD }] };
+  const fires = [{ stage: "review", at: T1, dir: "d", pid: 1, before: OLD }];
+  const state = { stages: { review: { at: T1, run: null } }, fires };
   const settled = settleFires(state, { alive: () => true, read: () => assert.fail("read a live fire") });
   assert.deepEqual(settled, { state, late: [], ended: [] });
 });
@@ -54,7 +55,8 @@ test("a refused fire puts its stage back to the start before it, or to none", ()
 
 test("an admitted fire keeps its start and gives it the run Archon named", () => {
   const fires = [{ stage: "review", at: T1, dir: "d", pid: 1, before: OLD }];
-  const settled = settleFires({ stages: { review: { at: T1, run: null } }, fires }, { alive: dead, read: answers({ d: admitted("r5") }) });
+  const stages = { review: { at: T1, run: null } };
+  const settled = settleFires({ stages, fires }, { alive: dead, read: answers({ d: admitted("r5") }) });
   assert.deepEqual(settled.state, { stages: { review: { at: T1, run: "r5" } } });
 });
 
@@ -62,15 +64,17 @@ test("with two fires of one stage, the older answer never undoes the newer start
   const first = { stage: "review", at: T1, dir: "d1", pid: 1, before: OLD };
   const second = { stage: "review", at: T2, dir: "d2", pid: 2, before: OLD };
   const stages = { review: { at: T2, run: null } };
-  const refusedFirst = settleFires({ stages, fires: [first, second] }, { alive: (pid) => pid === 2, read: answers({ d1: refused }) });
+  const both = { stages, fires: [first, second] };
+  const refusedFirst = settleFires(both, { alive: (pid) => pid === 2, read: answers({ d1: refused }) });
   assert.deepEqual(refusedFirst.state, { stages, fires: [second] });
   const later = settleFires(refusedFirst.state, { alive: dead, read: answers({ d2: refused }) });
   assert.deepEqual(later.state, { stages: { review: OLD } });
   // The older fire is admitted, so the newer one refused goes back to it.
-  const both = settleFires({ stages, fires: [first, second] }, { alive: dead, read: answers({ d1: admitted("r1"), d2: refused }) });
-  assert.deepEqual(both.state, { stages: { review: { at: T1, run: "r1" } } });
+  const read = answers({ d1: admitted("r1"), d2: refused });
+  const bothEnded = settleFires(both, { alive: dead, read });
+  assert.deepEqual(bothEnded.state, { stages: { review: { at: T1, run: "r1" } } });
   // The newer one refused first leaves the older one, still preparing, as the start.
-  const newerFirst = settleFires({ stages, fires: [first, second] }, { alive: (pid) => pid === 1, read: answers({ d2: refused }) });
+  const newerFirst = settleFires(both, { alive: (pid) => pid === 1, read: answers({ d2: refused }) });
   assert.deepEqual(newerFirst.state, { stages: { review: { at: T1, run: null } }, fires: [first] });
 });
 

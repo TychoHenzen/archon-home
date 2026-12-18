@@ -130,7 +130,7 @@ test("fireDecisions fires only the stages that say fire, in order, and a refusal
   assert.deepEqual(calls.map(({ args }) => args[3]), ["m.json", "r.json"]);
 });
 
-test("fireBinding says where a fire that has not answered goes on writing, and deletes the folder of one that has", (t) => {
+test("fireBinding says where a fire still going writes, and deletes the folder of one that ended", (t) => {
   const slow = runner({ running: true, stdout: "", stderr: "", dir: "C:/f/fire-1", pid: 31 });
   const fired = fireBinding({ file: "b", cwd: "c" }, slow);
   assert.deepEqual(fired, { status: "preparing", run: null, reason: "", pending: { dir: "C:/f/fire-1", pid: 31 } });

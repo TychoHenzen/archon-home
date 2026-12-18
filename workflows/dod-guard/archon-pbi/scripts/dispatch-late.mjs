@@ -46,30 +46,39 @@ export function withFire(state, { stage, at, pending }) {
 
 const isStart = ({ status }) => ["admitted", "queued"].includes(status);
 
+// An admitted or queued fire stays a start: the stage's record takes its run
+// when the fire is the newest start, and the fires of the stage after it go
+// back to it and not to what was before.
+function keepStart({ stages, fires }, fire, answer) {
+  const start = { at: fire.at, run: answer.run };
+  const later = (one) => one.stage === fire.stage && one.at > fire.at;
+  const kept = stages[fire.stage]?.at === fire.at ? { ...stages, [fire.stage]: start } : stages;
+  return { stages: kept, fires: fires.map((one) => (later(one) ? { ...one, before: start } : one)) };
+}
+
+// A skipped or refused fire was never a start. When it is the stage's newest
+// one, the record goes back to an older fire still unanswered, or else to the
+// start before this one, or to none.
+function takeBack({ stages, fires }, fire) {
+  if (stages[fire.stage]?.at !== fire.at) {
+    return { stages, fires };
+  }
+  const older = fires.filter((one) => one.stage === fire.stage).at(-1);
+  const back = older ? { at: older.at, run: null } : fire.before;
+  const next = { ...stages };
+  if (back) {
+    next[fire.stage] = back;
+  } else {
+    delete next[fire.stage];
+  }
+  return { stages: next, fires };
+}
+
 // Applies one ended fire's answer to the stage records and the fires left.
 function apply({ stages, fires }, ended, answer) {
   const fire = fires.find((one) => one.dir === ended.dir);
-  const left = fires.filter((one) => one.dir !== ended.dir);
-  const here = stages[fire.stage]?.at === fire.at;
-  const next = { ...stages };
-  if (isStart(answer)) {
-    if (here) {
-      next[fire.stage] = { at: fire.at, run: answer.run };
-    }
-    const earlier = { at: fire.at, run: answer.run };
-    const later = (one) => one.stage === fire.stage && one.at > fire.at;
-    return { stages: next, fires: left.map((one) => (later(one) ? { ...one, before: earlier } : one)) };
-  }
-  if (here) {
-    const older = left.filter((one) => one.stage === fire.stage).at(-1);
-    const back = older ? { at: older.at, run: null } : fire.before;
-    if (back) {
-      next[fire.stage] = back;
-    } else {
-      delete next[fire.stage];
-    }
-  }
-  return { stages: next, fires: left };
+  const left = { stages, fires: fires.filter((one) => one.dir !== ended.dir) };
+  return isStart(answer) ? keepStart(left, fire, answer) : takeBack(left, fire);
 }
 
 // Reads every fire of the record whose process has ended. Returns the record
