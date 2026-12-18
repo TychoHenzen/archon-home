@@ -1147,7 +1147,13 @@ GitHub's alerts and writes issues and comments, and changes no file.
 
 It files one Backlog issue per package and manifest, in add-backlog-idea's
 layout, labelled `pbi-upkeep`. `## Context` lists each alert with its
-advisory, severity, vulnerable range and first patched version. A new alert
+advisory, severity, vulnerable range and first patched version. An issue body
+is held to 4000 characters, so refinement can quote it whole. A package whose
+alerts do not fit is filed as as few parts as the limit allows ("part 1 of 4"
+in each title), each alert in full in exactly one part, most severe first, then
+lowest alert number. Every part says the other parts hold the rest, and that
+one upgrade usually fixes them all, so the others can be closed once one part
+is built. A split package still counts as one package toward the run's limit. A new alert
 on a package whose issue still waits in Backlog goes there as a comment
 instead. Once that issue has left Backlog its scope is settled, so the alert
 gets an issue of its own that names the open one. Each
