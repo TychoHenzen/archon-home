@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
+import { timeLeft } from "../../archon-shared/scripts/time-box.mjs";
 import { repositoryOf } from "./repository.mjs";
 
 export const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
@@ -80,7 +81,8 @@ const TWO_PATHS = /[RC]/u;
 
 // Every path git reports changed, untracked files one by one, and both sides of a rename.
 export function changedPaths(repo) {
-  const fields = execFileSync("git", ["status", "--porcelain=v1", "-z", "-uall"], { cwd: repo, encoding: "utf8" })
+  const options = { cwd: repo, encoding: "utf8", timeout: timeLeft() };
+  const fields = execFileSync("git", ["status", "--porcelain=v1", "-z", "-uall"], options)
     .split("\0")
     .filter(Boolean);
   const paths = [];

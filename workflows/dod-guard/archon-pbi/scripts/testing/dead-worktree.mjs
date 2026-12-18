@@ -2,7 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, scratch } from "../../../archon-shared/scripts/testing.mjs";
-import { RESUMES } from "../dead-runs.mjs";
+import { RESUMES } from "../dead-marks.mjs";
 import { commitFile, issueBranch } from "./origin.mjs";
 
 export const RUN = "worker-1";

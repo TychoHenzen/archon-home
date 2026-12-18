@@ -61,13 +61,19 @@ test("E2: a long list of lost files gives the count and the first 10 paths", (t)
   assert.doesNotMatch(said, /f11\.txt/u);
 });
 
-test("E2: a worktree that is not on an issue's branch loses its edits, and the run is still abandoned", (t) => {
-  const { origin, worktree } = deadWorktree(t);
+test("E1: a worktree on no issue's branch has its edits kept on a branch named for the kept commit", (t) => {
+  const { origin, worktree, head } = deadWorktree(t);
   git(worktree, ["switch", "-q", "--detach"]);
   const sweeping = sweeper(t, [row(RUN, { worktree })]);
   spent(sweeping);
   sweeping.sweep();
   assert.deepEqual(sweeping.abandoned, [gaveUp(RUN)]);
-  assert.deepEqual(keptOnGitHub(origin), []);
-  assert.match(sweeping.logged.at(-1), /not on an issue's branch\).*3 unsaved files are lost/u);
+  const [kept] = keptOnGitHub(origin);
+  const sha = git(origin, ["rev-parse", kept]);
+  assert.equal(kept, `kept/${sha.slice(0, 12)}`);
+  assert.equal(git(origin, ["rev-parse", `${sha}^`]), head);
+  const subject = git(origin, ["log", "-1", "--format=%s", sha]);
+  assert.equal(subject, "Keep the unfinished work after pbi-build-work stopped");
+  const at = `${sha.slice(0, 12)} on ${kept}`;
+  assert.match(sweeping.logged.at(-1), new RegExp(`its 3 unsaved files are kept as ${at}\\n$`, "u"));
 });

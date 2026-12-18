@@ -11,13 +11,19 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { timeLeft, within } from "../../archon-shared/scripts/time-box.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { keepLeftovers } from "./kept.mjs";
 
 // A long list of lost files is cut to this many paths and a count.
 const NAMED = 10;
 
-const gitIn = (dir, args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", windowsHide: true }).trim();
+// Naming the lost files after a failed save gets this long to read the status,
+// whatever time the sweep had left.
+const NAMING_MS = 15_000;
+
+const gitIn = (dir, args) =>
+  execFileSync("git", args, { cwd: dir, encoding: "utf8", windowsHide: true, timeout: timeLeft() }).trim();
 
 const folderOf = (dir, name) => resolve(dir, gitIn(dir, ["rev-parse", name]));
 
@@ -30,18 +36,10 @@ const listed = (paths) =>
 
 const files = (count) => `${count} unsaved ${count === 1 ? "file" : "files"}`;
 
-// The issue a worker's worktree is on.
-// ASSUMPTION: a worker run's worktree is on its issue's branch, codex/<issue>-,
-// as every stage of the queues leaves it. Another branch has no issue to name
-// the kept branch after, so the edits count as lost.
-function issueOf(worktree) {
-  const branch = gitIn(worktree, ["branch", "--show-current"]);
-  const issue = /^codex\/(\d+)-/u.exec(branch)?.[1];
-  if (!issue) {
-    throw new Error(`the worktree is on ${branch || "a detached HEAD"}, not on an issue's branch`);
-  }
-  return Number(issue);
-}
+// The issue a worker's worktree is on, or "" when it is on no issue's branch.
+// ASSUMPTION: a stage that ended detached the worktree (checkout.mjs
+// releaseBranch), and its edits then go to a branch named for the commit alone.
+const issueOf = (worktree) => /^codex\/(\d+)-/u.exec(gitIn(worktree, ["branch", "--show-current"]))?.[1] ?? "";
 
 // What the worktree still shows is what Archon's removal takes with it.
 function stillThere(worktree, before) {
@@ -54,7 +52,7 @@ function stillThere(worktree, before) {
 }
 
 function lostWith(worktree, before, error) {
-  const lost = stillThere(worktree, before);
+  const lost = within(NAMING_MS, () => stillThere(worktree, before));
   const named = lost.length > 0 ? `, so ${files(lost.length)} are lost with the worktree: ${listed(lost)}` : "";
   const reason = String(error?.message ?? error).replace(/\s+/gu, " ").trim();
   return `its edits could not be saved (${reason})${named}`;
@@ -69,19 +67,23 @@ function unsaved(worktree) {
   return changedPaths(worktree);
 }
 
-// Saves the edits that the run's worktree holds, and returns the sentence for
-// the sweep's log: where they are kept, or why they could not be and which
-// files are lost with the worktree. Returns "" when there is nothing to save,
-// and never throws, so a save that fails never leaves the run un-abandoned.
-export function keepDeadWork({ workflow, worktree }) {
+// Saves the edits that the run's worktree holds, in `ms` milliseconds at most,
+// and returns the sentence for the sweep's log: where they are kept, or why
+// they could not be and which files are lost with the worktree. A save that
+// stalls on a git call, a push most likely, counts as one that failed. Returns
+// "" when there is nothing to save, and never throws, so a save that fails
+// never leaves the run un-abandoned.
+export function keepDeadWork({ workflow, worktree }, ms) {
   let paths = [];
   try {
-    paths = unsaved(worktree);
-    if (paths.length === 0) {
-      return "";
-    }
-    const { sha, branch } = keepLeftovers(worktree, { issue: issueOf(worktree), owner: workflow });
-    return `its ${files(paths.length)} are kept as ${sha.slice(0, 12)} on ${branch}`;
+    return within(ms, () => {
+      paths = unsaved(worktree);
+      if (paths.length === 0) {
+        return "";
+      }
+      const { sha, branch } = keepLeftovers(worktree, { issue: issueOf(worktree), owner: workflow });
+      return `its ${files(paths.length)} are kept as ${sha.slice(0, 12)} on ${branch}`;
+    });
   } catch (error) {
     return lostWith(worktree, paths, error);
   }

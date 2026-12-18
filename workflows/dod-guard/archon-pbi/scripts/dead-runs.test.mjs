@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { deadRuns, RESUMES } from "./dead-runs.mjs";
+import { RESUMES } from "./dead-marks.mjs";
+import { deadRuns } from "./dead-query.mjs";
 import { database, gaveUp, HOST, look, row, sweeper, ALIVE, DEAD } from "./testing/dead-runs.mjs";
 
 test("only a quiet running run of ours, on this machine, whose process is gone is dead", (t) => {

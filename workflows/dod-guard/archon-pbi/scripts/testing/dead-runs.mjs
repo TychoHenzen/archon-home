@@ -5,7 +5,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { scratch } from "../../../archon-shared/scripts/testing.mjs";
-import { RESUME_GRACE_MS, sweepCommand } from "../dead-runs.mjs";
+import { RESUME_GRACE_MS } from "../dead-marks.mjs";
+import { sweepCommand } from "../dead-runs.mjs";
 
 export const HOST = "Laptop";
 export const DEAD = 101;

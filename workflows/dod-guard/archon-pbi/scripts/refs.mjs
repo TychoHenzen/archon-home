@@ -2,22 +2,32 @@
 // on GitHub's copy of it (#111), and the trailer that marks a red test.
 import { spawnSync } from "node:child_process";
 import process from "node:process";
+import { reapHelpers, timeLeft } from "../../archon-shared/scripts/time-box.mjs";
 
-const run = (repo, args, env) =>
-  spawnSync("git", args, {
+const run = (repo, args, env) => {
+  const result = spawnSync("git", args, {
     cwd: repo,
     encoding: "utf8",
     windowsHide: true,
+    timeout: timeLeft(),
     ...(env ? { env: { ...process.env, ...env } } : {}),
   });
+  reapHelpers(result);
+  return result;
+};
+
+// What a failed call said, or why it never did: a call that ran past its time
+// (time-box.mjs) says nothing.
+const TIMED_OUT = "it ran past the time the save had left";
+const saidBy = ({ stderr, stdout, error }) =>
+  [stderr, stdout, error?.code === "ETIMEDOUT" && TIMED_OUT, error?.message].find(Boolean)?.trim() ?? "";
 
 // `env` is added to the environment of this one call, for a call that works
 // on a scratch index (kept.mjs).
 export function git(repo, args, env) {
   const result = run(repo, args, env);
   if (result.status !== 0) {
-    const said = (result.stderr || result.stdout).trim();
-    throw new Error(`git ${args.join(" ")} failed: ${said}`);
+    throw new Error(`git ${args.join(" ")} failed: ${saidBy(result)}`);
   }
   return result.stdout.trim();
 }

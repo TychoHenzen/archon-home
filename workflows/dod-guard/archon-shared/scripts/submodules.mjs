@@ -7,8 +7,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { timeLeft } from "./time-box.mjs";
 
-const git = (repo, args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
+const git = (repo, args) =>
+  execFileSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true, timeout: timeLeft() });
 
 // A checkout has submodules only where its HEAD tracks a `.gitmodules` file.
 // `git submodule` is a shell script on Windows, so a call that finds nothing to
