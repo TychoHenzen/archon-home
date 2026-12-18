@@ -132,7 +132,8 @@ function renderSide(state, side, project, dir) {
     `--shots=${shotsPath(dir)}`,
     `--out=${join(dir, side)}`,
   ];
-  const result = spawnSync(process.execPath, args, { cwd: state.toolDir, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
+  const options = { cwd: state.toolDir, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 };
+  const result = spawnSync(process.execPath, args, options);
   if (result.status !== 0) {
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().slice(-1500);
     throw new Error(`rendering the ${side} frames failed (exit ${result.status}):\n${output}`);
