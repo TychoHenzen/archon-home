@@ -85,10 +85,14 @@ nodes:
         repository: { type: string }
       required: [repository]
 
-  # Which stages to start and why. Each queue stage's preview pick may read the
-  # whole Project, which stops at 8 minutes of its own (deadline.mjs), so the
-  # node has room for three of them. While the machine is short of memory or
-  # disk the run starts nothing (dispatch-room.mjs).
+  # Which stages to start and why. First it reads the answers of earlier runs'
+  # fires that Archon was still preparing when those runs stopped waiting, so a
+  # stage whose start was refused or skipped is due again (dispatch-late.mjs).
+  # It only reads them: the fire node saves the record without them and fails
+  # on a refusal, so a plan node that stops loses no answer. Each queue stage's preview pick
+  # may read the whole Project, which stops at 8 minutes of its own
+  # (deadline.mjs), so the node has room for three of them. While the machine
+  # is short of memory or disk the run starts nothing (dispatch-room.mjs).
   - id: plan
     depends_on: [preflight]
     timeout: 1800000
