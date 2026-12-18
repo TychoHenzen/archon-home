@@ -12,7 +12,8 @@ import {
 } from "../../archon-shared/scripts/backlog.mjs";
 import { LABEL, planUpkeep, readFiled } from "./alerts.mjs";
 import { alertsPath, appliedPath, readJson, writeJson, writesOf } from "./run-files.mjs";
-import { addedLedger, filedLedger, issueTextOf, repairLedger } from "./texts.mjs";
+import { partsOf } from "./parts.mjs";
+import { addedLedger, filedLedger, repairLedger } from "./texts.mjs";
 
 function ensureLabel(run, repository) {
   const create = ["label", "create", LABEL, "--repo", repository, "--force", "--color", "B60205"];
@@ -32,8 +33,11 @@ function ensureLabel(run, repository) {
 export function applyUpkeep(run, { repository, alerts, limit, runId, scratch, done }) {
   const project = linkedProject(run, repository);
   const plan = planUpkeep({ alerts, filed: readFiled(run, repository, project), limit });
-  const texts = new Map(plan.actions.filter(({ kind }) => kind === "file").map((action) => [action.key, issueTextOf(action, runId)]));
-  const broken = [...texts].filter(([, { problem }]) => problem).map(([key, { problem }]) => `${key}: ${problem}`);
+  const filing = plan.actions.filter(({ kind }) => kind === "file");
+  const texts = new Map(filing.map((action) => [action.key, partsOf(action, runId)]));
+  const broken = [...texts].flatMap(([key, parts]) =>
+    parts.filter(({ problem }) => problem).map(({ problem }) => `${key}: ${problem}`),
+  );
   if (broken.length > 0) {
     throw new Error(`nothing was written: ${broken.join("; ")}`);
   }
@@ -54,12 +58,14 @@ export function applyUpkeep(run, { repository, alerts, limit, runId, scratch, do
       done.commented.push({ key: action.key, issue: action.issue, alerts: numbers });
       continue;
     }
-    const { title, body } = texts.get(action.key);
-    const what = `filing ${action.key}`;
-    const issue = createIssue(run, { repository, title, body, labels: [LABEL], scratch, what });
-    postComment(run, { repository, issue, body: filedLedger(action, runId), scratch });
-    inBacklog(run, { repository, issue, project });
-    done.filed.push({ key: action.key, issue, alerts: numbers });
+    // The first part goes first, so the build queue reaches the worst alerts first.
+    for (const { alerts: part, title, body } of texts.get(action.key)) {
+      const what = `filing ${action.key}`;
+      const issue = createIssue(run, { repository, title, body, labels: [LABEL], scratch, what });
+      postComment(run, { repository, issue, body: filedLedger({ ...action, alerts: part }, runId), scratch });
+      inBacklog(run, { repository, issue, project });
+      done.filed.push({ key: action.key, issue, alerts: part.map(({ number }) => number) });
+    }
   }
   return done;
 }
