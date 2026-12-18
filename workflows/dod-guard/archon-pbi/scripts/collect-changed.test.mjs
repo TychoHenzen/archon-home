@@ -16,6 +16,10 @@ import { GITHUB, takeSnapshot } from "./closure-run.mjs";
 import { changing, failingSnapshot, READ } from "./testing/failing-snapshot.mjs";
 import { github } from "./testing/slow-github.mjs";
 
+// Archon sets it for every node of a run, and collect refuses to run without
+// it. Each test file runs in a process of its own, so this leaks nowhere.
+process.env.WORKFLOW_ID = "tick-12345678";
+
 const QUEUES = [
   {
     name: "discovery queue",
@@ -42,7 +46,6 @@ const readsOf = (reads, limits = reads.limits) => ({
 
 // Runs `queue`'s collect step in a fresh run folder with `reads`.
 function collecting(t, queue, reads) {
-  t.mock.property(process.env, "WORKFLOW_ID", "tick-12345678");
   const dir = scratch(t, "collect-changed-");
   const options = { repository: "o/r", dir, ...queue.args };
   return { dir, collect: () => JSON.parse(queue.collect(options, reads)) };
