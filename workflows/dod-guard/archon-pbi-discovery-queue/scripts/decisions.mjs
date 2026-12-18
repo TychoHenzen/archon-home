@@ -21,6 +21,16 @@ export const HOUSEKEEPING = "pbi-housekeeping";
 // to #143. ASSUMPTION: the quote and a spec of up to 3200 characters (#140 to
 // #143) share the refined body's 8000-character cap, so 4000 leaves room.
 export const COMBINED_BODY_LIMIT = 4000;
+// The longest body a player issue is filed with, for the same reason: refinement
+// quotes the issue whole inside its 8000 characters. A longer write-up is not
+// filed, and its records wait for the next run to write it again (#190). The
+// longest player issue filed before this was #191, at 3954 characters.
+export const PLAYER_BODY_LIMIT = 4000;
+// The longest each part of a player write-up may be, which the deciding session's
+// form states (decide.md). ASSUMPTION: a title of the 200 characters it may take,
+// the markers, the headings and the found-by line take about 500 more, so a
+// write-up within these fits PLAYER_BODY_LIMIT (decisions.test.mjs checks it).
+export const PLAYER_PART_LIMITS = Object.freeze({ idea: 300, context: 2800, questions: 400 });
 // The longest one item of that issue, so that several fit one body and no
 // item is ever cut to fit. ASSUMPTION: a record's own text (title, places,
 // evidence and effect) runs to about 1000 characters at most, and the session
