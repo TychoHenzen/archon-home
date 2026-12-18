@@ -10,7 +10,8 @@
 // and the repository a move files in. Any answer that does not stand is a
 // quiet hold, never a question.
 //
-// A reroute waits in the run's reroutes.json until the next route follows it.
+// A reroute waits in the run's reroutes.json until a step that read it has
+// settled (pbi-route.mjs markFollowed), so a step cut off first gets it again.
 // It is never part of history.json, which records only finished steps.
 
 import { moveTarget } from "./move.mjs";
