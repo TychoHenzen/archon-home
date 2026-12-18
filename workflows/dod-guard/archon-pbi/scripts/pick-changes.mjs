@@ -6,7 +6,6 @@ import { reannotate } from "./closure-run.mjs";
 import { inTime } from "./deadline.mjs";
 import { readDetails } from "./details.mjs";
 import { patchSnapshot } from "./patch.mjs";
-import { isAged } from "./unchanged.mjs";
 
 // Why the pick reads the whole Project, in the run's log.
 export const reads = (said) => process.stderr.write(`pick reads the whole Project: ${said.trim()}\n`);
@@ -24,8 +23,10 @@ function detailsOf({ repository, deadline = null }, seams, numbers) {
   }
 }
 
-// The snapshot patched with `changed`, annotated again, or null when the fire reads the whole Project: a
-// patch the snapshot cannot take, or closes the merge queue must apply.
+// The snapshot patched with `changed`, annotated again, and the closes its plan holds, or null when the fire
+// reads the whole Project: a patch the snapshot cannot take, or closes the merge queue must apply. Every
+// queue plans, as a whole read does, because the patched snapshot may be saved for the merge queue
+// (pick-save.mjs).
 function patchedWith(options, seams, { saved, changed, details }) {
   const { queue, repository, dir, apply = true, deadline = null } = options;
   const result = patchSnapshot(saved.snapshot, { repository, changed, details });
@@ -33,27 +34,27 @@ function patchedWith(options, seams, { saved, changed, details }) {
     reads(result.whole);
     return null;
   }
-  const closing = queue === "merge" && apply;
-  const { read, pending } = (seams.annotate ?? reannotate)(result.snapshot, { dir, plan: closing, deadline });
-  if (closing && pending !== 0) {
+  const { read, pending } = (seams.annotate ?? reannotate)(result.snapshot, { dir, plan: true, deadline });
+  if (queue === "merge" && apply && pending !== 0) {
     reads(`the changes leave ${pending} closes or Status repairs for the merge queue to apply`);
     return null;
   }
-  return read;
+  return { snapshot: read, pending, reread: changed.length };
 }
 
-// The saved snapshot with the issues that changed since read again and applied (patch.mjs), the saved
-// snapshot itself when no issue changed, or null when the fire reads the whole Project instead. `fire` holds
-// the `saved` entry, what the change query `looked` at, and the clock `at`.
+// The saved snapshot with the issues that changed since read again and applied (patch.mjs), as `{ snapshot,
+// pending, reread }` with `reread` the number of issues read again, or null when the fire reads the whole
+// Project instead. No issue changed leaves the saved snapshot itself. `fire` holds the `saved` entry, what
+// the change query `looked` at, the clock `at`, and whether the entry is `aged`.
 export function patchedSnapshot(options, seams, fire) {
-  const { saved, looked, at } = fire;
-  const plan = diffWatch(saved.watch, looked.watch, { queue: options.queue, aged: isAged(saved, at) });
+  const { saved, looked, at, aged } = fire;
+  const plan = diffWatch(saved.watch, looked.watch, { queue: options.queue, aged });
   if (plan.whole) {
     reads(plan.whole);
     return null;
   }
   if (plan.changed.length === 0) {
-    return saved.snapshot;
+    return { snapshot: saved.snapshot, pending: saved.pending, reread: 0 };
   }
   const details = detailsOf(options, seams, plan.changed.map(({ number }) => number));
   return details && patchedWith(options, seams, { saved, changed: plan.changed, details });

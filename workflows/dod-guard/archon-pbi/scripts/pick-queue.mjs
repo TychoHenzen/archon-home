@@ -17,6 +17,7 @@ import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { fullSnapshot } from "./closure-run.mjs";
 import { inTime } from "./deadline.mjs";
 import { patchedSnapshot, reads } from "./pick-changes.mjs";
+import { savePatched } from "./pick-save.mjs";
 import { classify, readinessOf } from "./queue.mjs";
 import { ghPulls } from "./ready.mjs";
 import { comparable, isAged, probe, readStored, storeDir, storeEntry, unchanged } from "./unchanged.mjs";
@@ -83,16 +84,21 @@ function settled({ dir }, picked, { saved, snapshot, why }) {
 const isCurrent = ({ saved, looked, at }) => !isAged(saved, at) && unchanged(saved, looked);
 
 // The idle pick on the snapshot the fire judges by, and why that snapshot is enough: the saved one when
-// GitHub shows no change since, else the saved one patched with what changed. `idle` is the pick on the saved
-// one, and travels in `fire`. The pick is null when what changed gives the queue work or cannot be patched.
+// GitHub shows no change since, else the saved one patched with what changed, which an idle fire saves for the
+// next one (pick-save.mjs). `idle` is the pick on the saved one, and travels in `fire`. The pick is null when
+// what changed gives the queue work or cannot be patched.
 function judged(options, seams, fire) {
   const { saved, idle } = fire;
   if (isCurrent(fire)) {
     return { picked: idle, snapshot: saved.snapshot, why: "GitHub shows no change since" };
   }
-  const snapshot = patchedSnapshot(options, seams, fire);
-  const picked = snapshot && idleOn(options, snapshot, saved);
-  return { picked, snapshot, why: "what changed since gives it no work" };
+  const aging = { ...fire, aged: isAged(saved, fire.at) };
+  const patched = patchedSnapshot(options, seams, aging);
+  const picked = patched && idleOn(options, patched.snapshot, saved);
+  if (picked) {
+    savePatched(options, aging, patched);
+  }
+  return { picked, snapshot: patched?.snapshot, why: "what changed since gives it no work" };
 }
 
 // The pick from the saved snapshot, or null when the fire reads the whole Project: the saved snapshot holds

@@ -20,10 +20,11 @@ export const decider = (queue) => (read) =>
     mergeLimit: queue === "build" ? 3 : null,
   });
 
-// One fire's pick of `queue`, with the repository's snapshots saved in `store`.
-export function fire(t, queue, hub, store) {
+// One fire's pick of `queue`, with the repository's snapshots saved in `store`. `seams` replace the hub's.
+export function fire(t, queue, hub, store, seams = {}) {
   const dir = scratch(t, "pbi-fire-");
-  return { dir, picked: pickQueue({ queue, repository: REPO, dir, decide: decider(queue) }, { ...hub.seams, store }) };
+  const picked = pickQueue({ queue, repository: REPO, dir, decide: decider(queue) }, { ...hub.seams, ...seams, store });
+  return { dir, picked };
 }
 
 // The build queue's sweep after its pick (pbi.mjs reask), as an idle fire runs it: it reads the snapshot the

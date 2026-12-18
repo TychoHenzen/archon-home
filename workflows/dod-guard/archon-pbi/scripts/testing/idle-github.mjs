@@ -11,6 +11,9 @@ import { detailAnswer, probeAnswer } from "./idle-answers.mjs";
 import { REPO, snapshotOf } from "./idle-rows.mjs";
 
 export const HOUR = 3600 * 1000;
+// 09:00 on 2026-12-10 by this machine's clock. The classifier reads the local date (unchanged.mjs comparable), so
+// the tests keep every fire on this local day: a UTC time three hours on would cross midnight east of UTC+9.
+export const MORNING = new Date(2026, 11, 10, 9, 0).getTime();
 // Every fire's preflight names the repository with one `gh repo view` (repository.mjs repositoryOf),
 // whatever the Project holds.
 export const PREFLIGHT_READS = 1;
@@ -59,7 +62,7 @@ export function github(rows) {
     clock: 0,
     pending: 0,
     remaining: 4000,
-    now: Date.parse("2026-12-10T12:00:00Z"),
+    now: MORNING,
   };
   const gh = (args) => {
     calls.push(args.join(" "));

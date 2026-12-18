@@ -7,7 +7,7 @@ import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { pickQueue } from "./pick-queue.mjs";
 import { classify } from "./queue.mjs";
 import { decider, fire, sweptAfter } from "./testing/idle-fire.mjs";
-import { github, HOUR, PREFLIGHT_READS } from "./testing/idle-github.mjs";
+import { github, HOUR, MORNING, PREFLIGHT_READS } from "./testing/idle-github.mjs";
 import { finished, parked, REPO, snapshotOf } from "./testing/idle-rows.mjs";
 import { MAX_AGE_MS, PROBE_QUERY, probe, readStored, storeDir } from "./unchanged.mjs";
 
@@ -44,7 +44,7 @@ test("an idle fire that GitHub shows no change for hands the saved snapshot to t
   const { dir, picked } = fire(t, "build", hub, store);
 
   assert.equal(hub.taken.length, 1);
-  assert.equal(picked.unchangedSince, "2026-12-10T12:00:00.000Z");
+  assert.equal(picked.unchangedSince, new Date(MORNING).toISOString());
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "annotated.json"), "utf8")), snapshotOf(finished(3)));
 });
 
@@ -82,7 +82,8 @@ test("a saved snapshot is read again in full on the next date and when the chang
   const hub = github(finished(3));
   const store = scratch(t, "pbi-store-");
   // The classifier reads the local date, so these are local times.
-  hub.state.now = new Date(2026, 11, 10, 20, 0).getTime();
+  const evening = new Date(2026, 11, 10, 20, 0);
+  hub.state.now = evening.getTime();
   fire(t, "build", hub, store);
   hub.state.now += MAX_AGE_MS - 60_000;
   fire(t, "build", hub, store);
@@ -90,7 +91,7 @@ test("a saved snapshot is read again in full on the next date and when the chang
   hub.state.now += 60_000;
   const aged = fire(t, "build", hub, store).picked;
   assert.equal(hub.taken.length, 1, "two hours on");
-  assert.equal(aged.unchangedSince, "2026-12-10T19:00:00.000Z");
+  assert.equal(aged.unchangedSince, evening.toISOString());
 
   hub.state.now = new Date(2026, 11, 10, 23, 30).getTime();
   hub.state.changed = "2026-12-10T22:29:00Z";
