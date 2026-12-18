@@ -7,7 +7,7 @@
 // one, is refused at every fire and still comes back "matched" with the
 // refusal inside.
 import { spawn } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -20,7 +20,7 @@ const POLL_MS = 250;
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-function isLive(pid) {
+export function isLive(pid) {
   try {
     process.kill(pid, 0);
     return true;
@@ -32,8 +32,11 @@ function isLive(pid) {
 // Runs `command` as a process of its own and waits up to `waitMs` for it to
 // end. One that takes longer is left to finish: a fire killed while it
 // prepares leaves a start Archon counts as under way until someone resets it
-// by hand. Its output goes to files in `logs`, which outlive this process.
+// by hand. Its output goes to files in a folder of its own in `logs`, which
+// outlive this process, and `dir` and `pid` name them so that a later run can
+// read the answer of a fire that was still going.
 export function runToEnd(command, args, { cwd, waitMs, logs = tmpdir() }) {
+  mkdirSync(logs, { recursive: true });
   const dir = mkdtempSync(join(logs, "fire-"));
   const files = ["stdout.txt", "stderr.txt"].map((name) => join(dir, name));
   const handles = files.map((file) => openSync(file, "w"));
@@ -42,14 +45,14 @@ export function runToEnd(command, args, { cwd, waitMs, logs = tmpdir() }) {
   child.on("error", () => {}); // a missing pid below already reports it
   child.unref();
   if (!child.pid) {
-    return { running: false, stdout: "", stderr: `${command} could not be started` };
+    return { running: false, stdout: "", stderr: `${command} could not be started`, dir };
   }
   const end = Date.now() + waitMs;
   while (isLive(child.pid) && Date.now() < end) {
     sleep(POLL_MS);
   }
   const [stdout, stderr] = files.map((file) => readFileSync(file, "utf8"));
-  return { running: isLive(child.pid), stdout, stderr };
+  return { running: isLive(child.pid), stdout, stderr, dir, pid: child.pid };
 }
 
 const refused = (reason) => ({ status: "refused", run: null, reason });
@@ -88,9 +91,22 @@ export function readReceipt(stdout) {
   return refused(`the request's status is ${one.requestStatus}`);
 }
 
+// What a fire that has ended answered, from what it printed: a receipt is read
+// as it is, and anything else is a refusal that quotes the first line of its
+// stderr, since `archon trigger fire` prints no receipt when it fails.
+export function answerOf({ stdout, stderr }) {
+  if (!String(stdout).includes("{")) {
+    const said = String(stderr || "it printed nothing").trim();
+    return refused(`archon trigger fire failed: ${said.split(/\r?\n/u)[0]}`);
+  }
+  return readReceipt(stdout);
+}
+
 // Fires `file` from the checkout `cwd`. `--no-item` keeps the new run off the
 // item of the run that fires it, as the timer's own fire has no item. `run`
-// is the tests' seam.
+// is the tests' seam. A fire that has not answered yet says where it goes on
+// writing its output (`pending`), for the run that finds the answer later
+// (dispatch-late.mjs). One that answered in time has no more use for its folder.
 export function fireBinding({ file, cwd }, { run = runToEnd, logs } = {}) {
   const result = run("archon", ["trigger", "fire", "--binding", file, "--no-item"], {
     cwd,
@@ -98,13 +114,13 @@ export function fireBinding({ file, cwd }, { run = runToEnd, logs } = {}) {
     logs,
   });
   if (result.running) {
-    return { status: "preparing", run: null, reason: "" };
+    const pending = result.dir ? { pending: { dir: result.dir, pid: result.pid } } : {};
+    return { status: "preparing", run: null, reason: "", ...pending };
   }
-  if (!String(result.stdout).includes("{")) {
-    const said = String(result.stderr || "it printed nothing").trim();
-    return refused(`archon trigger fire failed: ${said.split(/\r?\n/u)[0]}`);
+  if (result.dir) {
+    rmSync(result.dir, { recursive: true, force: true });
   }
-  return readReceipt(result.stdout);
+  return answerOf(result);
 }
 
 // Fires every decision that says fire, in order. A refused stage does not stop
