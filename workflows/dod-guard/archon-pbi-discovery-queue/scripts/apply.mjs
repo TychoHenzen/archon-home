@@ -24,60 +24,11 @@ import {
   readIssueItem,
   replyLine,
 } from "../../archon-shared/scripts/backlog.mjs";
+import { housekeepingProblems, trackedProblems } from "./apply-checks.mjs";
 import { checkDecisions, HOUSEKEEPING, targetOf, text } from "./decisions.mjs";
 import { combinedIssues, movedFrom, trackedBody } from "./housekeeping.mjs";
 import { issueTextOf, sourcesOf } from "./issue-text.mjs";
 import { appliedPath, decisionsPath, queuePath, readJson, writeJson } from "./run-files.mjs";
-
-// An issue as the discoveries comment and the errors name it: bare in the
-// product's repository, with its repository anywhere else.
-const issueIn = (queue, target, issue) => (target === queue.repository ? `#${issue}` : `${target}#${issue}`);
-
-// A record is tracked on an open issue. A combined housekeeping issue that was
-// split or replaced is open but not built, so a comment there is never read
-// (housekeeping.mjs): the record is filed in a new combined issue instead.
-function trackedProblems(run, { queue, decisions, combined }) {
-  return decisions
-    .filter(({ outcome }) => outcome === "track")
-    .flatMap(({ key, issue, repository }) => {
-      const target = targetOf(queue, repository);
-      const name = issueIn(queue, target, issue);
-      try {
-        const args = ["issue", "view", String(issue), "--repo", target, "--json", "state,labels"];
-        const { state, labels = [] } = ghJson(run, args, `reading ${name}`);
-        if (state !== "OPEN") {
-          return [`${key} is tracked by ${name}, which is not open`];
-        }
-        const combinedHere = labels.some(({ name: label }) => label === HOUSEKEEPING);
-        const held = combinedHere && combined(target).held.some(({ number }) => number === issue);
-        const why = "a combined housekeeping issue that was split or replaced, so no queue builds a comment there";
-        return held ? [`${key} is tracked by ${name}, ${why}: file a new combined issue for it`] : [];
-      } catch (error) {
-        return [`${key}: ${error.message}`];
-      }
-    });
-}
-
-// While a repository's combined housekeeping issue is open and built, a run
-// adds its housekeeping records there (trackOne), so a filing would be a
-// second one. One that was split or replaced takes no record, so a filing is
-// the only place for them. checkDecisions has already allowed at most one such
-// filing per repository.
-function housekeepingProblems({ queue, decisions, combined }) {
-  return decisions
-    .filter(({ outcome, kind }) => outcome === "file" && kind === "housekeeping")
-    .flatMap(({ key, repository }) => {
-      const target = targetOf(queue, repository);
-      try {
-        const [open] = combined(target).open;
-        return open === undefined
-          ? []
-          : [`${key} files a housekeeping issue while ${issueIn(queue, target, open)} is open as the combined one: track its records there with a comment that names each item`];
-      } catch (error) {
-        return [`${key}: ${error.message}`];
-      }
-    });
-}
 
 // Issues this token filed, read once per pass for the markers a filing that
 // stopped half way left behind. ASSUMPTION: that filing is among the token's
@@ -90,7 +41,8 @@ function filedEarlier(run, repository) {
 // `gh issue create --label` fails on a label the repository lacks.
 function housekeepingLabel(run, repository) {
   const description = "The one issue pbi-discovery-queue adds housekeeping records to";
-  const args = ["label", "create", HOUSEKEEPING, "--repo", repository, "--force", "--color", "C5DEF5", "--description", description];
+  const look = ["--force", "--color", "C5DEF5", "--description", description];
+  const args = ["label", "create", HOUSEKEEPING, "--repo", repository, ...look];
   const reply = run("gh", args);
   if (reply.status !== 0) {
     throw new Error(`creating the ${HOUSEKEEPING} label in ${repository} failed: ${replyLine(reply)}`);
@@ -136,12 +88,12 @@ function commentLeft(run, { repository, issue, left, runId, scratch }) {
 // Files the decision's issue, or finds the one an earlier pass filed, and
 // returns its number with the refs it holds. A player issue over its size limit
 // is not filed: it returns no issue and no refs, with `tooLong` naming its
-// title, length and limit, and its records wait for the next run. A combined housekeeping issue
-// holds only the items that fit (issueTextOf), so those are the refs it
-// decides; the others wait for the next run. `carried` are the corrections to
-// move into it from a split combined issue. Those that do not fit its body are
-// commented on it. An issue filed earlier already lists the ones that fit, so
-// every correction still carried is one that did not.
+// title, length and limit, and its records wait for the next run. A combined
+// housekeeping issue holds only the items that fit (issueTextOf), so those are
+// the refs it decides; the others wait for the next run. `carried` are the
+// corrections to move into it from a split combined issue. Those that do not
+// fit its body are commented on it. An issue filed earlier already lists the
+// ones that fit, so every correction still carried is one that did not.
 function fileOne(run, given) {
   const { repository, decision, issueText, carried, project, scratch, runId } = given;
   const before = filedBefore(run, given);
@@ -224,7 +176,8 @@ function record(written, decision, { issue, decided, elsewhere }) {
 // A write-up that was not filed for its length: the report names it by its
 // title, with its length and the limit, and says its records wait.
 function tooLongEntry({ key, refs }, { title, length, limit }) {
-  const reason = `the issue text is ${length} characters, over the ${limit} a filed issue may take; its records wait for the next run to write it again`;
+  const over = `the issue text is ${length} characters, over the ${limit} a filed issue may take`;
+  const reason = `${over}; its records wait for the next run to write it again`;
   return { key, title, length, limit, waiting: refs, reason };
 }
 
@@ -257,7 +210,8 @@ export function applyDecisions(run, { repository, queue, decisions, runId, scrat
   const written = { filed: [], tracked: [], dropped: [] };
   const long = [];
   const verdicts = new Map();
-  const filedIn = [...new Set(decisions.filter(({ outcome }) => outcome === "file").map((decision) => targetOf(queue, decision.repository)))];
+  const filing = decisions.filter(({ outcome }) => outcome === "file");
+  const filedIn = [...new Set(filing.map((decision) => targetOf(queue, decision.repository)))];
   const projects = new Map(filedIn.map((target) => [target, linkedProject(run, target)]));
   const earlier = new Map(filedIn.map((target) => [target, filedEarlier(run, target)]));
   // The corrections left on a split combined issue move into the combined

@@ -5,6 +5,7 @@ import { refMarker } from "../../archon-pbi/scripts/discoveries.mjs";
 import { pbiIssue } from "../../archon-shared/scripts/backlog.mjs";
 import { combinedText } from "./combined-fit.mjs";
 import { PLAYER_BODY_LIMIT, targetOf, text } from "./decisions.mjs";
+import { contextLines, NOTE, questionLines } from "./issue-parts.mjs";
 
 // Where the records came from: each root and the run that found it there. In
 // an issue filed in another repository a bare #12 would name that
@@ -14,36 +15,6 @@ export function sourcesOf(refs, queue, target) {
   const home = target && target !== queue.repository ? queue.repository : "";
   const label = ({ issue, queue: kind, run }) => `${home}#${issue} (${kind ? `pbi-${kind}-queue ` : ""}run ${run})`;
   return [...new Set(refs.map((ref) => label(byRef.get(ref))))].join(", ");
-}
-
-const NOTE =
-  "This is the combined housekeeping issue: nothing in it changes what a player or user sees. " +
-  "While it is open and still built, pbi-discovery-queue adds each new housekeeping record to it " +
-  "as a comment instead of filing another issue.";
-
-// What a combined housekeeping issue says about the corrections that an earlier
-// combined issue took after refinement split it.
-const movedLines = (moved) =>
-  [...new Set(moved.map(({ from }) => from))].flatMap((from) => [
-    "",
-    `Moved from #${from}, which was split before these corrections were added to it:`,
-    "",
-    ...moved.filter((item) => item.from === from).map(({ text: line }) => `- ${line}`),
-  ]);
-
-// A combined issue lists its items where another issue has its context.
-function contextLines(decision, { items, moved }) {
-  if (decision.kind !== "housekeeping") {
-    return [text(decision.context)];
-  }
-  const context = text(decision.context);
-  const list = items.map(({ text: line }) => `- ${line}`);
-  return [...(context === "" ? [] : [context, ""]), ...list, ...movedLines(moved)];
-}
-
-function questionLines(decision) {
-  const questions = (decision.questions ?? []).map((question) => `- ${text(question)}`);
-  return questions.length > 0 ? ["", "## Open questions", "", ...questions] : [];
 }
 
 // `Found by` names the sources of the records that made it in, and the branch
@@ -98,6 +69,7 @@ function playerText(made) {
 export function issueTextOf(queue) {
   return (decision, carried = []) => {
     const lay = (fit) => layOut(queue, decision, fit);
-    return decision.kind === "housekeeping" ? combinedText(lay, decision, carried) : playerText(lay({ items: [], moved: [] }));
+    const housekeeping = decision.kind === "housekeeping";
+    return housekeeping ? combinedText(lay, decision, carried) : playerText(lay({ items: [], moved: [] }));
   };
 }
