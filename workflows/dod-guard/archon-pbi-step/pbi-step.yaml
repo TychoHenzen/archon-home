@@ -274,14 +274,19 @@ nodes:
   # stage's work, because settle already kept each stage's leftovers on a
   # pushed kept/ branch and put the checkout back at HEAD, submodules
   # included (kept.mjs), and fails the run when it cannot.
+  # The one exception is a step of this run that never settled because the
+  # run's process died: Archon resumes the run, the loop starts that step
+  # over, and the paths it left are saved on a kept/ branch here before the
+  # switch (open-step.mjs). Any other path in the checkout refuses the switch.
   - id: checkout
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
     bash: |
       branch=$pick.output.branch
       issue=$pick.output.issue
+      owner=$pick.output.owner
       node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch="$branch" \
-        --issue="$issue" --repo="$(pwd)"
+        --issue="$issue" --owner="$owner" --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)"
 
   # The plan path's refinement. In a spec queue a root that already has step
   # plans keeps it too, since route gives that root the plan flow (spec.mjs).
