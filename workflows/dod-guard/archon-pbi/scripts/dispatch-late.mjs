@@ -1,16 +1,11 @@
 // The answer of a fire that was still preparing when its dispatch run stopped
-// waiting (dispatch-fire.mjs WAIT_MS).
-//
-// That fire goes on by itself and prints its receipt to files in a folder of
-// its own, so the dispatch run that fired it never reads the answer. The
-// record keeps where the fire writes (`fires`: { stage, at, dir, pid, before })
-// and the first run that finds the fire ended reads its answer as a timely
-// one is read: admitted or queued keeps the start, and skipped or refused
-// means the stage was never started, so its record goes back to `before`, the
-// start before the fire, and the stage fires again when it is due.
-//
-// The folders live beside the record and not in a run's own folder, which
-// Archon may have removed by the time the fire ends.
+// waiting (dispatch-fire.mjs WAIT_MS). That fire goes on by itself and prints
+// its receipt to a folder beside the record, which Archon cannot remove as it
+// may a run's own folder. The record keeps where it writes (`fires`: { stage,
+// at, dir, pid, before }), and the first run that finds the fire ended reads
+// its answer as a timely one is read: admitted or queued keeps the start, and
+// skipped or refused was never a start, so the stage goes back to `before`,
+// the start before the fire, and fires again when it is due.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { answerOf, isLive } from "./dispatch-fire.mjs";
@@ -65,13 +60,8 @@ function takeBack({ stages, fires }, fire) {
   }
   const older = fires.filter((one) => one.stage === fire.stage).at(-1);
   const back = older ? { at: older.at, run: null } : fire.before;
-  const next = { ...stages };
-  if (back) {
-    next[fire.stage] = back;
-  } else {
-    delete next[fire.stage];
-  }
-  return { stages: next, fires };
+  const others = Object.entries(stages).filter(([name]) => name !== fire.stage);
+  return { stages: Object.fromEntries(back ? [...others, [fire.stage, back]] : others), fires };
 }
 
 // Applies one ended fire's answer to the stage records and the fires left.

@@ -5,9 +5,10 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readState } from "./dispatch-state.mjs";
-import * as late from "./dispatch-late-fixture.mjs";
+import * as late from "./dispatch-late.test-support.mjs";
 
-const { answers, admitted, dispatch, fireThatIsStillPreparing, iso, layout, refused, REPO, skipped, TEN, YESTERDAY } = late;
+const { answers, admitted, dispatch, fireThatIsStillPreparing, iso, layout, refused } = late;
+const { REPO, skipped, TEN, YESTERDAY } = late;
 
 const MIN = 60_000;
 

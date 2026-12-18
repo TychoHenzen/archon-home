@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fireCommand, planCommand } from "./dispatch.mjs";
 import { readState } from "./dispatch-state.mjs";
-import * as late from "./dispatch-late-fixture.mjs";
+import * as late from "./dispatch-late.test-support.mjs";
 
 const { answers, admitted, dispatch, fireThatIsStillPreparing, HOUR, iso, layout, refused } = late;
 const { REPO, skipped, TEN, YESTERDAY } = late;
