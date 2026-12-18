@@ -37,13 +37,42 @@ function besideLine(beside) {
   ];
 }
 
-// A new issue, in add-backlog-idea's layout so the refine queue takes it from
-// Backlog.
-export function issueTextOf({ key, alerts, beside = [] }, runId) {
+// The title of one issue. A part of a split set names its alerts and its place
+// in the set. A title past TITLE_MAX drops the alert numbers, then the manifest.
+function titleOf(alerts, part) {
   const [first] = alerts;
   const count = plural(alerts.length, "Dependabot alert");
-  const full = `Upgrade ${first.name}${first.manifest ? ` in ${first.manifest}` : ""}: ${count}, ${topSeverity(alerts)}`;
-  const title = full.length <= TITLE_MAX ? full : `Upgrade ${first.name}: ${count}, ${topSeverity(alerts)}`;
+  const top = topSeverity(alerts);
+  const place = part ? `, part ${part.index} of ${part.total}` : "";
+  const numbers = part ? ` (${alerts.map(({ number }) => `#${number}`).join(", ")})` : "";
+  const manifest = first.manifest ? ` in ${first.manifest}` : "";
+  const tries = [
+    `Upgrade ${first.name}${manifest}: ${count}${numbers}, ${top}${place}`,
+    `Upgrade ${first.name}${manifest}: ${count}, ${top}${place}`,
+    `Upgrade ${first.name}: ${count}, ${top}${place}`,
+  ];
+  return tries.find(({ length }) => length <= TITLE_MAX) ?? tries.at(-1);
+}
+
+// What a part of a split set says about the rest of the set.
+function partLines({ index, total, all }, alerts) {
+  return [
+    `This is part ${index} of ${total}: ${plural(alerts.length, "alert")} of the ${all} that Dependabot reports ` +
+      "on this dependency, most severe first.",
+    `The other ${all - alerts.length} are in the other parts, which the same run filed with the same title and ` +
+      "their own part number. One upgrade of this dependency usually fixes every alert, so once one part is built " +
+      "the other parts can be closed.",
+    "",
+  ];
+}
+
+// A new issue, in add-backlog-idea's layout so the refine queue takes it from
+// Backlog. `part` is set when a package's alerts are split over several
+// issues: {index, total, all}, where `all` counts all the package's alerts.
+export function issueTextOf({ key, alerts, beside = [] }, runId, part = null) {
+  const [first] = alerts;
+  const count = plural(alerts.length, "Dependabot alert");
+  const title = titleOf(alerts, part);
   const unpatched = alerts.filter(({ patched }) => patched === "").map(({ number }) => `#${number}`);
   const lines = [
     `# ${title}`,
@@ -55,7 +84,8 @@ export function issueTextOf({ key, alerts, beside = [] }, runId) {
     "",
     "## Context",
     "",
-    `Dependabot reports ${count} on this dependency:`,
+    ...(part ? partLines(part, alerts) : []),
+    `Dependabot reports ${count} on this dependency${part ? " in this part" : ""}:`,
     "",
     ...alerts.map(alertLine),
     "",

@@ -180,18 +180,44 @@ export function readShots(file, exampleIds) {
 // The capture's file for shot `index`, as the capture tool names it.
 export const shotFile = (index, name) => `${String(index).padStart(2, "0")}-${name}.png`;
 
+const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_END_TYPE = Buffer.from("IEND");
+
+// Whether a frame file holds a whole picture. A full disk leaves a frame of
+// 0 bytes or one cut short, so a whole frame starts with the PNG signature
+// and ends with the IEND chunk (its type, then a 4-byte checksum).
+export function wholeFrame(file) {
+  const bytes = readFileSync(file);
+  return bytes.subarray(0, 8).equals(PNG_START) && bytes.length >= 20 && bytes.subarray(-8, -4).equals(PNG_END_TYPE);
+}
+
 // Each shot's before and after frames, and whether the two differ. The
 // capture runs at a fixed frame rate, so the same commit and shots give
 // byte-identical frames, and a frame that is the same bytes did not change.
+// A frame that exists but is not whole is listed in `broken` and never makes
+// the pair present or changed, because it differs from a picture by being blank.
 export function pairsOf(dir, shots) {
   return shots.map((shot, index) => {
     const file = shotFile(index, shot.name);
     const before = join(dir, "before", file);
     const after = join(dir, "after", file);
-    const both = existsSync(before) && existsSync(after);
+    const sides = [["before", before], ["after", after]];
+    const broken = sides.filter(([, path]) => existsSync(path) && !wholeFrame(path)).map(([side]) => side);
+    const both = existsSync(before) && existsSync(after) && broken.length === 0;
     const changed = both && !readFileSync(before).equals(readFileSync(after));
-    return { name: shot.name, file, before, after, present: both, changed };
+    return { name: shot.name, file, before, after, present: both, changed, broken };
   });
+}
+
+// The sentence that names each shot and side whose frame is not whole, and the
+// likely cause, or "" when every frame is whole.
+export function brokenFrames(pairs) {
+  const sentence = (pair, side) => `the ${side} frame of the shot ${pair.name} (${pair[side]}) is empty or cut short`;
+  const named = pairs.flatMap((pair) => pair.broken.map((side) => sentence(pair, side)));
+  if (named.length === 0) {
+    return "";
+  }
+  return `The capture left frames with no whole picture: ${named.join("; ")}. A full disk can cause this.`;
 }
 
 export const pngCount = (folder) => (existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".png")).length : 0);

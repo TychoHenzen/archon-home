@@ -15,7 +15,7 @@ import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { endStep } from "./open-step.mjs";
 import { historyOf, readJson, writeJson } from "./pbi-io.mjs";
-import { reroutesOf } from "./pbi-route.mjs";
+import { markFollowed, reroutesOf } from "./pbi-route.mjs";
 import { settleMarks } from "./pending.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
@@ -96,6 +96,7 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   const past = historyOf(history);
   const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
+  markFollowed(dir, joined.pick?.rerouted);
   const used = settleMarks({ repository, pick: joined.pick, step });
   if (!decision.park) {
     return print({ problem: used });

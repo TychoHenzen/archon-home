@@ -20,6 +20,7 @@ import {
   sweepBases,
   unmountBase,
 } from "./render.mjs";
+import { pngFrame } from "./testing/frames.mjs";
 
 const WRITE_OFF = "TychoHenzen/write-off";
 const spec = (kind) => `<!-- archon:spec kind=${kind} -->\n\n## Request\n\nx\n\n## Examples\n\n### E1: crater\n\n- Observe: a crater\n`;
@@ -72,10 +73,10 @@ test("pairsOf compares each shot's before and after frames byte for byte", () =>
   try {
     for (const side of ["before", "after"]) {
       mkdirSync(join(dir, side));
-      writeFileSync(join(dir, side, shotFile(0, "same")), "frame a");
-      writeFileSync(join(dir, side, shotFile(1, "moved")), side === "before" ? "frame a" : "frame b");
+      writeFileSync(join(dir, side, shotFile(0, "same")), pngFrame("frame a"));
+      writeFileSync(join(dir, side, shotFile(1, "moved")), pngFrame(side === "before" ? "frame a" : "frame b"));
     }
-    writeFileSync(join(dir, "before", shotFile(2, "lost")), "frame a");
+    writeFileSync(join(dir, "before", shotFile(2, "lost")), pngFrame("frame a"));
     const pairs = pairsOf(dir, shots);
     assert.deepEqual(
       pairs.map(({ name, file, present, changed }) => [name, file, present, changed]),

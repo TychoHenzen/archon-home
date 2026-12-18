@@ -23,6 +23,7 @@ import { changedPaths } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
 import {
   BASE_PREFIX,
+  brokenFrames,
   commentOf,
   engineOf,
   gateOf,
@@ -131,7 +132,8 @@ function renderSide(state, side, project, dir) {
     `--shots=${shotsPath(dir)}`,
     `--out=${join(dir, side)}`,
   ];
-  const result = spawnSync(process.execPath, args, { cwd: state.toolDir, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
+  const options = { cwd: state.toolDir, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 };
+  const result = spawnSync(process.execPath, args, options);
   if (result.status !== 0) {
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().slice(-1500);
     throw new Error(`rendering the ${side} frames failed (exit ${result.status}):\n${output}`);
@@ -156,6 +158,10 @@ function captureCommand({ dir, shots }) {
   renderSide(state, "before", state.baseDir, dir);
   renderSide(state, "after", state.repo, dir);
   const pairs = pairsOf(dir, list);
+  const broken = brokenFrames(pairs);
+  if (broken) {
+    throw new Error(broken);
+  }
   const lines = pairs.map(
     (pair, index) =>
       `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ${pair.changed ? "changed" : "unchanged"}`,
@@ -187,6 +193,10 @@ function verdictFor(state, dir, look) {
   }
   const shots = JSON.parse(readFileSync(shotsPath(dir), "utf8"));
   const pairs = pairsOf(dir, shots);
+  const broken = brokenFrames(pairs);
+  if (broken) {
+    return { stop: broken };
+  }
   const absent = pairs.filter((pair) => !pair.present).map((pair) => pair.name);
   if (absent.length > 0 || pngCount(join(dir, "after")) !== shots.length) {
     return { stop: `The frames of ${absent.join(", ") || "some shots"} are missing.` };

@@ -478,9 +478,12 @@ to Sonnet, large to Opus), by the kind of work it does:
 
 | Tier | Sessions |
 | --- | --- |
-| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, lens judges and merge pass, discovery decisions |
+| small: carry out a written plan or a scripted procedure, or judge where a miss costs little | step-plan tasks (first rungs), finish, submit-draft-pr, the design and hygiene lens judges, the review merge pass |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, feature and reliability lens judges, discovery decisions |
 | large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the render gate's judge, the last rung of every ladder |
+
+The plain build's implementation and fix-pr-review run at high effort, below
+the medium tier's xhigh, because they are the two costliest sessions.
 
 Refinement plans from reading the code and never tries a plan out: the work
 is done once, by implementation, and a plan it cannot carry out comes back
@@ -636,6 +639,19 @@ low on memory (`archon-shared/scripts/memory.mjs`), whose reason starts with
 "This machine is low on memory": the read of the whole Project that `reask`
 would take is the one that `pick` skipped to spare the machine. The next
 tick checks again and sweeps again.
+
+A Project that changed while a queue read it ends the tick the same way
+(`archon-shared/scripts/project-changed.mjs`). Refinement, discovery and merge
+run in the same Project, so an item added or taken off during a read is
+expected. dod-guard's closure snapshot then stops with "item list is
+incomplete: read 62, Project reports 63", and no queue plans from a short or
+long list (dod-guard #1067). The pick ends busy, with a reason that starts
+"The Project changed while it was read", and `reask` skips the tick, so the
+turn reads the Project once. The route step stops with its root still in the
+queue, and the close step leaves its root unparked. The discovery and follow-up
+queues' collect steps end busy. The next tick reads the Project again. A
+refused read, such as a token
+without the Project scope or an HTTP 403 or 404, still fails the run.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
@@ -1122,8 +1138,14 @@ characters or less, so that refinement can quote it whole under its own cap of
 8000. The session lists its items, the script keeps the ones that fit in
 order, and the records of the rest wait and are added to the new issue as
 comments by the next run (#134 was filed at 10773 characters and had to be
-split into five issues). A comment
-on a combined issue that refinement has already moved past Backlog does not
+split into five issues). A player issue is held to the same 4000
+characters, for the same reason: the form tells the session to keep the idea to
+300 characters, the context to 2800 and the open questions to 400, and one that
+still comes out longer is not filed. The script does not cut it or refuse the
+file: it leaves that decision's records undecided, so the next day's run writes
+the defect up again, files the run's other decisions as usual, and names the
+write-up in its report under `tooLong` with its title, length and the limit. A
+comment on a combined issue that refinement has already moved past Backlog does not
 change its refined spec, so whoever builds or reviews that issue reads the
 addition in its comments. A defect in dod-guard is filed in
 `TychoHenzen/dod-guard` and one in this pack in `TychoHenzen/archon-home`,
@@ -1147,7 +1169,13 @@ GitHub's alerts and writes issues and comments, and changes no file.
 
 It files one Backlog issue per package and manifest, in add-backlog-idea's
 layout, labelled `pbi-upkeep`. `## Context` lists each alert with its
-advisory, severity, vulnerable range and first patched version. A new alert
+advisory, severity, vulnerable range and first patched version. An issue body
+is held to 4000 characters, so refinement can quote it whole. A package whose
+alerts do not fit is filed as as few parts as the limit allows ("part 1 of 4"
+in each title), each alert in full in exactly one part, most severe first, then
+lowest alert number. Every part says the other parts hold the rest, and that
+one upgrade usually fixes them all, so the others can be closed once one part
+is built. A split package still counts as one package toward the run's limit. A new alert
 on a package whose issue still waits in Backlog goes there as a comment
 instead. Once that issue has left Backlog its scope is settled, so the alert
 gets an issue of its own that names the open one. Each
@@ -1531,17 +1559,60 @@ snapshot.
 So `pick` (`archon-pbi/scripts/pick-queue.mjs` `pickQueue`) first asks GitHub
 one GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and
 pull request update, the last push and the branch count, and each linked
-Project's last update and item count. When the answer matches the one saved
-with the repository's last snapshot, on the same local date and less than
-two hours ago, the pick decides from that snapshot. A fire that finds
-nothing to do ends there, after the budget check, that query and the
-preflight's `gh repo view`, however large the Project. The build queue's
-sweep of parked issues (`reask`) then reads the same snapshot: a park that
-waits for an issue the snapshot holds takes that issue's state from it, so
-only a wait on another repository's issue or on a pull request costs one
-read each fire. A fire that finds
-work, or that GitHub changed under, reads the whole Project before it acts
-and saves it for the repository's next fire of any queue. The merge queue
+Project's last update and item count. That is the fingerprint. The same query
+also reads the watch: the open pull requests, and every Project item that is
+not Done with its Status, state, comment count, parent, and its counts of
+sub-issues and blockers. When the answer matches the one saved with the
+repository's last snapshot, on the same local date and less than two hours
+ago, the pick decides from that snapshot. A fire that finds nothing to do ends
+there, after the budget check, that query and the preflight's `gh repo view`,
+however large the Project.
+
+On 2026-12-14 that was not enough on a busy day. Any change at all made the
+fire read the whole Project again, so archon-home's build queue, held by the
+merge gate in 22 of its 24 fires, averaged 13 requests a fire, and
+write-off's merge queue 14 over 59 idle fires, with a full read of 45 to 49
+requests every two hours for the snapshot's age alone (#168). Now a change
+makes the fire read the whole Project only when it could give the queue work.
+When the answer differs, or the snapshot is two hours old, the pick works out
+what changed from the watch (`archon-pbi/scripts/changes.mjs`):
+
+- A branch made or deleted, a change to the open pull requests, an issue that
+  closed or reopened, and an item that joined or left the active items read
+  the whole Project. A Backlog item that joins or leaves is no change to the
+  build or the merge queue. A push that makes no branch, and a change to a
+  Done item, read nothing.
+- Every other change names the active issues that changed, and the pick reads
+  just those in one more query (`archon-pbi/scripts/patch.mjs`): their title,
+  body, comments, parent, sub-issues and blockers. It applies them to the
+  saved snapshot, and the Status that moved to the issue's Project item, and
+  decides again with the classifier on the result. A comment, an edit, a
+  Status move, a sub-issue or a blocker linked or unlinked is judged by what
+  it does to the classification, not by a list of the changes that matter. A
+  fire whose queue is still idle ends there, so it costs the preflight, the
+  change query and that one read: 4 requests, not the 13 to 49 of a whole
+  read. A fire that finds work in the saved snapshot or in the changed one
+  reads the whole Project before it acts, as before.
+- A saved snapshot that is two hours old reads every active issue again, so a
+  change that no count shows, such as a comment edited in place, is seen at
+  most two hours late. That replaces the whole read the age used to cause.
+- A change the patch cannot place (more than one page of comments, sub-issues
+  or blockers, a sub-issue link whose other end is not an active issue, more
+  active issues than one read holds) reads the whole Project too.
+
+A fire that patched the snapshot and found nothing to do saves the patched
+snapshot with the fingerprint and watch it looked at, so the next fire does not
+read the same issues again (`archon-pbi/scripts/pick-save.mjs`). It keeps the
+saved time, so the two hours still count from the last read of every active
+issue, unless the fire read every active issue again for the snapshot's age: then
+it saves the time of that fire. The three queues of a repository still share that
+one snapshot. The build queue's sweep of parked
+issues (`reask`) then reads the snapshot the pick left in the run's folder, the
+patched one when the pick patched it: a park that waits for an issue the
+snapshot holds takes that issue's state from it, so only a wait on another
+repository's issue or on a pull request costs one read each fire. A fire that
+finds work, or that a change gave work, reads the whole Project before it
+acts and saves it for the repository's next fire of any queue. The merge queue
 also reads the whole Project while the saved snapshot holds closes to apply.
 The snapshots live in `archon-pbi/snapshots` under `LOCALAPPDATA`,
 `XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_SNAPSHOT_CACHE` names;

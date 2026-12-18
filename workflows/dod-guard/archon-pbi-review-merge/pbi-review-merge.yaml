@@ -39,7 +39,9 @@ nodes:
     # node, a writer too, after a transient failure, so a longer wait
     # changes only when the next attempt starts.
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
-    model: medium
+    # Grouping and scanner rulings from two files, and the build checks the
+    # shape of the result.
+    model: small
     context: fresh
     mutates_checkout: false
     allowed_tools: [Read, Grep, Glob, Write]

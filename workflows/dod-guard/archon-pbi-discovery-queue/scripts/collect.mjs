@@ -12,12 +12,12 @@ import {
   runProcess,
   unmarkIssue,
 } from "../../archon-pbi/scripts/discoveries.mjs";
-import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
+import { classify } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
+import { tickSnapshot } from "../../archon-pbi/scripts/tick-snapshot.mjs";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
-import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { openHousekeeping } from "./housekeeping.mjs";
@@ -82,17 +82,13 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
   if (busy.length > 0) {
     return { state: "busy", count: 0, reason: `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})` };
   }
-  // A tick GitHub's API budget cannot pay for is busy too: the next one reads.
-  let project;
-  try {
-    project = snapshot({ queue: "discovery", repository, dir, apply: false });
-  } catch (error) {
-    if (isBudgetShort(error)) {
-      return { state: "busy", count: 0, reason: error.message };
-    }
-    throw error;
+  // A tick GitHub's API budget cannot pay for, or whose read found the Project
+  // changed, is busy too: the next one reads.
+  const read = tickSnapshot({ queue: "discovery", repository, dir, apply: false });
+  if (read.busy) {
+    return read.busy;
   }
-  const gated = discoveryGate(classify(project), waiting);
+  const gated = discoveryGate(classify(read.project), waiting);
   if (gated) {
     return { state: "idle", count: 0, reason: gated };
   }
