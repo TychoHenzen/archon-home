@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { readState } from "./dispatch-state.mjs";
 import * as late from "./dispatch-late.test-support.mjs";
 
-const { answers, admitted, dispatch, fireThatIsStillPreparing, iso, layout, refused } = late;
+const { answers, admitted, dispatch, fireThatIsStillPreparing, iso, layout, planOnly, refused } = late;
 const { REPO, skipped, TEN, YESTERDAY } = late;
 
 const MIN = 60_000;
@@ -50,6 +50,21 @@ test("a fire that ended without a receipt counts as refused and its stage is fir
   assert.equal(found.fired.code, 1);
   assert.match(found.fired.err, /archon trigger fire failed: no server/u);
   assert.deepEqual(found.plan.fire, ["metrics"]);
+});
+
+test("E1: a plan node that stops after it read a late refusal loses nothing, and the next run reports it", (t) => {
+  const made = layout(t);
+  const fire = fireThatIsStillPreparing(made);
+  writeFileSync(join(fire, "stdout.txt"), refused);
+  planOnly(made, TEN + 30 * MIN);
+  assert.ok(existsSync(fire));
+  assert.equal(readState(made.state, REPO).fires.length, 1);
+  assert.equal(readState(made.state, REPO).stages.metrics.at, iso(TEN));
+  // The run that planned never fired, so the next one finds the refusal.
+  const found = dispatch(made, { now: TEN + 45 * MIN, run: answers(admitted) });
+  assert.equal(found.fired.code, 1);
+  assert.match(found.fired.err, /resource_capacity_conflict/u);
+  assert.equal(existsSync(fire), false);
 });
 
 test("a fire whose folder is gone counts as refused, and the record forgets it", (t) => {

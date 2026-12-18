@@ -1473,8 +1473,11 @@ receipt (`dispatch-late.mjs`). The next dispatch run to find that process
 ended reads the receipt as it reads a timely one. An admitted or queued start
 stays a start. A skipped or refused start is taken back out of the record, which
 returns to the start before it, so the stage fires again as soon as it is due.
-A refusal also fails the `fire` node of the run that finds it, naming the stage
-and Archon's reason, and no later run reports it again. A process that ended
+The `plan` node only reads the receipt to decide the stage. The `fire` node of
+the run that finds it saves the record without that start, deletes the folder,
+and fails on a refusal, naming the stage and Archon's reason, and no later run
+reports it again. A `plan` node that stops first changes nothing, so the next
+run finds the receipt. A process that ended
 without a readable receipt counts as a refusal.
 
 Before it plans, the run checks how much memory and disk space the machine has

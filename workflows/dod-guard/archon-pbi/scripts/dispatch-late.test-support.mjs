@@ -38,13 +38,20 @@ export function layout(t) {
   return made;
 }
 
+// Only the plan node of the run at `now`, as a run that stops after it leaves
+// the record. The fires' processes have all ended.
+export function planOnly({ triggers, state, dir }, now) {
+  const preview = () => ({ state: "idle", issue: null, reason: "idle" });
+  planCommand({ dir, repository: REPO }, { triggers, state, now, preview, alive: () => false });
+}
+
 // One dispatch run at `now`: plan, then fire with `run` standing in for archon.
 // `alive` says whether the processes of fires that are still going are alive.
 export function dispatch(made, { now, run = () => assert.fail("a stage was fired"), alive = () => false }) {
   const { triggers, state, dir } = made;
   const seams = { triggers, state, now, pack: PACK, preview: idle, alive };
   const plan = JSON.parse(planCommand({ dir, repository: REPO }, seams));
-  const fired = fireCommand({ dir, repository: REPO }, { state, now, run });
+  const fired = fireCommand({ dir, repository: REPO }, { state, now, run, alive });
   return { plan, fired, report: JSON.parse(reportCommand({ dir })) };
 }
 

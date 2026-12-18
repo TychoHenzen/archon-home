@@ -2,14 +2,14 @@
 // was still preparing when an earlier run stopped waiting for it, and what a
 // dry run does with either.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fireCommand, planCommand } from "./dispatch.mjs";
+import { fireCommand } from "./dispatch.mjs";
 import { readState } from "./dispatch-state.mjs";
 import * as late from "./dispatch-late.test-support.mjs";
 
-const { answers, admitted, dispatch, fireThatIsStillPreparing, HOUR, iso, layout, refused } = late;
+const { answers, admitted, dispatch, fireThatIsStillPreparing, HOUR, iso, layout, planOnly, refused } = late;
 const { REPO, skipped, TEN, YESTERDAY } = late;
 
 const MIN = 60_000;
@@ -48,12 +48,11 @@ test("a dry run reads no late answer, reports none and leaves the record as it w
   const made = layout(t);
   const fire = fireThatIsStillPreparing(made);
   writeFileSync(join(fire, "stdout.txt"), refused);
-  const { triggers, state, dir } = made;
+  const { state, dir } = made;
   const now = TEN + 30 * MIN;
-  const preview = () => ({ state: "idle", issue: null, reason: "idle" });
-  planCommand({ dir, repository: REPO, "dry-run": "true" }, { triggers, state, now, preview, alive: () => false });
-  assert.equal(typeof fireCommand({ dir, repository: REPO, "dry-run": "true" }, { state, now }), "string");
+  planOnly(made, now);
+  const seen = { state, now, alive: () => false };
+  assert.equal(typeof fireCommand({ dir, repository: REPO, "dry-run": "true" }, seen), "string");
   assert.ok(existsSync(fire));
   assert.equal(readState(state, REPO).fires.length, 1);
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, "dispatch", "plan.json"), "utf8")).late, []);
 });
