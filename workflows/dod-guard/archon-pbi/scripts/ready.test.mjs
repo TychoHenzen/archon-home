@@ -8,7 +8,13 @@ const thread = (id, body, isResolved = false) => ({
   isResolved,
   comments: { nodes: [{ databaseId: id, body, pullRequestReview: { databaseId: 900 } }] },
 });
-const pull = ({ number = 70, reviews = [{ databaseId: 900, body: MARKER }], threads = [], more = false, fork = false } = {}) => ({
+const pull = ({
+  number = 70,
+  reviews = [{ databaseId: 900, body: MARKER }],
+  threads = [],
+  more = false,
+  fork = false,
+} = {}) => ({
   number,
   isCrossRepository: fork,
   reviews: page(reviews, more),
