@@ -444,8 +444,9 @@ only the last 2,000 characters of a failed node's stderr as its error, and the
 hold reads that. If GitHub cannot take the kept commit, the switch fails and
 says so, with every file still in the checkout. The start of a build
 (`next-ticket`) has no such switch and keeps its own stop for a dirty
-checkout. A run that dies again after its last resume is abandoned with its
-worktree (`dead-runs.mjs`), and nothing saves its edits first.
+checkout. A run that dies again after its last resume is abandoned
+(`dead-runs.mjs`), and its edits are first kept on a pushed kept/ branch, as
+a stopped stage's are (`dead-kept.mjs`).
 A branch that an earlier queue run left a kept commit on, as its newest commit
 or its newest few, gets one commit on top that undoes them when a build starts
 (`kept-undo.mjs undo`, from the `plans` node of pbi-step and from the start
@@ -1521,7 +1522,12 @@ one the owner started by hand. A queue's tick or a dispatch run is abandoned,
 because the next one does the same work. Any other run is resumed, at
 most three times and at least half an hour apart. If it dies again after that,
 it is abandoned: Archon removes its worktree, with any uncommitted changes, and
-keeps its branch. Neither sweep runs
+keeps its branch. So before the abandon the sweep keeps those changes as one
+commit on a pushed `kept/<issue>-<commit>` branch, as a stopped stage's edits
+are kept, and its log line names the branch and the commit. If the save fails,
+or the worktree is not on an issue's branch, the run is abandoned all the same
+and the log line gives the reason and names the files that are lost, the first
+10 of them when there are more. Neither sweep runs
 in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:

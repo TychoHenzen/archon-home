@@ -1,45 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { deadRuns, RESUME_GRACE_MS, RESUMES, sweepCommand } from "./dead-runs.mjs";
-
-const HOST = "Laptop";
-const DEAD = 101;
-const ALIVE = 202;
-const look = { host: HOST, gone: (pid) => pid === DEAD };
-
-// One run of a stand-in archon.db: by default a build worker whose process
-// died and that last wrote something ten minutes ago.
-const row = (id, more = {}) => ({
-  id,
-  workflow: "pbi-build-work",
-  status: "running",
-  owner: { host: HOST, pid: DEAD },
-  quiet: 10,
-  ...more,
-});
-
-function database(t, runs) {
-  const path = join(scratch(t), "archon.db");
-  const db = new DatabaseSync(path);
-  db.exec(
-    "CREATE TABLE remote_agent_codebases (id TEXT, default_cwd TEXT);" +
-      "INSERT INTO remote_agent_codebases VALUES ('c', 'C:/repo');" +
-      "CREATE TABLE remote_agent_workflow_runs (id TEXT, codebase_id TEXT, workflow_name TEXT, status TEXT, " +
-      "metadata TEXT, started_at TEXT, last_activity_at TEXT)",
-  );
-  const add = db.prepare(
-    "INSERT INTO remote_agent_workflow_runs VALUES (?, 'c', ?, ?, ?, datetime('now'), datetime('now', ?))",
-  );
-  for (const { id, workflow, status, owner, quiet } of runs) {
-    add.run(id, workflow, status, JSON.stringify(owner ? { execution_owner: owner } : {}), `-${quiet} minutes`);
-  }
-  db.close();
-  return path;
-}
+import { deadRuns, RESUMES } from "./dead-runs.mjs";
+import { database, gaveUp, HOST, look, row, sweeper, ALIVE, DEAD } from "./testing/dead-runs.mjs";
 
 test("only a quiet running run of ours, on this machine, whose process is gone is dead", (t) => {
   const path = database(t, [
@@ -56,30 +20,8 @@ test("only a quiet running run of ours, on this machine, whose process is gone i
   ]);
   const found = deadRuns(path, look);
   assert.deepEqual(found.map(({ id }) => id), ["dead", "other-case"]);
-  assert.deepEqual(found[0], { id: "dead", workflow: "pbi-build-work", cwd: "C:/repo" });
+  assert.deepEqual(found[0], { id: "dead", workflow: "pbi-build-work", cwd: "C:/repo", worktree: null });
 });
-
-function sweeper(t, runs, { status = 0 } = {}) {
-  const dir = scratch(t);
-  const resumed = [];
-  const abandoned = [];
-  const run = (file, args, options) => {
-    abandoned.push([file, ...args, options.cwd]);
-    return { status, stderr: "refused" };
-  };
-  const state = scratch(t);
-  const seams = { ...look, path: database(t, runs), state, run, resume: ({ id }) => resumed.push(id) };
-  const sweep = (more = {}, options = {}) => sweepCommand({ dir, ...options }, { ...seams, ...more });
-  // Makes every resume so far look as old as the grace it gets.
-  const age = () => {
-    const then = new Date(Date.now() - RESUME_GRACE_MS - 1000);
-    const marks = join(state, "resumed");
-    readdirSync(marks).forEach((name) => utimesSync(join(marks, name), then, then));
-  };
-  return { dir, resumed, abandoned, sweep, age };
-}
-
-const gaveUp = (id) => ["archon", "workflow", "abandon", id, "C:/repo"];
 
 test("a dead worker is resumed, and left alone while that resume starts", (t) => {
   const { resumed, abandoned, sweep } = sweeper(t, [row("w")]);

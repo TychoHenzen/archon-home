@@ -13,7 +13,8 @@
 //   of them after its second resume.
 // - A run that is dead again after RESUMES resumes is abandoned. Archon then removes its
 //   worktree with any uncommitted changes and keeps its branch, and the queue
-//   takes the issue up again in a fresh worktree.
+//   takes the issue up again in a fresh worktree. So the sweep first keeps those
+//   changes on a pushed kept/ branch, as a stopped stage's are kept (#214).
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -26,6 +27,7 @@ import { ownEnvironment } from "./ask.mjs";
 import { shortOfRoom } from "./dispatch-room.mjs";
 import { DISPATCH_WORKFLOW, STAGES } from "./dispatch-stages.mjs";
 import { stateDir } from "./dispatch-state.mjs";
+import { keepDeadWork } from "./dead-kept.mjs";
 import { databasePath, isGone, objectIn } from "./lost-starts.mjs";
 
 const TICKS = new Set([...Object.keys(WORKERS), DISPATCH_WORKFLOW]);
@@ -54,10 +56,10 @@ const KEEP_MARKS_MS = 7 * 24 * 60 * 60_000;
 const ABANDON_MS = 2 * 60_000;
 // The plan node has 30 minutes, most of them for its picks, so a sweep that has
 // worked this long leaves the rest to the next one.
-const SWEEP_MS = 5 * 60_000;
+export const SWEEP_MS = 5 * 60_000;
 
 // The runs at "running" whose process ran on this machine and is gone, with
-// the checkout of their project. A paused run has no process while it waits
+// the checkout of their project and the worktree of the run. A paused run has no process while it waits
 // for the owner, so it is never looked at.
 // ASSUMPTION: a run that wrote something in the last five minutes may be
 // changing hands from the process that launched it to its own, so its process
@@ -69,15 +71,15 @@ export function deadRuns(path, { gone = isGone, host = hostname() } = {}) {
   try {
     const rows = db
       .prepare(
-        "SELECT r.id, r.workflow_name, r.metadata, c.default_cwd FROM remote_agent_workflow_runs r " +
+        "SELECT r.id, r.workflow_name, r.metadata, r.working_path, c.default_cwd FROM remote_agent_workflow_runs r " +
           "JOIN remote_agent_codebases c ON c.id = r.codebase_id " +
           "WHERE r.status = 'running' AND r.last_activity_at < datetime('now', '-5 minutes') ORDER BY r.started_at",
       )
       .all();
-    return rows.flatMap(({ id, workflow_name: workflow, metadata, default_cwd: cwd }) => {
+    return rows.flatMap(({ id, workflow_name: workflow, metadata, default_cwd: cwd, working_path: worktree }) => {
       const owner = objectIn(metadata).execution_owner ?? {};
       const here = String(owner.host ?? "").toLowerCase() === host.toLowerCase();
-      return OURS.has(workflow) && here && Number.isInteger(owner.pid) && gone(owner.pid) ? [{ id, workflow, cwd }] : [];
+      return OURS.has(workflow) && here && Number.isInteger(owner.pid) && gone(owner.pid) ? [{ id, workflow, cwd, worktree }] : [];
     });
   } finally {
     db.close();
@@ -161,7 +163,9 @@ export function sweepCommand({ dir, "dry-run": dry = "false" }, seams = {}) {
       resume(dead);
       said = "is being resumed";
     } else if (act === "abandon") {
-      said = abandon(dead, run);
+      // A tick or a dispatch run holds nothing a new one would not find again.
+      const kept = TICKS.has(dead.workflow) ? "" : keepDeadWork(dead);
+      said = abandon(dead, run) + (kept ? `; ${kept}` : "");
     }
     process.stderr.write(`${dead.workflow} run ${dead.id}, whose process died, ${said}\n`);
   }
