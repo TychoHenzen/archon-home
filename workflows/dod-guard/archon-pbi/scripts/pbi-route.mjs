@@ -68,7 +68,7 @@ export function routeOf(options, seams = {}) {
   if (directions.stop) {
     return stopped(directions.stop);
   }
-  const rerouted = reroutedOf(dir, reroutes, pending, routed.action);
+  const rerouted = reroutedOf({ dir, reroutes, pending }, routed.action);
   const facts = routeFacts(queued, number, read);
   const chose = routed.chose ?? "";
   const review = reviewNoteOf(directions, routed.note);
@@ -76,13 +76,11 @@ export function routeOf(options, seams = {}) {
 }
 
 // The reroute a route that runs a stage hands that stage, as its place among
-// the run's reroutes counted from 1, or 0 for none. The note of a reroute
-// that was routed also holds the sentence the workflow adds to name its
-// choice (route.mjs rerouted), so only the reroute's own `note`, the
-// resolver's words, says whether a written direction waits. A reroute with
-// none, or one the route does not run a stage for (it stops or parks the
-// root), has nothing a step could read, so it counts as followed now.
-function reroutedOf(dir, reroutes, pending, action) {
+// the run's reroutes counted from 1, or 0 for none. Only the resolver's own
+// `note` says whether a direction waits: the routed note adds the workflow's
+// sentence naming its choice. With no direction, or a route that runs no
+// stage, the reroute counts as followed now.
+function reroutedOf({ dir, reroutes, pending }, action) {
   if (!pending) {
     return 0;
   }

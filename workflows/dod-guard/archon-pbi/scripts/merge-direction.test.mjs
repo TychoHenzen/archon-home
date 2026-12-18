@@ -6,47 +6,12 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseArgs } from "../../archon-shared/scripts/cli.mjs";
 import { answerBody } from "./answers.mjs";
-import { runCommand } from "./complete.mjs";
 import { followed } from "./pending.mjs";
 import { fakeIssue, post } from "./testing/fake-issue.mjs";
-import { bashOf, quoted, runScript } from "./testing/nodes.mjs";
+import { HEAD, flagsOf, merged } from "./testing/merge-run.mjs";
 import { route } from "./testing/retry-route.mjs";
 import { repository, scratch } from "./testing/retry-run.mjs";
-
-const STEP = "archon-pbi-step/pbi-step.yaml";
-const HEAD = "a".repeat(40);
-// `node` prints the flags the merge node gives it, one a line.
-const FAKES = `node() { printf '%s\\n' "$@"; }\ngit() { echo ${HEAD}; }`;
-
-// The flags the merge node hands complete.mjs for `pick`, as it parses them.
-function flagsOf(t, pick) {
-  const at = (name) => String(pick[name]);
-  const substitutions = {
-    "$pick.output.pull_request": at("pull_request"),
-    "$pick.output.answer": at("answer"),
-    "$pick.output.follow_up": at("follow_up"),
-    "$pick.output.retry_note": at("retry_note"),
-    "$pick.output.rerouted": String(pick.rerouted ?? 0),
-    "$INPUTS.repository": quoted(repository),
-  };
-  const script = `${FAKES}\n${bashOf(STEP, "merge")}`;
-  const run = runScript({ script, substitutions, dir: scratch(t) });
-  assert.equal(run.status, 0, run.stderr);
-  return parseArgs(run.stdout.trim().split("\n").slice(1));
-}
-
-// complete.mjs run on those flags, with every process it starts recorded.
-function merged(args) {
-  const calls = [];
-  const run = (_file, [script]) => {
-    calls.push(script.split(/[\\/]/u).at(-1));
-    const proof = { outcome: "ordinary", result: "finished", ok: true };
-    return { status: 0, stdout: JSON.stringify(proof), stderr: "" };
-  };
-  return { result: JSON.parse(runCommand(args, run)), calls };
-}
 
 test("E1: the answer reaches the session that merges, then is used", (t) => {
   const hub = fakeIssue();
