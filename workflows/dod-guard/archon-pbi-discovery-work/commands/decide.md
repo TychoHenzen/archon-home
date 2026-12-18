@@ -96,7 +96,13 @@ script checks the file and makes every write.
 - `file`: `title`, `idea` and `context` are filled, and `questions` lists
   what is still open, or is empty. `issue` is 0 and `comment` is empty. Use
   no `#` or `##` headings inside `idea` or `context`; the script lays out
-  the issue. At most one `file` decision per repository has kind
+  the issue. For kind `player`, `idea` takes at most 300 characters, `context`
+  at most 2800, and `questions` at most 400 together. The whole issue, with
+  its title line, markers and found-by line, may not pass 4000 characters,
+  because refinement quotes it whole. A longer one is not filed: its records
+  stay undecided and wait a day, and the next run writes it up again, so
+  shorten the text now, or split the defects into more than one decision.
+  At most one `file` decision per repository has kind
   `housekeeping`, and none in a repository whose combined housekeeping issue
   is open and still built. The script checks both and writes nothing when
   either fails.

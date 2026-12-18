@@ -1116,8 +1116,14 @@ characters or less, so that refinement can quote it whole under its own cap of
 8000. The session lists its items, the script keeps the ones that fit in
 order, and the records of the rest wait and are added to the new issue as
 comments by the next run (#134 was filed at 10773 characters and had to be
-split into five issues). A comment
-on a combined issue that refinement has already moved past Backlog does not
+split into five issues). A player issue is held to the same 4000
+characters, for the same reason: the form tells the session to keep the idea to
+300 characters, the context to 2800 and the open questions to 400, and one that
+still comes out longer is not filed. The script does not cut it or refuse the
+file: it leaves that decision's records undecided, so the next day's run writes
+the defect up again, files the run's other decisions as usual, and names the
+write-up in its report under `tooLong` with its title, length and the limit. A
+comment on a combined issue that refinement has already moved past Backlog does not
 change its refined spec, so whoever builds or reviews that issue reads the
 addition in its comments. A defect in dod-guard is filed in
 `TychoHenzen/dod-guard` and one in this pack in `TychoHenzen/archon-home`,
