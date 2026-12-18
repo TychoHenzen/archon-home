@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import process from "node:process";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
-import { classify } from "../../archon-pbi/scripts/queue.mjs";
+import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { referenceOf } from "../../archon-pbi/scripts/result-follow-up.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
 import { tickSnapshot } from "../../archon-pbi/scripts/tick-snapshot.mjs";
@@ -114,19 +114,19 @@ export function detachAtBase(repo, run = runProcess) {
 
 // Picks the follow-ups this run checks, up to `max`, oldest first. It reads
 // the Project as the queues do and writes nothing there.
-function choose({ repository, dir, workflow, preview, max, askAfterDays, now }) {
+function choose({ repository, dir, workflow, preview, max, askAfterDays, now }, { live, read: readSnapshot }) {
   const self = process.env.WORKFLOW_ID;
   if (!self) {
     throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
   }
-  const busy = busyWith(liveRuns(process.cwd()), workflow, self);
+  const busy = busyWith(live(), workflow, self);
   if (busy.length > 0) {
     const ids = busy.map(({ id }) => id).join(", ");
     return { state: "busy", count: 0, reason: `${workflow} is already running (${ids})` };
   }
   // A tick GitHub's API budget cannot pay for, or whose read found the Project
   // changed, is busy too: the next one reads.
-  const read = tickSnapshot({ queue: "follow-up", repository, dir, apply: false });
+  const read = tickSnapshot({ queue: "follow-up", repository, dir, apply: false }, readSnapshot);
   if (read.busy) {
     return read.busy;
   }
@@ -148,21 +148,18 @@ function choose({ repository, dir, workflow, preview, max, askAfterDays, now }) 
 // With --pick-only=true it says which follow-ups it would check and changes
 // nothing on GitHub. The result is also written to collected.json for report.
 // --ask-after-days has no default here: the workflow input holds the one default.
-export function collectCommand({
-  repository,
-  dir,
-  workflow,
-  "pick-only": pickOnly = "false",
-  limit = "10",
-  "ask-after-days": askAfter,
-  now = Date.now(),
-}) {
+// `reads` is the tests' seam: the runs that are live and the Project snapshot.
+export function collectCommand(
+  { repository, dir, workflow, "pick-only": pickOnly = "false", limit = "10", "ask-after-days": askAfter, now = Date.now() },
+  reads = {},
+) {
   const max = countOption(limit, "limit");
   const askAfterDays = countOption(askAfter, "ask-after-days");
   mkdirSync(dir, { recursive: true });
   // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
   const preview = pickOnly === "true";
-  const take = () => choose({ repository, dir, workflow, preview, max, askAfterDays, now: Number(now) });
+  const { live = () => liveRuns(process.cwd()), read = snapshot } = reads;
+  const take = () => choose({ repository, dir, workflow, preview, max, askAfterDays, now: Number(now) }, { live, read });
   const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);

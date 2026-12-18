@@ -12,7 +12,7 @@ import {
   runProcess,
   unmarkIssue,
 } from "../../archon-pbi/scripts/discoveries.mjs";
-import { classify } from "../../archon-pbi/scripts/queue.mjs";
+import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
 import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
 import { tickSnapshot } from "../../archon-pbi/scripts/tick-snapshot.mjs";
@@ -73,18 +73,18 @@ export function detachAtBase(repo) {
 // The run takes no record while `waiting` roots or more already wait for the
 // refine and build queues (route.mjs discoveryGate), a pick-only run as well.
 // It reads the Project as the queues do and writes nothing there.
-function choose({ repository, dir, workflow, preview, max, waiting }) {
+function choose({ repository, dir, workflow, preview, max, waiting }, { live, read: readSnapshot }) {
   const self = process.env.WORKFLOW_ID;
   if (!self) {
     throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
   }
-  const busy = busyWith(liveRuns(process.cwd()), workflow, self);
+  const busy = busyWith(live(), workflow, self);
   if (busy.length > 0) {
     return { state: "busy", count: 0, reason: `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})` };
   }
   // A tick GitHub's API budget cannot pay for, or whose read found the Project
   // changed, is busy too: the next one reads.
-  const read = tickSnapshot({ queue: "discovery", repository, dir, apply: false });
+  const read = tickSnapshot({ queue: "discovery", repository, dir, apply: false }, readSnapshot);
   if (read.busy) {
     return read.busy;
   }
@@ -117,12 +117,17 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
 // With --pick-only=true it says which records it would decide and changes
 // nothing on GitHub. The result is also written to collected.json for report.
 // --waiting-limit has no default here: the workflow input holds the one default.
-export function collectCommand({ repository, dir, workflow, "pick-only": pickOnly = "false", limit = "20", "waiting-limit": waitingLimit }) {
+// `reads` is the tests' seam: the runs that are live and the Project snapshot.
+export function collectCommand(
+  { repository, dir, workflow, "pick-only": pickOnly = "false", limit = "20", "waiting-limit": waitingLimit },
+  reads = {},
+) {
   const max = countOption(limit, "limit");
   const waiting = countOption(waitingLimit, "waiting-limit");
   mkdirSync(dir, { recursive: true });
   // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
-  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting });
+  const { live = () => liveRuns(process.cwd()), read = snapshot } = reads;
+  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting }, { live, read });
   const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);
