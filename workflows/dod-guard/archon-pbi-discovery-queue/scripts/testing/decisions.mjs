@@ -1,3 +1,4 @@
+import { issueTextOf } from "../issue-text.mjs";
 import { record } from "./comments.mjs";
 
 export const QUEUE = {
@@ -61,5 +62,12 @@ export const WIDE = (count, width = 540) => {
     return { refs: [ref], text: `${text.slice(0, width - 1)}.` };
   });
   return { refs, queue, items, filing: { ...FILE, refs, items } };
+};
+// A player write-up of the first record of QUEUE, with a context long enough
+// that the issue body it becomes is `length` characters.
+export const PLAYER = (length, given = {}) => {
+  const base = { ...FILE, key: "player-defect", refs: ["12/100/0"], kind: "player", title: "A defect", items: [], questions: [], context: "c", ...given };
+  const short = issueTextOf(QUEUE)(base).body.length;
+  return { ...base, context: "c".repeat(1 + length - short) };
 };
 export const DROP = { ...blank, key: "fixed-at-base", refs: ["15/200/0"], outcome: "drop", reason: "fixed at main" };

@@ -4,7 +4,7 @@
 import { refMarker } from "../../archon-pbi/scripts/discoveries.mjs";
 import { pbiIssue } from "../../archon-shared/scripts/backlog.mjs";
 import { combinedText } from "./combined-fit.mjs";
-import { targetOf, text } from "./decisions.mjs";
+import { PLAYER_BODY_LIMIT, targetOf, text } from "./decisions.mjs";
 
 // Where the records came from: each root and the run that found it there. In
 // an issue filed in another repository a bare #12 would name that
@@ -81,11 +81,23 @@ function layOut(queue, decision, fit) {
   return { ...pbiIssue(lines.join("\n")), refs, moved: fit.moved, over: [] };
 }
 
+// A player issue is filed whole or not at all, so that refinement can quote it
+// whole: one over PLAYER_BODY_LIMIT decides none of its records, which stay
+// undecided for the next run to write up again, and `tooLong` says by how much.
+// A text with a problem of its own, such as a body past GitHub's limit, is
+// refused as before.
+function playerText(made) {
+  if (made.problem !== "" || made.body.length <= PLAYER_BODY_LIMIT) {
+    return made;
+  }
+  return { ...made, refs: [], tooLong: { length: made.body.length, limit: PLAYER_BODY_LIMIT } };
+}
+
 // `carried` holds the corrections to move into a combined issue, oldest first
 // (combinedText says which fit).
 export function issueTextOf(queue) {
   return (decision, carried = []) => {
     const lay = (fit) => layOut(queue, decision, fit);
-    return decision.kind === "housekeeping" ? combinedText(lay, decision, carried) : lay({ items: [], moved: [] });
+    return decision.kind === "housekeeping" ? combinedText(lay, decision, carried) : playerText(lay({ items: [], moved: [] }));
   };
 }

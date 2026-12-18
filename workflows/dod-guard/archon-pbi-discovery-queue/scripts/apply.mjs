@@ -134,7 +134,9 @@ function commentLeft(run, { repository, issue, left, runId, scratch }) {
 }
 
 // Files the decision's issue, or finds the one an earlier pass filed, and
-// returns its number with the refs it holds. A combined housekeeping issue
+// returns its number with the refs it holds. A player issue over its size limit
+// is not filed: it returns no issue and no refs, with `tooLong` naming its
+// title, length and limit, and its records wait for the next run. A combined housekeeping issue
 // holds only the items that fit (issueTextOf), so those are the refs it
 // decides; the others wait for the next run. `carried` are the corrections to
 // move into it from a split combined issue. Those that do not fit its body are
@@ -147,7 +149,10 @@ function fileOne(run, given) {
     commentLeft(run, { repository, issue: before.issue, left: carried, runId, scratch });
     return before;
   }
-  const { title, body, refs, over } = issueText(decision, carried);
+  const { title, body, refs, over, tooLong } = issueText(decision, carried);
+  if (tooLong) {
+    return { issue: null, refs, tooLong: { ...tooLong, title } };
+  }
   const labels = decision.kind === "housekeeping" ? [HOUSEKEEPING] : [];
   if (labels.length > 0) {
     housekeepingLabel(run, repository);
@@ -203,13 +208,34 @@ function writeBack(run, { repository, verdicts, scratch }) {
   }
 }
 
+// What the report says of a decision that was carried out: a drop with its
+// reason, or a filing or tracking with its issue and the records left waiting.
+function record(written, decision, { issue, decided, elsewhere }) {
+  if (decision.outcome === "drop") {
+    written.dropped.push({ key: decision.key, reason: text(decision.reason) });
+    return;
+  }
+  const waiting = decision.refs.filter((ref) => !decided.includes(ref));
+  const left = waiting.length > 0 ? { waiting } : {};
+  const list = decision.outcome === "file" ? "filed" : "tracked";
+  written[list].push({ key: decision.key, issue, ...elsewhere, ...left });
+}
+
+// A write-up that was not filed for its length: the report names it by its
+// title, with its length and the limit, and says its records wait.
+function tooLongEntry({ key, refs }, { title, length, limit }) {
+  const reason = `the issue text is ${length} characters, over the ${limit} a filed issue may take; its records wait for the next run to write it again`;
+  return { key, title, length, limit, waiting: refs, reason };
+}
+
 // Every check runs before the first write, then the issue and comment writes,
 // then the decisions are written back. Each repository a filing goes to has
 // its Project and earlier filings read before the first write too, so one
 // with no linked Project stops the pass with nothing written. A decision
 // written to another repository names it in its verdict. A housekeeping filing
 // that leaves records out for want of room names them under `waiting`, and
-// they stay undecided in their comments.
+// they stay undecided in their comments. A player filing over its size limit
+// is listed under `tooLong` instead of `filed`, and its records stay undecided.
 export function applyDecisions(run, { repository, queue, decisions, runId, scratch }) {
   const issueText = issueTextOf(queue);
   const problems = checkDecisions(queue, decisions, issueText);
@@ -229,6 +255,7 @@ export function applyDecisions(run, { repository, queue, decisions, runId, scrat
     throw new Error(`nothing was written: ${problems.join("; ")}`);
   }
   const written = { filed: [], tracked: [], dropped: [] };
+  const long = [];
   const verdicts = new Map();
   const filedIn = [...new Set(decisions.filter(({ outcome }) => outcome === "file").map((decision) => targetOf(queue, decision.repository)))];
   const projects = new Map(filedIn.map((target) => [target, linkedProject(run, target)]));
@@ -249,22 +276,20 @@ export function applyDecisions(run, { repository, queue, decisions, runId, scrat
     const target = targetOf(queue, decision.repository);
     let issue = null;
     let decided = decision.refs;
+    let tooLong;
     if (decision.outcome === "file") {
       const carried = carriedTo(target, decision);
       const given = { repository: target, decision, issueText, carried, earlier: earlier.get(target) };
-      ({ issue, refs: decided } = fileOne(run, { ...given, project: projects.get(target), scratch, runId }));
+      ({ issue, refs: decided, tooLong } = fileOne(run, { ...given, project: projects.get(target), scratch, runId }));
     } else if (decision.outcome === "track") {
       trackOne(run, { repository: target, decision, queue, runId, scratch });
       issue = decision.issue;
     }
     const elsewhere = issue !== null && target !== queue.repository ? { repository: target } : {};
-    if (decision.outcome === "drop") {
-      written.dropped.push({ key: decision.key, reason: text(decision.reason) });
+    if (tooLong) {
+      long.push(tooLongEntry(decision, tooLong));
     } else {
-      const waiting = decision.refs.filter((ref) => !decided.includes(ref));
-      const left = waiting.length > 0 ? { waiting } : {};
-      const list = decision.outcome === "file" ? "filed" : "tracked";
-      written[list].push({ key: decision.key, issue, ...elsewhere, ...left });
+      record(written, decision, { issue, decided, elsewhere });
     }
     const reason = text(decision.reason).replace(/\s+/gu, " ");
     const verdict = { outcome: decision.outcome, issue, ...elsewhere, reason, run: runId, sha: queue.base.sha };
@@ -273,7 +298,7 @@ export function applyDecisions(run, { repository, queue, decisions, runId, scrat
     }
   }
   writeBack(run, { repository, verdicts, scratch });
-  return written;
+  return long.length > 0 ? { ...written, tooLong: long } : written;
 }
 
 export function applyCommand({ repository, dir }) {

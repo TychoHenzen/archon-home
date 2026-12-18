@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMBINED_BODY_LIMIT } from "./decisions.mjs";
+import { COMBINED_BODY_LIMIT, PLAYER_BODY_LIMIT, PLAYER_PART_LIMITS } from "./decisions.mjs";
 import { issueTextOf } from "./issue-text.mjs";
-import { FILE, QUEUE, WIDE } from "./testing/decisions.mjs";
+import { FILE, PLAYER, QUEUE, WIDE } from "./testing/decisions.mjs";
 
 test("a filed discovery is laid out for refinement, with its markers and where it came from", () => {
   const { title, body, problem } = issueTextOf(QUEUE)(FILE);
@@ -39,11 +39,45 @@ test("E1: a combined issue holds the leading items that fit 4000 characters, who
   assert.ok(8000 - quoted.length >= 3200, `the quote leaves ${8000 - quoted.length} characters for a spec of 3200`);
 });
 
-test("a body that fits whole keeps every item, and a player's issue is not cut", () => {
+test("a body that fits whole keeps every item", () => {
   const { queue, filing, refs } = WIDE(3, 300);
   assert.deepEqual(issueTextOf(queue)(filing).refs, refs);
-  const player = issueTextOf(queue)({ ...filing, kind: "player", context: "c".repeat(5000) });
-  assert.deepEqual([player.refs, player.body.length > COMBINED_BODY_LIMIT], [refs, true]);
+});
+
+// E1: a player write-up over its limit is not filed, and its record waits.
+test("E1: a player write-up over 4000 characters decides none of its records, and says how long it is", () => {
+  const made = issueTextOf(QUEUE)(PLAYER(5200));
+  assert.equal(made.problem, "");
+  assert.deepEqual(made.refs, []);
+  assert.deepEqual(made.tooLong, { length: 5200, limit: PLAYER_BODY_LIMIT });
+});
+
+test("Keeps: a player write-up at the limit is laid out whole, with its markers, sections and found-by line", () => {
+  const decision = PLAYER(PLAYER_BODY_LIMIT, { questions: ["(Low) Which one?"] });
+  const made = issueTextOf(QUEUE)(decision);
+  assert.deepEqual([made.problem, made.refs, made.tooLong], ["", ["12/100/0"], undefined]);
+  assert.match(made.body, /^<!-- pbi-discovery 12\/100\/0 -->\n## Idea\n\n.+\n\n## Context\n\nc+\n\nFound by #12 /u);
+  assert.match(made.body, /by pbi-discovery-queue\.\n\n## Open questions\n\n- \(Low\) Which one\?$/u);
+  assert.equal(made.body.length, PLAYER_BODY_LIMIT);
+  const exact = issueTextOf(QUEUE)(PLAYER(PLAYER_BODY_LIMIT));
+  assert.deepEqual([exact.body.length, exact.refs], [PLAYER_BODY_LIMIT, ["12/100/0"]]);
+  assert.doesNotMatch(exact.body, /combined housekeeping/u);
+});
+
+// E3: the form's limits for each part leave room for the rest of the issue.
+test("a write-up with every part at its limit, a full title and several records fits 4000 characters", () => {
+  const refs = ["12/100/0", "12/100/1", "15/200/0"];
+  const questions = ["q".repeat(PLAYER_PART_LIMITS.questions - 2)];
+  const full = {
+    ...PLAYER(PLAYER_BODY_LIMIT, { refs }),
+    title: "t".repeat(200),
+    idea: "i".repeat(PLAYER_PART_LIMITS.idea),
+    context: "c".repeat(PLAYER_PART_LIMITS.context),
+    questions,
+  };
+  const made = issueTextOf(QUEUE)(full);
+  assert.ok(made.body.length <= PLAYER_BODY_LIMIT, `the body is ${made.body.length} characters`);
+  assert.deepEqual(made.refs, refs);
 });
 
 // E4: the corrections move first, since no record waits for them, and only

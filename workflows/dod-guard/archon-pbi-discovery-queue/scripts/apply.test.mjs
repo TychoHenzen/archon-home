@@ -5,9 +5,9 @@ import { test } from "node:test";
 import { discoveriesOf } from "../../archon-pbi/scripts/discoveries.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { applyDecisions } from "./apply.mjs";
-import { COMBINED_BODY_LIMIT } from "./decisions.mjs";
+import { COMBINED_BODY_LIMIT, PLAYER_BODY_LIMIT } from "./decisions.mjs";
 import { correctionOf } from "./housekeeping.mjs";
-import { FILE, QUEUE, TRACK, WIDE } from "./testing/decisions.mjs";
+import { DROP, FILE, PLAYER, QUEUE, TRACK, WIDE } from "./testing/decisions.mjs";
 import { record, recordComment, splitComment, supersedes, trackedComment } from "./testing/comments.mjs";
 import { fakeGitHub } from "./testing/github.mjs";
 
@@ -279,4 +279,56 @@ test("a combined issue that is neither split nor replaced is still the one a run
   assert.deepEqual(written.tracked.map(({ issue }) => issue), [52, 20]);
   assert.equal(commentsOn(gh, 52).length, 1);
   assert.equal(gh.count("issue create"), 0);
+});
+
+// --- A player write-up over its size limit (archon-home#190) ---
+
+const LONG = PLAYER(5200, { key: "long-write-up", refs: ["12/100/0"] });
+const SHORT = PLAYER(2500, { key: "short-write-up", refs: ["12/100/1"] });
+
+// E1: a write-up too long to refine waits, and the others of the run are filed.
+test("E1: a 5200-character player write-up is not filed and its record waits, while a 2500-character one is", (t) => {
+  const gh = github();
+  apply(t, gh, [LONG, SHORT, { ...DROP, key: "fixed-at-base", refs: ["15/200/0"] }]);
+  assert.equal(gh.count("issue create"), 1);
+  assert.equal(bodyOf(gh).trim().length, 2500);
+  assert.match(bodyOf(gh), /<!-- pbi-discovery 12\/100\/1 -->/u);
+  const decisions = discoveriesOf(gh.comment(100)).data.records.map(({ decision }) => decision?.outcome ?? null);
+  assert.deepEqual(decisions, [null, "file"], "the record behind the long write-up is still undecided");
+  assert.equal(gh.count("issue edit 12 --repo o/r --remove-label"), 0, "so its issue keeps the label that queues it");
+});
+
+// E2: the report names the write-up that was too long.
+test("E2: the report names the write-up by its title, with its length, the limit and that its record waits", (t) => {
+  const gh = github();
+  const written = apply(t, gh, [LONG, SHORT, { ...DROP, key: "fixed-at-base", refs: ["15/200/0"] }]);
+  assert.deepEqual(
+    written.filed.map(({ key }) => key),
+    ["short-write-up"],
+    "a write-up that was not filed is not listed as filed",
+  );
+  assert.equal(written.tooLong.length, 1);
+  const [entry] = written.tooLong;
+  assert.deepEqual(
+    [entry.key, entry.title, entry.length, entry.limit, entry.waiting],
+    ["long-write-up", LONG.title, 5200, PLAYER_BODY_LIMIT, ["12/100/0"]],
+  );
+  assert.match(entry.reason, /5200 characters, over the 4000/u);
+  assert.match(entry.reason, /records wait/u);
+});
+
+test("Keeps: a run with no over-long write-up reports none, and nothing is written for a refusal", (t) => {
+  const gh = github();
+  const written = apply(t, gh, [SHORT, { ...DROP, key: "dropped", refs: ["12/100/0"] }, { ...DROP, key: "fixed-at-base", refs: ["15/200/0"] }]);
+  assert.equal("tooLong" in written, false);
+  const refused = github();
+  assert.throws(() => apply(t, refused, [LONG, { ...SHORT, kind: "other" }]), /nothing was written: /u);
+  assert.equal(writes(refused), 0);
+});
+
+test("a write-up that an earlier pass already filed is found by its marker, whatever its length", (t) => {
+  const gh = github({ earlier: [{ number: 33, body: "<!-- pbi-discovery 12/100/0 -->\n## Idea" }] });
+  const written = apply(t, gh, [LONG, SHORT, { ...DROP, key: "fixed-at-base", refs: ["15/200/0"] }]);
+  assert.deepEqual(written.filed[0], { key: "long-write-up", issue: 33 });
+  assert.equal("tooLong" in written, false);
 });
