@@ -3,7 +3,7 @@
 // its receipt to a folder beside the record, which Archon cannot remove as it
 // may a run's own folder. The record keeps where it writes (`fires`: { stage,
 // at, dir, pid, before }), and the first run that finds the fire ended reads
-// its answer as a timely one is read: admitted or queued keeps the start, and
+// its answer as a timely one is read: admitted, queued or preparing keeps the start, and
 // skipped or refused was never a start, so the stage goes back to `before`,
 // the start before the fire, and fires again when it is due.
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -39,7 +39,7 @@ export function withFire(state, { stage, at, pending }) {
   return [...(state.fires ?? []), { stage, at, dir: pending.dir, pid: pending.pid, before }];
 }
 
-const isStart = ({ status }) => ["admitted", "queued"].includes(status);
+const isStart = ({ status }) => ["admitted", "queued", "preparing"].includes(status);
 
 // An admitted or queued fire stays a start: the stage's record takes its run
 // when the fire is the newest start, and the fires of the stage after it go

@@ -44,7 +44,7 @@ test("a receipt that carries a refusal, or none at all, is refused with the reas
   const capacity = readReceipt(receipt({}, { error: "resource_capacity_conflict" }));
   assert.deepEqual(capacity, { status: "refused", run: null, reason: "resource_capacity_conflict" });
   assert.match(readReceipt(receipt({}, { forgeRefusal: { code: "no" } })).reason, /"code":"no"/u);
-  assert.match(readReceipt(receipt({}, { status: "preparing" })).reason, /status is preparing/u);
+  assert.match(readReceipt(receipt({}, { status: "failed" })).reason, /status is failed/u);
   assert.match(readReceipt(receipt({}, { requestStatus: "denied" })).reason, /request's status is denied/u);
   const unmatched = readReceipt(receipt({ outcome: "unmatched", reason: "no binding" }));
   assert.match(unmatched.reason, /unmatched: no binding/u);
@@ -52,6 +52,22 @@ test("a receipt that carries a refusal, or none at all, is refused with the reas
   assert.match(readReceipt("Archon says nothing useful").reason, /no receipt/u);
   assert.match(readReceipt("{ broken").reason, /no receipt/u);
   assert.match(readReceipt(undefined).reason, /no receipt/u);
+});
+
+test("E1: a receipt whose binding status is preparing is a start with no run, not a refusal", () => {
+  const preparing = { status: "preparing", requestStatus: undefined, disposition: undefined };
+  assert.deepEqual(readReceipt(receipt({}, preparing)), { status: "preparing", run: null, reason: "" });
+  assert.equal(answerOf({ stdout: receipt({}, preparing), stderr: "" }).status, "preparing");
+  const quick = runner({ running: false, stdout: receipt({}, preparing), stderr: "" });
+  assert.deepEqual(fireBinding({ file: "b", cwd: "c" }, quick), { status: "preparing", run: null, reason: "" });
+});
+
+test("a preparing binding that also carries an error or a forge refusal is still refused", () => {
+  const error = readReceipt(receipt({}, { status: "preparing", error: "resource_capacity_conflict" }));
+  assert.deepEqual(error, { status: "refused", run: null, reason: "resource_capacity_conflict" });
+  const forge = readReceipt(receipt({}, { status: "preparing", forgeRefusal: { code: "no" } }));
+  assert.equal(forge.status, "refused");
+  assert.equal(readReceipt(receipt({ outcome: "unmatched" }, { status: "preparing" })).status, "refused");
 });
 
 function runner(result) {
