@@ -211,3 +211,72 @@ test("a build that lost its connection gives up the tick and leaves no failed ru
   assert.match(result.reason, /Could not resolve host/u);
   assert.deepEqual(calls.abandoned, [["C:/repo", "worker-1"]]);
 });
+
+const SILENT_FETCH =
+  "Cannot read origin/master, the base branch this run's definitions come from: Command failed: " +
+  "git -C C:/repo fetch origin +refs/heads/master:refs/remotes/origin/master";
+const NOT_FOUND = `${SILENT_FETCH}\nremote: Repository not found.\nfatal: repository 'https://github.com/o/r.git/' not found`;
+const LOGIN = `${SILENT_FETCH}\nfatal: Authentication failed for 'https://github.com/o/r.git/'`;
+const OFFLINE = `${SILENT_FETCH}\nfatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com`;
+
+// What startRun throws when `archon workflow run` refuses a start.
+const refusing = (text) => ({
+  ...fakes({ records: [building] }).deps,
+  start: () => {
+    throw new Error(`archon would not start pbi-build-work: ${text}`);
+  },
+});
+
+test("setupError gives up a base-branch fetch that ended with no word from git", () => {
+  assert.equal(setupError(SILENT_FETCH), SILENT_FETCH);
+  assert.equal(setupError(`**Error:** Detached run failed to start: ${SILENT_FETCH}\r\n`).startsWith("Detached"), true);
+  assert.equal(setupError(NOT_FOUND), "");
+  assert.equal(setupError(LOGIN), "");
+  assert.match(setupError(OFFLINE), /^Cannot read origin\/master/u);
+});
+
+// E1: a worker whose base-branch fetch failed silently gives up the tick, and
+// the worker run is abandoned.
+test("a worker whose base-branch fetch failed with no git output gives up the tick and is abandoned", () => {
+  const { calls, deps } = fakes({ records: [failed(SILENT_FETCH)] });
+  const result = startWorker(tick, deps);
+  assert.equal(result.outcome, "gave-up");
+  assert.equal(result.run, "worker-1");
+  assert.match(result.reason, new RegExp(`^${NO_WORKTREE} \\(Cannot read origin/master`, "u"));
+  assert.match(result.reason, /#12, the root it chose, stays as it was/u);
+  assert.deepEqual(calls.abandoned, [["C:/repo", "worker-1"]]);
+});
+
+// E2: a start Archon refused with that error gives up the tick.
+test("a start Archon refused over a silent base-branch fetch gives up the tick", () => {
+  const result = startWorker({ ...tick, issue: 591 }, refusing(SILENT_FETCH));
+  assert.equal(result.outcome, "gave-up");
+  assert.equal(result.run, null);
+  assert.match(result.reason, new RegExp(`^${NO_WORKTREE} \\(Cannot read origin/master`, "u"));
+  assert.match(result.reason, /#591, the root it chose, stays as it was/u);
+});
+
+// E3: a start Archon refused over a lost connection gives up the tick.
+test("a start Archon refused over a lost connection gives up the tick", () => {
+  const text = "fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com";
+  const result = startWorker(tick, refusing(text));
+  assert.equal(result.outcome, "gave-up");
+  assert.match(result.reason, new RegExp(`^${NO_WORKTREE} \\(fatal: unable to access .*Could not resolve host`, "u"));
+});
+
+test("a fetch error with a reason other than a lost connection still fails the tick on both paths", () => {
+  for (const text of [NOT_FOUND, LOGIN]) {
+    const { calls, deps } = fakes({ records: [failed(text)] });
+    assert.throws(() => startWorker(tick, deps), /failed before its first node/u);
+    assert.deepEqual(calls.abandoned, []);
+    assert.throws(() => startWorker(tick, refusing(text)), /archon would not start pbi-build-work/u);
+  }
+});
+
+test("a worker that failed with git's own connection words gives up the tick and is abandoned", () => {
+  const { calls, deps } = fakes({ records: [failed(OFFLINE)] });
+  const result = startWorker(tick, deps);
+  assert.equal(result.outcome, "gave-up");
+  assert.match(result.reason, /^This tick's worktree could not be built \(/u);
+  assert.deepEqual(calls.abandoned, [["C:/repo", "worker-1"]]);
+});
