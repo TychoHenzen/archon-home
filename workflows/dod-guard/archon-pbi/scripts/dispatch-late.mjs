@@ -10,7 +10,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { isLive } from "./dispatch-fire.mjs";
-import { readLateAnswer, startedAfter } from "./dispatch-started.mjs";
+import { answerFor, readLateAnswer, startedAfter } from "./dispatch-started.mjs";
 
 export { readLateAnswer };
 
@@ -57,13 +57,6 @@ function takeBack({ stages, fires }, fire) {
   return { stages: Object.fromEntries(back ? [...others, [fire.stage, back]] : others), fires };
 }
 
-// A silent fire is a start when Archon began a run of the stage's workflow
-// after it, and then the run is the fire's. Any other answer is read as it is.
-function keptIfStarted(fire, answer, find) {
-  const run = answer.silent ? find() : null;
-  return run ? { status: "admitted", run, reason: "" } : answer;
-}
-
 // Applies one ended fire's answer to the stage records and the fires left.
 function apply({ stages, fires }, ended, answer) {
   const fire = fires.find((one) => one.dir === ended.dir);
@@ -74,7 +67,8 @@ function apply({ stages, fires }, ended, answer) {
 // Reads every fire of the record whose process has ended. Returns the record
 // without them, what each one answered (`late`, in the order they were fired)
 // and the folders to delete once the new record is saved (`ended`). Nothing
-// is written or deleted here, so a dry run can look. `alive` and `read` are
+// is written or deleted here, so a dry run can look. A fire whose run could not
+// be looked for stays in the record with its folder. `alive` and `read` are
 // the tests' seams.
 export function settleFires(state, seams = {}) {
   const { alive = isLive, read = readLateAnswer, started = startedAfter, now = Date.now() } = seams;
@@ -82,8 +76,8 @@ export function settleFires(state, seams = {}) {
   const late = [];
   let kept = { stages: state.stages, fires: state.fires ?? [] };
   for (const fire of [...kept.fires]) {
-    if (!alive(fire.pid)) {
-      const answer = keptIfStarted(fire, read(fire), () => started(fire, now));
+    const answer = alive(fire.pid) ? null : answerFor(fire, now, { read, started });
+    if (answer) {
       kept = apply(kept, fire, answer);
       ended.push(fire.dir);
       late.push({ stage: fire.stage, at: fire.at, status: answer.status, run: answer.run, reason: answer.reason });

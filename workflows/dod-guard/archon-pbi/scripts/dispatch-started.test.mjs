@@ -28,11 +28,11 @@ test("startedAfter ignores other workflows, runs before the fire and runs after 
   assert.equal(startedAfter(FIRE, NOW, { list }), null);
 });
 
-test("startedAfter finds none for a listing that fails, and for a stage that is not one", () => {
+test("startedAfter lets a listing that fails reach the caller, and finds none for a stage that is not one", () => {
   const broken = () => {
     throw new Error("archon is down");
   };
-  assert.equal(startedAfter(FIRE, NOW, { list: broken }), null);
+  assert.throws(() => startedAfter(FIRE, NOW, { list: broken }), /archon is down/u);
   const list = listing(run("x", "daily-review", "2026-12-20T10:02:16Z"));
   assert.equal(startedAfter({ ...FIRE, stage: "nothing" }, NOW, { list }), null);
 });
@@ -41,8 +41,21 @@ test("listRuns reads the runs archon prints, and throws when archon fails", () =
   const said = (result) => () => result;
   const out = JSON.stringify({ runs: [run("a", "daily-review", "2026-12-20T10:02:16Z")] });
   assert.equal(listRuns("x", said({ status: 0, stdout: out })).length, 1);
-  assert.deepEqual(listRuns("x", said({ status: 0, stdout: '{"ok":false}' })), []);
+  const failed = said({ status: 0, stdout: '{"ok":false,"error":"not a project"}' });
+  assert.throws(() => listRuns("x", failed), /not a project/u);
+  assert.throws(() => listRuns("x", said({ status: 0, stdout: "{not json" })), SyntaxError);
   assert.throws(() => listRuns("x", said({ status: 1, stdout: "", stderr: "down" })), /down/u);
+  assert.throws(() => listRuns("x", said({ status: null, stdout: "", error: new Error("ETIMEDOUT") })), /ETIMEDOUT/u);
+});
+
+test("listRuns gives the archon spawn a timeout", () => {
+  let options;
+  const run = (_file, _args, given) => {
+    options = given;
+    return { status: 0, stdout: '{"runs":[]}' };
+  };
+  listRuns("x", run);
+  assert.ok(options.timeout > 0);
 });
 
 test("readLateAnswer marks a fire that printed nothing at all as silent, and no other", (t) => {
