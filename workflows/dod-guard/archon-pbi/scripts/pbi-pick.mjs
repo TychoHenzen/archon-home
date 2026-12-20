@@ -7,10 +7,11 @@ import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { PICK_MS } from "./deadline.mjs";
 import { idleAlert } from "./idle.mjs";
 import { writeJson } from "./pbi-io.mjs";
-import { choose, runId } from "./pick-choice.mjs";
+import { choose } from "./pick-choice.mjs";
 import { provePicked } from "./pick-checks.mjs";
 import { flowOf } from "./spec.mjs";
 import { ownersOf } from "./route.mjs";
+import { runId } from "./runs.mjs";
 
 // --todo-limit belongs to the refine queue alone and --merge-limit to the
 // build queue alone, and each must pass its own: the workflow input holds the

@@ -2,43 +2,7 @@
 // live or the machine is short of memory, and otherwise reads the Project.
 import { memoryShortfall } from "../../archon-shared/scripts/memory.mjs";
 import { pickRead } from "./pick-read.mjs";
-import { busyWith, liveRuns, SilentStatus } from "./runs.mjs";
-
-// This run's id, which Archon gives every node as WORKFLOW_ID.
-export function runId() {
-  const self = process.env.WORKFLOW_ID;
-  if (!self) {
-    throw new Error(
-      "WORKFLOW_ID is not set; Archon sets it for every node of a run",
-    );
-  }
-  return self;
-}
-
-// The live runs, or what a silent status failure says. Any other failure throws.
-function listRuns(status) {
-  try {
-    return { runs: status(process.cwd()) };
-  } catch (error) {
-    if (error instanceof SilentStatus) {
-      return { silent: error.message };
-    }
-    throw error;
-  }
-}
-
-// Why another live run of `workflow` keeps this one from taking work, or ""
-// when none does. A status command that ended without printing anything
-// (SilentStatus) is busy too, so the tick takes nothing and the next one asks
-// again; any other failure of it fails the run. `status` is the tests' seam.
-export function busyReason(workflow, status = liveRuns) {
-  const { runs, silent } = listRuns(status);
-  if (silent) {
-    return `${silent}, so this tick cannot tell whether ${workflow} is running and waits for the next one`;
-  }
-  const busy = busyWith(runs, workflow, runId());
-  return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
-}
+import { busyReason } from "./runs.mjs";
 
 // A run's one pick takes one root. It goes idle when another run of the same
 // queue is live, or when pickFrom takes none; `workflow` is the queue's

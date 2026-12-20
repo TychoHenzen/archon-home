@@ -4,7 +4,7 @@ import { unlessChanged } from "../../archon-shared/scripts/project-changed.mjs";
 import { unlessLate } from "./deadline.mjs";
 import { pickQueue } from "./pick-queue.mjs";
 import { mergeGate, pickRoot, refineGate } from "./route.mjs";
-import { heldElsewhere } from "./runs.mjs";
+import { heldElsewhere } from "./worktrees.mjs";
 
 // What pick reports from the queue it read. While `todoLimit` Todo roots or
 // more are ready for the build queue (route.mjs refineGate), the refine queue

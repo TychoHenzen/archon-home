@@ -3,7 +3,8 @@ import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { busyWith, heldElsewhere, worktreeBranches } from "./runs.mjs";
+import { busyWith } from "./runs.mjs";
+import { heldElsewhere, worktreeBranches } from "./worktrees.mjs";
 
 test("worktreeBranches maps each other worktree's branch to its path", () => {
   const porcelain = [

@@ -18,7 +18,7 @@ import { classify, readinessOf, snapshot } from "./queue.mjs";
 import { ghPulls } from "./open-pulls.mjs";
 import { referenceOf } from "./result-follow-up.mjs";
 import { holderOf, inFlightRoots, queueOf, startable } from "./route.mjs";
-import { worktreeBranches } from "./runs.mjs";
+import { worktreeBranches } from "./worktrees.mjs";
 import { flowOf } from "./spec.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
