@@ -5,7 +5,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { guardProblem, pickFrom, provePicked } from "./pbi-pick.mjs";
+import { guardProblem, provePicked } from "./pick-checks.mjs";
+import { pickFrom } from "./pick-read.mjs";
 import { gateGroup, gateQueue } from "./testing/gate-queue.mjs";
 import { PBI } from "./testing/pbi-run.mjs";
 

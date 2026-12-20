@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { lineup } from "./ahead.mjs";
-import { pickFrom } from "./pbi-pick.mjs";
+import { pickFrom } from "./pick-read.mjs";
 import { classify } from "./queue.mjs";
 import { queueOf } from "./route.mjs";
 import { issue, item, REPO } from "./testing/fake-project.mjs";

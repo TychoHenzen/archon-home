@@ -1688,7 +1688,7 @@ folder may hold only one workflow file. The scripts the queues share live in
 and `handoff.mjs` read GitHub, `discoveries.mjs`
 writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call, and its commands live in
-`pbi-pick.mjs` (preflight, pick), `pbi-route.mjs` (route, fit),
+`pbi-pick.mjs` (pick), `pick-checks.mjs` (preflight), `pick-choice.mjs` and `pick-read.mjs`, `pbi-route.mjs` (route, fit),
 `pbi-close.mjs` (close), `pbi-settle.mjs` (settle, act),
 `pbi-ask.mjs` (question, answer, gate, ask-record) and `pbi-tasks.mjs`
 (tasks, next, record, left, status). Its report node is not among them: it has

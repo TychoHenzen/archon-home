@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fullSnapshot, GITHUB } from "../closure-run.mjs";
-import { pickRead } from "../pbi-pick.mjs";
+import { pickRead } from "../pick-read.mjs";
 import { project, REPO } from "./fake-project.mjs";
 
 const clock = (ms) => new Date(ms).toISOString().slice(11, 16);

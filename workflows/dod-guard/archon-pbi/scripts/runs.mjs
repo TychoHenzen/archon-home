@@ -1,8 +1,7 @@
 // Which other runs of the Archon workflows are at work: another live run of the
-// same queue, and the branches that Archon's run worktrees still have checked
-// out. A queue's pick reads these before it takes a root.
-import { execFileSync, spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+// same queue. A queue's tick reads this before it takes work.
+import { spawnSync } from "node:child_process";
+import process from "node:process";
 import { queueNames } from "../../archon-shared/scripts/worker.mjs";
 
 export const LIVE = new Set(["running", "pending", "paused"]);
@@ -18,39 +17,74 @@ export function busyWith(runs, workflow, self) {
   return runs.filter((run) => names.includes(run.workflow_name) && run.id !== self && LIVE.has(run.status));
 }
 
-export function liveRuns(cwd) {
-  const result = spawnSync("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`archon workflow status failed: ${result.stderr.trim()}`);
+// A status command that failed and printed nothing: a queue's tick goes busy on
+// it (busyReason below), and the next tick lists the runs again. A failure that
+// printed a message is a plain Error and fails the run.
+export class SilentStatus extends Error {}
+
+const STATUS = "archon workflow status";
+
+const endedAs = ({ status, signal }) => (signal ? `was stopped by ${signal}` : `ended with exit code ${status}`);
+// What the command printed: its stderr, else its stdout, with blank text as nothing.
+const printed = ({ stderr, stdout }) => [stderr, stdout].map((text) => (text ?? "").trim()).find(Boolean) ?? "";
+
+// How the status command failed, as an error, or null when it succeeded. The
+// message names its exit code or the signal that stopped it, and what it printed.
+function statusFailure(result) {
+  if (result.error) {
+    return new Error(`${STATUS} could not be started: ${result.error.message}`);
+  }
+  if (!result.signal && result.status === 0) {
+    return null;
+  }
+  const how = `${STATUS} ${endedAs(result)}`;
+  const said = printed(result);
+  return said === "" ? new SilentStatus(`${how} and printed nothing`) : new Error(`${how}: ${said}`);
+}
+
+// `spawn` is the tests' seam.
+export function liveRuns(cwd, spawn = spawnSync) {
+  const result = spawn("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
+  const failure = statusFailure(result);
+  if (failure) {
+    throw failure;
   }
   return JSON.parse(result.stdout).runs;
 }
 
-// Whether `path` is `folder`, which is null when no folder is left out.
-const isFolder = (path, folder) =>
-  folder !== null && resolve(path) === resolve(folder);
-
-// Archon's run worktrees outlive their runs, so a branch one of them has
-// checked out stays there until something switches away from it. `porcelain`
-// is `git worktree list --porcelain`; `self`, when given, is the one
-// worktree to leave out.
-export function worktreeBranches(porcelain, self = null) {
-  const held = new Map();
-  for (const block of porcelain.split(/\n\s*\n/u)) {
-    const path = block.match(/^worktree (.+)$/mu)?.[1];
-    const branch = block.match(/^branch refs\/heads\/(.+)$/mu)?.[1];
-    if (path && branch && !isFolder(path, self)) {
-      held.set(branch, path);
-    }
+// This run's id, which Archon gives every node as WORKFLOW_ID.
+export function runId() {
+  const self = process.env.WORKFLOW_ID;
+  if (!self) {
+    throw new Error(
+      "WORKFLOW_ID is not set; Archon sets it for every node of a run",
+    );
   }
-  return held;
+  return self;
 }
 
-// Every worktree of the repository holds its branch, the checkout `cwd` is in
-// too: a tick runs in the repository's own checkout and has no worktree of its
-// own (worker.mjs), and the worker's new worktree cannot take a branch any of
-// them has checked out.
-export function heldElsewhere(cwd) {
-  const args = ["worktree", "list", "--porcelain"];
-  return worktreeBranches(execFileSync("git", args, { cwd, encoding: "utf8" }));
+// The live runs, or what a silent status failure says. Any other failure throws.
+function listRuns(status) {
+  try {
+    return { runs: status(process.cwd()) };
+  } catch (error) {
+    if (error instanceof SilentStatus) {
+      return { silent: error.message };
+    }
+    throw error;
+  }
+}
+
+// Why another live run of `workflow` keeps this one from taking work, or ""
+// when none does. A status command that ended without printing anything
+// (SilentStatus) is busy too, so the tick takes nothing and the next one asks
+// again; any other failure of it fails the run. Every queue's tick asks through
+// this. `status` is the tests' seam.
+export function busyReason(workflow, status = liveRuns) {
+  const { runs, silent } = listRuns(status);
+  if (silent) {
+    return `${silent}, so this tick cannot tell whether ${workflow} is running and waits for the next one`;
+  }
+  const busy = busyWith(runs, workflow, runId());
+  return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
 }
