@@ -86,3 +86,14 @@ test("forgetFires deletes the folders and tolerates ones that are gone", (t) => 
   forgetFires([dir, join(root, "never-was")]);
   assert.equal(existsSync(dir), false);
 });
+
+test("E1: an ended fire that printed nothing, with a run of the stage started after it, keeps its start", (t) => {
+  const dir = scratch(t);
+  writeFileSync(join(dir, "stdout.txt"), "");
+  const fires = [{ stage: "review", at: T1, dir, pid: 1, before: OLD }];
+  const stages = { review: { at: T1, run: null } };
+  const started = (fire, now) => (fire.stage === "review" && fire.at === T1 && now === 5 ? "r9" : null);
+  const settled = settleFires({ stages, fires }, { alive: dead, started, now: 5 });
+  assert.deepEqual(settled.state, { stages: { review: { at: T1, run: "r9" } } });
+  assert.deepEqual(settled.late, [{ stage: "review", at: T1, status: "admitted", run: "r9", reason: "" }]);
+});

@@ -3,24 +3,17 @@
 // its receipt to a folder beside the record, which Archon cannot remove as it
 // may a run's own folder. The record keeps where it writes (`fires`: { stage,
 // at, dir, pid, before }), and the first run that finds the fire ended reads
-// its answer as a timely one is read: admitted, queued or preparing keeps the start, and
-// skipped or refused was never a start, so the stage goes back to `before`,
-// the start before the fire, and fires again when it is due.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+// its answer as a timely one is read: admitted, queued or preparing keeps the
+// start, and skipped or refused was never a start, so the stage goes back to
+// `before`, the start before the fire, and fires again when it is due. A fire
+// that printed nothing is one too when Archon began a run of the stage after it.
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { answerOf, isLive } from "./dispatch-fire.mjs";
+import { isLive } from "./dispatch-fire.mjs";
+import { answerFor, readLateAnswer, startedAfter } from "./dispatch-started.mjs";
 
-const textOf = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+export { readLateAnswer };
 
-// What the fire printed. A folder that is gone leaves no answer to read, which
-// counts as a refusal, as a fire that ended without a receipt does.
-export function readLateAnswer({ dir }) {
-  const out = join(dir, "stdout.txt");
-  if (!existsSync(out)) {
-    return { status: "refused", run: null, reason: "the fire's output was gone, so its answer could not be read" };
-  }
-  return answerOf({ stdout: textOf(out), stderr: textOf(join(dir, "stderr.txt")) });
-}
 
 // The start a new fire of `stage` goes back to when it is not a start: the
 // stage's own record, or when an earlier fire is still unanswered, the start
@@ -74,15 +67,17 @@ function apply({ stages, fires }, ended, answer) {
 // Reads every fire of the record whose process has ended. Returns the record
 // without them, what each one answered (`late`, in the order they were fired)
 // and the folders to delete once the new record is saved (`ended`). Nothing
-// is written or deleted here, so a dry run can look. `alive` and `read` are
+// is written or deleted here, so a dry run can look. A fire whose run could not
+// be looked for stays in the record with its folder. `alive` and `read` are
 // the tests' seams.
-export function settleFires(state, { alive = isLive, read = readLateAnswer } = {}) {
+export function settleFires(state, seams = {}) {
+  const { alive = isLive, read = readLateAnswer, started = startedAfter, now = Date.now() } = seams;
   const ended = [];
   const late = [];
   let kept = { stages: state.stages, fires: state.fires ?? [] };
   for (const fire of [...kept.fires]) {
-    if (!alive(fire.pid)) {
-      const answer = read(fire);
+    const answer = alive(fire.pid) ? null : answerFor(fire, now, { read, started });
+    if (answer) {
       kept = apply(kept, fire, answer);
       ended.push(fire.dir);
       late.push({ stage: fire.stage, at: fire.at, status: answer.status, run: answer.run, reason: answer.reason });

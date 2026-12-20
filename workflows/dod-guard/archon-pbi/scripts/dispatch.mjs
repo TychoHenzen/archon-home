@@ -27,6 +27,7 @@ const LATE = "after that run had stopped waiting for its answer";
 
 const folderOf = (dir) => join(dir, "dispatch");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+const readIfThere = (path) => (existsSync(path) ? readJson(path) : null);
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
 // The checks every dispatch run makes before it reads anything: the checkout
@@ -96,7 +97,7 @@ const heldPlan = (stages, reason) => ({
 // triggers and record folders, the clock, the preview and the check that a
 // fire's process is still going.
 export function planCommand({ dir, repository, stages = "" }, seams = {}) {
-  const { triggers = triggersFolder(), state = stateDir(), now = Date.now(), pack = PACK, alive } = seams;
+  const { triggers = triggersFolder(), state = stateDir(), now = Date.now(), pack = PACK, alive, started } = seams;
   const { preview = (stage) => previewPick(stage, { repository, dir, pack }) } = seams;
   const found = chosenStages(stageBindings(triggers, process.cwd()), stages);
   if (found.length === 0) {
@@ -105,7 +106,7 @@ export function planCommand({ dir, repository, stages = "" }, seams = {}) {
   let plan;
   try {
     const short = shortOfRoom(dir);
-    const settled = settleFires(readState(state, repository), { alive });
+    const settled = settleFires(readState(state, repository), { alive, started, now });
     plan = short ? heldPlan(found, short) : planStages({ stages: found, state: settled.state, now, preview });
   } finally {
     dropPreviews(dir);
@@ -141,11 +142,11 @@ function recorded(state, { remember, fired }, at) {
 // record never saved leaves every interval stage waiting for good. The same
 // save settles the earlier runs' fires (dispatch-late.mjs), deleting their
 // folders only after it, so a node that stops before it loses no answer.
-function keepRecord({ state, repository, plan, fired, now, alive }) {
+function keepRecord({ state, repository, plan, fired, now, alive, started }) {
   // The record carries the time the plan was made, which is the time the run's
   // fire began, so a queue's heartbeat does not slip by what the previews took.
   const at = plan.at ?? new Date(now).toISOString();
-  const settled = settleFires(readState(state, repository), { alive });
+  const settled = settleFires(readState(state, repository), { alive, started, now });
   try {
     writeState(state, repository, recorded(settled.state, { remember: plan.remember, fired }, at));
   } catch (error) {
@@ -163,7 +164,7 @@ function keepRecord({ state, repository, plan, fired, now, alive }) {
 // start have started, so the owner sees it in the run's log and in
 // daily-review's list of failed runs.
 export function fireCommand({ dir, repository, "dry-run": dry = "false" }, seams = {}) {
-  const { state = stateDir(), now = Date.now(), run, alive } = seams;
+  const { state = stateDir(), now = Date.now(), run, alive, started } = seams;
   const plan = readJson(join(folderOf(dir), PLAN_FILE));
   const dryRun = flagOption(dry, "dry_run");
   // The run folder itself, because report empties the folder the plan is in while
@@ -171,7 +172,7 @@ export function fireCommand({ dir, repository, "dry-run": dry = "false" }, seams
   // The fires write beside the record and not in the run's folder, because the
   // run that finds a slow fire's answer is a later one (dispatch-late.mjs).
   const fired = dryRun ? [] : fireDecisions(plan.decisions, { cwd: process.cwd(), run, logs: join(state, "fires") });
-  const kept = dryRun ? { unsaved: "", late: [] } : keepRecord({ state, repository, plan, fired, now, alive });
+  const kept = dryRun ? { unsaved: "", late: [] } : keepRecord({ state, repository, plan, fired, now, alive, started });
   const { unsaved } = kept;
   writeJson(join(folderOf(dir), FIRED_FILE), { dryRun, fired });
   const refused = fired.filter(({ status }) => status === "refused");
@@ -189,8 +190,8 @@ export function fireCommand({ dir, repository, "dry-run": dry = "false" }, seams
 // is "started" when a stage got a run and "idle" when none did.
 export function reportCommand({ dir }) {
   dropPreviews(dir);
-  const plan = existsSync(join(folderOf(dir), PLAN_FILE)) ? readJson(join(folderOf(dir), PLAN_FILE)) : null;
-  const fired = existsSync(join(folderOf(dir), FIRED_FILE)) ? readJson(join(folderOf(dir), FIRED_FILE)) : null;
+  const plan = readIfThere(join(folderOf(dir), PLAN_FILE));
+  const fired = readIfThere(join(folderOf(dir), FIRED_FILE));
   if (!plan) {
     const reason = "the run planned nothing; its log says why";
     return JSON.stringify({ state: "idle", issue: null, reason, roots: [] });

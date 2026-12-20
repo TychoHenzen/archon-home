@@ -24,6 +24,8 @@ export const skipped = receipt({ requestStatus: "skipped" });
 export const refused = receipt({ error: "resource_capacity_conflict", requestStatus: "x" });
 export const preparing = receipt({ status: "preparing" });
 export const answers = (stdout) => () => ({ status: 0, stdout, stderr: "" });
+// The look for a run Archon started after a fire: none, unless a test says so.
+const none = () => null;
 const idle = () => ({ state: "idle", issue: null, reason: "idle" });
 
 // A repository whose only stage is a daily one, started yesterday at 09:00.
@@ -43,16 +45,18 @@ export function layout(t) {
 // the record. The fires' processes have all ended.
 export function planOnly({ triggers, state, dir }, now) {
   const preview = () => ({ state: "idle", issue: null, reason: "idle" });
-  planCommand({ dir, repository: REPO }, { triggers, state, now, preview, alive: () => false });
+  planCommand({ dir, repository: REPO }, { triggers, state, now, preview, alive: () => false, started: none });
 }
 
 // One dispatch run at `now`: plan, then fire with `run` standing in for archon.
-// `alive` says whether the processes of fires that are still going are alive.
-export function dispatch(made, { now, run = () => assert.fail("a stage was fired"), alive = () => false }) {
+// `alive` says whether the processes of fires that are still going are alive,
+// and `started` which run of the stage Archon began after a fire that printed nothing.
+export function dispatch(made, given) {
+  const { now, run = () => assert.fail("a stage was fired"), alive = () => false, started = none } = given;
   const { triggers, state, dir } = made;
-  const seams = { triggers, state, now, pack: PACK, preview: idle, alive };
+  const seams = { triggers, state, now, pack: PACK, preview: idle, alive, started };
   const plan = JSON.parse(planCommand({ dir, repository: REPO }, seams));
-  const fired = fireCommand({ dir, repository: REPO }, { state, now, run, alive });
+  const fired = fireCommand({ dir, repository: REPO }, { state, now, run, alive, started });
   return { plan, fired, report: JSON.parse(reportCommand({ dir })) };
 }
 
