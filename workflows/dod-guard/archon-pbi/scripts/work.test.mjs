@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { addAssets, commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { NO_WORKTREE, setupError } from "../../archon-shared/scripts/worker.mjs";
 import { discardWorktree, setupDone, startWorker, workerBranch } from "./work.mjs";
+import { workOutput } from "./work-output.mjs";
 
 const TIMEOUT = "**Error:** Timed out creating workspace. Git repository may be slow or unavailable.";
 const SUBMODULE =
@@ -267,6 +268,16 @@ test("a start Archon refused over a silent base-branch fetch gives up the tick",
   assert.equal(result.run, null);
   assert.match(result.reason, new RegExp(`^${NO_WORKTREE} \\(Cannot read origin/master`, "u"));
   assert.match(result.reason, /#591, the root it chose, stays as it was/u);
+});
+
+// Every queue's work node declares `run` a required string, and a refused start
+// has no run, so the node must still print a string for it.
+test("the work node prints a string run for a start Archon refused", () => {
+  const result = startWorker({ ...tick, issue: 591 }, refusing(SILENT_FETCH));
+  const printed = JSON.parse(workOutput(result, 591));
+  assert.equal(printed.outcome, "gave-up");
+  assert.equal(printed.run, "");
+  assert.equal(typeof printed.reason, "string");
 });
 
 // E3: a start Archon refused over a lost connection gives up the tick.
