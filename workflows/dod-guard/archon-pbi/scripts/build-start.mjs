@@ -6,6 +6,7 @@
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { changedPaths } from "./checkout.mjs";
+import { clearLeftoverLock } from "./index-lock.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
@@ -71,9 +72,11 @@ export function resumeBranch(repo, { branch, issue, keep }) {
   return [sent, undone.note].filter(Boolean).join(" ");
 }
 
-// Returns `{ branch, base, note }`, where `note` is resumeBranch's, or "" for a
-// branch it just made.
-function branchFor(repo, { repository, number, title, keep }) {
+// Returns `{ branch, base, note }`, where `note` is the lock file it removed
+// (index-lock.mjs) and resumeBranch's, or "" for a branch it just made in a
+// checkout with no leftover lock. `base` is the default branch.
+export function branchFor(repo, { repository, number, title, keep, base }) {
+  const lock = clearLeftoverLock(repo);
   git(repo, ["fetch", "-q", "origin"]);
   const heads = git(repo, ["ls-remote", "--heads", "origin", `codex/${number}-*`])
     .split(/\r?\n/u)
@@ -82,17 +85,15 @@ function branchFor(repo, { repository, number, title, keep }) {
   if (heads.length > 1) {
     throw new Error(`#${number} has several branches on origin: ${heads.join(", ")}`);
   }
-  const base = ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], "the default branch")
-    .defaultBranchRef.name;
   if (heads.length === 1) {
-    const note = resumeBranch(repo, { branch: heads[0], issue: number, keep });
-    return { branch: heads[0], base, note };
+    const resumed = resumeBranch(repo, { branch: heads[0], issue: number, keep });
+    return { branch: heads[0], base, note: [lock, resumed].filter(Boolean).join(" ") };
   }
   const branch = branchName(number, title);
   git(repo, ["switch", "-q", "-c", branch, `origin/${base}`]);
   syncSubmodules(repo);
   git(repo, ["push", "-q", "-u", "origin", branch]);
-  return { branch, base, note: "" };
+  return { branch, base, note: lock };
 }
 
 // The first half of a build's start: the checkout is clean and no one else
@@ -122,7 +123,9 @@ export function readIssue(repo, { repository, number, build }) {
 // left unpushed on the branch go to GitHub first (branchFor). Returns
 // `{ branch, base, note }`.
 export function takeIssue(repo, { repository, number, title, keep = false }) {
-  const taken = branchFor(repo, { repository, number, title, keep });
+  const base = ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], "the default branch")
+    .defaultBranchRef.name;
+  const taken = branchFor(repo, { repository, number, title, keep, base });
   const assigned = runProcess("gh", ["issue", "edit", String(number), "--repo", repository, "--add-assignee", "@me"]);
   if (assigned.status !== 0) {
     throw new Error(`assigning #${number} failed: ${replyLine(assigned)}`);

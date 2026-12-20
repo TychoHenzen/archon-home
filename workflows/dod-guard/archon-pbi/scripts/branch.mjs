@@ -10,6 +10,7 @@
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { changedPaths } from "./checkout.mjs";
+import { clearLeftoverLock } from "./index-lock.mjs";
 import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
@@ -51,6 +52,7 @@ export function refusal(branch, paths) {
 // first (open-step.mjs), and any other path in it refuses the switch.
 // The step this switch begins is recorded once the switch is done.
 export function checkoutBranch(repo, { branch, issue, owner, dir }) {
+  const lock = clearLeftoverLock(repo);
   syncSubmodules(repo);
   const interrupted = keepUnsettled(repo, { dir, issue });
   const dirty = changedPaths(repo);
@@ -58,13 +60,13 @@ export function checkoutBranch(repo, { branch, issue, owner, dir }) {
     throw new Error(refusal(branch, dirty));
   }
   try {
-    return switchTo(repo, { branch, issue, owner, dir, interrupted });
+    return switchTo(repo, { branch, issue, owner, dir, interrupted, lock });
   } catch (error) {
     throw withSaveNote(error, interrupted);
   }
 }
 
-function switchTo(repo, { branch, issue, owner, dir, interrupted }) {
+function switchTo(repo, { branch, issue, owner, dir, interrupted, lock }) {
   fetchBranch(repo, branch);
   const published = publishBranch(repo, { branch, issue });
   levelWithGitHub(repo, branch, published);
@@ -74,7 +76,7 @@ function switchTo(repo, { branch, issue, owner, dir, interrupted }) {
     throw new Error(`${branch} is not at origin/${branch}`);
   }
   beginStep(dir, { issue, owner, branch });
-  const note = [interrupted && unsettledNote(interrupted), publishNote(published, head)];
+  const note = [lock, interrupted && unsettledNote(interrupted), publishNote(published, head)];
   return { ...published, head, interrupted, note: note.filter(Boolean).join(" ") };
 }
 
