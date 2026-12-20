@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { answerOf, isLive } from "./dispatch-fire.mjs";
+import { startedAfter } from "./dispatch-started.mjs";
 
 const textOf = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
@@ -19,8 +20,14 @@ export function readLateAnswer({ dir }) {
   if (!existsSync(out)) {
     return { status: "refused", run: null, reason: "the fire's output was gone, so its answer could not be read" };
   }
-  return answerOf({ stdout: textOf(out), stderr: textOf(join(dir, "stderr.txt")) });
+  const printed = { stdout: textOf(out), stderr: textOf(join(dir, "stderr.txt")) };
+  return { ...answerOf(printed), silent: isSilent(printed) };
 }
+
+// A fire that printed no receipt and nothing on its error output. Archon can
+// start the run all the same, so this is not yet a refusal (settleFires). One
+// that printed an error stays a refusal, as does one whose folder is gone.
+const isSilent = ({ stdout, stderr }) => !String(stdout).includes("{") && String(stderr).trim() === "";
 
 // The start a new fire of `stage` goes back to when it is not a start: the
 // stage's own record, or when an earlier fire is still unanswered, the start
@@ -64,6 +71,13 @@ function takeBack({ stages, fires }, fire) {
   return { stages: Object.fromEntries(back ? [...others, [fire.stage, back]] : others), fires };
 }
 
+// A silent fire is a start when Archon began a run of the stage's workflow
+// after it, and then the run is the fire's. Any other answer is read as it is.
+function keptIfStarted(fire, answer, find) {
+  const run = answer.silent ? find() : null;
+  return run ? { status: "admitted", run, reason: "" } : answer;
+}
+
 // Applies one ended fire's answer to the stage records and the fires left.
 function apply({ stages, fires }, ended, answer) {
   const fire = fires.find((one) => one.dir === ended.dir);
@@ -76,13 +90,14 @@ function apply({ stages, fires }, ended, answer) {
 // and the folders to delete once the new record is saved (`ended`). Nothing
 // is written or deleted here, so a dry run can look. `alive` and `read` are
 // the tests' seams.
-export function settleFires(state, { alive = isLive, read = readLateAnswer } = {}) {
+export function settleFires(state, seams = {}) {
+  const { alive = isLive, read = readLateAnswer, started = startedAfter, now = Date.now() } = seams;
   const ended = [];
   const late = [];
   let kept = { stages: state.stages, fires: state.fires ?? [] };
   for (const fire of [...kept.fires]) {
     if (!alive(fire.pid)) {
-      const answer = read(fire);
+      const answer = keptIfStarted(fire, read(fire), () => started(fire, now));
       kept = apply(kept, fire, answer);
       ended.push(fire.dir);
       late.push({ stage: fire.stage, at: fire.at, status: answer.status, run: answer.run, reason: answer.reason });
