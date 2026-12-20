@@ -109,11 +109,13 @@ export function readIssue(repo, { repository, number, build }) {
       ],
     };
   }
-  const read = ghJson(runProcess, ["issue", "view", String(number), "--repo", repository, "--json", "title,body,assignees"], `#${number}`);
+  const fields = ["issue", "view", String(number), "--repo", repository, "--json", "title,body,assignees"];
+  const read = ghJson(runProcess, fields, `#${number}`);
   const me = ghJson(runProcess, ["api", "user"], "the signed-in login").login;
   const others = read.assignees.map(({ login }) => login).filter((login) => login !== me);
   if (others.length > 0) {
-    return { stop: [`#${number} is assigned to ${others.join(", ")}, so another person owns the work.`, "The assignee hands the issue back."] };
+    const owned = `#${number} is assigned to ${others.join(", ")}, so another person owns the work.`;
+    return { stop: [owned, "The assignee hands the issue back."] };
   }
   return { read };
 }
@@ -130,6 +132,7 @@ export function takeIssue(repo, { repository, number, title, keep = false }) {
   if (assigned.status !== 0) {
     throw new Error(`assigning #${number} failed: ${replyLine(assigned)}`);
   }
-  inStatus(runProcess, { repository, issue: number, project: linkedProject(runProcess, repository), name: "In Progress" });
+  const project = linkedProject(runProcess, repository);
+  inStatus(runProcess, { repository, issue: number, project, name: "In Progress" });
   return taken;
 }
