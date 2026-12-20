@@ -18,29 +18,34 @@ export function busyWith(runs, workflow, self) {
   return runs.filter((run) => names.includes(run.workflow_name) && run.id !== self && LIVE.has(run.status));
 }
 
-// A status command that failed and printed nothing, which a lost connection
-// or a machine starting many runs at once leaves behind. The next tick lists
-// the runs again, so a pick treats it as busy rather than a failed run
-// (pbi-pick.mjs busyReason). A failure that printed a message is a plain
-// Error, because a real fault must reach the owner.
+// A status command that failed and printed nothing: the pick goes busy on it
+// (pick-choice.mjs busyReason), and the next tick lists the runs again. A
+// failure that printed a message is a plain Error and fails the run.
 export class SilentStatus extends Error {}
 
 const STATUS = "archon workflow status";
 
-// `spawn` is the tests' seam. The error names how the command ended: its exit
-// code or the signal that stopped it, and what it printed.
+// How the status command failed, as an error, or null when it succeeded. The
+// message names its exit code or the signal that stopped it, and what it printed.
+function statusFailure({ error, status, signal, stderr, stdout }) {
+  if (error) {
+    return new Error(`${STATUS} could not be started: ${error.message}`);
+  }
+  if (!signal && status === 0) {
+    return null;
+  }
+  const ended = signal ? `was stopped by ${signal}` : `ended with exit code ${status}`;
+  const said = (stderr || stdout || "").trim();
+  const how = `${STATUS} ${ended}`;
+  return said === "" ? new SilentStatus(`${how} and printed nothing`) : new Error(`${how}: ${said}`);
+}
+
+// `spawn` is the tests' seam.
 export function liveRuns(cwd, spawn = spawnSync) {
   const result = spawn("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
-  if (result.error) {
-    throw new Error(`${STATUS} could not be started: ${result.error.message}`);
-  }
-  if (result.signal || result.status !== 0) {
-    const ended = result.signal ? `was stopped by ${result.signal}` : `ended with exit code ${result.status}`;
-    const said = (result.stderr || result.stdout || "").trim();
-    if (said === "") {
-      throw new SilentStatus(`${STATUS} ${ended} and printed nothing`);
-    }
-    throw new Error(`${STATUS} ${ended}: ${said}`);
+  const failure = statusFailure(result);
+  if (failure) {
+    throw failure;
   }
   return JSON.parse(result.stdout).runs;
 }

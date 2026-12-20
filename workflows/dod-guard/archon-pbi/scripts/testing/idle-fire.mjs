@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { scratch } from "../../../archon-shared/scripts/testing.mjs";
-import { pickFrom } from "../pbi-pick.mjs";
+import { pickFrom } from "../pick-read.mjs";
 import { pickQueue } from "../pick-queue.mjs";
 import { classify } from "../queue.mjs";
 import { reaskPlan, sweep } from "../reask.mjs";
