@@ -51,7 +51,8 @@ export function planOnly({ triggers, state, dir }, now) {
 // One dispatch run at `now`: plan, then fire with `run` standing in for archon.
 // `alive` says whether the processes of fires that are still going are alive,
 // and `started` which run of the stage Archon began after a fire that printed nothing.
-export function dispatch(made, { now, run = () => assert.fail("a stage was fired"), alive = () => false, started = none }) {
+export function dispatch(made, given) {
+  const { now, run = () => assert.fail("a stage was fired"), alive = () => false, started = none } = given;
   const { triggers, state, dir } = made;
   const seams = { triggers, state, now, pack: PACK, preview: idle, alive, started };
   const plan = JSON.parse(planCommand({ dir, repository: REPO }, seams));

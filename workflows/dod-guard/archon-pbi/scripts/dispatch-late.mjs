@@ -3,31 +3,17 @@
 // its receipt to a folder beside the record, which Archon cannot remove as it
 // may a run's own folder. The record keeps where it writes (`fires`: { stage,
 // at, dir, pid, before }), and the first run that finds the fire ended reads
-// its answer as a timely one is read: admitted, queued or preparing keeps the start, and
-// skipped or refused was never a start, so the stage goes back to `before`,
-// the start before the fire, and fires again when it is due.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+// its answer as a timely one is read: admitted, queued or preparing keeps the
+// start, and skipped or refused was never a start, so the stage goes back to
+// `before`, the start before the fire, and fires again when it is due. A fire
+// that printed nothing is one too when Archon began a run of the stage after it.
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { answerOf, isLive } from "./dispatch-fire.mjs";
-import { startedAfter } from "./dispatch-started.mjs";
+import { isLive } from "./dispatch-fire.mjs";
+import { readLateAnswer, startedAfter } from "./dispatch-started.mjs";
 
-const textOf = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+export { readLateAnswer };
 
-// What the fire printed. A folder that is gone leaves no answer to read, which
-// counts as a refusal, as a fire that ended without a receipt does.
-export function readLateAnswer({ dir }) {
-  const out = join(dir, "stdout.txt");
-  if (!existsSync(out)) {
-    return { status: "refused", run: null, reason: "the fire's output was gone, so its answer could not be read" };
-  }
-  const printed = { stdout: textOf(out), stderr: textOf(join(dir, "stderr.txt")) };
-  return { ...answerOf(printed), silent: isSilent(printed) };
-}
-
-// A fire that printed no receipt and nothing on its error output. Archon can
-// start the run all the same, so this is not yet a refusal (settleFires). One
-// that printed an error stays a refusal, as does one whose folder is gone.
-const isSilent = ({ stdout, stderr }) => !String(stdout).includes("{") && String(stderr).trim() === "";
 
 // The start a new fire of `stage` goes back to when it is not a start: the
 // stage's own record, or when an earlier fire is still unanswered, the start

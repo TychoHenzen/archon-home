@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { listRuns, startedAfter } from "./dispatch-started.mjs";
+import { scratch } from "../../archon-shared/scripts/testing.mjs";
+import { listRuns, readLateAnswer, startedAfter } from "./dispatch-started.mjs";
 
 const FIRE = { stage: "review", at: "2026-12-20T09:33:11.577Z" };
 const NOW = Date.parse("2026-12-20T10:03:00Z");
@@ -40,4 +43,15 @@ test("listRuns reads the runs archon prints, and throws when archon fails", () =
   assert.equal(listRuns("x", said({ status: 0, stdout: out })).length, 1);
   assert.deepEqual(listRuns("x", said({ status: 0, stdout: '{"ok":false}' })), []);
   assert.throws(() => listRuns("x", said({ status: 1, stdout: "", stderr: "down" })), /down/u);
+});
+
+test("readLateAnswer marks a fire that printed nothing at all as silent, and no other", (t) => {
+  const dir = scratch(t);
+  writeFileSync(join(dir, "stdout.txt"), "");
+  assert.equal(readLateAnswer({ dir }).silent, true);
+  writeFileSync(join(dir, "stderr.txt"), "boom");
+  assert.equal(readLateAnswer({ dir }).silent, false);
+  writeFileSync(join(dir, "stdout.txt"), JSON.stringify({ outcome: "no_match" }));
+  assert.equal(readLateAnswer({ dir }).silent, false);
+  assert.equal(readLateAnswer({ dir: join(dir, "gone") }).silent, undefined);
 });

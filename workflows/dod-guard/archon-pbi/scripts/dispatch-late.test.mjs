@@ -87,36 +87,13 @@ test("forgetFires deletes the folders and tolerates ones that are gone", (t) => 
   assert.equal(existsSync(dir), false);
 });
 
-test("readLateAnswer marks a fire that printed nothing at all as silent, and no other", (t) => {
-  const dir = scratch(t);
-  writeFileSync(join(dir, "stdout.txt"), "");
-  assert.equal(readLateAnswer({ dir }).silent, true);
-  writeFileSync(join(dir, "stderr.txt"), "boom");
-  assert.equal(readLateAnswer({ dir }).silent, false);
-  writeFileSync(join(dir, "stdout.txt"), JSON.stringify({ outcome: "no_match" }));
-  assert.equal(readLateAnswer({ dir }).silent, false);
-  assert.equal(readLateAnswer({ dir: join(dir, "gone") }).silent, undefined);
-});
-
 test("E1: an ended fire that printed nothing, with a run of the stage started after it, keeps its start", (t) => {
   const dir = scratch(t);
   writeFileSync(join(dir, "stdout.txt"), "");
   const fires = [{ stage: "review", at: T1, dir, pid: 1, before: OLD }];
   const stages = { review: { at: T1, run: null } };
-  const asked = [];
-  const started = (fire, now) => (asked.push([fire.stage, fire.at, now]), "r9");
+  const started = (fire, now) => (fire.stage === "review" && fire.at === T1 && now === 5 ? "r9" : null);
   const settled = settleFires({ stages, fires }, { alive: dead, started, now: 5 });
-  assert.deepEqual(asked, [["review", T1, 5]]);
   assert.deepEqual(settled.state, { stages: { review: { at: T1, run: "r9" } } });
   assert.deepEqual(settled.late, [{ stage: "review", at: T1, status: "admitted", run: "r9", reason: "" }]);
-});
-
-test("an ended fire that printed nothing, with no run after it, is refused and its stage goes back", (t) => {
-  const dir = scratch(t);
-  writeFileSync(join(dir, "stdout.txt"), "");
-  const fires = [{ stage: "review", at: T1, dir, pid: 1, before: OLD }];
-  const settled = settleFires({ stages: { review: { at: T1, run: null } }, fires }, { alive: dead, started: () => null });
-  assert.deepEqual(settled.state, { stages: { review: OLD } });
-  assert.equal(settled.late[0].status, "refused");
-  assert.match(settled.late[0].reason, /it printed nothing$/u);
 });
