@@ -22,6 +22,7 @@ const receipt = (binding) => JSON.stringify({ outcome: "matched", bindings: [{ s
 export const admitted = receipt({ requestStatus: "admitted", disposition: { runId: "run-new" } });
 export const skipped = receipt({ requestStatus: "skipped" });
 export const refused = receipt({ error: "resource_capacity_conflict", requestStatus: "x" });
+export const preparing = receipt({ status: "preparing" });
 export const answers = (stdout) => () => ({ status: 0, stdout, stderr: "" });
 const idle = () => ({ state: "idle", issue: null, reason: "idle" });
 
