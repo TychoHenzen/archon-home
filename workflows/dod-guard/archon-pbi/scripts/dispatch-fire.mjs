@@ -65,7 +65,8 @@ function receiptIn(stdout) {
 // What one receipt says: { status, run, reason }, where status is "admitted"
 // (a run started), "queued" (it waits for the binding's resource), "skipped"
 // (the binding's overlap rule found a run of it still live) or "refused".
-// fireBinding adds "preparing": Archon had not answered yet and is still at it.
+// "preparing": Archon is still getting the run ready and has named none. A fire
+// that has not answered yet is "preparing" too (fireBinding).
 export function readReceipt(stdout) {
   let receipt;
   try {
@@ -80,9 +81,15 @@ export function readReceipt(stdout) {
   if (receipt.outcome !== "matched" || !one) {
     return refused(`the receipt's outcome is ${receipt.outcome}${receipt.reason ? `: ${receipt.reason}` : ""}`);
   }
-  if (one.status !== "complete" || one.error || one.forgeRefusal) {
+  if (one.error || one.forgeRefusal || !["complete", "preparing"].includes(one.status)) {
     const why = one.error ?? one.forgeRefusal ?? `the binding's status is ${one.status}`;
     return refused(typeof why === "string" ? why : JSON.stringify(why));
+  }
+  // Archon answered while it was still getting this fire's own run ready (its
+  // record of the starts on 2026-12-20 shows the run beginning minutes after
+  // such an answer), so the stage started and Archon has not named the run yet.
+  if (one.status === "preparing") {
+    return { status: "preparing", run: null, reason: "" };
   }
   const run = one.disposition?.runId ?? null;
   if (["admitted", "queued", "skipped"].includes(one.requestStatus)) {

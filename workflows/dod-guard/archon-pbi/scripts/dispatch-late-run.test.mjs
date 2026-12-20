@@ -8,7 +8,7 @@ import { readState } from "./dispatch-state.mjs";
 import * as late from "./dispatch-late.test-support.mjs";
 
 const { answers, admitted, dispatch, fireThatIsStillPreparing, iso, layout, planOnly, refused } = late;
-const { REPO, skipped, TEN, YESTERDAY } = late;
+const { preparing, REPO, skipped, TEN, YESTERDAY } = late;
 
 const MIN = 60_000;
 
@@ -72,5 +72,30 @@ test("a fire whose folder is gone counts as refused, and the record forgets it",
   rmSync(fireThatIsStillPreparing(made), { recursive: true, force: true });
   const found = dispatch(made, { now: TEN + 15 * MIN, run: answers(admitted) });
   assert.match(found.fired.err, /output was gone/u);
+  assert.equal(readState(made.state, REPO).fires, undefined);
+});
+
+test("E1, E2: an answer that says preparing fails no run, and the next run does not fire the stage again", (t) => {
+  const made = layout(t);
+  const first = dispatch(made, { now: TEN, run: answers(preparing) });
+  assert.equal(typeof first.fired, "string");
+  assert.deepEqual(JSON.parse(first.fired).fired, [{ stage: "metrics", status: "preparing", run: null }]);
+  assert.equal(first.report.state, "started");
+  assert.match(first.report.reason, /^started metrics /u);
+  assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(TEN), run: null });
+  const next = dispatch(made, { now: TEN + 15 * MIN });
+  assert.deepEqual(next.plan.fire, []);
+  assert.match(next.plan.reason, /started 15 minutes ago, and its interval is 24 hours/u);
+});
+
+test("E3: a late answer that says preparing keeps the start, fails no run and fires the stage no second time", (t) => {
+  const made = layout(t);
+  const fire = fireThatIsStillPreparing(made);
+  writeFileSync(join(fire, "stdout.txt"), preparing);
+  const found = dispatch(made, { now: TEN + 30 * MIN });
+  assert.deepEqual(found.plan.fire, []);
+  assert.equal(typeof found.fired, "string");
+  assert.equal(existsSync(fire), false);
+  assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(TEN), run: null });
   assert.equal(readState(made.state, REPO).fires, undefined);
 });
