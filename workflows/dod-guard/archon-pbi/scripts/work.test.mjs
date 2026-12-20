@@ -215,9 +215,10 @@ test("a build that lost its connection gives up the tick and leaves no failed ru
 const SILENT_FETCH =
   "Cannot read origin/master, the base branch this run's definitions come from: Command failed: " +
   "git -C C:/repo fetch origin +refs/heads/master:refs/remotes/origin/master";
-const NOT_FOUND = `${SILENT_FETCH}\nremote: Repository not found.\nfatal: repository 'https://github.com/o/r.git/' not found`;
-const LOGIN = `${SILENT_FETCH}\nfatal: Authentication failed for 'https://github.com/o/r.git/'`;
-const OFFLINE = `${SILENT_FETCH}\nfatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com`;
+const REPO = "https://github.com/o/r.git/";
+const NOT_FOUND = `${SILENT_FETCH}\nremote: Repository not found.\nfatal: repository '${REPO}' not found`;
+const LOGIN = `${SILENT_FETCH}\nfatal: Authentication failed for '${REPO}'`;
+const OFFLINE = `${SILENT_FETCH}\nfatal: unable to access '${REPO}': Could not resolve host: github.com`;
 
 // What startRun throws when `archon workflow run` refuses a start.
 const refusing = (text) => ({

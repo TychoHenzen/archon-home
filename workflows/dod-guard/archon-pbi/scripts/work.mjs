@@ -181,6 +181,11 @@ export function startWorker({ worker, tick, issue = null, inputs, folder, confir
   } catch (refusal) {
     return refused(refusal, issue);
   }
+  return follow({ run, branch, folder, issue, confirmMs }, deps);
+}
+
+// Polls a started worker until Archon has built its worktree or the deadline.
+function follow({ run, branch, folder, issue, confirmMs }, deps) {
   const deadline = deps.now() + confirmMs;
   for (;;) {
     const record = deps.get(folder, run);

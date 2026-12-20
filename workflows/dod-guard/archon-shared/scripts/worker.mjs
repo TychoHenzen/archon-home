@@ -77,13 +77,10 @@ export const NO_WORKTREE = "This tick's worktree could not be built";
 // has to act.
 const SETUP_ERRORS = [/Timed out creating workspace/u, /Submodule initialization failed/u];
 
-// Archon's error when it could not fetch the base branch a run's definitions
-// come from, and git said nothing: the text ends with the fetch command's
-// refspec. ASSUMPTION: an error with no git output and no exit code means a
-// time limit stopped git, as the five failed runs of 2026-12-20 did, so a
-// later tick can expect the fetch to work. Git's own words after the command,
-// such as a missing repository or a failed login, make it another error, which
-// still fails the run unless they name a lost connection (network.mjs).
+// A base-branch fetch that failed with no word from git: the text ends with
+// the command's refspec. ASSUMPTION: a time limit stopped git, as in the five
+// runs of 2026-12-20. Git's words after it, such as "repository not found",
+// make it another error, which fails the run unless it names a lost connection.
 const SILENT_FETCH =
   /the base branch this run's definitions come from: Command failed: git\b[^\n]*\bfetch\s+\S+\s+\+?\S+:\S+\s*$/u;
 
