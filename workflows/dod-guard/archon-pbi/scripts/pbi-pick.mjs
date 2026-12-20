@@ -15,7 +15,7 @@ import { writeJson } from "./pbi-io.mjs";
 import { pickQueue } from "./pick-queue.mjs";
 import { pushProblem } from "./repository.mjs";
 import { mergeGate, ownersOf, pickRoot, refineGate } from "./route.mjs";
-import { busyWith, heldElsewhere, liveRuns } from "./runs.mjs";
+import { busyWith, heldElsewhere, liveRuns, SilentStatus } from "./runs.mjs";
 import { flowOf } from "./spec.mjs";
 
 // review-pr scans with quality-guard, so a missing or disabled one would stop
@@ -97,9 +97,20 @@ function runId() {
 }
 
 // Why another live run of `workflow` keeps this one from taking work, or ""
-// when none does.
-export function busyReason(workflow) {
-  const busy = busyWith(liveRuns(process.cwd()), workflow, runId());
+// when none does. A status command that ended without printing anything
+// (SilentStatus) is busy too, so the tick takes nothing and the next one asks
+// again; any other failure of it fails the run. `status` is the tests' seam.
+export function busyReason(workflow, status = liveRuns) {
+  let runs;
+  try {
+    runs = status(process.cwd());
+  } catch (error) {
+    if (error instanceof SilentStatus) {
+      return `${error.message}, so this tick cannot tell whether ${workflow} is already running and waits for the next one`;
+    }
+    throw error;
+  }
+  const busy = busyWith(runs, workflow, runId());
   return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
 }
 
@@ -128,9 +139,9 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
 // on GitHub, so the merge queue does not apply the closure plan either. A
 // machine with too little RAM and page file left (`memoryMb`, memory.mjs) is
 // busy as well, before any read starts: the next tick picks.
-function choose(options) {
+export function choose(options, { status } = {}) {
   const { workflow, pickOnly, memoryMb } = options;
-  const busy = busyReason(workflow) || memoryShortfall(memoryMb);
+  const busy = busyReason(workflow, status) || memoryShortfall(memoryMb);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }

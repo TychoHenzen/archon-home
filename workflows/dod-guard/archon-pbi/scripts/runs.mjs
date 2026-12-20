@@ -18,10 +18,29 @@ export function busyWith(runs, workflow, self) {
   return runs.filter((run) => names.includes(run.workflow_name) && run.id !== self && LIVE.has(run.status));
 }
 
-export function liveRuns(cwd) {
-  const result = spawnSync("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`archon workflow status failed: ${result.stderr.trim()}`);
+// A status command that failed and printed nothing, which a lost connection
+// or a machine starting many runs at once leaves behind. The next tick lists
+// the runs again, so a pick treats it as busy rather than a failed run
+// (pbi-pick.mjs busyReason). A failure that printed a message is a plain
+// Error, because a real fault must reach the owner.
+export class SilentStatus extends Error {}
+
+const STATUS = "archon workflow status";
+
+// `spawn` is the tests' seam. The error names how the command ended: its exit
+// code or the signal that stopped it, and what it printed.
+export function liveRuns(cwd, spawn = spawnSync) {
+  const result = spawn("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
+  if (result.error) {
+    throw new Error(`${STATUS} could not be started: ${result.error.message}`);
+  }
+  if (result.signal || result.status !== 0) {
+    const ended = result.signal ? `was stopped by ${result.signal}` : `ended with exit code ${result.status}`;
+    const said = (result.stderr || result.stdout || "").trim();
+    if (said === "") {
+      throw new SilentStatus(`${STATUS} ${ended} and printed nothing`);
+    }
+    throw new Error(`${STATUS} ${ended}: ${said}`);
   }
   return JSON.parse(result.stdout).runs;
 }
