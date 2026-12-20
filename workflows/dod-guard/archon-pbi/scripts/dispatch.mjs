@@ -27,6 +27,7 @@ const LATE = "after that run had stopped waiting for its answer";
 
 const folderOf = (dir) => join(dir, "dispatch");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+const readIfThere = (path) => (existsSync(path) ? readJson(path) : null);
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
 // The checks every dispatch run makes before it reads anything: the checkout
@@ -189,8 +190,8 @@ export function fireCommand({ dir, repository, "dry-run": dry = "false" }, seams
 // is "started" when a stage got a run and "idle" when none did.
 export function reportCommand({ dir }) {
   dropPreviews(dir);
-  const plan = existsSync(join(folderOf(dir), PLAN_FILE)) ? readJson(join(folderOf(dir), PLAN_FILE)) : null;
-  const fired = existsSync(join(folderOf(dir), FIRED_FILE)) ? readJson(join(folderOf(dir), FIRED_FILE)) : null;
+  const plan = readIfThere(join(folderOf(dir), PLAN_FILE));
+  const fired = readIfThere(join(folderOf(dir), FIRED_FILE));
   if (!plan) {
     const reason = "the run planned nothing; its log says why";
     return JSON.stringify({ state: "idle", issue: null, reason, roots: [] });
