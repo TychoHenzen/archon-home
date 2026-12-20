@@ -25,18 +25,20 @@ export class SilentStatus extends Error {}
 
 const STATUS = "archon workflow status";
 
+const endedAs = ({ status, signal }) => (signal ? `was stopped by ${signal}` : `ended with exit code ${status}`);
+const printed = ({ stderr, stdout }) => (stderr || stdout || "").trim();
+
 // How the status command failed, as an error, or null when it succeeded. The
 // message names its exit code or the signal that stopped it, and what it printed.
-function statusFailure({ error, status, signal, stderr, stdout }) {
-  if (error) {
-    return new Error(`${STATUS} could not be started: ${error.message}`);
+function statusFailure(result) {
+  if (result.error) {
+    return new Error(`${STATUS} could not be started: ${result.error.message}`);
   }
-  if (!signal && status === 0) {
+  if (!result.signal && result.status === 0) {
     return null;
   }
-  const ended = signal ? `was stopped by ${signal}` : `ended with exit code ${status}`;
-  const said = (stderr || stdout || "").trim();
-  const how = `${STATUS} ${ended}`;
+  const how = `${STATUS} ${endedAs(result)}`;
+  const said = printed(result);
   return said === "" ? new SilentStatus(`${how} and printed nothing`) : new Error(`${how}: ${said}`);
 }
 
