@@ -9,6 +9,7 @@ import { readJson, writeJson } from "./pbi-io.mjs";
 import { ownersOf } from "./route.mjs";
 import { flowOf } from "./spec.mjs";
 import { startWorker } from "./work.mjs";
+import { workOutput } from "./work-output.mjs";
 
 const WORK_FILE = "work.json";
 
@@ -60,8 +61,7 @@ export function workCommand({ queue, workflow, dir, source, flow = "plan" }) {
   const inputs = [`source=${resolve(source)}`, `issue=${chosen.issue}`, `flow=${flowOf(flow)}`];
   const started = startWorker({ worker, tick, issue: chosen.issue, inputs, folder: process.cwd() });
   writeJson(join(dir, WORK_FILE), started);
-  const reason = started.reason ?? `worker run ${started.run} builds #${chosen.issue} in a worktree of its own`;
-  return JSON.stringify({ outcome: started.outcome, issue: chosen.issue, run: started.run, reason });
+  return workOutput(started, chosen.issue);
 }
 
 // The tick's close: what the run did, for report. A tick that took no root

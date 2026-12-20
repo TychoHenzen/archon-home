@@ -147,6 +147,9 @@ function abandonRun(folder, id) {
   }
 }
 
+// The words ask.mjs's startRun puts before the error of a start Archon refused.
+const REFUSED = /^archon would not start \S+: /u;
+
 const DEPS = {
   start: startRun,
   get: runRecord,
@@ -165,12 +168,24 @@ const DEPS = {
 //   { outcome: "gave-up", run, error, reason }  Archon could not build it, in
 //                                          one of the ways that give up a
 //                                          tick; the half-built worktree is
-//                                          removed.
+//                                          removed. A start Archon refused in
+//                                          such a way gives up too, with
+//                                          run: null.
 // and throws for any other failure to build. A worker that fails after its
 // worktree was built is the worker's failure, which the worker run reports.
 export function startWorker({ worker, tick, issue = null, inputs, folder, confirmMs = CONFIRM_MS }, deps = DEPS) {
   const branch = workerBranch(worker, tick);
-  const run = deps.start(worker, inputs, folder, ["--branch", branch]);
+  let run;
+  try {
+    run = deps.start(worker, inputs, folder, ["--branch", branch]);
+  } catch (refusal) {
+    return refused(refusal, issue);
+  }
+  return follow({ run, branch, folder, issue, confirmMs }, deps);
+}
+
+// Polls a started worker until Archon has built its worktree or the deadline.
+function follow({ run, branch, folder, issue, confirmMs }, deps) {
   const deadline = deps.now() + confirmMs;
   for (;;) {
     const record = deps.get(folder, run);
@@ -185,6 +200,18 @@ export function startWorker({ worker, tick, issue = null, inputs, folder, confir
     }
     deps.sleep(POLL_MS);
   }
+}
+
+// A start that `archon workflow run` refused. It gives up the tick when its
+// error is one that a worker's failed worktree build gives up for, and it has
+// no worker run to abandon and no worktree to remove. Any other refusal
+// throws.
+function refused(refusal, issue) {
+  const error = setupError(String(refusal?.message ?? refusal).replace(REFUSED, ""));
+  if (!error) {
+    throw refusal;
+  }
+  return { outcome: "gave-up", run: null, error, reason: gaveUp(error, { issue }) };
 }
 
 // A worker that ended before its worktree was built.

@@ -109,6 +109,12 @@ for (const tick of TICKS) {
   // E2 and E3: a worktree Archon could not build is the worker node's "gave-up"
   // outcome, which is a success of the node, and the node that closes the tick
   // waits for it and still runs, so the run ends completed and says why.
+  test(`${tick.name}'s work node declares run a required string, which a refused start prints as ""`, () => {
+    const work = nodeOf(textOf(tick), "work");
+    assert.match(work, /run: \{ type: string \}/u);
+    assert.match(work, /required: \[[^\]]*\brun\b[^\]]*\]/u);
+  });
+
   test(`${tick.name} lets the worker's give-up end the run completed`, () => {
     const text = textOf(tick);
     assert.ok(nodeOf(text, "work").includes("enum: [started, gave-up]"));
