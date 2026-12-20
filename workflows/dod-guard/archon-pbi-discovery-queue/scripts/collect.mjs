@@ -14,7 +14,7 @@ import {
 } from "../../archon-pbi/scripts/discoveries.mjs";
 import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
-import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
+import { busyReason, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
 import { tickSnapshot } from "../../archon-pbi/scripts/tick-snapshot.mjs";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
@@ -74,14 +74,9 @@ export function detachAtBase(repo) {
 // refine and build queues (route.mjs discoveryGate), a pick-only run as well.
 // It reads the Project as the queues do and writes nothing there.
 function choose({ repository, dir, workflow, preview, max, waiting }, { live, read: readSnapshot }) {
-  const self = process.env.WORKFLOW_ID;
-  if (!self) {
-    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
-  }
-  const busy = busyWith(live(), workflow, self);
-  if (busy.length > 0) {
-    const ids = busy.map(({ id }) => id).join(", ");
-    return { state: "busy", count: 0, reason: `${workflow} is already running (${ids})` };
+  const busy = busyReason(workflow, live);
+  if (busy) {
+    return { state: "busy", count: 0, reason: busy };
   }
   // A tick GitHub's API budget cannot pay for, or whose read found the Project
   // changed, is busy too: the next one reads.
