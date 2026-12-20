@@ -9,10 +9,16 @@ import { discardWorktree, setupDone, startWorker, workerBranch } from "./work.mj
 const TIMEOUT = "**Error:** Timed out creating workspace. Git repository may be slow or unavailable.";
 const SUBMODULE =
   "**Error:** Submodule initialization failed. Check credentials and network access to submodule remotes, " +
-  "or set `worktree.initSubmodules: false` in `.archon/config.yaml` to opt out if submodules are not needed for your workflows.";
+  "or set `worktree.initSubmodules: false` in `.archon/config.yaml` to opt out if submodules are not needed for " +
+  "your workflows.";
 const NO_SPACE = "**Error:** No disk space available for new workspace.";
 
-const failed = (error) => ({ status: "failed", working_path: null, nodes: [], metadata: { error, stop_reason: { reason: "launch_failed" } } });
+const failed = (error) => ({
+  status: "failed",
+  working_path: null,
+  nodes: [],
+  metadata: { error, stop_reason: { reason: "launch_failed" } },
+});
 const building = { status: "running", working_path: null, nodes: [] };
 const working = { status: "running", working_path: "C:/w/task-x", nodes: [{ nodeId: "preflight", state: "running" }] };
 
@@ -42,7 +48,13 @@ function fakes({ records, discard = () => "" }) {
   return { calls, deps };
 }
 
-const tick = { worker: "pbi-build-work", tick: "93027d50-31ef-4748-a98b-594278ba1d41", issue: 12, inputs: ["flow=spec"], folder: "C:/repo" };
+const tick = {
+  worker: "pbi-build-work",
+  tick: "93027d50-31ef-4748-a98b-594278ba1d41",
+  issue: 12,
+  inputs: ["flow=spec"],
+  folder: "C:/repo",
+};
 
 test("setupError names only the errors that give up a tick", () => {
   assert.equal(setupError(TIMEOUT), "Timed out creating workspace. Git repository may be slow or unavailable.");
