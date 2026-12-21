@@ -44,10 +44,7 @@ export function pack(t, folder, { name = "dep", version, ...rest }) {
   return `${name}-${version}.tgz`;
 }
 
-// Writes a package.json that depends on version `version` of "dep", with the
-// lockfile npm makes for it, and leaves both uncommitted. What `pins` names
-// beside `dep` goes into the package.json.
-export function pinDep(t, repo, { dep: version, ...extra }) {
+function writePinned(t, repo, { dep: version, ...extra }) {
   const file = pack(t, join(repo, "vendor"), { version });
   const manifest = {
     name: "app",
@@ -60,6 +57,29 @@ export function pinDep(t, repo, { dep: version, ...extra }) {
   writeFileSync(join(repo, ".gitignore"), "node_modules/\n");
   const made = npm(repo, "install --package-lock-only");
   assert.equal(made.status, 0, made.stderr);
+}
+
+// npm takes seconds to pack and to lock, so each plain pin is made once in a
+// test file's process and written again from here.
+const made = new Map();
+
+function filesOf(repo, version) {
+  const names = ["package.json", "package-lock.json", ".gitignore", `vendor/dep-${version}.tgz`];
+  return names.map((name) => [name, readFileSync(join(repo, name))]);
+}
+
+// Writes a package.json that depends on version `dep` of "dep", with the
+// lockfile npm makes for it, and leaves both uncommitted. What `pins` names
+// beside `dep` goes into the package.json.
+export function pinDep(t, repo, pins) {
+  const plain = Object.keys(pins).length === 1;
+  if (!plain || !made.has(pins.dep)) {
+    writePinned(t, repo, pins);
+    if (plain) made.set(pins.dep, filesOf(repo, pins.dep));
+    return;
+  }
+  mkdirSync(join(repo, "vendor"), { recursive: true });
+  for (const [name, bytes] of made.get(pins.dep)) writeFileSync(join(repo, name), bytes);
 }
 
 // The version of "dep" that node_modules holds.
