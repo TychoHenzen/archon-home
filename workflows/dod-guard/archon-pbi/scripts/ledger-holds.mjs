@@ -11,7 +11,8 @@ function blockedWait([, name, number], repository) {
 }
 
 function replacementWait([, number], issues) {
-  return stateOf(issues.get(Number(number))) === "closed" ? { closed: true } : { ref: `#${number}`, number: Number(number) };
+  const closed = stateOf(issues.get(Number(number))) === "closed";
+  return closed ? { closed: true } : { ref: `#${number}`, number: Number(number) };
 }
 
 // What one of the classifier's reasons waits for: an issue to close, a

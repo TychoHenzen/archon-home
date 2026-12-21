@@ -144,7 +144,8 @@ function takenPick(allowed, held) {
   }
   const [branch, path] = holderOf(held, taken);
   const root = `#${taken.rootIssueNumber}`;
-  const reason = `${root}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`;
+  const freed = "until the run there closes or that worktree is removed";
+  const reason = `${root}'s branch ${branch} is checked out in ${path} ${freed}`;
   return { issue: null, reason };
 }
 

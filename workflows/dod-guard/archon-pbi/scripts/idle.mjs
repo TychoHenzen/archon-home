@@ -138,7 +138,9 @@ const STOPS = {
 
 const noted = ({ root, page, dropped, park }) => [
   `${root} is parked with this note: "${park.blocked}"`,
-  park.unblocksWhen ? `The note says what releases it: "${park.unblocksWhen}" ${dropped}` : `Look at ${page}. ${dropped}`,
+  park.unblocksWhen
+    ? `The note says what releases it: "${park.unblocksWhen}" ${dropped}`
+    : `Look at ${page}. ${dropped}`,
 ];
 
 const unexplained = ({ root, page, dropped, branch, reason }) => [
@@ -183,7 +185,8 @@ function heldBehind(opening, { waiting, holding, repository, reason }) {
   const title = titled(holding.title);
   return [
     `${opening} ${count(waiting, "Todo issue")} ${verb(waiting, "waits", "wait")} behind ` +
-      `#${holding.issue}${title ? ` (${title})` : ""}, which is half built and stopped.${alsoHalfBuilt(holding.others)}`,
+      `#${holding.issue}${title ? ` (${title})` : ""}, which is half built and stopped.` +
+      alsoHalfBuilt(holding.others),
     ...stopOf(holding, repository, reason),
   ];
 }

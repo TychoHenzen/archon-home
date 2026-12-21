@@ -147,7 +147,8 @@ function countProblems(id, options) {
 function optionProblems(id, option, ids) {
   const problems = [];
   if (!KEBAB.test(option.id) || option.id === OTHER) {
-    problems.push(`${id}'s option id \`${option.id}\` must be lowercase words joined by hyphens, and never \`${OTHER}\``);
+    const shape = `must be lowercase words joined by hyphens, and never \`${OTHER}\``;
+    problems.push(`${id}'s option id \`${option.id}\` ${shape}`);
   }
   if (ids.has(option.id)) {
     problems.push(`${id} offers \`${option.id}\` twice`);
@@ -201,7 +202,8 @@ export function questionsFrom(body) {
   if (heads.length > LIMITS.questions) {
     problems.push(`${QUESTIONS_HEADING} holds ${heads.length} questions, and one round asks at most ${LIMITS.questions}`);
   }
-  const blockOf = (head, index) => section.slice(head.index + head[0].length, heads[index + 1]?.index ?? section.length);
+  const endOf = (index) => heads[index + 1]?.index ?? section.length;
+  const blockOf = (head, index) => section.slice(head.index + head[0].length, endOf(index));
   const read = heads.map((head, index) => questionFrom(head[1], head[2], blockOf(head, index)));
   const questions = read.map(({ question }) => question);
   problems.push(...read.flatMap((each) => each.problems));

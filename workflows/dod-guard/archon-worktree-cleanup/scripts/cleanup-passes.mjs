@@ -41,7 +41,8 @@ function kindOf({ branch, error }) {
   }
   const orphan = ORPHAN.exec(said);
   if (orphan) {
-    return ["orphans", { branch, path: orphan[1].trim(), reason: "the folder has no .git entry, so it is no worktree any more" }];
+    const reason = "the folder has no .git entry, so it is no worktree any more";
+    return ["orphans", { branch, path: orphan[1].trim(), reason }];
   }
   return [isCheckError(said) ? "unchecked" : "failed", { branch, error: said }];
 }

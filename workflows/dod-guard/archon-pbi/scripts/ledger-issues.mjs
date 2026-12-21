@@ -108,7 +108,8 @@ function runState(run, now, how) {
 function branchHeldState(at, [branch, path], { live, now }) {
   const owner = live.find((liveRun) => liveRun.working_path && samePath(liveRun.working_path, path));
   if (!owner) {
-    return { state: "stuck", queue: at, detail: `its branch ${branch} is checked out in ${path}, which no live run uses` };
+    const detail = `its branch ${branch} is checked out in ${path}, which no live run uses`;
+    return { state: "stuck", queue: at, detail };
   }
   return runState(owner, now, "has its branch checked out");
 }
@@ -120,7 +121,8 @@ function queuedState(at, group, context) {
     return { state: "stuck", queue: at, detail: `the ${at} queue cannot run: ${queueRow.detail}` };
   }
   const holder = holderOf(context.held, group);
-  return holder ? branchHeldState(at, holder, context) : { state: "queued", queue: at, detail: `waits for the ${at} queue` };
+  const waiting = { state: "queued", queue: at, detail: `waits for the ${at} queue` };
+  return holder ? branchHeldState(at, holder, context) : waiting;
 }
 
 function heldState(group, context) {

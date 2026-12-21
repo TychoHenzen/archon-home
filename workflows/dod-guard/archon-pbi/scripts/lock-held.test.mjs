@@ -44,7 +44,9 @@ test("Keeps: a lock that a running process holds is never removed", async (t) =>
   const child = holder(lock, held, release);
   const ended = new Promise((resolve) => child.on("close", resolve));
   try {
-    for (let wait = 0; !existsSync(held) && wait < 300; wait += 1) {
+    // A loaded machine can take minutes to start the holder, so this waits for
+    // it to take the lock or to end, and for no fixed time.
+    while (!existsSync(held) && child.exitCode === null) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(existsSync(held), "the holder never took the lock");

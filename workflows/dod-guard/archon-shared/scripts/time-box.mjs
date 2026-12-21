@@ -42,6 +42,8 @@ export function stallLimits() {
   };
 }
 
+const REAP_LIMIT_MS = 180_000;
+
 // A call that timed out is killed, but on Windows the helper it started stays
 // alive and holds the call's folder: killing `git push` leaves git-remote-http
 // waiting on the stalled connection, and Archon cannot remove a worktree that a
@@ -53,6 +55,8 @@ export function reapHelpers(result) {
   }
   const children = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${result.pid}'`;
   const script = `${children} | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
-  const options = { windowsHide: true, timeout: 15_000 };
+  // Ending them takes PowerShell, which on a loaded machine took 2 minutes to
+  // start, so this limit only stops a PowerShell that hangs.
+  const options = { windowsHide: true, timeout: REAP_LIMIT_MS };
   spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], options);
 }

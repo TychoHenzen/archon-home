@@ -111,7 +111,8 @@ function heldIn(cwd, dir) {
 }
 
 function openIssuesOf(repository) {
-  const listed = ["issue", "list", "--repo", repository, "--state", "open", "--limit", "1000", "--json", "number,title"];
+  const filter = ["--repo", repository, "--state", "open", "--limit", "1000"];
+  const listed = ["issue", "list", ...filter, "--json", "number,title"];
   return JSON.parse(execFileSync("gh", listed, { encoding: "utf8", maxBuffer: 1 << 26 }));
 }
 

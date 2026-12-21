@@ -143,14 +143,22 @@ test("progressOf reads the open step, its open tool call, and what the agent las
 
 test("stallOf names a hung step, a step going round, and nothing while a run moves", () => {
   const tree = { lastCommitAt: ago(150), uncommitted: 3 };
-  const hung = stallOf({ ...moving, lastAt: ago(45), waiting: { name: "Bash", title: "dotnet build" } }, tree, { now: NOW });
+  const waiting = { name: "Bash", title: "dotnet build" };
+  const hung = stallOf({ ...moving, lastAt: ago(45), waiting }, tree, { now: NOW });
   assert.equal(
     hung,
     "its step root__finish has logged nothing for 45 min, waiting on a Bash call that never returned: dotnet build. In its worktree its last commit was 2h 30m ago, and 3 paths are uncommitted",
   );
-  assert.match(stallOf({ ...moving, lastAt: ago(31), said: "Checking CI." }, null, { now: NOW }), /logged nothing for 31 min; it last said: Checking CI\.$/u);
+  assert.match(
+    stallOf({ ...moving, lastAt: ago(31), said: "Checking CI." }, null, { now: NOW }),
+    /logged nothing for 31 min; it last said: Checking CI\.$/u,
+  );
   assert.equal(
-    stallOf({ ...moving, since: ago(200), calls: 90, failed: 12 }, { lastCommitAt: null, uncommitted: 0 }, { now: NOW }),
+    stallOf(
+      { ...moving, since: ago(200), calls: 90, failed: 12 },
+      { lastCommitAt: null, uncommitted: 0 },
+      { now: NOW },
+    ),
     "its step root__finish has run for 3h 20m without finishing, over 90 tool calls with 12 failed. In its worktree it has no commit, and 0 paths are uncommitted",
   );
   assert.equal(stallOf(moving, tree, { now: NOW }), null);
@@ -163,8 +171,12 @@ test("stallOf calls a busy run stalled once it has gone three hours without a co
     stallOf(moving, old, { now: NOW, startedAt: ago(240) }),
     "the run has gone 4h 0m without a commit, though its step root__finish is still logging. In its worktree its last commit was 3h 20m ago, and 2 paths are uncommitted",
   );
-  assert.match(stallOf(moving, { lastCommitAt: null, uncommitted: 0 }, { now: NOW, startedAt: ago(190) }), /gone 3h 10m without a commit.*it has no commit/u);
-  assert.equal(stallOf(moving, { lastCommitAt: ago(60), uncommitted: 0 }, { now: NOW, startedAt: ago(240) }), null, "it committed an hour ago");
+  assert.match(
+    stallOf(moving, { lastCommitAt: null, uncommitted: 0 }, { now: NOW, startedAt: ago(190) }),
+    /gone 3h 10m without a commit.*it has no commit/u,
+  );
+  const fresh = { lastCommitAt: ago(60), uncommitted: 0 };
+  assert.equal(stallOf(moving, fresh, { now: NOW, startedAt: ago(240) }), null, "it committed an hour ago");
   assert.equal(stallOf(moving, old, { now: NOW, startedAt: ago(120) }), null, "the run is two hours old");
   assert.equal(stallOf(moving, null, { now: NOW, startedAt: ago(240) }), null, "no worktree to read");
 });
@@ -180,7 +192,8 @@ test("a run that took several roots counts its three hours without a commit from
   ];
   assert.equal(progressOf(rows).rootSince, ago(100));
   const old = { lastCommitAt: ago(380), uncommitted: 0 };
-  assert.equal(stallOf({ ...moving, rootSince: ago(100) }, old, { now: NOW, startedAt: ago(400) }), null, "the current root is 100 minutes old");
+  const young = { ...moving, rootSince: ago(100) };
+  assert.equal(stallOf(young, old, { now: NOW, startedAt: ago(400) }), null, "the current root is 100 minutes old");
   assert.match(
     stallOf({ ...moving, rootSince: ago(200) }, old, { now: NOW, startedAt: ago(400) }),
     /^the run's current root has gone 3h 20m without a commit, though its step root__finish is still logging\./u,

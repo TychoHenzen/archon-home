@@ -130,9 +130,11 @@ function hungReason({ where, progress, now }) {
 
 function spinningReason({ where, progress, now }) {
   const inStep = hoursSince(progress.since, now);
-  return atLeast(inStep, SPINNING_AFTER)
-    ? `${where} has run for ${span(inStep)} without finishing, over ${progress.calls} tool calls with ${progress.failed} failed`
-    : null;
+  if (!atLeast(inStep, SPINNING_AFTER)) {
+    return null;
+  }
+  const calls = `${progress.calls} tool calls with ${progress.failed} failed`;
+  return `${where} has run for ${span(inStep)} without finishing, over ${calls}`;
 }
 
 // How long the run has worked on its current root: the no-commit clock runs

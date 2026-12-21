@@ -75,7 +75,8 @@ const syncedLately = ({ at }, now) => at && now() - Date.parse(at) < FETCH_EVERY
 
 function syncOnce(git, { places, now, print }) {
   const checkout = readCheckout(git);
-  return checkout.problem ? { outcome: "problem", problem: checkout.problem } : fastForward(git, { places, now, print });
+  const { problem } = checkout;
+  return problem ? { outcome: "problem", problem } : fastForward(git, { places, now, print });
 }
 
 // Whether the last alert could not be started, clearing that record.
@@ -105,7 +106,8 @@ function lockedSync(git, run) {
   const { places, now } = run;
   const previous = readJson(places.status, {});
   if (syncedLately(previous, now)) {
-    return { result: { outcome: "skipped", reason: `another run synced the pack at ${previous.at}` }, alert: "" };
+    const reason = `another run synced the pack at ${previous.at}`;
+    return { result: { outcome: "skipped", reason }, alert: "" };
   }
   const alertFailed = takeAlertFailed(places);
   const result = syncOnce(git, run);

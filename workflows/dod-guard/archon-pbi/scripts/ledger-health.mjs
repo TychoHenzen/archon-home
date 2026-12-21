@@ -51,7 +51,8 @@ function skippedState({ blocker: { id } }, blocker) {
   }
   const status = blocker?.status ?? "unknown";
   const since = blocker?.started_at ? `, started ${blocker.started_at}` : "";
-  const detail = `every fire is skipped: run ${shortId(id)} (${status}${since}) still holds the queue, and nothing will clear it`;
+  const holder = `run ${shortId(id)} (${status}${since})`;
+  const detail = `every fire is skipped: ${holder} still holds the queue, and nothing will clear it`;
   return { state: "blocked", run: id, detail };
 }
 
@@ -72,7 +73,8 @@ function triggerState({ binding, receipt, blocker }, now) {
     return { state: "silent", detail: "its trigger has never fired" };
   }
   const hours = overdueHours(binding, receipt, now);
-  return hours === null ? fireState(receipt, blocker) : { state: "silent", detail: `its trigger last fired ${hours}h ago` };
+  const late = { state: "silent", detail: `its trigger last fired ${hours}h ago` };
+  return hours === null ? fireState(receipt, blocker) : late;
 }
 
 // One queue's health from its trigger binding, its newest trigger receipt, and

@@ -148,7 +148,8 @@ test("the build queue starts the owner's Todo roots before discovery's, whatever
   assert.equal(pickRoot("build", queue([owners, resumed]), {
     readiness: verdicts([notReady(9)]),
   }).issue, 9, "started work still resumes first");
-  assert.equal(pickRoot("refine", queue([group(2, "eligible", "Backlog", { discovered: true }), group(5, "eligible", "Backlog")]), {
+  const backlogged = queue([group(2, "eligible", "Backlog", { discovered: true }), group(5, "eligible", "Backlog")]);
+  assert.equal(pickRoot("refine", backlogged, {
     readiness: verdicts(),
   }).issue, 2);
 });
