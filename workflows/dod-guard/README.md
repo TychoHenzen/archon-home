@@ -979,7 +979,7 @@ ordinary path. The test-first build runs these steps:
    out of tries, or a session that says the example cannot be done as
    written, blocks the root. A refactorer that fails twice is skipped,
    since the code it started from is green. An example gets at most three
-   passing test cases (`MAX_CYCLES` in `archon-pbi/scripts/tdd.mjs`).
+   passing test cases (`MAX_CYCLES` in `archon-pbi/scripts/tdd-shared.mjs`).
    Once the third has passed and been refactored, the workflow closes the
    example with an empty commit carrying its `Example: E<n>` trailer,
    comments on the issue that it stopped there, and goes on to the next
@@ -1225,7 +1225,7 @@ the model:
 
 `archon-pbi/scripts/result-follow-up.mjs` reads that shape. A root on the
 Project that has it is no root of the refine, build or merge queue
-(`route.mjs queueOf` says "follow-up"), whatever its Status or any reply on
+(`route-queue.mjs queueOf` says "follow-up"), whatever its Status or any reply on
 it, and the Pipeline page lists it as queued for the follow-up queue, not as
 stuck. A body that lacks any of the three parts is an ordinary issue.
 

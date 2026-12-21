@@ -59,7 +59,7 @@ export function gather(run, { repository }) {
 }
 
 // The run takes no record while `waiting` roots or more already wait for the
-// refine and build queues (route.mjs discoveryGate), a pick-only run as well.
+// refine and build queues (route-gates.mjs discoveryGate), a pick-only run as well.
 // It reads the Project as the queues do and writes nothing there.
 function choose({ repository, dir, workflow, preview, max, waiting }, { live, read: readSnapshot }) {
   const busy = busyReason(workflow, live);

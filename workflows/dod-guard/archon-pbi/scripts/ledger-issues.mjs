@@ -149,7 +149,7 @@ function openPullOf(pullRequests, issue) {
 }
 
 // Every root's row. Todo roots the build queue withholds behind a root in
-// flight (route.mjs startable) are queued while that root moves, and stuck
+// flight (route-next.mjs startable) are queued while that root moves, and stuck
 // while it does not.
 export function issueStates(context) {
   const { groups, pullRequests } = context;

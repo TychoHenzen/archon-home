@@ -1,5 +1,5 @@
 // The commits of a worktree's own branch that no remote has, which keepReason
-// (cleanup.mjs) leaves out: it checks the files and the submodules, and a
+// (cleanup-worktree.mjs) leaves out: it checks the files and the submodules, and a
 // merged pass only meets branches that already merged. The check command and
 // the daily review both ask this one question, so they name the same commits
 // for the same worktree.

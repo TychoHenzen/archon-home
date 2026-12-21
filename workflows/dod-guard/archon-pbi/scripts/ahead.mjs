@@ -17,7 +17,7 @@
 // `waitsOn` is everything a root in flight waits for, through blockers,
 // sub-issues and split replacements, so the build and refine queues can
 // still start that work while the in-flight hold keeps every other root back
-// (route.mjs startable).
+// (route-next.mjs startable).
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
 const { indexSnapshot } = await importDodGuard("lib", "closure-index.mjs");

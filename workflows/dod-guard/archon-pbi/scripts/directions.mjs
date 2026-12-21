@@ -6,7 +6,7 @@
 // node, and how a reason names it: three are comments, and the resolver's
 // send-back is a numbered entry of the run's reroutes (#191). Only a merge
 // is handed the send-back's flag. Assess is not, since it follows the
-// send-back's choice of stage itself (assess.mjs followReroute).
+// send-back's choice of stage itself (assess-rules.mjs followReroute).
 export const DIRECTIONS = [
   { key: "answer", flag: "answer", what: "answer", where: "comment" },
   { key: "follow_up", flag: "follow-up", what: "follow-up", where: "comment" },
