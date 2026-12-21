@@ -1,9 +1,30 @@
-// What a root that the classifier holds without a park waits for, and whether
-// a root that waits for other issues can still move.
+// What a root that the classifier holds without a park waits for.
 
 export const stateOf = (issue) => String(issue?.state ?? "").toLowerCase();
 const BLOCKED = /^issue #\d+ is blocked by ([\w.-]+\/[\w.-]+)#(\d+)$/u;
 const SUPERSEDED = /^issue #\d+ is superseded by #(\d+)$/u;
+
+function blockedWait([, name, number], repository) {
+  const here = name.toLowerCase() === String(repository ?? "").toLowerCase();
+  return { ref: here ? `#${number}` : `${name}#${number}`, number: here ? Number(number) : null };
+}
+
+function replacementWait([, number], issues) {
+  const closed = stateOf(issues.get(Number(number))) === "closed";
+  return closed ? { closed: true } : { ref: `#${number}`, number: Number(number) };
+}
+
+// What one of the classifier's reasons waits for: an issue to close, a
+// replacement that has closed, or null for a hold that no other issue's close
+// lifts.
+function waitOn(reason, { repository, issues }) {
+  const blocked = BLOCKED.exec(reason);
+  if (blocked) {
+    return blockedWait(blocked, repository);
+  }
+  const superseded = SUPERSEDED.exec(reason);
+  return superseded ? replacementWait(superseded, issues) : null;
+}
 
 // What a held root with no park waits for, read from the classifier's
 // reasons: each issue that blocks it, and each open issue that replaces it,
@@ -14,27 +35,16 @@ const SUPERSEDED = /^issue #\d+ is superseded by #(\d+)$/u;
 // 32 stuck issues on write-off.
 // ASSUMPTION: the classifier names only open blockers, as awaitedBy in
 // queue.mjs reads them.
-export function waitsOf(reasons, { repository, issues }) {
+export function waitsOf(reasons, context) {
   if (reasons.length === 0) {
     return null;
   }
-  const on = [];
-  let closed = 0;
-  for (const reason of reasons) {
-    const blocked = BLOCKED.exec(reason);
-    const superseded = SUPERSEDED.exec(reason);
-    if (blocked) {
-      const here = blocked[1].toLowerCase() === String(repository ?? "").toLowerCase();
-      on.push({ ref: here ? `#${blocked[2]}` : `${blocked[1]}#${blocked[2]}`, number: here ? Number(blocked[2]) : null });
-    } else if (superseded && stateOf(issues.get(Number(superseded[1]))) === "closed") {
-      closed += 1;
-    } else if (superseded) {
-      on.push({ ref: `#${superseded[1]}`, number: Number(superseded[1]) });
-    } else {
-      return null;
-    }
+  const waits = reasons.map((reason) => waitOn(reason, context));
+  if (waits.includes(null)) {
+    return null;
   }
-  return { on, closed };
+  const on = waits.filter((wait) => !wait.closed);
+  return { on, closed: waits.length - on.length };
 }
 
 // A held root that carries no park. One that only waits for other issues to
@@ -63,38 +73,4 @@ export function heldWithoutPark(group, context) {
       `the ${waits.closed} issues that replaced it are all closed, and dod-guard's closure plan closes no issue that ` +
       "several replacements name, so close it by hand",
   };
-}
-
-// A root that waits for other issues moves only once every one of them can
-// close. It is stuck when one of them is stuck, or when the waits go round in
-// a circle, since then none of them ever closes. Waits are settled from the
-// roots that move upward, until no more roots are found to move.
-// ASSUMPTION: an awaited issue that is no root here (a sub-issue, or an issue
-// of another repository) moves on its own; the ledger has no row to judge it.
-export function settleWaits(states) {
-  const waiting = [...states].filter(([, row]) => row.awaits?.length > 0);
-  const moving = new Set();
-  const moves = (number) => {
-    const row = states.get(number);
-    if (row === undefined) {
-      return true;
-    }
-    return row.awaits?.length > 0 ? moving.has(number) : row.state !== "stuck";
-  };
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const [issue, row] of waiting) {
-      if (!moving.has(issue) && row.awaits.every(moves)) {
-        moving.add(issue);
-        grew = true;
-      }
-    }
-  }
-  for (const [issue, row] of waiting) {
-    if (!moving.has(issue)) {
-      const stalled = row.awaits.filter((number) => !moves(number)).map((number) => `#${number}`);
-      states.set(issue, { ...row, state: "stuck", detail: `${row.detail}, and ${stalled.join(", ")} cannot close: stuck, or waiting in a circle` });
-    }
-  }
 }

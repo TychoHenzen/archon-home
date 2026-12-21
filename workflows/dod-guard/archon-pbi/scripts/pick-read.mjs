@@ -19,7 +19,7 @@ export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit
     build: () => mergeGate(classified, verdicts, mergeLimit),
   };
   const wait = gates[queue]?.() ?? "";
-  const picked = pickRoot(queue, classified, verdicts, held, wait);
+  const picked = pickRoot(queue, classified, { readiness: verdicts, held, wait });
   const taken = preview ? "preview" : "picked";
   return { state: picked.issue === null ? "idle" : taken, ...picked };
 }

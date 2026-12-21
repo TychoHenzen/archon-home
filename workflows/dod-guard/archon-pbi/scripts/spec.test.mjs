@@ -163,8 +163,8 @@ test("a spec root held only by its own branch is build work, read by the spec ru
       [6, "eligible", "plain", false],
     ],
   );
-  assert.equal(pickRoot("build", chore, new Map()).issue, 5);
-  const routed = routeRoot("build", chore, new Map(), [], 5);
+  assert.equal(pickRoot("build", chore, { readiness: new Map() }).issue, 5);
+  const routed = routeRoot("build", chore, { readiness: new Map(), history: [], issue: 5 });
   assert.deepEqual([routed.action, routed.reason], ["next-ticket", "Todo, with its branch already pushed, a spec built by the plain build"]);
 
   // A feature with questions open still waits for the owner's answers first.
@@ -172,10 +172,10 @@ test("a spec root held only by its own branch is build work, read by the spec ru
     classify({ ...todo([issue(5, body)]), branches }, { flow: "spec", repository: PILOT });
   const open = feature(asking(spec("feature")));
   assert.equal(open.groups[0].unfinishedTodo, false);
-  assert.equal(pickRoot("build", open, new Map()).issue, null);
+  assert.equal(pickRoot("build", open, { readiness: new Map() }).issue, null);
   const answered = feature(spec("feature"));
   assert.deepEqual([answered.groups[0].build, answered.groups[0].unfinishedTodo], ["tdd", true]);
-  assert.equal(pickRoot("build", answered, new Map()).issue, 5);
+  assert.equal(pickRoot("build", answered, { readiness: new Map() }).issue, 5);
 });
 
 test("a root with step plans keeps the plan flow in a spec queue, and every other root takes the queue's", () => {

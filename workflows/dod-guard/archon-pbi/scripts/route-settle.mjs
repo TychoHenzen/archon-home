@@ -4,18 +4,39 @@
 import { stageName, openingStageName } from "./route-stages.mjs";
 import { park, oneLine } from "./route-text.mjs";
 
+const advancedTwice = (step, previous) => step.outcome === "advanced" && previous.outcome === "advanced";
+const sameStage = (step, previous) => previous.issue === step.issue && previous.owner === step.owner;
+
 // The same stage advancing the same root twice in a row moved nothing the
 // queue can see, so a third run would only repeat it. A step that ran with a
 // note (the resolver's fix or the owner's answer) was a new attempt, not a
 // repeat: the next route judges from GitHub whether it landed.
 function repeated(step, previous) {
-  return (
-    previous !== undefined &&
-    !step.note &&
-    step.outcome === "advanced" &&
-    previous.outcome === "advanced" &&
-    previous.issue === step.issue &&
-    previous.owner === step.owner
+  return previous !== undefined && !step.note && advancedTwice(step, previous) && sameStage(step, previous);
+}
+
+const hold = (blocked, unblocksWhen) => ({ park: true, blocked, unblocks_when: unblocksWhen });
+
+function leftoverHold(step, kept) {
+  const left =
+    `${openingStageName(step.owner)} stopped on #${step.issue} and left changes it had not committed. ` +
+    `The workflow saved them as commit ${kept.sha.slice(0, 7)} on branch ${kept.branch}.`;
+  const reason = step.outcome === "blocked" ? ` The stage reported: ${oneLine(step.blocked, "")}` : "";
+  return hold(`${left}${reason}`, "Someone reads that commit and decides what to keep.");
+}
+
+function stoppedHold(step) {
+  return hold(
+    oneLine(step.blocked, `${openingStageName(step.owner)} stopped on #${step.issue} without saying why.`),
+    oneLine(step.unblocks_when, "Someone reads the run's log to find what stopped the stage, and clears it."),
+  );
+}
+
+function repeatedHold(step) {
+  return hold(
+    `${openingStageName(step.owner)} ran twice in a row on #${step.issue} and reported progress both times, ` +
+      "but GitHub shows the issue still waiting for the same stage, so a third run would only repeat the work.",
+    "Someone reads the two runs' logs to see why the progress does not show on GitHub, and fixes that.",
   );
 }
 
@@ -23,35 +44,28 @@ function repeated(step, previous) {
 // kept/ branch that holds it (kept.mjs), or null. Leftovers park the root
 // whatever the stage reported: only a person can tell work from debris.
 export function settle(step, history, kept = null) {
-  const stage = openingStageName(step.owner);
   if (kept) {
-    const left =
-      `${stage} stopped on #${step.issue} and left changes it had not committed. ` +
-      `The workflow saved them as commit ${kept.sha.slice(0, 7)} on branch ${kept.branch}.`;
-    const reason = step.outcome === "blocked" ? ` The stage reported: ${oneLine(step.blocked, "")}` : "";
-    return {
-      park: true,
-      blocked: `${left}${reason}`,
-      unblocks_when: "Someone reads that commit and decides what to keep.",
-    };
+    return leftoverHold(step, kept);
   }
   if (step.outcome === "blocked") {
-    return {
-      park: true,
-      blocked: oneLine(step.blocked, `${stage} stopped on #${step.issue} without saying why.`),
-      unblocks_when: oneLine(step.unblocks_when, "Someone reads the run's log to find what stopped the stage, and clears it."),
-    };
+    return stoppedHold(step);
   }
-  if (repeated(step, history.at(-1))) {
-    return {
-      park: true,
-      blocked:
-        `${stage} ran twice in a row on #${step.issue} and reported progress both times, ` +
-        "but GitHub shows the issue still waiting for the same stage, so a third run would only repeat the work.",
-      unblocks_when: "Someone reads the two runs' logs to see why the progress does not show on GitHub, and fixes that.",
-    };
+  return repeated(step, history.at(-1)) ? repeatedHold(step) : { park: false };
+}
+
+// The hold on a root whose step failed before the run used all its steps.
+function cutShortHold(queue, last, { steps, waits, failed }) {
+  if (failed?.node) {
+    const error = failed.error || "Archon recorded no error for it";
+    const blocked =
+      `Step ${failed.node} of the ${queue} queue's run failed on #${last.issue}: ${error}. ` +
+      `The run had finished ${steps} steps, and ${waits}`;
+    return { park: true, named: true, blocked, unblocks_when: `Someone fixes what made ${failed.node} fail.` };
   }
-  return { park: false };
+  return hold(
+    `A step of the ${queue} queue's run failed on #${last.issue} after ${steps} finished steps, and ${waits}`,
+    "Someone reads the run's log to find the step that failed and why, and fixes that.",
+  );
 }
 
 // A run that ended still holding its root, out of steps or on a failed one,
@@ -62,32 +76,16 @@ export function settle(step, history, kept = null) {
 // step and Archon's error for it (limit.mjs failedStep), or null when the
 // run's log names none; the hold then says the step and the error first,
 // and `named` tells close that the hold needs no pointer to the log.
-export function capped(queue, last, steps, max, failed = null) {
+export function capped(queue, last, { steps, max, failed = null }) {
   if (last.action === "stop") {
     return { park: false };
   }
   const waits = `the issue still waits for ${stageName(last.action)}${last.reason ? ` (${last.reason})` : ""}.`;
-  if (steps < max && failed?.node) {
-    const error = failed.error || "Archon recorded no error for it";
-    return {
-      park: true,
-      named: true,
-      blocked:
-        `Step ${failed.node} of the ${queue} queue's run failed on #${last.issue}: ${error}. ` +
-        `The run had finished ${steps} steps, and ${waits}`,
-      unblocks_when: `Someone fixes what made ${failed.node} fail.`,
-    };
-  }
   if (steps < max) {
-    return {
-      park: true,
-      blocked: `A step of the ${queue} queue's run failed on #${last.issue} after ${steps} finished steps, and ${waits}`,
-      unblocks_when: "Someone reads the run's log to find the step that failed and why, and fixes that.",
-    };
+    return cutShortHold(queue, last, { steps, waits, failed });
   }
-  return {
-    park: true,
-    blocked: `The ${queue} queue's run used all ${steps} of its steps on #${last.issue}, and ${waits}`,
-    unblocks_when: "Someone reads the run's log to see why the steps did not finish the issue.",
-  };
+  return hold(
+    `The ${queue} queue's run used all ${steps} of its steps on #${last.issue}, and ${waits}`,
+    "Someone reads the run's log to see why the steps did not finish the issue.",
+  );
 }

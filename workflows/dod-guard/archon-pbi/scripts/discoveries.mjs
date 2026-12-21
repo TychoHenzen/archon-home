@@ -47,24 +47,33 @@ const JSON_BLOCK = /^```json\n([\s\S]*?)\n```$/mu;
 const oneLine = (value) => String(value ?? "").replace(/\s+/gu, " ").trim();
 const clip = (text, limit) => (text.length > limit ? `${text.slice(0, limit - 3)}...` : text);
 
-// One record file a stage wrote. A file that is not the agreed shape is kept
-// as text, so a badly written record still reaches the deciding session.
-export function recordOf(name, text) {
-  let raw = null;
+// The JSON in `text`, or null when it holds none.
+function jsonOf(text) {
   try {
-    raw = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
-    raw = null;
+    return null;
   }
-  const title = clip(oneLine(raw?.title), LIMITS.title);
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw) || title === "") {
-    const evidence = clip(String(text).trim(), LIMITS.evidence);
-    return { title: `Unreadable discovery record ${name}`, where: [], evidence, effect: "unknown", decision: null };
-  }
-  const where = (Array.isArray(raw.where) ? raw.where : [raw.where])
+}
+
+const notARecord = (raw, title) => raw === null || typeof raw !== "object" || Array.isArray(raw) || title === "";
+
+const placesOf = (where) =>
+  (Array.isArray(where) ? where : [where])
     .map((place) => clip(oneLine(place).replaceAll("`", "'"), LIMITS.place))
     .filter(Boolean)
     .slice(0, LIMITS.places);
+
+// One record file a stage wrote. A file that is not the agreed shape is kept
+// as text, so a badly written record still reaches the deciding session.
+export function recordOf(name, text) {
+  const raw = jsonOf(text);
+  const title = clip(oneLine(raw?.title), LIMITS.title);
+  if (notARecord(raw, title)) {
+    const evidence = clip(String(text).trim(), LIMITS.evidence);
+    return { title: `Unreadable discovery record ${name}`, where: [], evidence, effect: "unknown", decision: null };
+  }
+  const where = placesOf(raw.where);
   return {
     title,
     where,
@@ -140,8 +149,11 @@ export function renderComment(given) {
 
 const RECORD_FIELDS = ["title", "where", "evidence", "effect", "decision"];
 
+const headerLacks = (data) =>
+  data?.version !== 1 || typeof data.run !== "string" || !Number.isInteger(data.issue);
+
 function dataProblem(data) {
-  if (data?.version !== 1 || typeof data.run !== "string" || !Number.isInteger(data.issue)) {
+  if (headerLacks(data)) {
     return "its records block lacks version 1, run or issue";
   }
   if (!Array.isArray(data.records)) {
@@ -158,13 +170,7 @@ export function discoveriesOf(comment) {
   if (!(TRUSTED_AUTHORS.has(comment?.author_association) && isRecordComment(comment, KIND))) {
     return null;
   }
-  const block = JSON_BLOCK.exec(String(comment.body).replace(/\r\n/gu, "\n"));
-  let data = null;
-  try {
-    data = block ? JSON.parse(block[1]) : null;
-  } catch {
-    data = null;
-  }
+  const data = jsonOf(JSON_BLOCK.exec(String(comment.body).replace(/\r\n/gu, "\n"))?.[1]);
   const problem = data === null ? "its records block is missing or is not JSON" : dataProblem(data);
   return { commentId: comment.id, data: problem ? null : data, problem };
 }

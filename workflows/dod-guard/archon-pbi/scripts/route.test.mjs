@@ -46,32 +46,63 @@ test("ownersOf refuses a queue that does not exist", () => {
 // In Progress, where a planned root goes to assess.
 test("the build queue sends a spec root straight to next-ticket", () => {
   const spec = (status, build = "tdd") => queue([group(5, status === "Todo" ? "eligible" : "in-progress", status, { build })]);
-  assert.deepEqual(routeRoot("build", spec("In Progress"), verdicts(), [], 5), {
+  assert.deepEqual(routeRoot("build", spec("In Progress"), { readiness: verdicts(), history: [], issue: 5 }), {
     action: "next-ticket",
     issue: 5,
     reason: "In Progress, a spec built test first",
   });
-  assert.equal(routeRoot("build", spec("Todo"), verdicts(), [], 5).reason, "Todo, a spec built test first");
-  assert.equal(routeRoot("build", spec("In Progress", "plain"), verdicts(), [], 5).reason, "In Progress, a spec built by the plain build");
-  assert.equal(routeRoot("build", spec("In Progress", "plan"), verdicts(), [], 5).action, "assess");
+  assert.equal(routeRoot("build", spec("Todo"), {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+  }).reason, "Todo, a spec built test first");
+  assert.equal(routeRoot("build", spec("In Progress", "plain"), {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+  }).reason, "In Progress, a spec built by the plain build");
+  assert.equal(routeRoot("build", spec("In Progress", "plan"), {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+  }).action, "assess");
   const back = { owner: "next-ticket", note: "", reason: "E1's test was wrong" };
-  assert.equal(routeRoot("build", spec("In Progress"), verdicts(), [], 5, back).action, "next-ticket");
-  assert.equal(routeRoot("build", spec("In Progress", "plain"), verdicts(), [], 5, back).action, "next-ticket");
-  assert.equal(routeRoot("build", spec("In Progress", "plan"), verdicts(), [], 5, back).action, "assess");
+  assert.equal(routeRoot("build", spec("In Progress"), {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+    reroute: back,
+  }).action, "next-ticket");
+  assert.equal(routeRoot("build", spec("In Progress", "plain"), {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+    reroute: back,
+  }).action, "next-ticket");
+  assert.equal(routeRoot("build", spec("In Progress", "plan"), {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+    reroute: back,
+  }).action, "assess");
   const reviewing = queue([group(5, "in-progress", "In Progress", { build: "tdd", openPullRequest: true })]);
-  assert.equal(routeRoot("merge", reviewing, verdicts([ready(5)]), [], 5).action, "assess");
+  assert.equal(routeRoot("merge", reviewing, {
+    readiness: verdicts([ready(5)]),
+    history: [],
+    issue: 5,
+  }).action, "assess");
 });
 
 test("a reviewed root with a later commit leaves the build queue for the merge queue", () => {
   const moved = queue([group(5, "in-progress", "In Progress", { openPullRequest: true })]);
   const reviewed = verdicts([ready(5)]);
-  assert.deepEqual(routeRoot("build", moved, reviewed, [], 5), {
+  assert.deepEqual(routeRoot("build", moved, { readiness: reviewed, history: [], issue: 5 }), {
     action: "stop",
     issue: 5,
     reason: "#5 moved to the merge queue",
     at: "merge",
   });
-  assert.equal(routeRoot("merge", moved, reviewed, [], 5).action, "assess");
+  assert.equal(routeRoot("merge", moved, { readiness: reviewed, history: [], issue: 5 }).action, "assess");
 });
 
 // The shape CardCleaner's queue has: one Todo root that fails refinement and Backlog behind it.
@@ -82,11 +113,15 @@ const backlog = queue([
 ]);
 
 test("the refine queue mends a Todo body before new Backlog, and the other queues go idle", () => {
-  assert.deepEqual(pickRoot("refine", backlog, verdicts()), { issue: 452, reason: "issue #452 has no refined body" });
+  assert.deepEqual(pickRoot("refine", backlog, {
+    readiness: verdicts(),
+  }), { issue: 452, reason: "issue #452 has no refined body" });
   const later = queue(backlog.groups.slice(1));
-  assert.equal(pickRoot("refine", later, verdicts()).issue, 476);
-  assert.deepEqual(pickRoot("build", backlog, verdicts()), { issue: null, reason: "no root waits for the build queue" });
-  assert.equal(pickRoot("merge", backlog, verdicts()).issue, null);
+  assert.equal(pickRoot("refine", later, { readiness: verdicts() }).issue, 476);
+  assert.deepEqual(pickRoot("build", backlog, {
+    readiness: verdicts(),
+  }), { issue: null, reason: "no root waits for the build queue" });
+  assert.equal(pickRoot("merge", backlog, { readiness: verdicts() }).issue, null);
 });
 
 test("the build queue resumes In Progress work first and leaves roots the merge queue holds alone", () => {
@@ -97,25 +132,32 @@ test("the build queue resumes In Progress work first and leaves roots the merge 
     group(4, "in-progress", "In Progress", { openPullRequest: true }),
   ]);
   const split = verdicts([notReady(2), ready(3), notReady(4)]);
-  assert.equal(pickRoot("build", groups, split).issue, 4);
-  assert.equal(pickRoot("merge", groups, split).issue, 3);
-  assert.equal(pickRoot("build", queue([group(1, "eligible", "Todo")]), verdicts()).issue, 1);
+  assert.equal(pickRoot("build", groups, { readiness: split }).issue, 4);
+  assert.equal(pickRoot("merge", groups, { readiness: split }).issue, 3);
+  assert.equal(pickRoot("build", queue([group(1, "eligible", "Todo")]), { readiness: verdicts() }).issue, 1);
 });
 
 test("the build queue starts the owner's Todo roots before discovery's, whatever their Project order", () => {
   const found = group(1, "eligible", "Todo", { discovered: true });
   const owners = group(7, "eligible", "Todo");
-  assert.equal(pickRoot("build", queue([found, owners]), verdicts()).issue, 7);
-  assert.equal(pickRoot("build", queue([found, group(8, "eligible", "Todo", { discovered: true })]), verdicts()).issue, 1);
+  assert.equal(pickRoot("build", queue([found, owners]), { readiness: verdicts() }).issue, 7);
+  assert.equal(pickRoot("build", queue([found, group(8, "eligible", "Todo", { discovered: true })]), {
+    readiness: verdicts(),
+  }).issue, 1);
   const resumed = group(9, "in-progress", "In Progress", { discovered: true });
-  assert.equal(pickRoot("build", queue([owners, resumed]), verdicts([notReady(9)])).issue, 9, "started work still resumes first");
-  assert.equal(pickRoot("refine", queue([group(2, "eligible", "Backlog", { discovered: true }), group(5, "eligible", "Backlog")]), verdicts()).issue, 2);
+  assert.equal(pickRoot("build", queue([owners, resumed]), {
+    readiness: verdicts([notReady(9)]),
+  }).issue, 9, "started work still resumes first");
+  const backlogged = queue([group(2, "eligible", "Backlog", { discovered: true }), group(5, "eligible", "Backlog")]);
+  assert.equal(pickRoot("refine", backlogged, {
+    readiness: verdicts(),
+  }).issue, 2);
 });
 
 test("the build queue starts no Todo root while another root is in flight, and names it and why it waits", () => {
   const unfinished = group(9, "hold", null, { unfinishedBranch: true, inFlight: "codex/9-x", reasons: ["codex/9-x has no pull request"] });
   const held = queue([group(1, "eligible", "Todo"), unfinished]);
-  assert.deepEqual(pickRoot("build", held, verdicts()), {
+  assert.deepEqual(pickRoot("build", held, { readiness: verdicts() }), {
     issue: null,
     reason: "Todo roots wait while #9 is in flight on codex/9-x with no pull request. #9 waits because codex/9-x has no pull request",
     // idle.mjs reads how many Todo roots the hold kept back, and which root holds them.
@@ -124,7 +166,9 @@ test("the build queue starts no Todo root while another root is in flight, and n
   });
   const park = { blocked: "Spec questions for #4", unblocksWhen: "the owner answers" };
   const parked = group(4, "hold", null, { inFlight: "codex/4-y", title: "Boxes", park, reasons: ["issue #4 is parked: Spec questions for #4; unblocks when: the owner answers"] });
-  assert.deepEqual(pickRoot("build", queue([group(1, "eligible", "Todo"), unfinished, parked]), verdicts()), {
+  assert.deepEqual(pickRoot("build", queue([group(1, "eligible", "Todo"), unfinished, parked]), {
+    readiness: verdicts(),
+  }), {
     issue: null,
     reason:
       "Todo roots wait while #4 is in flight on codex/4-y with no pull request (#9 too). #4 waits because issue #4 is parked: Spec questions for #4; unblocks when: the owner answers",
@@ -133,8 +177,10 @@ test("the build queue starts no Todo root while another root is in flight, and n
     holding: { issue: 4, title: "Boxes", branch: "codex/4-y", park, others: [9] },
   });
   const resumable = queue([...held.groups, group(2, "in-progress", "In Progress")]);
-  assert.equal(pickRoot("build", resumable, verdicts([notReady(2)])).issue, 2);
-  assert.equal(pickRoot("refine", queue([group(3, "eligible", "Backlog"), unfinished]), verdicts()).issue, 3);
+  assert.equal(pickRoot("build", resumable, { readiness: verdicts([notReady(2)]) }).issue, 2);
+  assert.equal(pickRoot("refine", queue([group(3, "eligible", "Backlog"), unfinished]), {
+    readiness: verdicts(),
+  }).issue, 3);
 });
 
 // write-off on 2026-12-09 and 2026-12-10: the build queue stood idle for five
@@ -143,16 +189,16 @@ test("the build queue starts one Todo root beside a root in flight that waits fo
   const todo = group(1, "eligible", "Todo");
   const asking = (issue) =>
     group(issue, "hold", null, { inFlight: `codex/${issue}-x`, asking: true, reasons: [`issue #${issue} is parked: a question`] });
-  assert.equal(pickRoot("build", queue([todo, asking(4)]), verdicts()).issue, 1);
+  assert.equal(pickRoot("build", queue([todo, asking(4)]), { readiness: verdicts() }).issue, 1);
 
-  const two = pickRoot("build", queue([todo, asking(4), asking(5)]), verdicts());
+  const two = pickRoot("build", queue([todo, asking(4), asking(5)]), { readiness: verdicts() });
   assert.deepEqual([two.issue, two.waiting], [null, 1]);
   assert.match(two.reason, /^Todo roots wait while #4 is in flight on codex\/4-x with no pull request \(#5 too\)\. /u);
 
   // A root in flight for any other reason still holds every Todo root back.
   const held = group(9, "hold", null, { inFlight: "codex/9-x", reasons: ["codex/9-x has no pull request"] });
-  assert.equal(pickRoot("build", queue([todo, held]), verdicts()).issue, null);
-  assert.equal(pickRoot("build", queue([todo, asking(4), held]), verdicts()).issue, null);
+  assert.equal(pickRoot("build", queue([todo, held]), { readiness: verdicts() }).issue, null);
+  assert.equal(pickRoot("build", queue([todo, asking(4), held]), { readiness: verdicts() }).issue, null);
 });
 
 // CardCleaner on 2026-12-05: 18 draft pull requests waited for the merge
@@ -172,20 +218,23 @@ test("mergeGate shuts at merge_limit roots waiting for the merge queue, counting
 test("a shut merge gate holds back every Todo root, an awaited one too, and still resumes the rest of the build queue's work", () => {
   const wait = mergeGate(queue([group(2, "in-progress", "In Progress")]), verdicts([ready(2)]), 1);
   const todo = queue([group(1, "eligible", "Todo"), group(2, "in-progress", "In Progress")]);
-  assert.deepEqual(pickRoot("build", todo, verdicts([ready(2)]), new Map(), wait), { issue: null, reason: wait });
-  assert.equal(pickRoot("build", todo, verdicts([ready(2)]), new Map(), "").issue, 1);
+  assert.deepEqual(pickRoot("build", todo, { readiness: verdicts([ready(2)]), wait }), { issue: null, reason: wait });
+  assert.equal(pickRoot("build", todo, { readiness: verdicts([ready(2)]) }).issue, 1);
 
   const resumed = queue([...todo.groups, group(3, "in-progress", "In Progress", { order: 9 })]);
-  assert.equal(pickRoot("build", resumed, verdicts([ready(2), notReady(3)]), new Map(), wait).issue, 3);
+  assert.equal(pickRoot("build", resumed, { readiness: verdicts([ready(2), notReady(3)]), wait }).issue, 3);
   const branchOnly = group(4, "hold", null, { unfinishedBranch: true, unfinishedTodo: true });
-  assert.equal(pickRoot("build", queue([...todo.groups, branchOnly]), verdicts([ready(2)]), new Map(), wait).issue, 4);
+  assert.equal(pickRoot("build", queue([...todo.groups, branchOnly]), {
+    readiness: verdicts([ready(2)]),
+    wait,
+  }).issue, 4);
 
   const blocker = group(6, "eligible", "Todo");
   const inFlight = group(9, "hold", null, { inFlight: "codex/9-x", awaits: [6], reasons: ["issue #9 is blocked by #6"] });
-  const both = pickRoot("build", queue([blocker, inFlight]), verdicts(), new Map(), wait);
+  const both = pickRoot("build", queue([blocker, inFlight]), { readiness: verdicts(), wait });
   assert.deepEqual([both.issue, both.waiting], [null, 1]);
   assert.match(both.reason, /^Todo roots wait while #9 is in flight on codex\/9-x .* Todo roots wait while 1 roots with an open pull request/u);
-  assert.equal(pickRoot("build", queue([blocker, inFlight]), verdicts(), new Map(), "").issue, 6);
+  assert.equal(pickRoot("build", queue([blocker, inFlight]), { readiness: verdicts() }).issue, 6);
 });
 
 test("a Todo root held only by its own unfinished branch is build work, ranked with In Progress work that has no pull request", () => {
@@ -193,12 +242,12 @@ test("a Todo root held only by its own unfinished branch is build work, ranked w
   const todo = group(9, "hold", null, { unfinishedBranch: true, unfinishedTodo: true, reasons, order: 5 });
   assert.equal(queueOf(todo), "build");
   assert.equal(queueOf({ ...todo, unfinishedTodo: false }), "held");
-  assert.equal(pickRoot("build", queue([group(1, "eligible", "Todo"), todo]), verdicts()).issue, 9);
+  assert.equal(pickRoot("build", queue([group(1, "eligible", "Todo"), todo]), { readiness: verdicts() }).issue, 9);
   const ahead = group(2, "in-progress", "In Progress", { order: 1 });
-  assert.equal(pickRoot("build", queue([todo, ahead]), verdicts([notReady(2)])).issue, 2);
+  assert.equal(pickRoot("build", queue([todo, ahead]), { readiness: verdicts([notReady(2)]) }).issue, 2);
   const withPull = group(3, "in-progress", "In Progress", { order: 9, openPullRequest: true });
-  assert.equal(pickRoot("build", queue([todo, withPull]), verdicts([notReady(3)])).issue, 3);
-  assert.deepEqual(routeRoot("build", queue([todo]), verdicts(), [], 9), {
+  assert.equal(pickRoot("build", queue([todo, withPull]), { readiness: verdicts([notReady(3)]) }).issue, 3);
+  assert.deepEqual(routeRoot("build", queue([todo]), { readiness: verdicts(), history: [], issue: 9 }), {
     action: "next-ticket",
     issue: 9,
     reason: `Todo, with work already pushed: ${reasons[0]}`,
@@ -212,51 +261,69 @@ test("a queue leaves a root whose branch another worktree holds, and says so whe
   ]);
   const split = verdicts([ready(3), ready(4)]);
   const held = new Map([["codex/3-x", "C:/wt/build-run"]]);
-  assert.equal(pickRoot("merge", groups, split, held).issue, 4);
+  assert.equal(pickRoot("merge", groups, { readiness: split, held }).issue, 4);
   const both = new Map([...held, ["codex/4-y", "C:/wt/other"]]);
-  assert.deepEqual(pickRoot("merge", groups, split, both), {
+  assert.deepEqual(pickRoot("merge", groups, { readiness: split, held: both }), {
     issue: null,
     reason: "#3's branch codex/3-x is checked out in C:/wt/build-run until the run there closes or that worktree is removed",
   });
-  assert.equal(pickRoot("merge", groups, split, new Map([["codex/30-z", "C:/wt/x"]])).issue, 3);
+  assert.equal(pickRoot("merge", groups, { readiness: split, held: new Map([["codex/30-z", "C:/wt/x"]]) }).issue, 3);
 });
 
 test("a queue the classifier could not sort says why instead of going quietly idle", () => {
   const unread = queue([], ["target repository identity missing"]);
-  assert.match(pickRoot("refine", unread, verdicts()).reason, /^held: .*target repository identity missing/u);
+  assert.match(pickRoot("refine", unread, {
+    readiness: verdicts(),
+  }).reason, /^held: .*target repository identity missing/u);
 });
 
 test("routeRoot stops once the root has left this queue", () => {
   const groups = queue([group(5, "in-progress", "In Progress")]);
-  assert.deepEqual(routeRoot("build", groups, verdicts([ready(5)]), [], 5), {
+  assert.deepEqual(routeRoot("build", groups, { readiness: verdicts([ready(5)]), history: [], issue: 5 }), {
     action: "stop",
     issue: 5,
     reason: "#5 moved to the merge queue",
     at: "merge",
   });
   const parked = queue([group(5, "hold", null, { reasons: ["issue #5 is parked: a; unblocks when: b"] })]);
-  const held = routeRoot("merge", parked, verdicts(), [], 5);
+  const held = routeRoot("merge", parked, { readiness: verdicts(), history: [], issue: 5 });
   assert.deepEqual([held.reason, held.at], ["#5 is held: issue #5 is parked: a; unblocks when: b", "held"]);
-  const complete = routeRoot("merge", queue([group(5, "complete", "Done")]), verdicts(), [], 5);
+  const complete = routeRoot("merge", queue([group(5, "complete", "Done")]), {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+  });
   assert.deepEqual([complete.reason, complete.at], ["#5 is complete", "done"]);
-  const missing = routeRoot("build", queue([], ["issue missing"]), verdicts(), [], 5);
+  const missing = routeRoot("build", queue([], ["issue missing"]), { readiness: verdicts(), history: [], issue: 5 });
   assert.deepEqual([missing.reason, missing.at], ["#5 is not a root in the queue: issue missing", "missing"]);
 });
 
 test("routeRoot sends an In Progress root to assess with the readiness facts", () => {
   const groups = queue([group(5, "in-progress", "In Progress")]);
-  assert.deepEqual(routeRoot("merge", groups, verdicts([ready(5)]), [], 5), {
+  assert.deepEqual(routeRoot("merge", groups, { readiness: verdicts([ready(5)]), history: [], issue: 5 }), {
     action: "assess",
     issue: 5,
     reason: "#70 is reviewed",
   });
-  assert.equal(routeRoot("build", groups, verdicts([notReady(5)]), [], 5).action, "assess");
+  assert.equal(routeRoot("build", groups, {
+    readiness: verdicts([notReady(5)]),
+    history: [],
+    issue: 5,
+  }).action, "assess");
 });
 
 test("routeRoot refines a root once, then parks it if it still waits for refinement", () => {
   const groups = queue([group(4, "eligible", "Backlog")]);
-  assert.deepEqual(routeRoot("refine", groups, verdicts(), [], 4), { action: "refine", issue: 4, reason: "Backlog" });
-  const again = routeRoot("refine", groups, verdicts(), [{ issue: 4, owner: "refine", outcome: "advanced" }], 4);
+  assert.deepEqual(routeRoot("refine", groups, {
+    readiness: verdicts(),
+    history: [],
+    issue: 4,
+  }), { action: "refine", issue: 4, reason: "Backlog" });
+  const again = routeRoot("refine", groups, {
+    readiness: verdicts(),
+    history: [{ issue: 4, owner: "refine", outcome: "advanced" }],
+    issue: 4,
+  });
   assert.equal(again.action, "park");
   assert.match(again.blocked, /still does not pass the refinement check: Backlog\.$/u);
 });
@@ -265,25 +332,37 @@ test("routeRoot refines a Todo root once after step-plan-missing and parks on th
   const todo = queue([group(3, "eligible", "Todo")]);
   const missing = { issue: 3, owner: "next-ticket", outcome: "step-plan-missing" };
   const refined = { issue: 3, owner: "refine", outcome: "advanced" };
-  assert.equal(routeRoot("build", todo, verdicts(), [], 3).action, "next-ticket");
-  assert.equal(routeRoot("build", todo, verdicts(), [missing], 3).action, "refine");
-  assert.equal(routeRoot("build", todo, verdicts(), [missing, refined], 3).action, "next-ticket");
-  assert.equal(routeRoot("build", todo, verdicts(), [missing, refined, missing], 3).action, "park");
+  assert.equal(routeRoot("build", todo, { readiness: verdicts(), history: [], issue: 3 }).action, "next-ticket");
+  assert.equal(routeRoot("build", todo, { readiness: verdicts(), history: [missing], issue: 3 }).action, "refine");
+  assert.equal(routeRoot("build", todo, {
+    readiness: verdicts(),
+    history: [missing, refined],
+    issue: 3,
+  }).action, "next-ticket");
+  assert.equal(routeRoot("build", todo, {
+    readiness: verdicts(),
+    history: [missing, refined, missing],
+    issue: 3,
+  }).action, "park");
 });
 
 test("routeRoot sends an In Progress root's plan defect to refine, and parks it where refine cannot run", () => {
   const working = queue([group(3, "eligible", "In Progress")]);
   const defect = { issue: 3, owner: "next-ticket", outcome: "plan-defect", blocked: "task-3 leaves out new/a.cs" };
-  const replan = routeRoot("build", working, verdicts(), [defect], 3);
+  const replan = routeRoot("build", working, { readiness: verdicts(), history: [defect], issue: 3 });
   assert.equal(replan.action, "refine");
   assert.match(replan.reason, /plan-defect; correct only what this names: task-3 leaves out new\/a\.cs/u);
   const refined = { issue: 3, owner: "refine", outcome: "advanced" };
-  assert.equal(routeRoot("build", working, verdicts(), [defect, refined], 3).action, "assess");
-  const again = routeRoot("build", working, verdicts(), [defect, refined, defect], 3);
+  assert.equal(routeRoot("build", working, {
+    readiness: verdicts(),
+    history: [defect, refined],
+    issue: 3,
+  }).action, "assess");
+  const again = routeRoot("build", working, { readiness: verdicts(), history: [defect, refined, defect], issue: 3 });
   assert.equal(again.action, "park");
   assert.match(again.blocked, /stopped on its plan again after refinement had already corrected it/u);
   const merging = queue([group(3, "in-progress", "In Progress")]);
-  const stuck = routeRoot("merge", merging, verdicts([ready(3)]), [defect], 3);
+  const stuck = routeRoot("merge", merging, { readiness: verdicts([ready(3)]), history: [defect], issue: 3 });
   assert.equal(stuck.action, "park");
   assert.match(stuck.blocked, /the merge queue cannot re-plan an issue: task-3 leaves out new\/a\.cs/u);
 });
@@ -300,7 +379,12 @@ const unread = () => assert.fail("the route must not read the handoff here");
 
 test("routeRoot sends an In Progress root whose handoff no longer matches the issue to implementation", () => {
   const working = queue([group(492, "in-progress", "In Progress")]);
-  const routed = routeRoot("build", working, verdicts([notReady(492)]), [], 492, null, () => STALE);
+  const routed = routeRoot("build", working, {
+    readiness: verdicts([notReady(492)]),
+    history: [],
+    issue: 492,
+    handoffOf: () => STALE,
+  });
   assert.equal(routed.action, "next-ticket");
   assert.equal(routed.issue, 492);
   assert.match(routed.reason, /handoff no longer matches the issue/u);
@@ -312,48 +396,99 @@ test("routeRoot sends an In Progress root whose handoff no longer matches the is
 test("routeRoot parks a root whose handoff still does not match after implementation rebuilt it", () => {
   const working = queue([group(492, "in-progress", "In Progress")]);
   const rebuilt = { issue: 492, owner: "next-ticket", outcome: "advanced" };
-  const routed = routeRoot("build", working, verdicts(), [rebuilt], 492, null, () => STALE);
+  const routed = routeRoot("build", working, {
+    readiness: verdicts(),
+    history: [rebuilt],
+    issue: 492,
+    handoffOf: () => STALE,
+  });
   assert.equal(routed.action, "park");
   assert.match(routed.blocked, /rebuilt the handoff for #492 in this run, and it still does not match the issue/u);
   assert.match(routed.unblocks_when, /^Someone compares/u);
   const reviewed = { issue: 492, owner: "review-pr", outcome: "advanced" };
-  assert.equal(routeRoot("build", working, verdicts(), [rebuilt, reviewed], 492, null, () => STALE).action, "next-ticket");
+  assert.equal(routeRoot("build", working, {
+    readiness: verdicts(),
+    history: [rebuilt, reviewed],
+    issue: 492,
+    handoffOf: () => STALE,
+  }).action, "next-ticket");
 });
 
 test("routeRoot goes to assess when the handoff matches or the check gives no verdict", () => {
   const working = queue([group(5, "in-progress", "In Progress")]);
-  assert.equal(routeRoot("build", working, verdicts(), [], 5, null, () => ({ stale: false })).action, "assess");
-  assert.equal(routeRoot("build", working, verdicts(), [], 5, null, () => null).action, "assess");
+  assert.equal(routeRoot("build", working, {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+    handoffOf: () => ({ stale: false }),
+  }).action, "assess");
+  assert.equal(routeRoot("build", working, {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+    handoffOf: () => null,
+  }).action, "assess");
 });
 
 test("routeRoot reads the handoff only where assess would otherwise run", () => {
-  assert.equal(routeRoot("build", queue([group(3, "eligible", "Todo")]), verdicts(), [], 3, null, unread).action, "next-ticket");
-  assert.equal(routeRoot("refine", queue([group(4, "eligible", "Backlog")]), verdicts(), [], 4, null, unread).action, "refine");
+  assert.equal(routeRoot("build", queue([group(3, "eligible", "Todo")]), {
+    readiness: verdicts(),
+    history: [],
+    issue: 3,
+    handoffOf: unread,
+  }).action, "next-ticket");
+  assert.equal(routeRoot("refine", queue([group(4, "eligible", "Backlog")]), {
+    readiness: verdicts(),
+    history: [],
+    issue: 4,
+    handoffOf: unread,
+  }).action, "refine");
   const working = queue([group(5, "in-progress", "In Progress")]);
-  assert.equal(routeRoot("build", working, verdicts([ready(5)]), [], 5, null, unread).action, "stop");
+  assert.equal(routeRoot("build", working, {
+    readiness: verdicts([ready(5)]),
+    history: [],
+    issue: 5,
+    handoffOf: unread,
+  }).action, "stop");
   const reroute = { issue: 5, owner: "submit-draft-pr", note: "post it", reason: "r", followed: false };
-  assert.equal(routeRoot("build", working, verdicts(), [], 5, reroute, unread).action, "assess");
+  assert.equal(routeRoot("build", working, {
+    readiness: verdicts(),
+    history: [],
+    issue: 5,
+    reroute,
+    handoffOf: unread,
+  }).action, "assess");
   const defect = { issue: 5, owner: "next-ticket", outcome: "plan-defect", blocked: "a check runs only on a pull request" };
-  assert.equal(routeRoot("build", working, verdicts(), [defect], 5, null, unread).action, "refine");
+  assert.equal(routeRoot("build", working, {
+    readiness: verdicts(),
+    history: [defect],
+    issue: 5,
+    handoffOf: unread,
+  }).action, "refine");
 });
 
 test("misfit names the queue, the owner assess chose and why", () => {
-  const { blocked, unblocks_when: unblocksWhen } = misfit("build", 5, "complete-pr", "reviewed");
+  const { blocked, unblocks_when: unblocksWhen } = misfit("build", 5, { owner: "complete-pr", reason: "reviewed" });
   assert.match(blocked, /puts #5 in the build queue, .* picked the merge stage, which the build queue never runs\. Its reason: reviewed/u);
   assert.match(unblocksWhen, /^Someone checks the pull request, .* and settles which reading is right\.$/u);
 });
 
 test("capped parks a root the run still holds after its last step", () => {
-  assert.deepEqual(capped("build", { action: "stop", issue: 5, reason: "#5 moved to the merge queue" }, 20), {
+  assert.deepEqual(capped("build", { action: "stop", issue: 5, reason: "#5 moved to the merge queue" }, {
+    steps: 20,
+  }), {
     park: false,
   });
-  const decision = capped("build", { action: "assess", issue: 5 }, 20, 20);
+  const decision = capped("build", { action: "assess", issue: 5 }, { steps: 20, max: 20 });
   assert.equal(decision.park, true);
   assert.match(decision.blocked, /used all 20 of its steps on #5, and the issue still waits for the next-step choice stage\./u);
 });
 
 test("capped says a step failed when the run ended before its step limit", () => {
-  const decision = capped("build", { action: "fix-pr-review", issue: 5, reason: "GH-2 is open" }, 3, 20);
+  const decision = capped("build", { action: "fix-pr-review", issue: 5, reason: "GH-2 is open" }, {
+    steps: 3,
+    max: 20,
+  });
   assert.equal(decision.park, true);
   assert.equal(
     decision.blocked,
@@ -366,7 +501,11 @@ test("capped says a step failed when the run ended before its step limit", () =>
 // write-off #141 on 2026-12-11: the hold said only that a step had failed.
 test("capped names the step that failed and Archon's error for it when the run's log gives them", () => {
   const failed = { node: "example__check", error: "Bash node 'example__check' timed out after 1200000ms" };
-  const decision = capped("build", { action: "next-ticket", issue: 141, reason: "In Progress" }, 1, 20, failed);
+  const decision = capped("build", { action: "next-ticket", issue: 141, reason: "In Progress" }, {
+    steps: 1,
+    max: 20,
+    failed,
+  });
   assert.deepEqual([decision.park, decision.named], [true, true]);
   assert.match(
     decision.blocked,
@@ -374,7 +513,7 @@ test("capped names the step that failed and Archon's error for it when the run's
   );
   assert.equal(decision.unblocks_when, "Someone fixes what made example__check fail.");
   // A run that used every step failed in none, whatever its log holds.
-  assert.equal(capped("build", { action: "assess", issue: 5 }, 20, 20, failed).named, undefined);
+  assert.equal(capped("build", { action: "assess", issue: 5 }, { steps: 20, max: 20, failed }).named, undefined);
 });
 
 test("settle parks a blocked step with its reasons on one line each", () => {
@@ -459,7 +598,7 @@ test("refineGate counts the specs waiting for the owner's answers with the ready
 test("refineGate stays open when only held or failing Todo roots wait", () => {
   const stuck = queue(waitingQueue.groups.filter(({ rootIssueNumber }) => [4, 5].includes(rootIssueNumber)));
   assert.equal(refineGate(stuck, 1), "");
-  assert.equal(pickRoot("refine", stuck, verdicts()).issue, 5);
+  assert.equal(pickRoot("refine", stuck, { readiness: verdicts() }).issue, 5);
 });
 
 test("discoveryGate counts the roots both queues can take, and leaves held roots out", () => {

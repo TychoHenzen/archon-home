@@ -66,11 +66,8 @@ const OTHER = "other";
 export const questionsOf = (body) => sectionOf(body, QUESTIONS_HEADING);
 const shortLine = (text) => (text.length > 80 ? `${text.slice(0, 80)}...` : text);
 
-function overLimit(problems, what, text, limit) {
-  if (text.length > limit) {
-    problems.push(`${what} runs to ${text.length} characters, over the limit of ${limit}`);
-  }
-}
+const tooLong = (what, text, limit) =>
+  text.length > limit ? [`${what} runs to ${text.length} characters, over the limit of ${limit}`] : [];
 
 const isListed = (line) => OPTION.test(line.trim()) || RECOMMENDED.test(line.trim());
 
@@ -86,8 +83,9 @@ function aboutOf(lines) {
     .join("\n\n");
 }
 
-function aboutProblems(id, about, problems) {
+function aboutProblems(id, about) {
   const [fewest, most] = LIMITS.about;
+  const problems = [];
   if (about === "") {
     problems.push(
       `${id} has no explanation between its heading and its options: say what the issue is for and what the choice changes for the owner`,
@@ -97,64 +95,96 @@ function aboutProblems(id, about, problems) {
       `${id}'s explanation runs to ${about.length} characters, and it needs at least ${fewest} to say what the issue is for and what the choice changes for the owner`,
     );
   }
-  overLimit(problems, `${id}'s explanation`, about, most);
+  return [...problems, ...tooLong(`${id}'s explanation`, about, most)];
 }
 
-// One question's block: its explanation, then its options and its
-// recommendation, read line by line. Every fault goes on `problems`, so
-// refine-spec learns all of them from one stop.
-function questionFrom(id, text, block, problems) {
-  const options = [];
-  let recommendation = null;
+function recommendationOf([, option, confidence, why]) {
+  return { option, why: why.trim(), ...(confidence === undefined ? {} : { confidence }) };
+}
+
+// One line under the explanation: an option, the recommendation, or a fault.
+function readLine(id, line, read) {
+  const option = OPTION.exec(line);
+  if (option) {
+    read.options.push({ id: option[1], label: option[2].trim(), does: option[3].trim() });
+    return;
+  }
+  const recommended = RECOMMENDED.exec(line);
+  if (recommended) {
+    read.recommendation = recommendationOf(recommended);
+    return;
+  }
+  read.problems.push(`${id} has a line that is neither an option nor its recommendation: "${shortLine(line)}"`);
+}
+
+// A question's block, read line by line: its explanation, then its options and
+// its recommendation.
+function readBlock(id, block) {
   const lines = block.split(/\r?\n/u);
   const listFrom = lines.findIndex(isListed);
   const about = aboutOf(listFrom === -1 ? lines : lines.slice(0, listFrom));
-  aboutProblems(id, about, problems);
+  const read = { about, options: [], recommendation: null, problems: aboutProblems(id, about) };
   const listed = listFrom === -1 ? [] : lines.slice(listFrom);
   for (const line of listed.map((each) => each.trim()).filter(Boolean)) {
-    const option = OPTION.exec(line);
-    const recommended = RECOMMENDED.exec(line);
-    if (option) {
-      options.push({ id: option[1], label: option[2].trim(), does: option[3].trim() });
-    } else if (recommended) {
-      const [, option, confidence, why] = recommended;
-      recommendation = { option, why: why.trim(), ...(confidence === undefined ? {} : { confidence }) };
-    } else {
-      problems.push(`${id} has a line that is neither an option nor its recommendation: "${shortLine(line)}"`);
-    }
+    readLine(id, line, read);
   }
-  if (!text.endsWith("?")) {
-    problems.push(`${id} does not end with a question mark: "${shortLine(text)}"`);
-  }
-  overLimit(problems, `${id}'s question`, text, LIMITS.question);
+  return read;
+}
+
+function textProblems(id, text) {
+  const ending = text.endsWith("?") ? [] : [`${id} does not end with a question mark: "${shortLine(text)}"`];
+  return [...ending, ...tooLong(`${id}'s question`, text, LIMITS.question)];
+}
+
+function countProblems(id, options) {
   const [fewest, most] = LIMITS.options;
-  if (options.length < fewest || options.length > most) {
-    problems.push(`${id} offers ${options.length} options, and a question offers ${fewest} or ${most}`);
+  return options.length < fewest || options.length > most
+    ? [`${id} offers ${options.length} options, and a question offers ${fewest} or ${most}`]
+    : [];
+}
+
+// `ids` holds the option ids read so far, and gains this one.
+function optionProblems(id, option, ids) {
+  const problems = [];
+  if (!KEBAB.test(option.id) || option.id === OTHER) {
+    const shape = `must be lowercase words joined by hyphens, and never \`${OTHER}\``;
+    problems.push(`${id}'s option id \`${option.id}\` ${shape}`);
   }
-  const ids = new Set();
-  for (const option of options) {
-    if (!KEBAB.test(option.id) || option.id === OTHER) {
-      problems.push(`${id}'s option id \`${option.id}\` must be lowercase words joined by hyphens, and never \`${OTHER}\``);
-    }
-    if (ids.has(option.id)) {
-      problems.push(`${id} offers \`${option.id}\` twice`);
-    }
-    ids.add(option.id);
-    overLimit(problems, `${id}'s option label "${shortLine(option.label)}"`, option.label, LIMITS.label);
-    overLimit(problems, `${id}'s option \`${option.id}\``, option.does, LIMITS.does);
+  if (ids.has(option.id)) {
+    problems.push(`${id} offers \`${option.id}\` twice`);
   }
+  ids.add(option.id);
+  return [
+    ...problems,
+    ...tooLong(`${id}'s option label "${shortLine(option.label)}"`, option.label, LIMITS.label),
+    ...tooLong(`${id}'s option \`${option.id}\``, option.does, LIMITS.does),
+  ];
+}
+
+function recommendationProblems(id, recommendation, ids) {
   if (recommendation === null) {
-    problems.push(`${id} has no "Recommended: \`<option>\`, <why>" line`);
-  } else {
-    if (!ids.has(recommendation.option)) {
-      problems.push(`${id} recommends \`${recommendation.option}\`, which is not one of its options`);
-    }
-    if (recommendation.confidence !== undefined && !CONFIDENCE.has(recommendation.confidence)) {
-      problems.push(`${id}'s confidence "${recommendation.confidence}" must be low, medium or high`);
-    }
-    overLimit(problems, `${id}'s recommendation`, recommendation.why, LIMITS.why);
+    return [`${id} has no "Recommended: \`<option>\`, <why>" line`];
   }
-  return { id, text, about, options, recommendation };
+  const { option, confidence, why } = recommendation;
+  const problems = [];
+  if (!ids.has(option)) {
+    problems.push(`${id} recommends \`${option}\`, which is not one of its options`);
+  }
+  if (confidence !== undefined && !CONFIDENCE.has(confidence)) {
+    problems.push(`${id}'s confidence "${confidence}" must be low, medium or high`);
+  }
+  return [...problems, ...tooLong(`${id}'s recommendation`, why, LIMITS.why)];
+}
+
+// One question's block, and every way it breaks the shape above, so
+// refine-spec learns all of them from one stop.
+function questionFrom(id, text, block) {
+  const { about, options, recommendation, problems: inBlock } = readBlock(id, block);
+  const head = [...inBlock, ...textProblems(id, text), ...countProblems(id, options)];
+  const ids = new Set();
+  const inOptions = options.flatMap((option) => optionProblems(id, option, ids));
+  const problems = [...head, ...inOptions, ...recommendationProblems(id, recommendation, ids)];
+  return { question: { id, text, about, options, recommendation }, problems };
 }
 
 // The open questions, and every way they break the shape above. A body with
@@ -172,9 +202,11 @@ export function questionsFrom(body) {
   if (heads.length > LIMITS.questions) {
     problems.push(`${QUESTIONS_HEADING} holds ${heads.length} questions, and one round asks at most ${LIMITS.questions}`);
   }
-  const questions = heads.map((head, index) =>
-    questionFrom(head[1], head[2], section.slice(head.index + head[0].length, heads[index + 1]?.index ?? section.length), problems),
-  );
+  const endOf = (index) => heads[index + 1]?.index ?? section.length;
+  const blockOf = (head, index) => section.slice(head.index + head[0].length, endOf(index));
+  const read = heads.map((head, index) => questionFrom(head[1], head[2], blockOf(head, index)));
+  const questions = read.map(({ question }) => question);
+  problems.push(...read.flatMap((each) => each.problems));
   if (new Set(questions.map(({ id }) => id)).size !== questions.length) {
     problems.push(`${QUESTIONS_HEADING} names a question twice`);
   }

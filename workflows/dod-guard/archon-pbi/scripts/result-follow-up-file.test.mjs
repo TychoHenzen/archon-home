@@ -53,6 +53,8 @@ test("E1: no queue refines, builds or merges the follow-up that refinement filed
   const group = classified.groups.find(({ rootIssueNumber }) => rootIssueNumber === 7);
   assert.equal(queueOf(group), "follow-up");
   for (const queue of ["refine", "build", "merge"]) {
-    assert.notEqual(pickRoot(queue, classified, new Map()).issue, 7, `the ${queue} queue took the follow-up`);
+    assert.notEqual(pickRoot(queue, classified, {
+      readiness: new Map(),
+    }).issue, 7, `the ${queue} queue took the follow-up`);
   }
 });

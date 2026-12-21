@@ -58,14 +58,9 @@ export function gather(run, { repository }) {
   return { records, settled, damaged };
 }
 
-// The run takes no record while `waiting` roots or more already wait for the
-// refine and build queues (route-gates.mjs discoveryGate), a pick-only run as well.
-// It reads the Project as the queues do and writes nothing there.
-function choose({ repository, dir, workflow, preview, max, waiting }, { live, read: readSnapshot }) {
-  const busy = busyReason(workflow, live);
-  if (busy) {
-    return { state: "busy", count: 0, reason: busy };
-  }
+// Why the run takes no record on this reading of the Project, as its report,
+// or null. It reads the Project as the queues do and writes nothing there.
+function gateOf({ repository, dir, waiting }, readSnapshot) {
   // A tick GitHub's API budget cannot pay for, or whose read found the Project
   // changed, is busy too: the next one reads.
   const read = tickSnapshot({ queue: "discovery", repository, dir, apply: false }, readSnapshot);
@@ -73,15 +68,18 @@ function choose({ repository, dir, workflow, preview, max, waiting }, { live, re
     return read.busy;
   }
   const gated = discoveryGate(classify(read.project), waiting);
-  if (gated) {
-    return { state: "idle", count: 0, reason: gated };
+  return gated ? { state: "idle", count: 0, reason: gated } : null;
+}
+
+function unmarkSettled(settled, repository) {
+  for (const issue of settled) {
+    unmarkIssue(runProcess, { repository, issue });
   }
-  const found = gather(runProcess, { repository });
-  if (!preview) {
-    for (const issue of found.settled) {
-      unmarkIssue(runProcess, { repository, issue });
-    }
-  }
+}
+
+// The report of the records of `found` the run decides, at most `max` of them,
+// queued for the session unless this is only a preview.
+function chosen(found, { repository, dir, preview, max }) {
   const records = found.records.slice(0, max);
   const unread = found.damaged.length > 0 ? `; unreadable: ${found.damaged.join("; ")}` : "";
   if (records.length === 0) {
@@ -97,6 +95,24 @@ function choose({ repository, dir, workflow, preview, max, waiting }, { live, re
   const [housekeeping = null] = openHousekeeping(runProcess, repository);
   writeJson(queuePath(dir), { repository, base: null, housekeeping, records });
   return { state: "ready", count: records.length, reason: `${taken}${unread}` };
+}
+
+// The run takes no record while `waiting` roots or more already wait for the
+// refine and build queues (route-gates.mjs discoveryGate), a pick-only run as well.
+function choose(run, { live, read }) {
+  const busy = busyReason(run.workflow, live);
+  if (busy) {
+    return { state: "busy", count: 0, reason: busy };
+  }
+  const gated = gateOf(run, read);
+  if (gated) {
+    return gated;
+  }
+  const found = gather(runProcess, { repository: run.repository });
+  if (!run.preview) {
+    unmarkSettled(found.settled, run.repository);
+  }
+  return chosen(found, run);
 }
 
 // With --pick-only=true it says which records it would decide and changes

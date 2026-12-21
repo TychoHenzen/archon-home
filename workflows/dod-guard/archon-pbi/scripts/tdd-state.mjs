@@ -167,6 +167,71 @@ export function closeCapped(state, writer) {
   return { ...state, capped: [], log: [...state.log, ...entries].slice(-LOG_SIZE) };
 }
 
+// What a turn's end does to the state is read from `end`: the state before
+// (`state`) and after the turn is logged (`next`), the example it worked on,
+// the turn's `role`, `tries` and `tester` reasons, and the verdict's `detail`,
+// `sha` and `named` rerecord words.
+const exampleOf = ({ example, state }) => `${example.id} (${example.name}) of #${state.issue}`;
+
+const blocked = ({ next, example }, why) =>
+  withExample({ ...next, red: null }, example.id, { blocked: clip(why, 900) });
+
+const spent = (end, all, who) =>
+  `The ${who} for ${exampleOf(end)} failed ${all.length} tries in a row. The last: ${clip(all.at(-1), 400)}`;
+
+function handedBack(end) {
+  const { state, tester, detail, next } = end;
+  const what = state.turn.frame ? "your frame declaration" : "your test";
+  const again = [...tester, `the implementer handed ${what} back: ${detail}`];
+  return again.length >= TRIES.test
+    ? blocked(end, spent(end, again, "tester"))
+    : { ...next, turn: turnOf("test", again), red: null };
+}
+
+function wrongTry(end) {
+  const { state, role, tries, detail, next, example } = end;
+  const again = [...tries, detail];
+  if (again.length < TRIES[role]) {
+    return { ...next, turn: { ...state.turn, tries: again } };
+  }
+  return role === "refactor" ? nextCycle(next, example) : blocked(end, spent(end, again, ROLE_NAMES[role]));
+}
+
+const stopped = (end) => blocked(end, `The ${ROLE_NAMES[end.role]} for ${exampleOf(end)} stopped: ${end.detail}`);
+
+const settled = (end) => nextCycle(end.next, end.example);
+
+// What the check's verdict, `<role>:<outcome>`, does.
+const MOVES = {
+  "test:red": ({ next, example, tries, detail, sha, named }) =>
+    withExample({ ...next, turn: turnOf("implement", [], tries), red: { sha, detail } }, example.id, named),
+  "test:covered": ({ next, example }) =>
+    withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true }),
+  // No test can show the rest of the example, so the implementer builds it on
+  // a turn the tester's reason goes with. A wrong try keeps that reason, and a
+  // handback drops it with the rest of the turn.
+  "test:frame": ({ next, example, tries, detail, named }) =>
+    withExample(
+      { ...next, turn: { ...turnOf("implement", [], tries), frame: detail }, red: null },
+      example.id,
+      named,
+    ),
+  "implement:green": ({ next, example }) =>
+    withExample({ ...next, turn: turnOf("refactor"), red: null }, example.id, { cycles: example.cycles + 1 }),
+  // The built commit closes the example. No refactor follows, because no test
+  // would catch a refactor that changed how the example looks.
+  "implement:built": ({ next, example }) =>
+    withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true }),
+  "implement:handback": handedBack,
+  "refactor:kept": settled,
+  "refactor:unchanged": settled,
+  "test:wrong": wrongTry,
+  "implement:wrong": wrongTry,
+  "refactor:wrong": wrongTry,
+  "test:blocked": stopped,
+  "implement:blocked": stopped,
+};
+
 // `outcome` is the check's verdict on the turn. The tester's turn ends red,
 // covered, frame, wrong or blocked; the implementer's green, built (on a
 // frame turn), handback, wrong or blocked; the refactorer's kept, unchanged
@@ -177,51 +242,14 @@ export function closeCapped(state, writer) {
 export function recordTurn(state, { outcome, detail, sha = "", rerecord = "" }) {
   const example = current(state);
   const { role, tries, tester } = state.turn;
-  const where = `${example.id} (${example.name}) of #${state.issue}`;
+  const move = MOVES[`${role}:${outcome}`];
+  if (!move) {
+    throw new Error(`the ${ROLE_NAMES[role]}'s turn cannot end "${outcome}"`);
+  }
   const log = [...state.log, { role, id: example.id, outcome, detail: clip(detail, 1500), sha }].slice(-LOG_SIZE);
   const next = { ...state, log, pending: null };
-  const block = (blocked) => withExample({ ...next, red: null }, example.id, { blocked: clip(blocked, 900) });
-  const spent = (all, who) => `The ${who} for ${where} failed ${all.length} tries in a row. The last: ${clip(all.at(-1), 400)}`;
   const named = rerecord ? { rerecord } : {};
-  switch (`${role}:${outcome}`) {
-    case "test:red":
-      return withExample({ ...next, turn: turnOf("implement", [], tries), red: { sha, detail } }, example.id, named);
-    case "test:covered":
-      return withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true });
-    // No test can show the rest of the example, so the implementer builds it
-    // on a turn the tester's reason goes with. A wrong try keeps that reason,
-    // and a handback drops it with the rest of the turn.
-    case "test:frame":
-      return withExample({ ...next, turn: { ...turnOf("implement", [], tries), frame: detail }, red: null }, example.id, named);
-    case "implement:green":
-      return withExample({ ...next, turn: turnOf("refactor"), red: null }, example.id, { cycles: example.cycles + 1 });
-    // The built commit closes the example. No refactor follows, because no
-    // test would catch a refactor that changed how the example looks.
-    case "implement:built":
-      return withExample({ ...next, turn: turnOf("test"), red: null }, example.id, { done: true });
-    case "implement:handback": {
-      const what = state.turn.frame ? "your frame declaration" : "your test";
-      const again = [...tester, `the implementer handed ${what} back: ${detail}`];
-      return again.length >= TRIES.test ? block(spent(again, "tester")) : { ...next, turn: turnOf("test", again), red: null };
-    }
-    case "refactor:kept":
-    case "refactor:unchanged":
-      return nextCycle(next, example);
-    case "test:wrong":
-    case "implement:wrong":
-    case "refactor:wrong": {
-      const again = [...tries, detail];
-      if (again.length < TRIES[role]) {
-        return { ...next, turn: { ...state.turn, tries: again } };
-      }
-      return role === "refactor" ? nextCycle(next, example) : block(spent(again, ROLE_NAMES[role]));
-    }
-    case "test:blocked":
-    case "implement:blocked":
-      return block(`The ${ROLE_NAMES[role]} for ${where} stopped: ${detail}`);
-    default:
-      throw new Error(`the ${ROLE_NAMES[role]}'s turn cannot end "${outcome}"`);
-  }
+  return move({ state, example, next, role, tries, tester, detail, sha, named });
 }
 
 // The turn a session is about to take, kept until its check records a

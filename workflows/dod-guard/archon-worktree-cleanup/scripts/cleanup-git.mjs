@@ -31,16 +31,23 @@ export const GIT_ATTEMPTS = 3;
 const RETRY_MS = 500;
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+// One run of the command, and what it printed.
+function runOnce(command, args, { cwd, spawn }) {
+  const result = spawn(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (result.error) {
+    throw new Error(`${command} did not start: ${result.error.message}`);
+  }
+  return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+const isFinal = ({ status, stderr }, attemptsLeft) => status === 0 || attemptsLeft <= 0 || !CONFIG_BUSY.test(stderr);
+
 // Runs the command, and again after a pause, up to `attempts` times in all,
 // while it fails because the global git config could not be opened.
-function runProcess(command, args, cwd, { attempts = 1, spawn = spawnSync, sleep = sleepSync } = {}) {
+function runProcess(command, args, { cwd, attempts = 1, spawn = spawnSync, sleep = sleepSync }) {
   for (let attempt = 1; ; attempt += 1) {
-    const result = spawn(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    if (result.error) {
-      throw new Error(`${command} did not start: ${result.error.message}`);
-    }
-    const done = { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
-    if (done.status === 0 || attempt >= attempts || !CONFIG_BUSY.test(done.stderr)) return done;
+    const done = runOnce(command, args, { cwd, spawn });
+    if (isFinal(done, attempts - attempt)) return done;
     sleep(RETRY_MS);
   }
 }
@@ -48,8 +55,8 @@ function runProcess(command, args, cwd, { attempts = 1, spawn = spawnSync, sleep
 // Archon runs once: a second cleanup would no longer list what the first
 // removed. Every git this script runs only reads, so each can run again, and
 // the one write that goes through runGit, in safedirs.mjs, already repeats.
-export const runArchon = (args) => runProcess("archon", args);
-export const runGit = (cwd, args, options) => runProcess("git", args, cwd, { attempts: GIT_ATTEMPTS, ...options });
+export const runArchon = (args) => runProcess("archon", args, {});
+export const runGit = (cwd, args, options) => runProcess("git", args, { cwd, attempts: GIT_ATTEMPTS, ...options });
 
 export function gitOut(git, cwd, args) {
   const result = git(cwd, args);

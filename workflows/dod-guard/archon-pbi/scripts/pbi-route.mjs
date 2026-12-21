@@ -61,8 +61,9 @@ export function routeOf(options, seams = {}) {
   const { classified, verdicts } = queued;
   const reroutes = reroutesOf(dir);
   const pending = pendingReroute(reroutes, number);
-  const handoff = handoffReader(repository, number, classified);
-  const routed = routeRoot(queue, classified, verdicts, historyOf(history), number, pending, handoff);
+  const handoffOf = handoffReader(repository, number, classified);
+  const look = { readiness: verdicts, history: historyOf(history), issue: number, reroute: pending, handoffOf };
+  const routed = routeRoot(queue, classified, look);
   const readIt = () => pendingOf(repository, number);
   const directions = pendingFor(routed.action, number, readIt);
   if (directions.stop) {
@@ -140,5 +141,5 @@ export function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
   if (picked.owner === "blocked" || ownersOf(queue).includes(picked.owner)) {
     return JSON.stringify(picked);
   }
-  return JSON.stringify({ ...picked, owner: "blocked", ...misfit(queue, issueOf(issue), picked.owner, picked.reason) });
+  return JSON.stringify({ ...picked, owner: "blocked", ...misfit(queue, issueOf(issue), picked) });
 }
