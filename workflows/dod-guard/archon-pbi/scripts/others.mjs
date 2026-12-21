@@ -92,33 +92,42 @@ function rootFinder(taken) {
   };
 }
 
+const openBlockers = (found, repository) =>
+  (found.blockedBy ?? []).filter(
+    (blocker) => blocker?.repository === repository && String(blocker?.state ?? "").toLowerCase() !== "closed",
+  );
+
+// For each root that holds others back, the roots that wait on it.
+function waitersByRoot(taken, rootOf) {
+  const waiters = new Map();
+  for (const found of taken.issues.filter(isOpen)) {
+    for (const blocker of openBlockers(found, taken.repository)) {
+      const target = rootOf(blocker.number);
+      waiters.set(target, (waiters.get(target) ?? new Set()).add(rootOf(found.number)));
+    }
+  }
+  return waiters;
+}
+
 // Every root that waits on `issue`, directly or through other roots: the
 // classifier holds a root while any of its issues has an open blocker, so
 // linking `issue` as blocked by one of these would make the two wait for
 // each other for good. Sorted by number.
 export function waitingOn(taken, issue) {
   const rootOf = rootFinder(taken);
-  const waiters = new Map();
-  for (const found of taken.issues.filter(isOpen)) {
-    for (const blocker of found.blockedBy ?? []) {
-      if (blocker?.repository !== taken.repository || String(blocker?.state ?? "").toLowerCase() === "closed") {
-        continue;
-      }
-      const target = rootOf(blocker.number);
-      waiters.set(target, (waiters.get(target) ?? new Set()).add(rootOf(found.number)));
-    }
-  }
+  const waiters = waitersByRoot(taken, rootOf);
   const start = rootOf(issue);
-  const reached = new Set();
+  const reached = new Set([start]);
   const pending = [start];
   while (pending.length > 0) {
     for (const waiter of waiters.get(pending.pop()) ?? []) {
-      if (waiter !== start && !reached.has(waiter)) {
+      if (!reached.has(waiter)) {
         reached.add(waiter);
         pending.push(waiter);
       }
     }
   }
+  reached.delete(start);
   return [...reached].sort((a, b) => a - b);
 }
 
