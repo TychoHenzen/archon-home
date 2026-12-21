@@ -19,7 +19,8 @@ for (const [script, command] of COMMANDS) {
   test(`${script} ${command} refuses an --issue that is not an issue number`, (t) => {
     const dir = scratch(t);
     for (const value of ["0", "1.5", "x"]) {
-      const args = [`${HERE}${script}`, command, "--repository=x/y", `--issue=${value}`, `--dir=${dir}`, `--repo=${HERE}`];
+      const flags = ["--repository=x/y", `--issue=${value}`, `--dir=${dir}`, `--repo=${HERE}`];
+      const args = [`${HERE}${script}`, command, ...flags];
       const refused = spawnSync(process.execPath, args, { encoding: "utf8" });
       assert.equal(refused.status, 2, refused.stderr);
       assert.equal(refused.stderr, `${script}: --issue must be an issue number, not ${value}\n`);

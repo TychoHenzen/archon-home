@@ -26,7 +26,8 @@ export function pushed(repo, branch) {
   const remote = git(repo, ["ls-remote", "--heads", "origin", branch]).split(/\s+/u)[0] ?? "";
   const head = git(repo, ["rev-parse", "HEAD"]);
   if (remote !== head) {
-    throw new Error(`origin/${branch} is at ${remote.slice(0, 8) || "nothing"} after the push, not ${head.slice(0, 8)}`);
+    const found = remote.slice(0, 8) || "nothing";
+    throw new Error(`origin/${branch} is at ${found} after the push, not ${head.slice(0, 8)}`);
   }
   return head;
 }

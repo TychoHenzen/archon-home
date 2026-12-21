@@ -1,10 +1,8 @@
-// The script nodes of the plain build (owner, 2026-12-03). It builds a spec
-// root that takes no test-first build (spec.mjs buildOf): every chore, and a
-// feature, design change or bug in a repository with no test-first profile.
-// Refinement decided the design, so one implement session (commands/
-// implement.md) works from the issue's acceptance criteria on the root's
-// branch. These two commands bracket that session, and each prints JSON for
-// its node's output_format:
+// The script nodes of the plain build (owner, 2026-12-03). It builds a spec root that takes no
+// test-first build (spec.mjs buildOf): every chore, and a feature, design change or bug in a
+// repository with no test-first profile. Refinement decided the design, so one implement session
+// (commands/implement.md) works from the issue's acceptance criteria on the root's branch. These
+// two commands bracket that session, and each prints JSON for its node's output_format:
 //
 //   - start claims the issue and checks out its branch, resuming one a
 //     stopped run left. It pushes the commits that run's session made but
