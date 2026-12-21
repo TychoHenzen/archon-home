@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inStatus } from "./backlog.mjs";
+import { inStatus, linkedProject } from "./backlog.mjs";
 import { isPassingFailure, retryingMove } from "./retry-move.mjs";
 
 const project = { ownerLogin: "o", number: 1, basePath: "users/o" };
@@ -36,6 +36,55 @@ test("a Status write that ran out of memory is tried again, however it says so",
     assert.equal(retryingMove(move(writes), { pause: () => {} }), "u", reply.stderr ?? reply.error.message);
     assert.equal(writes.length, 0);
   }
+});
+
+// Node prints its report under its first line, and linked-project.mjs and gh pass it on whole.
+const NODE_REPORT = "\n<--- Last few GCs --->\n\nFATAL ERROR: Reached heap limit - JavaScript heap out of memory\n";
+const GO_REPORT = "runtime: VirtualAlloc of 8192 bytes failed with errno=8\nfatal error: out of memory\n";
+
+test("a shortage below the first line is tried again at each step of the move, and named", () => {
+  const bare = { ...issue, projectItems: { nodes: [], pageInfo: { hasNextPage: false } } };
+  const withoutItem = (args) => (args.includes("graphql") ? ok({ data: { repository: { issue: bare } } }) : read(args));
+  const added = (args) => (args.includes("POST") ? ok({ id: 9 }) : withoutItem(args));
+  const steps = [
+    ["the project lookup", (command) => command === process.execPath, added],
+    ["the item read", (_command, args) => args.includes("graphql"), added],
+    ["the field read", (_command, args) => String(args[1]).includes("/fields"), added],
+    ["the add", (_command, args) => args.includes("POST"), added],
+  ];
+  for (const [step, hits, answer] of steps) {
+    for (const report of [`linked-project failed: gh failed: ${NODE_REPORT}`, GO_REPORT]) {
+      let shortages = 1;
+      const run = (command, args) => {
+        if (shortages > 0 && hits(command, args)) {
+          shortages -= 1;
+          return failed(report);
+        }
+        const script = String(args[0]);
+        if (command !== process.execPath) return answer(args);
+        return ok(script.includes("linked-project") ? { project } : {});
+      };
+      const moved = () => {
+        const target = { repository: "o/r", issue: 5, name: "Todo" };
+        return inStatus(run, { ...target, project: linkedProject(run, "o/r", { pauses: [] }) });
+      };
+      assert.throws(moved, (error) => isPassingFailure(error) && /: .*out of memory$/u.test(error.message), step);
+      shortages = 1;
+      assert.equal(retryingMove(moved, { pause: () => {} }), "u", step);
+      assert.equal(shortages, 0, step);
+    }
+  }
+});
+
+test("a shortage in the project lookup does not blame the Project link", () => {
+  for (const reply of [failed(`linked-project failed: gh failed: ${NODE_REPORT}`), failed("", 3221225773)]) {
+    assert.throws(
+      () => linkedProject(() => reply, "o/r", { pauses: [] }),
+      (error) => !error.message.includes("no single linked") && isPassingFailure(error),
+    );
+  }
+  const unlinked = () => linkedProject(() => failed("o/r has 0 links\n"), "o/r");
+  assert.throws(unlinked, /no single linked GitHub Project: o\/r/u);
 });
 
 test("a refusal does not pass by itself", () => {

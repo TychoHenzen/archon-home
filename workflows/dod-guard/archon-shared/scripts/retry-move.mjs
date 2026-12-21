@@ -19,9 +19,15 @@ const OUT_OF_MEMORY = [
   /\bexit(?:ed with)? 3221225(?:495|773)\b/u,
 ];
 
+const saysNoMemory = (text) => OUT_OF_MEMORY.some((pattern) => pattern.test(text));
+
+// The line that names a memory shortage, or "". Node and Go can print it below
+// their first line.
+export const shortageLine = (text) => String(text ?? "").split("\n").find(saysNoMemory)?.trim() ?? "";
+
 export function isPassingFailure(error) {
   const text = [error?.message ?? error, error?.stderr].filter(Boolean).join("\n");
-  return isTransientFailure(text) || OUT_OF_MEMORY.some((pattern) => pattern.test(text));
+  return isTransientFailure(text) || saysNoMemory(text);
 }
 
 // Five tries in all, with the reads' pauses between them. Any other failure,
