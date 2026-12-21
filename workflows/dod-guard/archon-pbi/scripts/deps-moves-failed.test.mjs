@@ -96,6 +96,5 @@ test("a resumed build that the install stops still names the kept branch", (t) =
 test("an undo that the install stops still names the kept branch", (t) => {
   const run = behind(t, BRANCH, addPostinstall(STRAYS));
   keptAtTipOfBranch(run);
-  const undo = () => undoKept(run.repo, { branch: BRANCH, issue: 3 });
-  assert.throws(undo, /dist\.js.* stays on kept\/3-/su);
+  assert.throws(() => undoKept(run.repo, { branch: BRANCH, issue: 3 }), /dist\.js.* stays on kept\/3-/su);
 });
