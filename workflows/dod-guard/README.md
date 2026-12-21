@@ -409,6 +409,12 @@ has that commit kept on a `kept/` branch the same way, and the next test-first
 start begins from GitHub's copy. Nothing force-pushes, and old `kept/`
 branches stay until someone deletes them.
 
+A killed git process can leave an empty `index.lock` in the checkout's git
+folder, which would fail every later switch. Before the switch to a pull
+request's branch and before a build's start, the pack removes an empty lock
+that no running git process holds, and the output names the file
+(`archon-pbi/scripts/index-lock.mjs`). A lock with content stays.
+
 The half-done edits of a stage that stopped go to a `kept/` branch too, never
 onto the issue's branch (`archon-pbi/scripts/kept.mjs`). Before 2026-12-12
 `settle` committed them on the issue's branch. The next run's step plan, which

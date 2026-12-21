@@ -1,8 +1,10 @@
 // Which other runs of the Archon workflows are at work: another live run of the
 // same queue. A queue's tick reads this before it takes work.
-import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { queueNames } from "../../archon-shared/scripts/worker.mjs";
+import { liveRuns, SilentStatus } from "./live-runs.mjs";
+
+export { liveRuns, SilentStatus };
 
 export const LIVE = new Set(["running", "pending", "paused"]);
 
@@ -15,41 +17,6 @@ export const LIVE = new Set(["running", "pending", "paused"]);
 export function busyWith(runs, workflow, self) {
   const names = queueNames(workflow);
   return runs.filter((run) => names.includes(run.workflow_name) && run.id !== self && LIVE.has(run.status));
-}
-
-// A status command that failed and printed nothing: a queue's tick goes busy on
-// it (busyReason below), and the next tick lists the runs again. A failure that
-// printed a message is a plain Error and fails the run.
-export class SilentStatus extends Error {}
-
-const STATUS = "archon workflow status";
-
-const endedAs = ({ status, signal }) => (signal ? `was stopped by ${signal}` : `ended with exit code ${status}`);
-// What the command printed: its stderr, else its stdout, with blank text as nothing.
-const printed = ({ stderr, stdout }) => [stderr, stdout].map((text) => (text ?? "").trim()).find(Boolean) ?? "";
-
-// How the status command failed, as an error, or null when it succeeded. The
-// message names its exit code or the signal that stopped it, and what it printed.
-function statusFailure(result) {
-  if (result.error) {
-    return new Error(`${STATUS} could not be started: ${result.error.message}`);
-  }
-  if (!result.signal && result.status === 0) {
-    return null;
-  }
-  const how = `${STATUS} ${endedAs(result)}`;
-  const said = printed(result);
-  return said === "" ? new SilentStatus(`${how} and printed nothing`) : new Error(`${how}: ${said}`);
-}
-
-// `spawn` is the tests' seam.
-export function liveRuns(cwd, spawn = spawnSync) {
-  const result = spawn("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
-  const failure = statusFailure(result);
-  if (failure) {
-    throw failure;
-  }
-  return JSON.parse(result.stdout).runs;
 }
 
 // This run's id, which Archon gives every node as WORKFLOW_ID.

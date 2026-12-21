@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
-import { branchFor, resumeBranch } from "./build-start.mjs";
 import { installDependencies } from "./deps.mjs";
 import { detachAtBase } from "./detach.mjs";
+import { branchFor, resumeBranch } from "./issue-branch.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
 import { installedVersion, offline, pinDep } from "./testing/deps-lockfiles.mjs";
@@ -45,19 +45,11 @@ test("a build that resumes a branch installs its dependencies", (t) => {
   assert.equal(installedVersion(repo), "2.0.0");
 });
 
-// Answers `gh repo view` with `branch` as the default branch.
-const defaultBranch = (name) => () => ({
-  status: 0,
-  stdout: JSON.stringify({ defaultBranchRef: { name } }),
-  stderr: "",
-});
-
 test("a build that makes a branch installs the base's dependencies", (t) => {
   const run = behind(t);
   git(run.repo, ["switch", "-q", BRANCH]);
   installDependencies({ repo: run.repo });
-  const issue = { repository: "o/r", number: 4, title: "Next", keep: false };
-  const taken = branchFor(run.repo, issue, defaultBranch(run.base));
+  const taken = branchFor(run.repo, { number: 4, title: "Next", keep: false, base: run.base });
   assert.equal(taken.branch, "codex/4-next");
   assert.equal(installedVersion(run.repo), "1.0.0");
 });
@@ -73,6 +65,13 @@ test("undoing a kept commit installs what the branch pins again", (t) => {
   installDependencies({ repo: run.repo });
   undoKept(run.repo, { branch: BRANCH, issue: 3 });
   assert.equal(installedVersion(run.repo), "2.0.0");
+});
+
+// Answers `gh repo view` with `branch` as the default branch.
+const defaultBranch = (name) => () => ({
+  status: 0,
+  stdout: JSON.stringify({ defaultBranchRef: { name } }),
+  stderr: "",
 });
 
 test("the discovery and follow-up workers install the default branch's", (t) => {
