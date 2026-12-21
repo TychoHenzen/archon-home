@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
+import { git, issueNumber, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { postComment, runProcess } from "./discoveries.mjs";
 import { RED_TRAILER } from "./refs.mjs";
@@ -108,7 +108,7 @@ function startCommand({ repository, issue, dir, repo }) {
       return stopped(...stop);
     }
     const examples = examplesFrom(read.body);
-    const { branch, base } = takeIssue(repo, { repository, number, title: read.title });
+    const { branch, base, note } = takeIssue(repo, { repository, number, title: read.title });
     const range = `origin/${base}..HEAD`;
     const done = doneIds(git(repo, ["log", "--format=%(trailers:key=Example,valueonly)", range]));
     const cycles = cycleCounts(git(repo, ["log", "--format=%(trailers:key=Cycle,valueonly)", range]));
@@ -120,7 +120,7 @@ function startCommand({ repository, issue, dir, repo }) {
     }
     writeFileSync(issuePath(dir), `${read.body}\n`);
     const left = state.examples.filter(({ done: closed }) => !closed).length;
-    const summary = `${branch}: ${left} of ${examples.length} examples left to build`;
+    const summary = withBranchNote(`${branch}: ${left} of ${examples.length} examples left to build`, note);
     return JSON.stringify({ outcome: "ready", branch, left, blocked: "", unblocks_when: "", summary });
   } catch (error) {
     return stopped(

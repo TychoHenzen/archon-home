@@ -7,8 +7,8 @@ import { existsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { git } from "../../archon-shared/scripts/testing.mjs";
-import { branchFor } from "./build-start.mjs";
 import { clearLeftoverLock } from "./index-lock.mjs";
+import { branchFor } from "./issue-branch.mjs";
 import { leaveLock } from "./testing/lock.mjs";
 import { issueBranch, onGitHub } from "./testing/origin.mjs";
 

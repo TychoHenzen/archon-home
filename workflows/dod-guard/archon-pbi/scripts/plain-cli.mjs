@@ -16,7 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { git, issueNumber, pushed, readIssue, someOf, takeIssue } from "./build-start.mjs";
+import { git, issueNumber, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { criteriaOf } from "./spec.mjs";
 
@@ -44,9 +44,8 @@ function startCommand({ repository, issue, dir, repo }) {
     const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));
     mkdirSync(dir, { recursive: true });
     writeFileSync(statePath(dir), `${JSON.stringify({ issue: number, repository, branch, base })}\n`);
-    const summary =
-      `${branch}: ${criteria.length} acceptance criteria to deliver, ${commits(ahead)} on the branch already` +
-      (note ? `. ${note}` : "");
+    const found = `${branch}: ${criteria.length} acceptance criteria to deliver`;
+    const summary = withBranchNote(`${found}, ${commits(ahead)} on the branch already`, note);
     return print("ready", "", "", summary, branch);
   } catch (error) {
     return print(

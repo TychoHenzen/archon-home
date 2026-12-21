@@ -375,10 +375,19 @@ nodes:
         waits_for: { type: string }
       required: [state, blocked, problem]
 
+  # next-ticket-start's session switches branches itself, with no script of
+  # this pack before it, so a leftover empty index.lock goes here, and the
+  # output names the removed file (index-lock.mjs, #227).
+  - id: unlock
+    depends_on: [pick]
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd' && $pick.output.build != 'plain'"
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/index-lock.mjs" clear --repo="$(pwd)"
+
   # next-ticket: start (branch, assignee, In Progress, readiness), one
   # fresh session per task, then the verified push and handoff.
   - id: start
-    depends_on: [pick]
+    depends_on: [pick, unlock]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd' && $pick.output.build != 'plain'"
     command: next-ticket-start
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }

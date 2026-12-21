@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { commitAll, git, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { branchName } from "./build-start.mjs";
+import { branchName } from "./issue-branch.mjs";
 import { examplesFrom } from "./spec.mjs";
 import {
   abandoned,

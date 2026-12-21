@@ -12,6 +12,7 @@
 // waited for first, which lets its holder finish and remove it itself.
 import { rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { isHeld } from "./lock-holders.mjs";
 import { git } from "./refs.mjs";
 
@@ -60,3 +61,26 @@ export function clearLeftoverLock(repo, { grace = GRACE_MS } = {}) {
   }
   return `Removed the empty leftover lock file ${file}, which no running git process held.`;
 }
+
+// Runs `work`, which comes after the removal, and adds `note` to the message of
+// an error it throws, so a stop still says that the queue deleted a file.
+export function withNote(note, work) {
+  try {
+    return work();
+  } catch (error) {
+    if (!note) {
+      throw error;
+    }
+    throw new Error(`${error.message} ${note}`, { cause: error });
+  }
+}
+
+// pbi-step's unlock node, before a stage whose session switches branches itself.
+runCli({
+  url: import.meta.url,
+  name: "index-lock.mjs",
+  required: ["repo"],
+  commands: {
+    clear: ({ repo }) => clearLeftoverLock(repo) || "There was no empty leftover index.lock to remove.",
+  },
+});
