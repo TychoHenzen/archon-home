@@ -6,6 +6,7 @@
 // pbi-step call it as `kept-undo.mjs undo`.
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { installDependencies } from "./deps.mjs";
 import { keptName, publishBranch, publishNote } from "./publish.mjs";
 import { git, pushTo } from "./refs.mjs";
 
@@ -72,6 +73,7 @@ export function undoKept(repo, { branch, issue }) {
   }
   const kept = undoTip(repo, { issue, tip });
   const sent = publishNote(publishBranch(repo, { branch, issue }));
+  installDependencies({ repo });
   const some = `${tip.length} kept commit${tip.length === 1 ? "" : "s"}`;
   const said =
     `The unfinished work an earlier stop kept on ${branch} (${some}, ` +

@@ -60,6 +60,9 @@ nodes:
   # follow-ups.
   - id: base
     depends_on: [preflight]
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" base --dir="$ARTIFACTS_DIR/follow-up"
     output_format:

@@ -12,6 +12,7 @@ import {
   runProcess,
   unmarkIssue,
 } from "../../archon-pbi/scripts/discoveries.mjs";
+import { installDependencies } from "../../archon-pbi/scripts/deps.mjs";
 import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
 import { busyReason, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
@@ -58,15 +59,16 @@ export function gather(run, { repository }) {
 
 // The deciding session reads the code as it is on the default branch now, so
 // a record already fixed there is dropped. The worker run's own worktree is
-// detached at that commit with its submodules moved along, which leaves the
-// checkout clean. The tick leaves this to the worker: it has no worktree to
-// move.
-export function detachAtBase(repo) {
-  const view = ghJson(runProcess, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
+// detached at that commit with its submodules and dependencies moved along,
+// which leaves the checkout clean. The tick leaves this to the worker: it has
+// no worktree to move.
+export function detachAtBase(repo, run = runProcess) {
+  const view = ghJson(run, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
   const branch = view.defaultBranchRef.name;
   git(["fetch", "-q", "origin", branch], repo);
   git(["switch", "--detach", "-q", `origin/${branch}`], repo);
   syncSubmodules(repo);
+  installDependencies({ repo });
   return { branch, sha: git(["rev-parse", "HEAD"], repo) };
 }
 

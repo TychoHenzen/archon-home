@@ -6,6 +6,7 @@
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { changedPaths } from "./checkout.mjs";
+import { installDependencies } from "./deps.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
@@ -67,13 +68,15 @@ export function resumeBranch(repo, { branch, issue, keep }) {
   git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);
   syncSubmodules(repo);
   const undone = undoKept(repo, { branch, issue });
+  // After the undo, which can change the lockfile again.
+  installDependencies({ repo });
   const sent = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
   return [sent, undone.note].filter(Boolean).join(" ");
 }
 
 // Returns `{ branch, base, note }`, where `note` is resumeBranch's, or "" for a
 // branch it just made.
-function branchFor(repo, { repository, number, title, keep }) {
+export function branchFor(repo, { repository, number, title, keep }, run = runProcess) {
   git(repo, ["fetch", "-q", "origin"]);
   const heads = git(repo, ["ls-remote", "--heads", "origin", `codex/${number}-*`])
     .split(/\r?\n/u)
@@ -82,7 +85,7 @@ function branchFor(repo, { repository, number, title, keep }) {
   if (heads.length > 1) {
     throw new Error(`#${number} has several branches on origin: ${heads.join(", ")}`);
   }
-  const base = ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], "the default branch")
+  const base = ghJson(run, ["repo", "view", repository, "--json", "defaultBranchRef"], "the default branch")
     .defaultBranchRef.name;
   if (heads.length === 1) {
     const note = resumeBranch(repo, { branch: heads[0], issue: number, keep });
@@ -92,6 +95,8 @@ function branchFor(repo, { repository, number, title, keep }) {
   git(repo, ["switch", "-q", "-c", branch, `origin/${base}`]);
   syncSubmodules(repo);
   git(repo, ["push", "-q", "-u", "origin", branch]);
+  // After the push, so a failed install leaves a branch a rerun resumes.
+  installDependencies({ repo });
   return { branch, base, note: "" };
 }
 

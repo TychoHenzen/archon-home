@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import process from "node:process";
+import { installDependencies } from "../../archon-pbi/scripts/deps.mjs";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { referenceOf } from "../../archon-pbi/scripts/result-follow-up.mjs";
@@ -101,7 +102,8 @@ export function gather(run, { repository, classified, now = Date.now() }) {
 
 // The deciding worker reads the code as it is on the default branch now, so a
 // command runs the merged fix. The worker's own worktree is detached at that
-// commit with its submodules moved along, which leaves the checkout clean.
+// commit with its submodules and dependencies moved along, which leaves the
+// checkout clean.
 // The tick leaves this to the worker: it has no worktree to move.
 export function detachAtBase(repo, run = runProcess) {
   const view = ghJson(run, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
@@ -109,6 +111,7 @@ export function detachAtBase(repo, run = runProcess) {
   git(["fetch", "-q", "origin", branch], repo);
   git(["switch", "--detach", "-q", `origin/${branch}`], repo);
   syncSubmodules(repo);
+  installDependencies({ repo });
   return { branch, sha: git(["rev-parse", "HEAD"], repo) };
 }
 
