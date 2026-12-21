@@ -43,7 +43,7 @@ test(NAME, (t) => {
 
   const before = classify(projectWith(hub.comments));
   assert.equal(before.groups[0].kind, "eligible");
-  assert.equal(pickRoot("build", before, none).issue, 5);
+  assert.equal(pickRoot("build", before, { readiness: none }).issue, 5);
 
   post(hub, REPLY);
   const reply = hub.comments.at(-1).id;
@@ -53,8 +53,8 @@ test(NAME, (t) => {
   const reasons = sent.groups[0].reasons.join(" ");
   const shown = new RegExp(`issue #5 ${WHY} \\(comment ${reply}\\)`, "u");
   assert.match(reasons, shown);
-  assert.equal(pickRoot("build", sent, none).issue, null, "build skips it");
-  assert.equal(pickRoot("refine", sent, none).issue, 5, "refine takes it");
+  assert.equal(pickRoot("build", sent, { readiness: none }).issue, null, "build skips it");
+  assert.equal(pickRoot("refine", sent, { readiness: none }).issue, 5, "refine takes it");
 
   const left = route("build");
   assert.deepEqual([left.action, left.at], ["stop", "refine"]);
@@ -77,8 +77,8 @@ test(NAME, (t) => {
 
   const back = classify(projectWith(hub.comments));
   assert.equal(back.groups[0].kind, "eligible");
-  assert.equal(pickRoot("refine", back, none).issue, null);
-  assert.equal(pickRoot("build", back, none).issue, 5, "build starts it now");
+  assert.equal(pickRoot("refine", back, { readiness: none }).issue, null);
+  assert.equal(pickRoot("build", back, { readiness: none }).issue, 5, "build starts it now");
   const built = route("build");
   assert.deepEqual(
     [built.action, built.replies, built.note],

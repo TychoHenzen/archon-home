@@ -33,15 +33,15 @@ test(SESSION, () => {
   const thread = comments.filter(({ body }) => !hold.test(body));
   const group = groupOf(thread);
   assert.deepEqual([group.kind, group.replied], ["eligible", undefined]);
-  const picked = pickRoot("build", classify(projectWith(thread)), new Map());
+  const picked = pickRoot("build", classify(projectWith(thread)), { readiness: new Map() });
   assert.equal(picked.issue, 5);
 });
 
 test(NO_COMMENT, () => {
   const classified = classify(projectWith([]));
   assert.equal(classified.groups[0].kind, "eligible");
-  assert.equal(pickRoot("build", classified, new Map()).issue, 5);
-  assert.equal(pickRoot("refine", classified, new Map()).issue, null);
+  assert.equal(pickRoot("build", classified, { readiness: new Map() }).issue, 5);
+  assert.equal(pickRoot("refine", classified, { readiness: new Map() }).issue, null);
   const routed = routeRoot("build", classified, { readiness: new Map(), history: [], issue: 5 });
   assert.deepEqual([routed.action, routed.reason], ["next-ticket", "Todo"]);
 });
@@ -54,8 +54,8 @@ test(AGAIN, () => {
   assert.match(group.reasons.join(" "), asks);
   assert.equal(group.replied, undefined);
   const classified = classify(projectWith([request]));
-  assert.equal(pickRoot("build", classified, new Map()).issue, null);
-  assert.equal(pickRoot("refine", classified, new Map()).issue, 5);
+  assert.equal(pickRoot("build", classified, { readiness: new Map() }).issue, null);
+  assert.equal(pickRoot("refine", classified, { readiness: new Map() }).issue, 5);
   const routed = routeRoot("refine", classified, { readiness: new Map(), history: [], issue: 5 });
   assert.match(routed.reason, /asks to be refined again/u);
 });

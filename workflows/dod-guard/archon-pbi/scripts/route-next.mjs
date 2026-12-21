@@ -88,12 +88,11 @@ export function startable(queue, groups, gated = false) {
   if (queue === "refine") {
     return (group) => !gated || waited(group) || group.replied === true;
   }
-  if (queue !== "build") {
-    return () => true;
-  }
-  const held = heldByFlight(groups);
-  return (group) => group.status !== "Todo" || (!gated && (!held || waited(group)));
+  return queue === "build" ? buildStarts(waited, heldByFlight(groups), gated) : () => true;
 }
+
+const buildStarts = (waited, held, gated) => (group) =>
+  group.status !== "Todo" || (!gated && (!held || waited(group)));
 
 // Why the build queue's Todo roots wait: the first root in flight, its
 // branch, and why that root itself waits, with any other root in flight named.
@@ -106,7 +105,7 @@ export function inFlightReason(groups) {
 }
 
 // `withheld` says why the build queue held its Todo roots back, or is "".
-function idleReason(queue, groups, missingEvidence, withheld) {
+function idleReason(queue, { groups, missingEvidence }, withheld) {
   if (groups.length === 0 && missingEvidence.length > 0) {
     return `held: the queue cannot be classified: ${missingEvidence.join("; ")}`;
   }
@@ -129,6 +128,54 @@ function withheldReason(mine, groups, mergeWait) {
 export const holderOf = (held, group) =>
   [...held].find(([branch]) => branch.startsWith(`codex/${group.rootIssueNumber}-`));
 
+// The first of `free` in the order this queue takes roots.
+function bestOf(queue, free, groups) {
+  const waited = waitedFor(groups);
+  const rank = (group) => RANK[queue](group, waited);
+  return [...free].sort((a, b) => rank(a) - rank(b) || a.order - b.order)[0];
+}
+
+// Why the queue takes none of `allowed` when every one of them has its branch
+// checked out, or null when it has none to take.
+function takenPick(allowed, held) {
+  const taken = allowed.find((group) => holderOf(held, group));
+  if (!taken) {
+    return null;
+  }
+  const [branch, path] = holderOf(held, taken);
+  const root = `#${taken.rootIssueNumber}`;
+  const reason = `${root}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`;
+  return { issue: null, reason };
+}
+
+// The first root in flight as the alert tells it (idle.mjs alertText): its
+// issue, title, branch and newest park, and the other roots in flight.
+function holdingOf(groups) {
+  const [holder, ...others] = inFlightRoots(groups);
+  return {
+    issue: holder.rootIssueNumber,
+    title: holder.title ?? "",
+    branch: holder.inFlight,
+    park: holder.park ?? null,
+    others: others.map(({ rootIssueNumber }) => rootIssueNumber),
+  };
+}
+
+// Why the queue takes no root. `waiting` counts the Todo roots the build queue
+// held back behind a root in flight, so idle.mjs can tell such a tick from one
+// with nothing to do. The merge gate alone sets none: it opens when the merge
+// queue merges a root, which takes hours on an ordinary day.
+function idlePick(queue, classified, { mine, wait }) {
+  const { groups } = classified;
+  const withheld = queue === "build" ? withheldReason(mine, groups, wait) : wait;
+  const idle = { issue: null, reason: idleReason(queue, classified, withheld) };
+  const behind = queue === "build" && withheld !== "" && heldByFlight(groups);
+  if (!behind) {
+    return idle;
+  }
+  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holding: holdingOf(groups) };
+}
+
 // The root this queue takes next, or why it takes none. `queue` is the
 // summarized classification (queue.mjs), `readiness` a Map from issue number
 // to ready.mjs's verdict, and `held` a Map from each branch another worktree
@@ -136,46 +183,15 @@ export const holderOf = (held, group) =>
 // when its gate is shut, and "" otherwise: mergeGate's for the build queue,
 // which then holds its Todo roots back, and refineGate's for the refine
 // queue, which then refines only what a root in flight waits for.
-export function pickRoot(queue, { groups, missingEvidence }, readiness, held = new Map(), wait = "") {
+export function pickRoot(queue, classified, { readiness, held = new Map(), wait = "" }) {
   ownersOf(queue);
+  const { groups } = classified;
   const mine = groups.filter((group) => queueOf(group, readyOf(readiness, group)) === queue);
   const allowed = mine.filter(startable(queue, groups, wait !== ""));
   const free = allowed.filter((group) => !holderOf(held, group));
-  const waited = waitedFor(groups);
-  const rank = (group) => RANK[queue](group, waited);
-  const [first] = [...free].sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  const first = bestOf(queue, free, groups);
   if (first) {
-    const why = readiness.get(first.rootIssueNumber)?.reason ?? whyOf(first);
-    return { issue: first.rootIssueNumber, reason: why };
+    return { issue: first.rootIssueNumber, reason: readiness.get(first.rootIssueNumber)?.reason ?? whyOf(first) };
   }
-  const taken = allowed.find((group) => holderOf(held, group));
-  if (taken) {
-    const [branch, path] = holderOf(held, taken);
-    return {
-      issue: null,
-      reason: `#${taken.rootIssueNumber}'s branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
-    };
-  }
-  const withheld = queue === "build" ? withheldReason(mine, groups, wait) : wait;
-  const idle = { issue: null, reason: idleReason(queue, groups, missingEvidence, withheld) };
-  // `waiting` counts the Todo roots the build queue held back behind a root
-  // in flight, so idle.mjs can tell such a tick from one with nothing to do.
-  // The merge gate alone sets none: it opens when the merge queue merges a
-  // root, which takes hours on an ordinary day.
-  const behind = queue === "build" && withheld !== "" && heldByFlight(groups);
-  if (!behind) {
-    return idle;
-  }
-  // `holding` is the first root in flight as the alert tells it (idle.mjs
-  // alertText): its issue, title, branch and newest park, and the other
-  // roots in flight.
-  const [holder, ...others] = inFlightRoots(groups);
-  const holding = {
-    issue: holder.rootIssueNumber,
-    title: holder.title ?? "",
-    branch: holder.inFlight,
-    park: holder.park ?? null,
-    others: others.map(({ rootIssueNumber }) => rootIssueNumber),
-  };
-  return { ...idle, waiting: mine.filter((group) => group.status === "Todo").length, holding };
+  return takenPick(allowed, held) ?? idlePick(queue, classified, { mine, wait });
 }

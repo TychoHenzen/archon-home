@@ -48,7 +48,7 @@ function graphql(gh, query, fields) {
   return JSON.parse(gh(args)).data.repository;
 }
 
-function readPulls(gh, repository, branch, wait) {
+function readPulls(gh, { repository, branch }, wait) {
   const [owner, name] = repository.split("/");
   for (let read = 1; ; read += 1) {
     const pulls = graphql(gh, PULLS_QUERY, { owner, name, branch }).pullRequests.nodes.filter(
@@ -76,7 +76,7 @@ function readChecks(gh, repository, number) {
 export function read({ repository, issue, build, chose = "" }, gh, wait) {
   const refs = JSON.parse(gh(["api", `repos/${repository}/git/matching-refs/heads/codex/${issue}-`]));
   const branches = refs.map((ref) => ({ name: ref.ref.replace(/^refs\/heads\//u, ""), sha: ref.object.sha }));
-  const pulls = branches.length === 1 ? readPulls(gh, repository, branches[0].name, wait) : [];
+  const pulls = branches.length === 1 ? readPulls(gh, { repository, branch: branches[0].name }, wait) : [];
   const checks = pulls.length === 1 ? readChecks(gh, repository, pulls[0].number) : null;
   const facts = { issue, build, chose, branches, pulls, checks, login: "", body: "", comments: [] };
   if (build !== "plan" || chose) {

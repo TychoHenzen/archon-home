@@ -80,8 +80,10 @@ export function buildOf({ body, structured, profiled, comments = [] }) {
   if (structured || kind === null) {
     return "plan";
   }
-  return kind !== CHORE && profiled && !renderHeld(comments) ? "tdd" : "plain";
+  return testFirst(kind, profiled, comments) ? "tdd" : "plain";
 }
+
+const testFirst = (kind, profiled, comments) => kind !== CHORE && profiled && !renderHeld(comments);
 
 // The flow one root's refinement takes in a queue whose own flow is `flow`.
 // A structured root keeps refine-backlog-item, which can correct the step
@@ -114,6 +116,22 @@ function missingRecords(number) {
   return new Set(parseIssueBodyRecords("").errors.map((error) => `issue #${number} ${error}`));
 }
 
+// What the spec's body itself holds back from the build queue: no criteria to
+// deliver, or questions for the owner.
+function bodyReasons(number, body) {
+  const reasons = [];
+  if (criteriaOf(body).length === 0) {
+    reasons.push(`issue #${number} has no checkbox under ## Acceptance criteria for a build to deliver`);
+  }
+  if (questionsOf(body) !== "") {
+    reasons.push(`issue #${number} waits for the owner's answers to its questions under ${QUESTIONS_HEADING}`);
+  }
+  return reasons;
+}
+
+const unrefinedSpec = ({ kind }, issue, structured) =>
+  kind === "needs-refinement" && !structured && specKind(issue?.body) !== null;
+
 // A classifier group for an unstructured spec root, read again: the missing
 // records are no fault, every other reason stands (a refine request, an
 // unreadable supersedes record). A spec with questions open waits for the
@@ -121,17 +139,12 @@ function missingRecords(number) {
 // with no reason is ready for build, since the classifier decides refinement
 // last, after the branch and the blockers.
 export function specGroup(group, issue, structured = false) {
-  if (group.kind !== "needs-refinement" || structured || specKind(issue?.body) === null) {
+  if (!unrefinedSpec(group, issue, structured)) {
     return group;
   }
-  const missing = missingRecords(group.rootIssueNumber);
-  const reasons = group.reasons.filter((reason) => !missing.has(reason));
-  if (criteriaOf(issue?.body).length === 0) {
-    reasons.push(`issue #${group.rootIssueNumber} has no checkbox under ## Acceptance criteria for a build to deliver`);
-  }
-  if (questionsOf(issue?.body) !== "") {
-    reasons.push(`issue #${group.rootIssueNumber} waits for the owner's answers to its questions under ${QUESTIONS_HEADING}`);
-  }
+  const number = group.rootIssueNumber;
+  const missing = missingRecords(number);
+  const reasons = [...group.reasons.filter((reason) => !missing.has(reason)), ...bodyReasons(number, issue?.body)];
   if (reasons.length > 0) {
     return { ...group, reasons };
   }

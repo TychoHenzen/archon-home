@@ -87,7 +87,7 @@ export function settleRoot(root, seams = {}) {
     issue: number,
     handoffOf: handoffReader(repository, number, classified),
   });
-  const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, failed);
+  const decision = capped(queue, fresh, { steps: past.filter((step) => step.issue === number).length, max, failed });
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
   }

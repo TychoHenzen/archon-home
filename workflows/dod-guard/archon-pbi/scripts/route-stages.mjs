@@ -63,7 +63,7 @@ export function ownersOf(queue) {
 // What the queue says when assess picks an owner outside its list: the facts
 // that put the root here and assess's reading disagree, and the resolver
 // reads both and picks the stage.
-export function misfit(queue, issue, owner, reason) {
+export function misfit(queue, issue, { owner, reason }) {
   return {
     blocked:
       `GitHub's state puts #${issue} in the ${queue} queue, but the stage that chooses the next step ` +

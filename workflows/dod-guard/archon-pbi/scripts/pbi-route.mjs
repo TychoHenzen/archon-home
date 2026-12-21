@@ -146,5 +146,5 @@ export function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
   if (picked.owner === "blocked" || ownersOf(queue).includes(picked.owner)) {
     return JSON.stringify(picked);
   }
-  return JSON.stringify({ ...picked, owner: "blocked", ...misfit(queue, issueOf(issue), picked.owner, picked.reason) });
+  return JSON.stringify({ ...picked, owner: "blocked", ...misfit(queue, issueOf(issue), picked) });
 }

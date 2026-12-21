@@ -35,15 +35,17 @@ test("each queue takes its own root from one classified snapshot", () => {
   });
   // The merge queue owns a root from the moment its draft exists, review or no review.
   const unreviewed = readinessOf(classified, read(pull("")));
-  assert.equal(pickRoot("refine", classified, unreviewed).issue, 2);
-  assert.equal(pickRoot("build", classified, unreviewed).issue, null);
-  assert.equal(pickRoot("merge", classified, unreviewed).issue, 3);
+  assert.equal(pickRoot("refine", classified, { readiness: unreviewed }).issue, 2);
+  assert.equal(pickRoot("build", classified, { readiness: unreviewed }).issue, null);
+  assert.equal(pickRoot("merge", classified, { readiness: unreviewed }).issue, 3);
   const reviewed = readinessOf(classified, read(pull("<!-- dod-guard:review-pr head=abc1234 recommendation=APPROVE -->")));
-  assert.equal(pickRoot("build", classified, reviewed).issue, null);
-  assert.equal(pickRoot("merge", classified, reviewed).issue, 3);
+  assert.equal(pickRoot("build", classified, { readiness: reviewed }).issue, null);
+  assert.equal(pickRoot("merge", classified, { readiness: reviewed }).issue, 3);
   const noPull = readinessOf(classified, () => []);
-  assert.equal(pickRoot("build", classified, noPull).issue, 3, "with no pull request the build queue keeps it");
-  assert.equal(pickRoot("merge", classified, noPull).issue, null);
+  assert.equal(pickRoot("build", classified, {
+    readiness: noPull,
+  }).issue, 3, "with no pull request the build queue keeps it");
+  assert.equal(pickRoot("merge", classified, { readiness: noPull }).issue, null);
 });
 
 // #480 on 2026-11-25: refinement corrected its plan and moved it back to
@@ -60,7 +62,7 @@ test("the build queue resumes a Todo root that already has work on its branch", 
   const classified = classify(stalled());
   const [five] = classified.groups;
   assert.deepEqual([five.kind, five.status, five.unfinishedBranch, five.unfinishedTodo], ["hold", null, true, true]);
-  assert.equal(pickRoot("build", classified, new Map()).issue, 5);
+  assert.equal(pickRoot("build", classified, { readiness: new Map() }).issue, 5);
   const routed = routeRoot("build", classified, { readiness: new Map(), history: [], issue: 5 });
   assert.equal(routed.action, "next-ticket");
   assert.match(routed.reason, /^Todo, with work already pushed: issue #5 has unfinished delivery branch codex\/5-wait-helper/u);
@@ -80,7 +82,7 @@ test("a Todo root with work on its branch stays held when anything else holds it
   for (const [why, taken] of Object.entries(held)) {
     const classified = classify(taken);
     assert.equal(classified.groups[0].unfinishedTodo, false, why);
-    assert.equal(pickRoot("build", classified, new Map()).issue, null, why);
+    assert.equal(pickRoot("build", classified, { readiness: new Map() }).issue, null, why);
   }
 });
 
@@ -105,7 +107,7 @@ test("the build queue reads a discovery's marker and takes the owner's Todo root
       [8, "eligible", false],
     ],
   );
-  assert.equal(pickRoot("build", classified, new Map()).issue, 8);
+  assert.equal(pickRoot("build", classified, { readiness: new Map() }).issue, 8);
 });
 
 // On 2026-12-05 the build queue started write-off #60, a refined and approved
@@ -131,8 +133,8 @@ test("a refined Todo epic goes to refinement, and the build queue takes the next
       [8, "eligible"],
     ],
   );
-  assert.equal(pickRoot("build", classified, new Map()).issue, 8);
-  assert.equal(pickRoot("refine", classified, new Map()).issue, 4);
+  assert.equal(pickRoot("build", classified, { readiness: new Map() }).issue, 8);
+  assert.equal(pickRoot("refine", classified, { readiness: new Map() }).issue, 4);
 });
 
 // write-off #60 to #63 were split by refine-spec, and dod-guard holds a root
@@ -161,7 +163,7 @@ test("a split epic whose replacements have all closed goes to refinement", () =>
 
   const delivered = classify(taken("closed"));
   assert.equal(rootOf(delivered).kind, "needs-refinement");
-  assert.equal(pickRoot("refine", delivered, new Map()).issue, 10);
+  assert.equal(pickRoot("refine", delivered, { readiness: new Map() }).issue, 10);
 
   // Once refine-spec has closed the epic, no queue takes it again.
   const done = taken("closed");
@@ -169,7 +171,7 @@ test("a split epic whose replacements have all closed goes to refinement", () =>
   done.issues[0] = { ...done.issues[0], state: "closed", state_reason: "completed" };
   const closed = classify(done);
   assert.notEqual(rootOf(closed)?.kind, "needs-refinement");
-  assert.equal(pickRoot("refine", closed, new Map()).issue, null);
+  assert.equal(pickRoot("refine", closed, { readiness: new Map() }).issue, null);
 });
 
 // The refine gate counts what the build queue can take, so it must read the

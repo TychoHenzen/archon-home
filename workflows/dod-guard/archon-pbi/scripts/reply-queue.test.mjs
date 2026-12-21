@@ -45,15 +45,15 @@ test(NAME, () => {
     ],
   );
   const none = new Map();
-  assert.equal(pickRoot("refine", classified, none, none, GATE).issue, 5);
-  assert.equal(pickRoot("refine", classified, none, none, "").issue, 5);
+  assert.equal(pickRoot("refine", classified, { readiness: none, held: none, wait: GATE }).issue, 5);
+  assert.equal(pickRoot("refine", classified, { readiness: none, held: none }).issue, 5);
   // A body that fails refinement still waits behind the limit.
   const [five, six] = taken.issues;
   const failing = classify({
     ...taken,
     issues: [{ ...five, comments: [] }, six],
   });
-  assert.equal(pickRoot("refine", failing, none, none, GATE).issue, null);
+  assert.equal(pickRoot("refine", failing, { readiness: none, held: none, wait: GATE }).issue, null);
 });
 
 test("a replied root waits for refinement and is never ready to build", () => {
@@ -84,7 +84,7 @@ test(STARTED, () => {
     [five.kind, five.unfinishedTodo, five.replied],
     ["hold", true, undefined],
   );
-  assert.equal(pickRoot("build", stalled, new Map()).issue, 5);
+  assert.equal(pickRoot("build", stalled, { readiness: new Map() }).issue, 5);
 });
 
 test(HELD, () => {
