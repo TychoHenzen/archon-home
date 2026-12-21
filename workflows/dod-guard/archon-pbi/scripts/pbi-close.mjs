@@ -70,26 +70,35 @@ function freshRoute({ classified, verdicts }, { queue, repository, number, past 
 // log's failed step; close passes none.
 export function settleRoot(root, seams = {}) {
   const { queueOf = readQueue, parks, failedOf = runFailedStep } = seams;
-  const { queue, repository, dir, past, number, limit, max } = root;
+  const { queue, repository, dir, number, limit } = root;
   const failed = failedOf();
-  const stays =
-    stoppedReason(dir) ?? limitReason(limit) ?? preflightReason(failed, number) ?? outageReason(failed, number);
+  const stays = staysReason({ dir, limit, failed, number });
   if (stays !== null) {
-    return { fields: { parked: false, issue: number, reason: stays }, code: 0 };
+    return left(number, stays);
   }
   // A root this run could not read again, for want of API budget or because
   // the Project changed during the read (project-changed.mjs), is left
   // unparked, as a provider limit leaves it, for the next run to take.
-  const unread = (reason) => ({ fields: { parked: false, issue: number, reason: `${reason}; the root stays unparked` }, code: 0 });
+  const unread = (reason) => left(number, `${reason}; the root stays unparked`);
   const read = () => queueOf({ queue, repository, dir, only: number });
   const queued = unlessDeferred(read, unread);
-  if (queued.fields) {
-    return queued;
-  }
+  return queued.fields ? queued : holdOrLeave(root, { queued, failed, parks });
+}
+
+const left = (number, reason) => ({ fields: { parked: false, issue: number, reason }, code: 0 });
+
+function staysReason({ dir, limit, failed, number }) {
+  return stoppedReason(dir) ?? limitReason(limit) ?? preflightReason(failed, number) ?? outageReason(failed, number);
+}
+
+// The fresh route and the step cap decide whether the root is held for its
+// next run or left as it is.
+function holdOrLeave(root, { queued, failed, parks }) {
+  const { queue, repository, past, number, max } = root;
   const fresh = freshRoute(queued, { queue, repository, number, past });
   const decision = capped(queue, fresh, { steps: past.filter((step) => step.issue === number).length, max, failed });
   if (!decision.park) {
-    return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };
+    return left(number, fresh.reason);
   }
   // A hold that names the failed step and its error needs no pointer to the log.
   const why = decision.named ? decision.blocked : `${decision.blocked} Archon's log of that run says why.`;
@@ -135,22 +144,11 @@ export function setAside(folder, number) {
 // `--max-steps` is the queue's step limit (the steps loop's max_iterations).
 // The run ends after close: the trigger's next fire takes the next root.
 export function closeCommand({ dir, "max-steps": maxSteps }) {
-  const max = Number(maxSteps);
-  if (!Number.isInteger(max) || max < 1) {
-    throw new Error(`close needs --max-steps, the queue's step limit, as a whole number; got ${maxSteps}`);
-  }
+  const max = stepLimit(maxSteps);
   mkdirSync(dir, { recursive: true });
   const chosen = join(dir, "pick.json");
   const past = historyOf(join(dir, "history.json"));
-  // close prints every field but the pick's state, which pick shows and
-  // roots.json keeps for report.
-  const done = (fields, code = 0, released = "") => {
-    const { state, ...rest } = fields;
-    const steps = past.filter((step) => step.issue === fields.issue);
-    const shown = { discoveries: 0, ...rest, released, steps };
-    recordRoot(dir, { state, ...shown });
-    return { out: JSON.stringify(shown, null, 2), code };
-  };
+  const done = reporter(dir, past);
   if (!existsSync(chosen)) {
     return done({ state: "none", parked: false, issue: null, reason: "the run chose no root; its log says why" });
   }
@@ -158,6 +156,40 @@ export function closeCommand({ dir, "max-steps": maxSteps }) {
   if (state !== "picked") {
     return done({ state, parked: false, issue: number, reason: `${state}: ${reason}` });
   }
+  return closePicked({ queue, repository, state, dir, past, number, max }, done);
+}
+
+// A step the outage stopped leaves close in the same outage, so it waits for
+// GitHub before it settles the root and posts the discoveries.
+function settleAfterOutage(root) {
+  if (isNetworkFailure(runFailedStep()?.error ?? "")) {
+    waitOutOutage(reachGitHub);
+  }
+  return settleRoot(root);
+}
+
+function stepLimit(maxSteps) {
+  const max = Number(maxSteps);
+  if (!Number.isInteger(max) || max < 1) {
+    throw new Error(`close needs --max-steps, the queue's step limit, as a whole number; got ${maxSteps}`);
+  }
+  return max;
+}
+
+// close prints every field but the pick's state, which pick shows and
+// roots.json keeps for report.
+function reporter(dir, past) {
+  return (fields, code = 0, released = "") => {
+    const { state, ...rest } = fields;
+    const steps = past.filter((step) => step.issue === fields.issue);
+    const shown = { discoveries: 0, ...rest, released, steps };
+    recordRoot(dir, { state, ...shown });
+    return { out: JSON.stringify(shown, null, 2), code };
+  };
+}
+
+// A root was picked: settle it, let its branch go and post its discoveries.
+function closePicked({ queue, repository, state, dir, past, number, max }, done) {
   // A log that cannot be read fails close like a settle that throws: the
   // branch still lets go, and the discoveries post as if no limit stopped it.
   let limit = null;
@@ -166,12 +198,7 @@ export function closeCommand({ dir, "max-steps": maxSteps }) {
   let shared;
   try {
     limit = runLimitStop();
-    // A step the outage stopped leaves close in the same outage, so it waits
-    // for GitHub before it settles the root and posts the discoveries.
-    if (isNetworkFailure(runFailedStep()?.error ?? "")) {
-      waitOutOutage(reachGitHub);
-    }
-    settled = settleRoot({ queue, repository, dir, past, number, limit, max });
+    settled = settleAfterOutage({ queue, repository, dir, past, number, limit, max });
   } finally {
     freed = letGo(process.cwd());
     shared = share({ queue, repository, dir, number, limit });

@@ -125,6 +125,21 @@ export function reroutesOf(dir) {
   return existsSync(file) ? readJson(file) : [];
 }
 
+function secondReviewOf(picked, { issue, reviewed }) {
+  const again = picked.owner === "review-pr" && String(reviewed) === "true";
+  return again ? secondReview(issueOf(issue), picked.pull_request) : null;
+}
+
+function builtSpecOf(picked, { issue, build }) {
+  const built = picked.owner === "next-ticket" && specBuild(build) && picked.pull_request > 0;
+  return built ? builtSpec(issueOf(issue), picked.pull_request) : null;
+}
+
+function misfitOf(picked, { queue, issue }) {
+  const fits = picked.owner === "blocked" || ownersOf(queue).includes(picked.owner);
+  return fits ? null : misfit(queue, issueOf(issue), picked);
+}
+
 // assess picks among every In Progress owner; the queue runs only its own.
 // A pull request gets one review: `reviewed` is route's word that it has it,
 // and then review-pr is refused in every queue, whatever assess read.
@@ -132,14 +147,7 @@ export function reroutesOf(dir) {
 // one outgrows a Windows command line (32,767 characters).
 export function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
   const picked = readJson(assess);
-  if (picked.owner === "review-pr" && String(reviewed) === "true") {
-    return JSON.stringify({ ...picked, owner: "blocked", ...secondReview(issueOf(issue), picked.pull_request) });
-  }
-  if (picked.owner === "next-ticket" && specBuild(build) && picked.pull_request > 0) {
-    return JSON.stringify({ ...picked, owner: "blocked", ...builtSpec(issueOf(issue), picked.pull_request) });
-  }
-  if (picked.owner === "blocked" || ownersOf(queue).includes(picked.owner)) {
-    return JSON.stringify(picked);
-  }
-  return JSON.stringify({ ...picked, owner: "blocked", ...misfit(queue, issueOf(issue), picked) });
+  const asked = { queue, issue, reviewed, build };
+  const refusal = secondReviewOf(picked, asked) ?? builtSpecOf(picked, asked) ?? misfitOf(picked, asked);
+  return JSON.stringify(refusal ? { ...picked, owner: "blocked", ...refusal } : picked);
 }
