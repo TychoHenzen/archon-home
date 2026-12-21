@@ -64,6 +64,12 @@ const notFinished = (blocked, unblocksWhen) =>
   JSON.stringify({ outcome: "blocked", blocked, unblocks_when: unblocksWhen, summary: blocked });
 
 // The finish of a build with every example closed: push it from a clean tree.
+//
+// A queue never discards a stage's work (pbi-settle.mjs keepWork, #88), so a stop
+// here leaves the checkout as it is: settle puts uncommitted paths on a kept/
+// branch and publishes the branch's commits, as after the plain build. Only
+// the example loop discards, and only a turn's own try or a red test that
+// never went green.
 function pushBuild(repo, state) {
   const dirty = changedPaths(repo);
   if (dirty.length > 0) {
@@ -79,12 +85,6 @@ function pushBuild(repo, state) {
 
 // Checks every example is closed, the checkout is clean and origin holds its
 // head. Like status, it always prints a result for the step to read.
-//
-// A queue never discards a stage's work (pbi-settle.mjs keepWork, #88), so a stop
-// here leaves the checkout as it is: settle puts uncommitted paths on a kept/
-// branch and publishes the branch's commits, as after the plain build. Only
-// the example loop discards, and only a turn's own try or a red test that
-// never went green.
 function finishCommand({ dir, repo }) {
   if (!existsSync(statePath(dir))) {
     return notFinished("The spec build never started.", "The start step's message says what to fix.");
