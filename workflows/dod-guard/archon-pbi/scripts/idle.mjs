@@ -45,6 +45,16 @@ export function pickOf(run) {
 
 const heldBack = (pick) => pick?.state === "idle" && pick.waiting > 0;
 
+// The pick of a run of `workflow` that is over and has a say on whether work
+// was held back, or null.
+function sayOf(run, workflow, read) {
+  if (run.workflow_name !== workflow || LIVE.has(run.status)) {
+    return null;
+  }
+  const pick = read(run);
+  return pick && !SILENT.has(pick.state) ? pick : null;
+}
+
 // When the unbroken row of `workflow` runs that held ready work back began:
 // the pick of the oldest one, or null when the newest run that says
 // anything did not hold work back. `runs` is newest first and `read` gives a
@@ -57,11 +67,8 @@ const heldBack = (pick) => pick?.state === "idle" && pick.waiting > 0;
 export function heldBackSince(runs, workflow, read = pickOf) {
   let since = null;
   for (const run of runs) {
-    if (run.workflow_name !== workflow || LIVE.has(run.status)) {
-      continue;
-    }
-    const pick = read(run);
-    if (!pick || SILENT.has(pick.state)) {
+    const pick = sayOf(run, workflow, read);
+    if (!pick) {
       continue;
     }
     if (!heldBack(pick)) {
@@ -83,21 +90,64 @@ export function heldBackSince(runs, workflow, read = pickOf) {
 // started since the hold began. An alert run that failed or that Archon
 // cancelled reached nobody, so the next tick starts another.
 export function alerted(runs, { repository, queue }, since) {
-  return runs.some(
-    (run) =>
-      run.workflow_name === ALERT_WORKFLOW &&
-      run.metadata?.inputs?.repository === repository &&
-      run.metadata?.inputs?.queue === queue &&
-      (LIVE.has(run.status) || (run.status === "completed" && Date.parse(run.started_at) >= Date.parse(since))),
-  );
+  const forQueue = (run) =>
+    run.workflow_name === ALERT_WORKFLOW &&
+    run.metadata?.inputs?.repository === repository &&
+    run.metadata?.inputs?.queue === queue;
+  return runs.some((run) => forQueue(run) && reachedSince(run, since));
 }
+
+// Whether an alert run is still waiting to be seen, or was seen after `since`.
+const reachedSince = (run, since) =>
+  LIVE.has(run.status) || (run.status === "completed" && Date.parse(run.started_at) >= Date.parse(since));
 
 const TITLE_SHOWN = 70;
 const titled = (title) => {
   const text = String(title ?? "").replace(/\s+/gu, " ").trim();
   return text.length > TITLE_SHOWN ? `${text.slice(0, TITLE_SHOWN).replace(/\s+\S*$/u, "")}...` : text;
 };
-const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+const verb = (number, one, many) => (number === 1 ? one : many);
+const count = (number, word) => `${number} ${word}${verb(number, "", "s")}`;
+
+// The paragraphs on a stopped root, by what its newest park asks of the build
+// queue's next run (reask.mjs planOfPark); any other park is quoted as it is.
+const STOPS = {
+  keep: ({ root, page, dropped, park }) => [
+    `The workflow tried ${root} again after it stopped, it stopped again, and the workflow no longer retries it. ` +
+      `It recorded the last stop as: "${holdOf(park.blocked).reason}"`,
+    `To get the queue moving, fix what stopped ${root} and delete the workflow's hold comment on ${page}. ` +
+      `The next build run then continues ${root}, and the waiting issues start after it. ${dropped}`,
+  ],
+  retry: ({ root, page, plan }) => [
+    `The workflow held ${root} after a stop and tries it again on the next build run, so this may clear on its own. ` +
+      `It recorded the stop as: "${plan.reason}"`,
+    `Nothing is needed from you yet. If that try stops too, ${root} stays held until someone fixes what stopped it ` +
+      `and deletes the workflow's hold comment on ${page}.`,
+  ],
+  ask: ({ root, page, plan }) => [
+    `${root} waits for your answer to this question: "${plan.question}"`,
+    `Your answer releases ${root}. The question is in Archon's attention queue beside this alert, ` +
+      `or on ${page} if it was asked there.`,
+  ],
+  wait: ({ root, page, plan }) => [
+    `${root} waits for ${plan.on} to close.`,
+    `The build queue releases ${root} on its next run after ${plan.on} closes. ` +
+      `Deleting the workflow's wait comment on ${page} releases it sooner.`,
+  ],
+};
+
+const noted = ({ root, page, dropped, park }) => [
+  `${root} is parked with this note: "${park.blocked}"`,
+  park.unblocksWhen
+    ? `The note says what releases it: "${park.unblocksWhen}" ${dropped}`
+    : `Look at ${page}. ${dropped}`,
+];
+
+const unexplained = ({ root, page, dropped, branch, reason }) => [
+  `${root} has a pushed branch (${branch}) with no pull request, and no comment on the issue says why it stopped. ` +
+    `The queue's own status line reads: "${reason}"`,
+  `Look at ${page} to see what holds it. ${dropped}`,
+];
 
 // Why the root in flight stopped and what ends its stop, one paragraph each.
 // `park` is the root's newest park, read the way the build queue's reask
@@ -109,47 +159,35 @@ function stopOf({ issue, branch, park }, repository, reason) {
   const root = `#${issue}`;
   const page = `https://github.com/${repository}/issues/${issue}`;
   const dropped = `If ${root} should not be built at all, close it and the queue moves on without it.`;
+  const facts = { root, page, dropped, branch, reason, park };
   if (!park) {
-    return [
-      `${root} has a pushed branch (${branch}) with no pull request, and no comment on the issue says why it stopped. ` +
-        `The queue's own status line reads: "${reason}"`,
-      `Look at ${page} to see what holds it. ${dropped}`,
-    ];
+    return unexplained(facts);
   }
   const plan = planOfPark(park);
-  if (plan.act === "keep") {
-    return [
-      `The workflow tried ${root} again after it stopped, it stopped again, and the workflow no longer retries it. ` +
-        `It recorded the last stop as: "${holdOf(park.blocked).reason}"`,
-      `To get the queue moving, fix what stopped ${root} and delete the workflow's hold comment on ${page}. ` +
-        `The next build run then continues ${root}, and the waiting issues start after it. ${dropped}`,
-    ];
-  }
-  if (plan.act === "retry") {
-    return [
-      `The workflow held ${root} after a stop and tries it again on the next build run, so this may clear on its own. ` +
-        `It recorded the stop as: "${plan.reason}"`,
-      `Nothing is needed from you yet. If that try stops too, ${root} stays held until someone fixes what stopped it ` +
-        `and deletes the workflow's hold comment on ${page}.`,
-    ];
-  }
-  if (plan.act === "ask") {
-    return [
-      `${root} waits for your answer to this question: "${plan.question}"`,
-      `Your answer releases ${root}. The question is in Archon's attention queue beside this alert, ` +
-        `or on ${page} if it was asked there.`,
-    ];
-  }
-  if (plan.act === "wait") {
-    return [
-      `${root} waits for ${plan.on} to close.`,
-      `The build queue releases ${root} on its next run after ${plan.on} closes. ` +
-        `Deleting the workflow's wait comment on ${page} releases it sooner.`,
-    ];
-  }
+  return (STOPS[plan.act] ?? noted)({ ...facts, plan });
+}
+
+// The queue held ready work with no root in flight to blame.
+function heldAlone(opening, { waiting, reason }) {
   return [
-    `${root} is parked with this note: "${park.blocked}"`,
-    park.unblocksWhen ? `The note says what releases it: "${park.unblocksWhen}" ${dropped}` : `Look at ${page}. ${dropped}`,
+    `${opening} ${count(waiting, "Todo issue")} ${verb(waiting, "is", "are")} ready for it.`,
+    `The queue's own status line reads: "${reason}"`,
+  ];
+}
+
+function alsoHalfBuilt(issues = []) {
+  const others = issues.map((issue) => `#${issue}`);
+  return others.length > 0 ? ` ${others.join(" and ")} ${verb(others.length, "is", "are")} half built too.` : "";
+}
+
+// The queue held ready work behind the root in flight `holding`.
+function heldBehind(opening, { waiting, holding, repository, reason }) {
+  const title = titled(holding.title);
+  return [
+    `${opening} ${count(waiting, "Todo issue")} ${verb(waiting, "waits", "wait")} behind ` +
+      `#${holding.issue}${title ? ` (${title})` : ""}, which is half built and stopped.` +
+      alsoHalfBuilt(holding.others),
+    ...stopOf(holding, repository, reason),
   ];
 }
 
@@ -172,22 +210,10 @@ export function alertText({ repository, queue, waiting, since, now, reason, hold
   const closing =
     "This alert changes nothing by itself. Mark it as seen once you have looked; " +
     "it comes back after a few hours if the queue is still held.";
-  if (!holding) {
-    return [
-      `${opening} ${count(waiting, "Todo issue")} ${waiting === 1 ? "is" : "are"} ready for it.`,
-      `The queue's own status line reads: "${reason}"`,
-      closing,
-    ].join("\n\n");
-  }
-  const title = titled(holding.title);
-  const others = (holding.others ?? []).map((issue) => `#${issue}`);
-  const too = others.length > 0 ? ` ${others.join(" and ")} ${others.length === 1 ? "is" : "are"} half built too.` : "";
-  return [
-    `${opening} ${count(waiting, "Todo issue")} ${waiting === 1 ? "waits" : "wait"} behind ` +
-      `#${holding.issue}${title ? ` (${title})` : ""}, which is half built and stopped.${too}`,
-    ...stopOf(holding, repository, reason),
-    closing,
-  ].join("\n\n");
+  const why = holding
+    ? heldBehind(opening, { waiting, holding, repository, reason })
+    : heldAlone(opening, { waiting, reason });
+  return [...why, closing].join("\n\n");
 }
 
 const DEPS = { main: mainCheckout, runs: statusRuns, recent: recentRuns, read: pickOf, start: startRun, now: Date.now };

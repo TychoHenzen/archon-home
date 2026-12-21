@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pickOf } from "./idle.mjs";
-import { CAPACITY_CONFLICT, heldCapacity } from "./ledger-health.mjs";
+import { CAPACITY_CONFLICT, heldCapacity } from "./ledger-capacity.mjs";
 import { progressOf } from "./ledger-running.mjs";
 
 const RESOURCE = /^pbi:github\.com\/([^:]+):([a-z]+)$/u;
@@ -64,26 +64,31 @@ export function triggerFiles(home) {
 
 export const archonJson = (args, cwd) => JSON.parse(execFileSync("archon", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
 
-// The run's log, one event per line, from the path Archon records for it.
-function logOf(id, cwd) {
-  let path;
+// The path Archon records for a run's log, or undefined when it says nothing.
+function transcriptOf(id, cwd) {
   try {
-    path = archonJson(["workflow", "get", id, "--json"], cwd).transcript_path;
+    return archonJson(["workflow", "get", id, "--json"], cwd).transcript_path;
+  } catch {
+    return undefined;
+  }
+}
+
+// The event on one line of the log, in a list that is empty for a blank or broken line.
+function eventOn(line) {
+  try {
+    return line.trim() ? [JSON.parse(line)] : [];
   } catch {
     return [];
   }
+}
+
+// The run's log, one event per line, from the path Archon records for it.
+function logOf(id, cwd) {
+  const path = transcriptOf(id, cwd);
   if (!path || !existsSync(path)) {
     return [];
   }
-  return readFileSync(path, "utf8")
-    .split("\n")
-    .flatMap((line) => {
-      try {
-        return line.trim() ? [JSON.parse(line)] : [];
-      } catch {
-        return [];
-      }
-    });
+  return readFileSync(path, "utf8").split("\n").flatMap(eventOn);
 }
 
 function treeOf(path) {

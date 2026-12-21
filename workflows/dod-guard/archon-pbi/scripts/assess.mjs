@@ -26,9 +26,12 @@ export { PULLS_QUERY, CHECKS_QUERY, read, assessGh } from "./assess-reads.mjs";
 const REPOSITORY = /^[A-Za-z0-9][\w-]*\/[A-Za-z0-9][\w.-]*$/u;
 const ISSUE = /^[1-9]\d*$/u;
 
+const namesARoot = ({ repository, issue, build }) =>
+  REPOSITORY.test(repository) && ISSUE.test(String(issue)) && BUILDS.has(build);
+
 export function assess(inputs, gh, wait) {
   const { repository, issue, build } = inputs;
-  if (!(REPOSITORY.test(repository) && ISSUE.test(String(issue)) && BUILDS.has(build))) {
+  if (!namesARoot(inputs)) {
     throw new Error(`assess needs owner/name, an issue number and a build of plan, tdd or plain; got ${repository} ${issue} ${build}`);
   }
   // The owner's answer, the resolver's follow-up and the reason in the retry

@@ -10,6 +10,9 @@ const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
 export const ownBranch = (number) => ({ name }) => String(name).startsWith(`codex/${number}-`);
 
+// The classifier kinds of a root that a pushed branch can keep in flight.
+const FLIGHT_KINDS = new Set(["hold", "needs-refinement"]);
+
 // The root's own delivery branch when the root is work in flight: the branch
 // is pushed with no pull request, and the root waits, held or sent back to
 // refinement for any reason, a park on the owner's question included. The
@@ -27,7 +30,7 @@ export const ownBranch = (number) => ({ name }) => String(name).startsWith(`code
 // pushed, and the build queue started none of nine ready Todo roots for 15
 // hours. `closed` is whether the root issue is closed.
 export function inFlightBranch({ rootIssueNumber, kind }, branches, closed) {
-  if (closed || (kind !== "hold" && kind !== "needs-refinement")) {
+  if (closed || !FLIGHT_KINDS.has(kind)) {
     return "";
   }
   const own = branches.find((branch) => ownBranch(rootIssueNumber)(branch) && branch.openPullRequest !== true);

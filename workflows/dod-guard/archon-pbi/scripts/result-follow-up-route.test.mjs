@@ -32,7 +32,9 @@ for (const status of ["Backlog", "Todo"]) {
     assert.equal(group.followUp.follows.number, 89);
     assert.equal(queueOf(group), "follow-up");
     for (const queue of ["refine", "build", "merge"]) {
-      assert.notEqual(pickRoot(queue, classified, none).issue, 7, `the ${queue} queue took the follow-up`);
+      assert.notEqual(pickRoot(queue, classified, {
+        readiness: none,
+      }).issue, 7, `the ${queue} queue took the follow-up`);
     }
   });
 }
@@ -40,7 +42,7 @@ for (const status of ["Backlog", "Todo"]) {
 test("a follow-up waits for no queue, and an ordinary root beside it is still taken", () => {
   const classified = classify(board("Todo"));
   assert.deepEqual(waitingRoots(classified), { build: 0, refine: 2, todo: 1, backlog: 1, answering: 0 });
-  assert.equal(pickRoot("refine", classified, none).issue, 5);
+  assert.equal(pickRoot("refine", classified, { readiness: none }).issue, 5);
 });
 
 test("a reply on a follow-up does not send it to refinement", () => {

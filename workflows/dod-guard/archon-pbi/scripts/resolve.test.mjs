@@ -230,9 +230,9 @@ const planStops = [
 
 test("a pending reroute wins over the check that would park the root again", () => {
   const todo = root("Todo", "eligible");
-  assert.equal(routeRoot("build", todo, new Map(), planStops, 5).action, "park");
+  assert.equal(routeRoot("build", todo, { readiness: new Map(), history: planStops, issue: 5 }).action, "park");
   const pending = { owner: "refine", note: "Add src/a.cs to task 2.", reason: "the plan misses a file" };
-  assert.deepEqual(routeRoot("build", todo, new Map(), planStops, 5, pending), {
+  assert.deepEqual(routeRoot("build", todo, { readiness: new Map(), history: planStops, issue: 5, reroute: pending }), {
     action: "refine",
     issue: 5,
     reason: "the workflow sent it back to the refinement stage: the plan misses a file",
@@ -244,7 +244,7 @@ test("a pending reroute wins over the check that would park the root again", () 
 test("a reroute to an In Progress stage goes through assess, which is told the stage", () => {
   const working = root("In Progress", "in-progress");
   const pending = { owner: "fix-pr-review", note: "Fix GH-3 only.", reason: "the review fix missed GH-3" };
-  const routed = routeRoot("build", working, new Map(), [], 5, pending);
+  const routed = routeRoot("build", working, { readiness: new Map(), history: [], issue: 5, reroute: pending });
   assert.equal(routed.action, "assess");
   assert.equal(routed.note, "Fix GH-3 only. The workflow chose the review fix stage (fix-pr-review) for this step.");
   assert.equal(routed.chose, "fix-pr-review");
@@ -253,5 +253,10 @@ test("a reroute to an In Progress stage goes through assess, which is told the s
 test("a root that left the queue stops even with a reroute pending", () => {
   const done = root("Done", "complete");
   const pending = { owner: "refine", note: "x", reason: "y" };
-  assert.equal(routeRoot("build", done, new Map(), [], 5, pending).action, "stop");
+  assert.equal(routeRoot("build", done, {
+    readiness: new Map(),
+    history: [],
+    issue: 5,
+    reroute: pending,
+  }).action, "stop");
 });

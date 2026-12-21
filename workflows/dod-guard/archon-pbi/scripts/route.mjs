@@ -64,13 +64,16 @@ function refineRoot(group, history) {
 // correction did not hold, so the root parks.
 const PLAN_STOPS = new Set(["step-plan-missing", "plan-defect"]);
 
+const planStop = (last) =>
+  last.outcome === "step-plan-missing" ? "a step plan is missing" : oneLine(last.blocked, "a plan is wrong");
+
 function planRepair(queue, issue, history) {
   const mine = stepsOn(history, issue);
   const last = mine.at(-1);
   if (!PLAN_STOPS.has(last?.outcome)) {
     return null;
   }
-  const what = last.outcome === "step-plan-missing" ? "a step plan is missing" : oneLine(last.blocked, "a plan is wrong");
+  const what = planStop(last);
   if (mine.filter((entry) => PLAN_STOPS.has(entry.outcome)).length >= 2) {
     return park(
       issue,
@@ -139,22 +142,72 @@ function leftReason(issue, at, group) {
   return `#${issue} moved to the ${at} queue`;
 }
 
-// The resolver's choice for a root a stage could not move (resolve.mjs). Only
-// refinement and a Todo root's implementation start without assess; every
-// other stage needs the pull request and branch that assess reads, so assess
-// is told which stage the resolver chose.
-// A spec root in the build queue (the test-first or the plain build) has no
-// pull request yet, and its build reads nothing assess would, so it starts
-// directly too.
-function rerouted(issue, { status, build }, queue, { owner, note, reason }) {
-  const starts = status === "Todo" || (queue === "build" && specBuild(build));
-  const direct = owner === "refine" || (owner === "next-ticket" && starts);
+// Whether the chosen stage starts without assess. Only refinement and a Todo
+// root's implementation do; every other stage needs the pull request and branch
+// that assess reads. A spec root in the build queue (the test-first or the
+// plain build) has no pull request yet, and its build reads nothing assess
+// would, so it starts directly too.
+function startsDirect(owner, { status, build }, queue) {
+  if (owner === "refine") {
+    return true;
+  }
+  return owner === "next-ticket" && (status === "Todo" || (queue === "build" && specBuild(build)));
+}
+
+// The resolver's choice for a root a stage could not move (resolve.mjs). When
+// it does not start directly, assess is told which stage the resolver chose.
+function rerouted({ issue, group, queue }, { owner, note, reason }) {
+  const direct = startsDirect(owner, group, queue);
   const action = direct ? owner : "assess";
   const choose = direct ? "" : ` The workflow chose ${stageName(owner)} (${owner}) for this step.`;
   const sent = `the workflow sent it back to ${stageName(owner)}: ${reason}`;
   // `chose` is the same choice for the scripted assess (assess.mjs), which
   // reads no note.
   return { action, issue, reason: sent, note: `${note}${choose}`, chose: direct ? "" : owner };
+}
+
+// A spec root's build, test first (tdd.mjs) or plain (plain.mjs), resumes from
+// its own branch and ends at the draft pull request, so in the build queue it
+// always runs next. It has no handoff by design, which assess would read as
+// unimplemented.
+function specStep(issue, group) {
+  const how = group.build === "tdd" ? "a spec built test first" : "a spec built by the plain build";
+  // A Todo root held only by its own branch has no decision status.
+  const at = unfinishedTodo(group) ? "Todo, with its branch already pushed" : group.status;
+  return { action: "next-ticket", issue, reason: `${at}, ${how}` };
+}
+
+// A root past refinement that no spec build starts: implementation for a Todo
+// root, and otherwise assess, unless the pushed handoff is stale.
+function startedStep(group, { issue, history, verdict, handoffOf }) {
+  if (group.status === "Todo") {
+    return { action: "next-ticket", issue, reason: "Todo" };
+  }
+  if (unfinishedTodo(group)) {
+    return { action: "next-ticket", issue, reason: `Todo, with work already pushed: ${group.reasons.join("; ")}` };
+  }
+  const assess = { action: "assess", issue, reason: verdict?.reason ?? "In Progress" };
+  return staleHandoff(issue, handoffOf(), history) ?? assess;
+}
+
+// The step on a root that stays in this queue.
+function stepRoot(queue, group, look) {
+  const { issue, history, reroute } = look;
+  if (reroute) {
+    return rerouted({ issue, group, queue }, reroute);
+  }
+  if (queue === "refine") {
+    return refineRoot(group, history);
+  }
+  if (queue === "build" && specBuild(group.build)) {
+    return specStep(issue, group);
+  }
+  return planRepair(queue, issue, history) ?? startedStep(group, look);
+}
+
+function notARoot(issue, missingEvidence) {
+  const unread = missingEvidence.length > 0 ? `: ${missingEvidence.join("; ")}` : "";
+  return stop(issue, `#${issue} is not a root in the queue${unread}`, "missing");
 }
 
 // One step of a queue on the root it holds. The step runs while the root
@@ -165,43 +218,16 @@ function rerouted(issue, { status, build }, queue, { owner, note, reason }) {
 // `handoffOf` reads the root's handoff verdict (handoff.mjs readHandoff); it
 // is called only where assess would otherwise run, so no other route reads
 // GitHub for it.
-export function routeRoot(queue, { groups, missingEvidence }, readiness, history, issue, reroute = null, handoffOf = () => null) {
+export function routeRoot(queue, { groups, missingEvidence }, look) {
   ownersOf(queue);
+  const { issue, readiness, history, reroute = null, handoffOf = () => null } = look;
   const group = groups.find((candidate) => candidate.rootIssueNumber === issue);
   if (!group) {
-    const unread = missingEvidence.length > 0 ? `: ${missingEvidence.join("; ")}` : "";
-    return stop(issue, `#${issue} is not a root in the queue${unread}`, "missing");
+    return notARoot(issue, missingEvidence);
   }
   const verdict = readiness.get(issue);
   const at = queueOf(group, verdict?.ready === true);
-  if (at !== queue) {
-    return stop(issue, leftReason(issue, at, group), at);
-  }
-  if (reroute) {
-    return rerouted(issue, group, queue, reroute);
-  }
-  if (queue === "refine") {
-    return refineRoot(group, history);
-  }
-  // A spec root's build, test first (tdd.mjs) or plain (plain.mjs), resumes
-  // from its own branch and ends at the draft pull request, so in the build
-  // queue it always runs next. It has no handoff by design, which assess
-  // would read as unimplemented.
-  if (queue === "build" && specBuild(group.build)) {
-    const how = group.build === "tdd" ? "a spec built test first" : "a spec built by the plain build";
-    // A Todo root held only by its own branch has no decision status.
-    const at = unfinishedTodo(group) ? "Todo, with its branch already pushed" : group.status;
-    return { action: "next-ticket", issue, reason: `${at}, ${how}` };
-  }
-  const replan = planRepair(queue, issue, history);
-  if (replan) {
-    return replan;
-  }
-  if (group.status === "Todo") {
-    return { action: "next-ticket", issue, reason: "Todo" };
-  }
-  if (unfinishedTodo(group)) {
-    return { action: "next-ticket", issue, reason: `Todo, with work already pushed: ${group.reasons.join("; ")}` };
-  }
-  return staleHandoff(issue, handoffOf(), history) ?? { action: "assess", issue, reason: verdict?.reason ?? "In Progress" };
+  return at === queue
+    ? stepRoot(queue, group, { issue, history, reroute, handoffOf, verdict })
+    : stop(issue, leftReason(issue, at, group), at);
 }

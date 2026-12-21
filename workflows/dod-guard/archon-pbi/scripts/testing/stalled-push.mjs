@@ -47,20 +47,21 @@ export function endHelpers(port) {
 const STALL = [
   'import { writeFileSync } from "node:fs";',
   "writeFileSync(process.argv[2], String(process.pid));",
-  "setTimeout(() => {}, 120_000);",
+  "setTimeout(() => {}, Number(process.argv[3]));",
   "",
 ].join("\n");
 
 // Makes `origin` a remote whose receive-pack, which git starts through a shell,
-// writes its process id to a file and then never answers. Git's own limit on a
-// slow transfer does not reach it, so only the call's timeout ends the push.
-// Returns a function that reads the id, 0 until the program has started.
-export function stalledReceivePack(t, repo) {
+// writes its process id to a file and then stays silent for `ms` milliseconds.
+// Git's own limit on a slow transfer does not reach it, so only the call's
+// timeout ends the push sooner. Returns a function that reads the id, 0 until
+// the program has started.
+export function stalledReceivePack(t, repo, ms) {
   const dir = scratch(t, "stalled-");
   const pidFile = join(dir, "pid");
   writeFileSync(join(dir, "stall.mjs"), STALL);
   const command = [process.execPath, join(dir, "stall.mjs"), pidFile].map((path) => `"${path.replaceAll("\\", "/")}"`);
-  git(repo, ["config", "remote.origin.receivepack", command.join(" ")]);
+  git(repo, ["config", "remote.origin.receivepack", `${command.join(" ")} ${ms}`]);
   return () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
 }
 
