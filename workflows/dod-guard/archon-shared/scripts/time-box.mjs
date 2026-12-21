@@ -42,7 +42,11 @@ export function stallLimits() {
   };
 }
 
-const REAP_LIMIT_MS = 180_000;
+// How long ending a timed-out call's helpers may take. It takes PowerShell, and
+// the sweep of dead runs waits for it past its budget, so this stays short. The
+// stalled-push test raises it, since on a loaded machine PowerShell took 2
+// minutes to start.
+export const reapLimit = { ms: 15_000 };
 
 // A call that timed out is killed, but on Windows the helper it started stays
 // alive and holds the call's folder: killing `git push` leaves git-remote-http
@@ -55,8 +59,6 @@ export function reapHelpers(result) {
   }
   const children = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${result.pid}'`;
   const script = `${children} | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
-  // Ending them takes PowerShell, which on a loaded machine took 2 minutes to
-  // start, so this limit only stops a PowerShell that hangs.
-  const options = { windowsHide: true, timeout: REAP_LIMIT_MS };
+  const options = { windowsHide: true, timeout: reapLimit.ms };
   spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], options);
 }

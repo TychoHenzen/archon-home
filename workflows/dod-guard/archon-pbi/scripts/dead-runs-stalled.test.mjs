@@ -4,6 +4,7 @@
 // test run, so each test ends what is left before it can fail.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { reapLimit } from "../../archon-shared/scripts/time-box.mjs";
 import { gaveUp, row, sweeper } from "./testing/dead-runs.mjs";
 import { deadWorktree, keptOnGitHub, RUN, spent } from "./testing/dead-worktree.mjs";
 import { alive, endHelpers, endProcess, silentRemote, stalledReceivePack } from "./testing/stalled-push.mjs";
@@ -16,6 +17,11 @@ const FIRST_BUDGET = 12_000;
 // A push that has not got there in 384 s is stuck, and no slow start.
 const LAST_BUDGET = FIRST_BUDGET * 32;
 const RAN_OUT = /it ran past the time|ETIMEDOUT/u;
+
+// The queues give up on ending a push's helpers after 15 s. A loaded machine can
+// take 2 minutes to start the PowerShell that ends them, and these tests check
+// that none is left, so they wait longer.
+reapLimit.ms = 180_000;
 
 // Sweeps the dead run, which has 3 unsaved files, and returns the line the sweep logged for it.
 function sweepStalled(t, worktree, budget) {

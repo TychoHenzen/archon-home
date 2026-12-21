@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stallLimits, timeLeft, within } from "./time-box.mjs";
+import { reapLimit, stallLimits, timeLeft, within } from "./time-box.mjs";
+
+test("Keeps: ending a timed-out call's helpers holds the sweep of dead runs at most 15 s", () => {
+  assert.equal(reapLimit.ms, 15_000);
+});
 
 test("outside every stretch a call has no limit", () => {
   assert.equal(timeLeft(), undefined);
