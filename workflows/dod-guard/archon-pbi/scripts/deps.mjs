@@ -1,13 +1,17 @@
-// Installs an npm project's dependencies in a pbi task's worktree before its
-// first session.
+// Brings an npm project's dependencies in a run's worktree in line with the
+// lockfile the checkout holds.
 //
 // A new Archon worktree holds only what git tracks, so it has no
 // node_modules, and a task's first check fails on a package it cannot find
 // (build run for TychoHenzen/dod-guard#1183: `npm run test:ci-scripts`
 // failed 3 of 64 tests, and passed 84 of 84 after `npm ci` with no source
-// change). pbi-task runs this before its sessions, so no worker has to
-// remember to install. A repository without a package.json at its root is
-// not touched.
+// change). A switch to another branch leaves node_modules as it was, so a
+// check there can pass against the last branch's packages (run 51c887ef:
+// minimatch 11.0.11 locked, 10.2.5 installed). pbi-task runs this before its
+// sessions, each script that moves a checkout runs it after the move, and the
+// stage rules tell a session to run it after its own. It installs only where
+// node_modules came from another lockfile (deps-state.mjs). A repository
+// without a package.json at its root is not touched.
 //
 // The install reads the registry, so a dropped network fails it, as it
 // failed whole AI nodes in December 2026 (ENOTFOUND). An install that
@@ -15,12 +19,13 @@
 // which wait out the same outage of about seven minutes that the AI nodes
 // of pbi-task wait out. Any other failure ends the node at once.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { installedFrom, stampInstall } from "./deps-state.mjs";
 
-// `npm ci` installs from these.
-const NPM_LOCKS = ["package-lock.json", "npm-shrinkwrap.json"];
+// `npm ci` installs from these, from the first one that is there.
+const NPM_LOCKS = ["npm-shrinkwrap.json", "package-lock.json"];
 // Another package manager's lockfile: that project is not installed here.
 const OTHER_LOCKS = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
 const QUIET = ["--no-audit", "--no-fund"];
@@ -38,17 +43,29 @@ const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 const has = (repo, ...path) => existsSync(join(repo, ...path));
 const found = (repo, names) => names.find((name) => has(repo, name));
 
+// What to run where npm's own lockfile is `lock`: `npm ci`, unless
+// node_modules was installed from it.
+function lockedPlan(repo, lock) {
+  const lockText = readFileSync(join(repo, lock), "utf8");
+  if (installedFrom(repo, lockText)) {
+    return { skip: `node_modules is already installed from ${lock}` };
+  }
+  return { args: ["ci", ...QUIET], lockText };
+}
+
 // What to run in the checkout: { skip } with the reason, or { args }, the
-// arguments of the one npm command. `npm install` runs only where there is
-// no lockfile, and then writes none, so it changes no tracked file.
+// arguments of the one npm command, and { lockText }, the lockfile it installs
+// from. `npm install` runs only where there is no lockfile and no
+// node_modules, and then writes no lockfile, so it changes no tracked file.
 export function installPlan(repo) {
   if (!has(repo, "package.json")) {
     return { skip: "no package.json at the root, so not an npm project" };
   }
+  const lock = found(repo, NPM_LOCKS);
+  if (lock) return lockedPlan(repo, lock);
   if (has(repo, "node_modules", ".package-lock.json")) {
-    return { skip: "node_modules is already installed" };
+    return { skip: "node_modules is already installed, with no npm lockfile" };
   }
-  if (found(repo, NPM_LOCKS)) return { args: ["ci", ...QUIET] };
   const other = found(repo, OTHER_LOCKS);
   if (other) return { skip: `${other} names a package manager other than npm` };
   return { args: ["install", "--no-package-lock", ...QUIET] };
@@ -132,8 +149,8 @@ function keepIgnored(repo) {
   appendFileSync(exclude, "/node_modules/\n");
 }
 
-// Installs the project's dependencies when it is an npm project that has
-// none yet, and says what it did. A failed install fails the node with
+// Installs the project's dependencies when it is an npm project whose
+// node_modules does not match its lockfile, and says what it did. A failed install fails the node with
 // npm's error, never a task on a tree that cannot run its checks, once a
 // network that stayed down through every pause has had its tries. So does
 // an install that leaves a path git lists: the task's changed-files check
@@ -154,6 +171,7 @@ export function installDependencies({
     const after = result.tries > 1 ? ` after ${result.tries} tries` : "";
     throw new Error(`${command} failed (${why})${after}; its output is above`);
   }
+  if (plan.lockText !== undefined) stampInstall(repo, plan.lockText);
   keepIgnored(repo);
   const stray = listed(repo).filter((line) => !before.includes(line));
   if (stray.length > 0) {

@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -16,6 +15,7 @@ import {
   scratch,
 } from "../../archon-shared/scripts/testing.mjs";
 import { installDependencies } from "./deps.mjs";
+import { offline } from "./testing/deps-repo.mjs";
 
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const TASK = join(PACK, "archon-pbi-task", "pbi-task.yaml");
@@ -47,15 +47,6 @@ function newWorktree(t) {
   const path = join(scratch(t, "deps-npm-wt-"), "wt");
   git(repo, ["worktree", "add", "-q", "-b", "task", path]);
   return path;
-}
-
-function offline(t) {
-  const saved = process.env.npm_config_offline;
-  process.env.npm_config_offline = "true";
-  t.after(() => {
-    if (saved === undefined) delete process.env.npm_config_offline;
-    else process.env.npm_config_offline = saved;
-  });
 }
 
 test("a new worktree finds its dependencies after the install", (t) => {
