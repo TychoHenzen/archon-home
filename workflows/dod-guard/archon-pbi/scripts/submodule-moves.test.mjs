@@ -9,6 +9,7 @@ import { detachAtBase } from "./detach.mjs";
 import { branchFor, resumeBranch } from "./issue-branch.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
+import { defaultBranch } from "./testing/moves.mjs";
 import { issueBranch } from "./testing/origin.mjs";
 
 const BRANCH = "codex/3-moved-assets";
@@ -74,13 +75,6 @@ test("undoing a kept commit moves the submodules back", (t) => {
   git(run.repo, ["push", "-q", "origin", BRANCH]);
   undoKept(run.repo, { branch: BRANCH, issue: 3 });
   assert.equal(assetsAt(run.repo), run.moved);
-});
-
-// Answers `gh repo view` with `branch` as the default branch.
-const defaultBranch = (name) => () => ({
-  status: 0,
-  stdout: JSON.stringify({ defaultBranchRef: { name } }),
-  stderr: "",
 });
 
 test("the discovery and follow-up workers move the default branch's submodules", (t) => {

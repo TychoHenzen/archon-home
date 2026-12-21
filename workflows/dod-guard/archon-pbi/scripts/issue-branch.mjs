@@ -29,13 +29,12 @@ export function branchName(issue, title) {
 // issue branch. The plain build first puts the commits a stopped session
 // made on GitHub (keep): its session commits as it works and only finish
 // pushes. They go to the branch, or to a kept/ branch when GitHub's copy
-// moved too (publish.mjs), so the reset loses nothing.
+// moved too (publish.mjs), and every later error still names that branch.
 // A kept commit that a run before #88 left at the branch's tip is undone, so
 // the build redoes the cut-off work from the start (kept-undo.mjs).
 export function resumeBranch(repo, { branch, issue, keep }) {
   const published = keep ? publishBranch(repo, { branch, issue }) : null;
   git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);
-  // Named first: a later failure must not lose the kept/ branch.
   const sent = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
   return withNote(sent, () => {
     syncSubmodules(repo);

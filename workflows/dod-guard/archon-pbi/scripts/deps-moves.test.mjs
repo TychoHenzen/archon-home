@@ -9,30 +9,13 @@ import { detachAtBase } from "./detach.mjs";
 import { branchFor, resumeBranch } from "./issue-branch.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
-import { installedVersion, offline, pinDep } from "./testing/deps-lockfiles.mjs";
-import { issueBranch } from "./testing/origin.mjs";
+import { installedVersion, pinDep } from "./testing/deps-lockfiles.mjs";
+import { behind, defaultBranch } from "./testing/moves.mjs";
 
 const BRANCH = "codex/3-new-lockfile";
 
-// GitHub's copy of the issue branch pins dep 2.0.0. The checkout is on the
-// base branch, which pins 1.0.0 and has it installed.
-function behind(t) {
-  offline(t);
-  const run = issueBranch(t, BRANCH);
-  pinDep(t, run.repo, { dep: "2.0.0" });
-  commitAll(run.repo, "Pin dep 2.0.0 (#3)");
-  git(run.repo, ["push", "-q", "origin", BRANCH]);
-  git(run.repo, ["switch", "-q", run.base]);
-  pinDep(t, run.repo, { dep: "1.0.0" });
-  commitAll(run.repo, "Pin dep 1.0.0");
-  git(run.repo, ["push", "-q", "origin", run.base]);
-  installDependencies({ repo: run.repo });
-  assert.equal(installedVersion(run.repo), "1.0.0");
-  return run;
-}
-
 test("the checkout node installs the branch's dependencies", (t) => {
-  const run = behind(t);
+  const run = behind(t, BRANCH);
   const result = run.checkout();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).head, git(run.repo, ["rev-parse", "HEAD"]));
@@ -40,13 +23,13 @@ test("the checkout node installs the branch's dependencies", (t) => {
 });
 
 test("a build that resumes a branch installs its dependencies", (t) => {
-  const { repo } = behind(t);
+  const { repo } = behind(t, BRANCH);
   resumeBranch(repo, { branch: BRANCH, issue: 3, keep: false });
   assert.equal(installedVersion(repo), "2.0.0");
 });
 
 test("a build that makes a branch installs the base's dependencies", (t) => {
-  const run = behind(t);
+  const run = behind(t, BRANCH);
   git(run.repo, ["switch", "-q", BRANCH]);
   installDependencies({ repo: run.repo });
   const taken = branchFor(run.repo, { number: 4, title: "Next", keep: false, base: run.base });
@@ -57,7 +40,7 @@ test("a build that makes a branch installs the base's dependencies", (t) => {
 // A commit that an earlier stop made on the issue branch, which changed the
 // lockfile: undoing it changes the lockfile back.
 test("undoing a kept commit installs what the branch pins again", (t) => {
-  const run = behind(t);
+  const run = behind(t, BRANCH);
   git(run.repo, ["switch", "-q", BRANCH]);
   pinDep(t, run.repo, { dep: "3.0.0" });
   commitAll(run.repo, keptSubject(3, "next-ticket"));
@@ -67,15 +50,8 @@ test("undoing a kept commit installs what the branch pins again", (t) => {
   assert.equal(installedVersion(run.repo), "2.0.0");
 });
 
-// Answers `gh repo view` with `branch` as the default branch.
-const defaultBranch = (name) => () => ({
-  status: 0,
-  stdout: JSON.stringify({ defaultBranchRef: { name } }),
-  stderr: "",
-});
-
 test("the discovery and follow-up workers install the default branch's", (t) => {
-  const { repo } = behind(t);
+  const { repo } = behind(t, BRANCH);
   detachAtBase(repo, defaultBranch(BRANCH));
   assert.equal(installedVersion(repo), "2.0.0");
 });

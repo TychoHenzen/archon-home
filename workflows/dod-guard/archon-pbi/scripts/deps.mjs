@@ -41,6 +41,13 @@ function refuseStray(repo, before, command) {
   );
 }
 
+// A tree npm gave up on goes. One it built is stamped and kept ignored.
+function settleTree(repo, plan, failed) {
+  if (failed) return removeModules(repo);
+  if (plan.lockText !== undefined) stampInstall(repo, plan.lockText);
+  return keepIgnored(repo);
+}
+
 // Installs the project's dependencies when it is an npm project whose
 // node_modules does not match its lockfile, and says what it did. A failed
 // install fails the node with npm's error, never a task on a tree that cannot
@@ -59,11 +66,7 @@ export function installDependencies({
   const result = runUntilReached({ repo, args: plan.args, run, pauses, pause });
   const command = `npm ${plan.args[0]}`;
   const failed = result.status !== 0;
-  if (failed) removeModules(repo);
-  else {
-    if (plan.lockText !== undefined) stampInstall(repo, plan.lockText);
-    keepIgnored(repo);
-  }
+  settleTree(repo, plan, failed);
   refuseStray(repo, before, command);
   if (failed) throw failure(command, result);
   return { state: "installed", reason: `${command} ran in ${repo}` };
