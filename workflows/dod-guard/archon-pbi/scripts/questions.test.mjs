@@ -131,7 +131,8 @@ test("a spec with no marker, no criteria, no examples, a failed Todo or a failed
   assert.match(specGate(at, failedAsk.deps).blocked, /could not be asked: park failed/u);
 });
 
-const MEMORY = "setting item 350217593 to Todo failed: project-status failed: fatal error: runtime: cannot allocate memory";
+const MEMORY =
+  "setting item 350217593 to Todo failed: project-status failed: fatal error: runtime: cannot allocate memory";
 
 // A move that throws each of `failures` in turn and then succeeds.
 const failing = (...failures) => () => {

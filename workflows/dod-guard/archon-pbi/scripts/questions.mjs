@@ -38,7 +38,8 @@ import {
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 
 function readIssue(repository, issue) {
-  const { title, body, labels } = ghJson(runProcess, ["api", `repos/${repository}/issues/${issue}`], `reading #${issue}`);
+  const path = `repos/${repository}/issues/${issue}`;
+  const { title, body, labels } = ghJson(runProcess, ["api", path], `reading #${issue}`);
   return {
     title: String(title ?? ""),
     body: String(body ?? ""),
@@ -138,8 +139,9 @@ export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   if (questionsOf(read.body) !== "" && answeredRounds(read.comments) >= ROUNDS) {
     const ids = questions.map(({ id }) => id).join(", ") || "its questions";
     return blocked(
-      `refine-spec left ${ids} for the owner on #${issue}, but the owner already answered its one round of questions: ` +
-        `follow the owner's answers in the answer comment on the issue, decide yourself whatever they left unanswered, ` +
+      `refine-spec left ${ids} for the owner on #${issue}, but the owner already answered its one round of ` +
+        `questions: follow the owner's answers in the answer comment on the issue, decide yourself whatever they ` +
+        `left unanswered, ` +
         `write each choice under ## Design decisions, and remove ${QUESTIONS_HEADING}`,
     );
   }

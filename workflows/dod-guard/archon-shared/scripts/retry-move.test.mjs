@@ -9,14 +9,11 @@ const issue = { fullDatabaseId: "5", url: "u", projectItems: { nodes: [item], pa
 const fields = [{ name: "Status", node_id: "F", options: [{ id: "1", name: "Todo" }] }];
 const ok = (value) => ({ status: 0, stdout: JSON.stringify(value), stderr: "" });
 
+const read = (args) => ok(args.includes("graphql") ? { data: { repository: { issue } } } : fields);
+
 // The real move, whose Status write answers each of `writes` in turn.
 function move(writes) {
-  const run = (command, args) => {
-    if (command === process.execPath) {
-      return writes.shift();
-    }
-    return args.includes("graphql") ? ok({ data: { repository: { issue } } }) : ok(fields);
-  };
+  const run = (command, args) => (command === process.execPath ? writes.shift() : read(args));
   return () => inStatus(run, { repository: "o/r", issue: 5, project, name: "Todo" });
 }
 
