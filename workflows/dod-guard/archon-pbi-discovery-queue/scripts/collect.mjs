@@ -1,7 +1,6 @@
 // pbi-discovery-queue's collect node: gathers the undecided records from the
 // discoveries comments that pbi queue runs left on their roots, and queues
 // them for the deciding session.
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import process from "node:process";
 import {
@@ -19,11 +18,22 @@ import { tickSnapshot } from "../../archon-pbi/scripts/tick-snapshot.mjs";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
 import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
-import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { openHousekeeping } from "./housekeeping.mjs";
 import { collectedPath, queuePath, writeJson } from "./run-files.mjs";
 
-const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+// The records of `found`, one issue's discoveries comments, that have no
+// decision yet.
+function undecided(issue, found) {
+  return found
+    .filter(({ data }) => data)
+    .flatMap(({ commentId, data }) =>
+      data.records.flatMap(({ title, where, evidence, effect, decision }, index) => {
+        if (decision !== null) return [];
+        const ref = refOf(issue, commentId, index);
+        return [{ ref, issue, run: data.run, queue: data.queue ?? "", title, where, evidence, effect }];
+      }),
+    );
+}
 
 // The undecided records on every labelled issue, oldest issue first. An issue
 // whose records are all decided is `settled`: it kept the label only because
@@ -39,35 +49,13 @@ export function gather(run, { repository }) {
     const found = listComments(run, repository, issue).map(discoveriesOf).filter(Boolean);
     const broken = found.filter(({ problem }) => problem);
     damaged.push(...broken.map(({ commentId, problem }) => `#${issue} comment ${commentId}: ${problem}`));
-    const waiting = found
-      .filter(({ data }) => data)
-      .flatMap(({ commentId, data }) =>
-        data.records.flatMap(({ title, where, evidence, effect, decision }, index) =>
-          decision === null
-            ? [{ ref: refOf(issue, commentId, index), issue, run: data.run, queue: data.queue ?? "", title, where, evidence, effect }]
-            : [],
-        ),
-      );
+    const waiting = undecided(issue, found);
     records.push(...waiting);
     if (waiting.length === 0 && broken.length === 0) {
       settled.push(issue);
     }
   }
   return { records, settled, damaged };
-}
-
-// The deciding session reads the code as it is on the default branch now, so
-// a record already fixed there is dropped. The worker run's own worktree is
-// detached at that commit with its submodules moved along, which leaves the
-// checkout clean. The tick leaves this to the worker: it has no worktree to
-// move.
-export function detachAtBase(repo) {
-  const view = ghJson(runProcess, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
-  const branch = view.defaultBranchRef.name;
-  git(["fetch", "-q", "origin", branch], repo);
-  git(["switch", "--detach", "-q", `origin/${branch}`], repo);
-  syncSubmodules(repo);
-  return { branch, sha: git(["rev-parse", "HEAD"], repo) };
 }
 
 // The run takes no record while `waiting` roots or more already wait for the

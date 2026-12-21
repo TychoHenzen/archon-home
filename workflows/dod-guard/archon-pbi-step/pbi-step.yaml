@@ -281,6 +281,9 @@ nodes:
   - id: checkout
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       branch=$pick.output.branch
       issue=$pick.output.issue
@@ -430,6 +433,9 @@ nodes:
   - id: plans
     depends_on: [start]
     when: "$start.output.outcome == 'ready'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       set -euo pipefail
       issue=$pick.output.issue
@@ -512,6 +518,9 @@ nodes:
   - id: tdd-start
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       set -euo pipefail
       issue=$pick.output.issue
@@ -603,6 +612,9 @@ nodes:
   - id: plain-start
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'plain'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       set -euo pipefail
       issue=$pick.output.issue

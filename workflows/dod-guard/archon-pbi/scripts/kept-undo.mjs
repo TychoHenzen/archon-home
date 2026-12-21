@@ -1,11 +1,13 @@
 // Undoes the commits that a queue run before #88 made to keep a stopped
 // stage's edits on the issue's own branch (kept.mjs now sends them to a kept/
-// branch). A branch that still ends in such a commit has it undone by a new
-// commit on top, once the work is on a kept/ branch, because nothing
-// force-pushes an issue branch. The build starts and the plans node of
-// pbi-step call it as `kept-undo.mjs undo`.
+// branch). A branch that still ends in one has it undone by a new commit on
+// top, once the work is on a kept/ branch, because nothing force-pushes an
+// issue branch. The build starts and pbi-step's plans node call `undo`.
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { installAfterMove } from "./deps.mjs";
+import { withNote } from "./index-lock.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import { keptName, publishBranch, publishNote } from "./publish.mjs";
 import { git, pushTo } from "./refs.mjs";
 
@@ -77,15 +79,9 @@ export function undoKept(repo, { branch, issue }) {
     `The unfinished work an earlier stop kept on ${branch} (${some}, ` +
     `the newest ${tip[0]}) is undone there and stays on ${kept}.`;
   const note = [said, sent].filter(Boolean).join(" ");
-  return { undone: tip[0], kept, note };
-}
-
-function issueOf(value) {
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) {
-    throw new Error(`--issue must be an issue number, not ${value}`);
-  }
-  return number;
+  // Named first: an install that stops the undo must not lose the kept/ branch.
+  const installed = withNote(note, () => installAfterMove({ repo }));
+  return { undone: tip[0], kept, note: [note, installed].filter(Boolean).join(" ") };
 }
 
 runCli({

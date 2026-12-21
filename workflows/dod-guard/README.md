@@ -503,8 +503,10 @@ ladder: cheap tasks climb small, small, medium, medium, large, and standard
 tasks climb medium, medium, large. A new worktree has no `node_modules`, so
 before the first task session the workflow installs an npm project's
 dependencies there (`deps.mjs`: `npm ci` from the lockfile, else
-`npm install --no-package-lock`), once per worktree. It leaves a repository with
-no `package.json` at its root alone, and stops the run when an install fails or
+`npm install --no-package-lock`). It installs again only when `node_modules`
+came from another lockfile than the checkout holds (`deps-state.mjs`). It
+leaves a repository with no `package.json` at its root, or with only another
+package manager's lockfile, alone, and stops the run when an install fails or
 leaves a path in `git status`, so no task fails on a missing package. An install
 that fails with a network error runs again after 30, 60, 120 and 240 seconds.
 Any other failure stops it at once. A finish
@@ -1887,6 +1889,15 @@ move, using `archon-shared/scripts/submodules.mjs`. The stage rules tell
 each session to do the same after its own switch, merge or pull, and that
 includes the merges that dod-guard's complete-pr and conflict-triage scripts
 make during the session, since those scripts do not move submodules.
+
+A switch leaves `node_modules` as it was too, so a check could pass against the
+packages of the branch the checkout left. Every script that moves a run's
+checkout to another branch therefore runs `deps.mjs` after the move, and the
+stage rules tell each session to run it after its own switch, merge or pull.
+A failed npm command does not stop such a script, or no stage could start on a
+branch that needs repair. The script removes `node_modules`, puts the failure
+in its note and goes on. An install that leaves a path in `git status` still
+stops it.
 
 ### Run artifacts
 

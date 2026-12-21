@@ -1,5 +1,6 @@
-// What the deps.mjs tests share: a committed repository as a new worktree
-// would find it, and an npm that installs one package and records its call.
+// What the deps.mjs tests with a stand-in for npm share: a committed
+// repository as a new worktree would find it, and an npm that installs one
+// package and records its call. deps-lockfiles.mjs has the real npm's part.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {

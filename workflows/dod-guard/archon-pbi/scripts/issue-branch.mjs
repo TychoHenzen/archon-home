@@ -2,6 +2,7 @@
 // name, and the switch onto it. A stopped run's branch is resumed, never
 // recreated, so a second run goes on from the commits the first one pushed.
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
@@ -28,20 +29,24 @@ export function branchName(issue, title) {
 // issue branch. The plain build first puts the commits a stopped session
 // made on GitHub (keep): its session commits as it works and only finish
 // pushes. They go to the branch, or to a kept/ branch when GitHub's copy
-// moved too (publish.mjs), so the reset loses nothing.
+// moved too (publish.mjs), and every later error still names that branch.
 // A kept commit that a run before #88 left at the branch's tip is undone, so
 // the build redoes the cut-off work from the start (kept-undo.mjs).
 export function resumeBranch(repo, { branch, issue, keep }) {
   const published = keep ? publishBranch(repo, { branch, issue }) : null;
   git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);
-  syncSubmodules(repo);
-  const undone = undoKept(repo, { branch, issue });
   const sent = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
-  return [sent, undone.note].filter(Boolean).join(" ");
+  return withNote(sent, () => {
+    syncSubmodules(repo);
+    const undone = undoKept(repo, { branch, issue });
+    // An undo has installed what it left, and its note says how that went.
+    const installed = undone.undone ? "" : installAfterMove({ repo });
+    return [sent, undone.note, installed].filter(Boolean).join(" ");
+  });
 }
 
 // The checkout put on the issue's branch, which is made from `base` when
-// origin holds none. Returns `{ branch, resumed }`, resumeBranch's note.
+// origin holds none. Returns `{ branch, resumed }`, the switch's note.
 function switchToIssue(repo, { number, title, keep, base }) {
   git(repo, ["fetch", "-q", "origin"]);
   const heads = git(repo, ["ls-remote", "--heads", "origin", `codex/${number}-*`])
@@ -58,11 +63,13 @@ function switchToIssue(repo, { number, title, keep, base }) {
   git(repo, ["switch", "-q", "-c", branch, `origin/${base}`]);
   syncSubmodules(repo);
   git(repo, ["push", "-q", "-u", "origin", branch]);
-  return { branch, resumed: "" };
+  // After the push, so a stopped install leaves a branch a rerun resumes.
+  return { branch, resumed: installAfterMove({ repo }) };
 }
 
 // Returns `{ branch, base, note }`, where `note` names the leftover lock file
-// it removed (index-lock.mjs) and then says what resumeBranch did, or is "".
+// it removed (index-lock.mjs) and then says what resumeBranch did and whether
+// the install failed, or is "".
 // `base` is the default branch. An error after the removal names the file too.
 export function branchFor(repo, { number, title, keep, base }) {
   const lock = clearLeftoverLock(repo);
