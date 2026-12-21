@@ -1894,6 +1894,10 @@ A switch leaves `node_modules` as it was too, so a check could pass against the
 packages of the branch the checkout left. Every script that moves a run's
 checkout to another branch therefore runs `deps.mjs` after the move, and the
 stage rules tell each session to run it after its own switch, merge or pull.
+A failed npm command does not stop such a script, or no stage could start on a
+branch that needs repair. The script removes `node_modules`, puts the failure
+in its note and goes on. An install that leaves a path in `git status` still
+stops it.
 
 ### Run artifacts
 

@@ -10,7 +10,7 @@
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { changedPaths } from "./checkout.mjs";
-import { installDependencies } from "./deps.mjs";
+import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
 import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
 import { issueOf } from "./pbi-io.mjs";
@@ -80,9 +80,11 @@ function switchTo(repo, { branch, issue, owner, dir, interrupted, lock }) {
   if (head !== commitOf(repo, tracking(branch))) {
     throw new Error(`${branch} is not at origin/${branch}`);
   }
-  installDependencies({ repo });
+  // Named first: an install that stops the switch must not lose the kept/ branch.
+  const sent = publishNote(published, head);
+  const installed = withNote(sent, () => installAfterMove({ repo }));
   beginStep(dir, { issue, owner, branch });
-  const note = [lock, interrupted && unsettledNote(interrupted), publishNote(published, head)];
+  const note = [lock, interrupted && unsettledNote(interrupted), sent, installed];
   return { ...published, head, interrupted, note: note.filter(Boolean).join(" ") };
 }
 

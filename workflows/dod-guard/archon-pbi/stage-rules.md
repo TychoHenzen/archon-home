@@ -59,6 +59,9 @@ those, also run `node "<folder>/scripts/deps.mjs" install --repo="$(pwd)"`
 before you build or test, where `<folder>` is the folder that holds this file.
 It reinstalls only when `node_modules` came from another lockfile, leaves a
 repository that is not an npm project alone, and prints which of those it did.
+A failed install removes `node_modules`. The workflow's own switch goes on
+after one, so where an npm project has no `node_modules`, run the command and
+read npm's error.
 
 ## No one is watching
 

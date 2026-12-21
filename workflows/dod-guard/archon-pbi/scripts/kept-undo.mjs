@@ -5,7 +5,9 @@
 // issue branch. The build starts and pbi-step's plans node call `undo`.
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { installDependencies } from "./deps.mjs";
+import { installAfterMove } from "./deps.mjs";
+import { withNote } from "./index-lock.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import { keptName, publishBranch, publishNote } from "./publish.mjs";
 import { git, pushTo } from "./refs.mjs";
 
@@ -72,21 +74,14 @@ export function undoKept(repo, { branch, issue }) {
   }
   const kept = undoTip(repo, { issue, tip });
   const sent = publishNote(publishBranch(repo, { branch, issue }));
-  installDependencies({ repo });
   const some = `${tip.length} kept commit${tip.length === 1 ? "" : "s"}`;
   const said =
     `The unfinished work an earlier stop kept on ${branch} (${some}, ` +
     `the newest ${tip[0]}) is undone there and stays on ${kept}.`;
   const note = [said, sent].filter(Boolean).join(" ");
-  return { undone: tip[0], kept, note };
-}
-
-function issueOf(value) {
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) {
-    throw new Error(`--issue must be an issue number, not ${value}`);
-  }
-  return number;
+  // Named first: an install that stops the undo must not lose the kept/ branch.
+  const installed = withNote(note, () => installAfterMove({ repo }));
+  return { undone: tip[0], kept, note: [note, installed].filter(Boolean).join(" ") };
 }
 
 runCli({

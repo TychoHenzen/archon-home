@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { installDependencies } from "./deps.mjs";
+import { installAfterMove } from "./deps.mjs";
 import { runProcess } from "./discoveries.mjs";
 
 const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -17,6 +17,6 @@ export function detachAtBase(repo, run = runProcess) {
   git(["fetch", "-q", "origin", branch], repo);
   git(["switch", "--detach", "-q", `origin/${branch}`], repo);
   syncSubmodules(repo);
-  installDependencies({ repo });
-  return { branch, sha: git(["rev-parse", "HEAD"], repo) };
+  const note = installAfterMove({ repo });
+  return { branch, sha: git(["rev-parse", "HEAD"], repo), ...(note && { note }) };
 }
