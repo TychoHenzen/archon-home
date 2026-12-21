@@ -2,7 +2,8 @@
 // handshake timeout while the machine is paging. Every GitHub read the queues' scripts make through gh
 // or through linked-project.mjs comes through here. The closure snapshot is dod-guard's own script and
 // retries its reads itself, and this module uses that snapshot's list of passing failures and its
-// pauses, so the two agree. A write runs once, whatever it answers.
+// pauses, so the two agree. A write runs once here, whatever it answers; a move that is safe to run twice
+// can ask retry-move.mjs to try it again.
 import { spawnSync } from "node:child_process";
 import { importDodGuard } from "./dod-guard.mjs";
 import { countRequests } from "./gh-tally.mjs";
@@ -16,8 +17,10 @@ const { isTransientFailure: snapshotRetries, RETRY_PAUSES_MS, sleep } = await im
   "snapshot-retry.mjs",
 );
 
+export { sleep };
+
 // The snapshot's list, and network.mjs's words for a lost connection, which know Windows's own.
-const isTransientFailure = (text) => snapshotRetries(text) || isNetworkFailure(text);
+export const isTransientFailure = (text) => snapshotRetries(text) || isNetworkFailure(text);
 
 // gh and linked-project.mjs both print a failure on stderr. Stdout is left out because it carries the
 // answer, and an answer that quotes "HTTP 502", such as a review body, must not be asked again.

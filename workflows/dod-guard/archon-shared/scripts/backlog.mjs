@@ -11,6 +11,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { dodGuardPath } from "./dod-guard.mjs";
 import { outlastedRetries, retryingReads } from "./gh-read.mjs";
+import { isPassingFailure, shortageLine } from "./retry-move.mjs";
 
 // GitHub refuses a longer issue title or body.
 const TITLE_LIMIT = 256;
@@ -26,7 +27,15 @@ export const firstLine = (text) =>
     .find((line) => line.trim() !== "")
     ?.trim() ?? "";
 
-export const replyLine = (reply) => firstLine(reply.stderr) || firstLine(reply.stdout) || `exit ${reply.status}`;
+// A command that could not start says why only in `error`.
+export const replyLine = (reply) =>
+  firstLine(reply.stderr) || firstLine(reply.stdout) || reply.error?.message || `exit ${reply.status}`;
+
+// What a move's error names: the line that says memory ran out, or else the
+// reply's first line. The whole stderr goes on the error, because
+// retry-move.mjs reads it there.
+const causeOf = (reply) => shortageLine(reply.stderr) || replyLine(reply);
+const failedWith = (reply, message) => Object.assign(new Error(message), { stderr: reply.stderr });
 
 // The layout's sections found outside code fences, and the body with every
 // other top-level heading demoted to ###, so it stays inside the section above
@@ -72,7 +81,7 @@ export function pbiIssue(text) {
 export function ghJson(run, args, what) {
   const reply = run("gh", args);
   if (reply.status !== 0) {
-    throw new Error(`${what} failed: ${replyLine(reply)}`);
+    throw failedWith(reply, `${what} failed: ${causeOf(reply)}`);
   }
   return JSON.parse(reply.stdout);
 }
@@ -103,11 +112,14 @@ export function linkedProject(run, repository, retry = {}) {
     return JSON.parse(reply.stdout).project;
   }
   const read = `the run looked up ${repository}'s linked GitHub Project`;
-  const outlasted = outlastedRetries(reply, read, replyLine(reply));
+  const cause = causeOf(reply);
+  const outlasted = outlastedRetries(reply, read, cause);
   if (outlasted) {
-    throw new Error(outlasted);
+    throw failedWith(reply, outlasted);
   }
-  throw new Error(`${repository} has no single linked GitHub Project: ${replyLine(reply)}`);
+  // A shortage says nothing about the Project link, so the reason does not blame it.
+  const unlinked = `${repository} has no single linked GitHub Project`;
+  throw failedWith(reply, `${isPassingFailure(cause) ? `${read}, and that failed` : unlinked}: ${cause}`);
 }
 
 const ITEMS_QUERY = [
@@ -156,7 +168,7 @@ function addToProject(run, { project, issueId }) {
   if (/Content already exists/iu.test(`${reply.stderr}\n${reply.stdout}`)) {
     return null;
   }
-  throw new Error(`adding the issue to Project ${project.number} failed: ${replyLine(reply)}`);
+  throw failedWith(reply, `adding the issue to Project ${project.number} failed: ${causeOf(reply)}`);
 }
 
 function statusOption(run, project, name) {
@@ -179,7 +191,7 @@ function setStatus(run, { project, itemId, name }) {
   const args = [script, project.ownerLogin, String(project.number), fieldNodeId, optionId, name, itemId];
   const reply = run(process.execPath, args);
   if (reply.status !== 0) {
-    throw new Error(`setting item ${itemId} to ${name} failed: ${replyLine(reply)}`);
+    throw failedWith(reply, `setting item ${itemId} to ${name} failed: ${causeOf(reply)}`);
   }
 }
 

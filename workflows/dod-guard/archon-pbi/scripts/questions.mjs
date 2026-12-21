@@ -16,10 +16,11 @@ import { join } from "node:path";
 import { ghJson, inStatus, linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
+import { retryingMove } from "../../archon-shared/scripts/retry-move.mjs";
 import { lineup } from "./ahead.mjs";
 import { askedIn, headed, postAnswer } from "./answers.mjs";
 import { askOwner } from "./ask.mjs";
-import { listComments, runProcess } from "./discoveries.mjs";
+import { listComments, processRunner, runProcess } from "./discoveries.mjs";
 import { EPIC_LABEL, wasSplit } from "./epic.mjs";
 import { oneLine } from "./route.mjs";
 import {
@@ -37,7 +38,8 @@ import {
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 
 function readIssue(repository, issue) {
-  const { title, body, labels } = ghJson(runProcess, ["api", `repos/${repository}/issues/${issue}`], `reading #${issue}`);
+  const path = `repos/${repository}/issues/${issue}`;
+  const { title, body, labels } = ghJson(runProcess, ["api", path], `reading #${issue}`);
   return {
     title: String(title ?? ""),
     body: String(body ?? ""),
@@ -46,8 +48,12 @@ function readIssue(repository, issue) {
   };
 }
 
+// specGate tries this whole move again (retry-move.mjs), so its reads try once
+// here: two layers of tries would make 25 of one failing read.
 function toTodo(repository, issue) {
-  inStatus(runProcess, { repository, issue, project: linkedProject(runProcess, repository), name: "Todo" });
+  const once = { pauses: [] };
+  const run = processRunner(once);
+  inStatus(run, { repository, issue, project: linkedProject(run, repository, once), name: "Todo" });
 }
 
 // The issue's open blockers that the build queue cannot take next
@@ -133,8 +139,9 @@ export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   if (questionsOf(read.body) !== "" && answeredRounds(read.comments) >= ROUNDS) {
     const ids = questions.map(({ id }) => id).join(", ") || "its questions";
     return blocked(
-      `refine-spec left ${ids} for the owner on #${issue}, but the owner already answered its one round of questions: ` +
-        `follow the owner's answers in the answer comment on the issue, decide yourself whatever they left unanswered, ` +
+      `refine-spec left ${ids} for the owner on #${issue}, but the owner already answered its one round of ` +
+        `questions: follow the owner's answers in the answer comment on the issue, decide yourself whatever they ` +
+        `left unanswered, ` +
         `write each choice under ## Design decisions, and remove ${QUESTIONS_HEADING}`,
     );
   }
@@ -143,7 +150,7 @@ export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   }
   if (questions.length === 0) {
     try {
-      deps.todo(repository, issue);
+      retryingMove(() => deps.todo(repository, issue), { pause: deps.pause });
       return { state: "ready", blocked: "", problem: "" };
     } catch (error) {
       return blocked(`#${issue}'s spec is ready, but its Status could not be set to Todo: ${problemOf(error)}`);
