@@ -91,7 +91,8 @@ function commitRed({ repo, state, turn }, verdict, { retired, words }) {
   ];
   git(repo, ["add", "-A"]);
   git(repo, ["commit", "-q", ...message]);
-  const detail = retired ? `${verdict.detail}\nThe tester also rewrote or removed existing tests: ${retired}` : verdict.detail;
+  const also = `\nThe tester also rewrote or removed existing tests: ${retired}`;
+  const detail = retired ? `${verdict.detail}${also}` : verdict.detail;
   return { ...verdict, detail, sha: git(repo, ["rev-parse", "HEAD"]), rerecord: words };
 }
 
@@ -149,7 +150,8 @@ export function coveredCheck({ repo, state, turn }) {
 // check to show the example. The implementer's next turn builds it.
 export function frameCheck({ dir, repo, repository, state, turn, said }) {
   const rendered = Object.hasOwn(RENDER_PROFILES, repository);
-  const verdict = frameVerdict({ changed: changedPaths(repo), rendered, id: turn.id, repository, summary: said.summary });
+  const changed = changedPaths(repo);
+  const verdict = frameVerdict({ changed, rendered, id: turn.id, repository, summary: said.summary });
   if (verdict.outcome !== "frame") {
     return verdict;
   }

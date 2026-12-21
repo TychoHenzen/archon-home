@@ -51,7 +51,8 @@ const print = (outcome, blocked, unblocksWhen, summary = blocked) =>
   JSON.stringify({ outcome, blocked, unblocks_when: unblocksWhen, summary });
 
 function defaultBranch(repository) {
-  return ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], `${repository}'s default branch`).defaultBranchRef.name;
+  const args = ["repo", "view", repository, "--json", "defaultBranchRef"];
+  return ghJson(runProcess, args, `${repository}'s default branch`).defaultBranchRef.name;
 }
 
 function namedExamples({ number, body, kind }) {
@@ -105,17 +106,20 @@ function prepare({ repository, number, dir, repo, body, kind }) {
 function startCommand({ repository, issue, dir, repo }) {
   const number = issueOf(issue);
   if (!RENDER_PROFILES[repository]) {
-    return print("skip", "", "", `The render check does not apply to #${number}, because ${repository} has no render profile.`);
+    const why = `${repository} has no render profile`;
+    return print("skip", "", "", `The render check does not apply to #${number}, because ${why}.`);
   }
   try {
-    const { body } = ghJson(runProcess, ["issue", "view", String(number), "--repo", repository, "--json", "body"], `#${number}`);
+    const view = ["issue", "view", String(number), "--repo", repository, "--json", "body"];
+    const { body } = ghJson(runProcess, view, `#${number}`);
     const gate = gateOf(repository, body);
     if (!gate.apply) {
       return print("skip", "", "", `The render check does not apply to #${number}, because ${gate.reason}.`);
     }
     const state = prepare({ repository, number, dir, repo, body, kind: gate.kind });
     const ids = state.examples.map(({ id }) => id).join(", ");
-    return print("ready", "", "", `#${number} is a ${gate.kind}: the show session renders ${ids} from ${state.base.slice(0, 8)} and ${state.head.slice(0, 8)}.`);
+    const commits = `${state.base.slice(0, 8)} and ${state.head.slice(0, 8)}`;
+    return print("ready", "", "", `#${number} is a ${gate.kind}: the show session renders ${ids} from ${commits}.`);
   } catch (error) {
     return print(
       "blocked",
@@ -147,7 +151,8 @@ function captureCommand({ dir, shots }) {
   const state = readState(dir);
   const head = git(state.repo, ["rev-parse", "HEAD"]);
   if (head !== state.head) {
-    throw new Error(`the checkout moved from ${state.head.slice(0, 8)} to ${head.slice(0, 8)}; the show session must not commit`);
+    const moved = `the checkout moved from ${state.head.slice(0, 8)} to ${head.slice(0, 8)}`;
+    throw new Error(`${moved}; the show session must not commit`);
   }
   const list = readShots(resolve(shots), state.examples.map(({ id }) => id));
   const refused = unknownKeys(list, state.shotKeys);
@@ -165,7 +170,8 @@ function captureCommand({ dir, shots }) {
   }
   const lines = pairs.map(
     (pair, index) =>
-      `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ${pair.changed ? "changed" : "unchanged"}`,
+      `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ` +
+      (pair.changed ? "changed" : "unchanged"),
   );
   writeFileSync(join(dir, "frames.md"), `${lines.map((line) => `- ${line}`).join("\n")}\n`);
   return lines.join("\n");
@@ -179,7 +185,8 @@ function comment(state, text, dir) {
   if (result.status === 0) {
     return ` The verdict is on #${state.issue}.`;
   }
-  return ` The verdict could not be posted on #${state.issue} (${(result.stderr || result.stdout || "").trim().split("\n")[0]}); it is in ${file}.`;
+  const [reason] = (result.stderr || result.stdout || "").trim().split("\n");
+  return ` The verdict could not be posted on #${state.issue} (${reason}); it is in ${file}.`;
 }
 
 // How the show session left the checkout other than it found it, or "".
@@ -237,11 +244,13 @@ function report(state, dir, verdict) {
     return print(
       "blocked",
       `#${state.issue}'s render check found what a player cannot see: ${problemsOf(verdict)}.${posted}`,
-      "The build changes the game so that the rendered frames show each example, or the owner changes the examples on the issue.",
+      "The build changes the game so that the rendered frames show each example, " +
+        "or the owner changes the examples on the issue.",
     );
   }
   const shown = verdict.results.filter((result) => result.verdict === "shown").map((result) => result.id);
-  return print("ready", "", "", `The rendered frames show ${shown.join(", ") || "no example, which a bug may do"}.${posted}`);
+  const listed = shown.join(", ") || "no example, which a bug may do";
+  return print("ready", "", "", `The rendered frames show ${listed}.${posted}`);
 }
 
 const notRendered = (show) =>

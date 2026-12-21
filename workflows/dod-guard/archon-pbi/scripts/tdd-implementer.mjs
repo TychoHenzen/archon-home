@@ -17,8 +17,11 @@ function brokenRule(repo, tests) {
     return null;
   }
   return wrong(
-    `the implementer changed the tests, which only the tester may do: ${someOf(touched)}. When the issue makes an existing test wrong, hand the case back and name that test, and the tester rewrites or removes it. ` +
-      "Leave a saved expected-output file alone too: when the issue calls for what it holds to change, the build records it again from your code.",
+    `the implementer changed the tests, which only the tester may do: ${someOf(touched)}. ` +
+      "When the issue makes an existing test wrong, hand the case back and name that test, " +
+      "and the tester rewrites or removes it. " +
+      "Leave a saved expected-output file alone too: when the issue calls for what it holds to change, " +
+      "the build records it again from your code.",
   );
 }
 
@@ -67,7 +70,8 @@ export function greenCheck(args) {
   const { state, turn } = args;
   const example = state.examples.find(({ id }) => id === turn.id);
   const subject = `Pass ${turn.id} case ${example.cycles + 1}: ${turn.name} (#${state.issue})`;
-  return implemented(args, [subject, `Cycle: ${turn.id}`], { outcome: "green", detail: "the case passes with every gate green" });
+  const verdict = { outcome: "green", detail: "the case passes with every gate green" };
+  return implemented(args, [subject, `Cycle: ${turn.id}`], verdict);
 }
 
 // A frame turn's commit carries `Example: <id>`, which closes the example as
@@ -77,6 +81,8 @@ export function greenCheck(args) {
 export function builtCheck(args) {
   const { state, turn } = args;
   const subject = `Build ${turn.id} for the render check: ${turn.name} (#${state.issue})`;
-  const body = `No test can show ${turn.id}, so the render check's frames of the game are its evidence.\n\nExample: ${turn.id}`;
-  return implemented(args, [subject, body], { outcome: "built", detail: `${turn.id} is built with every gate green, for the render check to show` });
+  const evidence = `No test can show ${turn.id}, so the render check's frames of the game are its evidence.`;
+  const body = `${evidence}\n\nExample: ${turn.id}`;
+  const detail = `${turn.id} is built with every gate green, for the render check to show`;
+  return implemented(args, [subject, body], { outcome: "built", detail });
 }

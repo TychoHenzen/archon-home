@@ -26,7 +26,8 @@ function keptRecord({ repo, profile, state, failed, run }, { fresh, words }) {
   if (recorded.length === 0) {
     return { failed };
   }
-  const refused = recordedVerdict({ recorded, stray: pathsOutside(fresh, profile.saved), words, issue: state.issue, failed });
+  const stray = pathsOutside(fresh, profile.saved);
+  const refused = recordedVerdict({ recorded, stray, words, issue: state.issue, failed });
   if (refused) {
     return { failed: refused.detail };
   }

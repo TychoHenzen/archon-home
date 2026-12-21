@@ -81,7 +81,8 @@ function pushWork(repo, state) {
   }
   const { branch, base } = state;
   const head = pushed(repo, branch);
-  return print("ready", "", "", `${branch} is pushed at ${head.slice(0, 8)}, ${commits(ahead)} ahead of ${base}.`, branch);
+  const summary = `${branch} is pushed at ${head.slice(0, 8)}, ${commits(ahead)} ahead of ${base}.`;
+  return print("ready", "", "", summary, branch);
 }
 
 // Runs once the implement session declared its work done. It always prints a
