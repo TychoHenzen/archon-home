@@ -10,9 +10,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { discardSubmodules } from "../../archon-shared/scripts/submodules.mjs";
-import { git, issueNumber, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
+import { git, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { postComment, runProcess } from "./discoveries.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import { RED_TRAILER } from "./refs.mjs";
 import { RENDER_PROFILES } from "./render.mjs";
 import { examplesFrom } from "./spec.mjs";
@@ -95,7 +96,7 @@ const stopped = (blocked, unblocksWhen) =>
 // next-ticket's start, for a spec: the branch (new, or the one a stopped run
 // pushed), the assignee, In Progress, and the examples still to do.
 function startCommand({ repository, issue, dir, repo }) {
-  const number = issueNumber(issue);
+  const number = issueOf(issue);
   if (!Object.hasOwn(PROFILES, repository)) {
     return stopped(
       `${repository} has no test-first profile in tdd.mjs, so #${number}'s spec cannot be built there.`,

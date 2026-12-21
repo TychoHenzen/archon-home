@@ -19,14 +19,6 @@ export function someOf(paths, count = 5) {
 // A build's start summary, with what its branch step did when it did anything.
 export const withBranchNote = (summary, note) => (note ? `${summary}. ${note}` : summary);
 
-export function issueNumber(value) {
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) {
-    throw new Error(`--issue must be an issue number, not ${value}`);
-  }
-  return number;
-}
-
 // Pushes the checkout's head to the branch and checks origin holds it.
 // Returns the head.
 export function pushed(repo, branch) {
@@ -34,7 +26,8 @@ export function pushed(repo, branch) {
   const remote = git(repo, ["ls-remote", "--heads", "origin", branch]).split(/\s+/u)[0] ?? "";
   const head = git(repo, ["rev-parse", "HEAD"]);
   if (remote !== head) {
-    throw new Error(`origin/${branch} is at ${remote.slice(0, 8) || "nothing"} after the push, not ${head.slice(0, 8)}`);
+    const found = remote.slice(0, 8) || "nothing";
+    throw new Error(`origin/${branch} is at ${found} after the push, not ${head.slice(0, 8)}`);
   }
   return head;
 }

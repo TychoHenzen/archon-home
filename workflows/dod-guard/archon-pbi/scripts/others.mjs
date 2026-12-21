@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { lineup } from "./ahead.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import { classify } from "./queue.mjs";
 
 const { indexSnapshot } = await importDodGuard("lib", "closure-index.mjs");
@@ -154,14 +155,6 @@ export function otherIssues(taken, classified, issue) {
         held: group.kind === "hold" ? group.reasons.map((reason) => clip(reason, REASON)) : [],
       };
     });
-}
-
-function issueOf(value) {
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) {
-    throw new Error(`--issue must be an issue number, not ${value}`);
-  }
-  return number;
 }
 
 // `dir` is the folder pbi-step's route snapshots into, $ARTIFACTS_DIR/pbi.

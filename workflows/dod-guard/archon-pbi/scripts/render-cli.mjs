@@ -18,9 +18,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { git, issueNumber, someOf } from "./build-start.mjs";
+import { git, someOf } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import {
   BASE_PREFIX,
   brokenFrames,
@@ -102,7 +103,7 @@ function prepare({ repository, number, dir, repo, body, kind }) {
 }
 
 function startCommand({ repository, issue, dir, repo }) {
-  const number = issueNumber(issue);
+  const number = issueOf(issue);
   if (!RENDER_PROFILES[repository]) {
     return print("skip", "", "", `The render check does not apply to #${number}, because ${repository} has no render profile.`);
   }

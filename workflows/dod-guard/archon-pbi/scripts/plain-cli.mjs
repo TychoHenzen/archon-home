@@ -1,10 +1,8 @@
-// The script nodes of the plain build (owner, 2026-12-03). It builds a spec
-// root that takes no test-first build (spec.mjs buildOf): every chore, and a
-// feature, design change or bug in a repository with no test-first profile.
-// Refinement decided the design, so one implement session (commands/
-// implement.md) works from the issue's acceptance criteria on the root's
-// branch. These two commands bracket that session, and each prints JSON for
-// its node's output_format:
+// The script nodes of the plain build (owner, 2026-12-03). It builds a spec root that takes no
+// test-first build (spec.mjs buildOf): every chore, and a feature, design change or bug in a
+// repository with no test-first profile. Refinement decided the design, so one implement session
+// (commands/implement.md) works from the issue's acceptance criteria on the root's branch. These
+// two commands bracket that session, and each prints JSON for its node's output_format:
 //
 //   - start claims the issue and checks out its branch, resuming one a
 //     stopped run left. It pushes the commits that run's session made but
@@ -16,8 +14,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { git, issueNumber, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
+import { git, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import { criteriaOf } from "./spec.mjs";
 
 const statePath = (dir) => join(dir, "state.json");
@@ -26,7 +25,7 @@ const print = (outcome, blocked, unblocksWhen, summary = blocked, branch = "") =
   JSON.stringify({ outcome, branch, blocked, unblocks_when: unblocksWhen, summary });
 
 function startCommand({ repository, issue, dir, repo }) {
-  const number = issueNumber(issue);
+  const number = issueOf(issue);
   try {
     const { read, stop } = readIssue(repo, { repository, number, build: "build" });
     if (stop) {
