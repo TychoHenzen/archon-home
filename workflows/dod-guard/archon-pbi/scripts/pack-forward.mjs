@@ -35,10 +35,8 @@ function branchProblem(git) {
   if (!branch.ok) {
     return `git could not read the checkout: ${branch.err}`;
   }
-  if (branch.out !== BRANCH) {
-    return `it is on ${branch.out ? `branch ${branch.out}` : "a detached HEAD"}, not ${BRANCH}`;
-  }
-  return "";
+  const where = branch.out ? `branch ${branch.out}` : "a detached HEAD";
+  return branch.out === BRANCH ? "" : `it is on ${where}, not ${BRANCH}`;
 }
 
 // Why uncommitted changes stop a fast-forward, or "".
@@ -50,10 +48,9 @@ function changesProblem(git) {
   // Each porcelain line is two status letters, a space and the path, so it is
   // read untrimmed: a trim would take the leading space of " M path".
   const files = changed.raw.split(/\r?\n/u).filter(Boolean);
-  if (files.length > 0) {
-    return `it has uncommitted changes to ${files.length} tracked file(s), such as ${files[0].slice(3)}`;
-  }
-  return "";
+  return files.length > 0
+    ? `it has uncommitted changes to ${files.length} tracked file(s), such as ${files[0].slice(3)}`
+    : "";
 }
 
 // Where the checkout stands, or why it cannot be fast-forwarded.
@@ -75,8 +72,7 @@ function behindOrigin(git) {
   return ahead > 0 ? { problem: `it has ${ahead} commit(s) that origin/${BRANCH} does not` } : { behind };
 }
 
-// The fast-forward itself, recorded with a fingerprint of the pack on each
-// side of it.
+// The fast-forward, recorded with the pack's fingerprint on each side of it.
 function recordedMerge(git, { places, now, print }, behind) {
   const from = git(["rev-parse", "HEAD"]).out;
   const to = git(["rev-parse", `origin/${BRANCH}`]).out;
@@ -85,10 +81,9 @@ function recordedMerge(git, { places, now, print }, behind) {
   const merged = git(["merge", "--ff-only", "--quiet", `origin/${BRANCH}`]);
   const end = new Date(now()).toISOString();
   appendFileSync(places.writes, `${JSON.stringify({ start, end, after: print(places.pack) })}\n`);
-  if (!merged.ok) {
-    return stuck(`git would not fast-forward to origin/${BRANCH}: ${merged.err}`);
-  }
-  return { outcome: "updated", from, to, behind };
+  return merged.ok
+    ? { outcome: "updated", from, to, behind }
+    : stuck(`git would not fast-forward to origin/${BRANCH}: ${merged.err}`);
 }
 
 // Fetches origin's main and fast-forwards to it.

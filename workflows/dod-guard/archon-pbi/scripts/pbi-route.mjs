@@ -61,14 +61,9 @@ export function routeOf(options, seams = {}) {
   const { classified, verdicts } = queued;
   const reroutes = reroutesOf(dir);
   const pending = pendingReroute(reroutes, number);
-  const handoff = handoffReader(repository, number, classified);
-  const routed = routeRoot(queue, classified, {
-    readiness: verdicts,
-    history: historyOf(history),
-    issue: number,
-    reroute: pending,
-    handoffOf: handoff,
-  });
+  const handoffOf = handoffReader(repository, number, classified);
+  const look = { readiness: verdicts, history: historyOf(history), issue: number, reroute: pending, handoffOf };
+  const routed = routeRoot(queue, classified, look);
   const readIt = () => pendingOf(repository, number);
   const directions = pendingFor(routed.action, number, readIt);
   if (directions.stop) {

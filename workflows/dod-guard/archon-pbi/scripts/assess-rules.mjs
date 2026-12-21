@@ -1,7 +1,8 @@
 // assess.md's rules applied to what was read from GitHub: which stage runs next
 // on an In Progress root. decide() is pure, so the tests drive it offline.
 
-import { pullRules, partly, threadWithoutComment, unresolvedThreads } from "./assess-pulls.mjs";
+import { pullRules } from "./assess-pulls.mjs";
+import { partly, threadWithoutComment, unresolvedThreads } from "./assess-reading.mjs";
 import { decided, short, undecided } from "./assess-verdicts.mjs";
 import { specBuild } from "./route.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";

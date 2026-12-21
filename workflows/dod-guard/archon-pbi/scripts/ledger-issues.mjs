@@ -6,7 +6,8 @@ import { referenceOf } from "./result-follow-up.mjs";
 import { holderOf, inFlightRoots, queueOf, startable } from "./route.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { runLine } from "./ledger-running.mjs";
-import { stateOf, heldWithoutPark, settleWaits } from "./ledger-holds.mjs";
+import { stateOf, heldWithoutPark } from "./ledger-holds.mjs";
+import { settleWaits } from "./ledger-waits.mjs";
 
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 

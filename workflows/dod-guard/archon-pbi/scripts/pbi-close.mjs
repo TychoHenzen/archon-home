@@ -49,6 +49,12 @@ function outageReason(failed, number) {
   return dropped ? `${failed.node} lost its connection; #${number} stays as it was, and the next tick carries it on` : null;
 }
 
+// The root's route once the run is over, read from the queue's fresh classification.
+function freshRoute({ classified, verdicts }, { queue, repository, number, past }) {
+  const handoffOf = handoffReader(repository, number, classified);
+  return routeRoot(queue, classified, { readiness: verdicts, history: past, issue: number, handoffOf });
+}
+
 // A run whose last route was not stop either used every step it had or
 // failed in one; a fresh route says whether the root still waits for this
 // queue. If so, the root is held quietly (holdIssue), so the next run that
@@ -80,13 +86,7 @@ export function settleRoot(root, seams = {}) {
   if (queued.fields) {
     return queued;
   }
-  const { classified, verdicts } = queued;
-  const fresh = routeRoot(queue, classified, {
-    readiness: verdicts,
-    history: past,
-    issue: number,
-    handoffOf: handoffReader(repository, number, classified),
-  });
+  const fresh = freshRoute(queued, { queue, repository, number, past });
   const decision = capped(queue, fresh, { steps: past.filter((step) => step.issue === number).length, max, failed });
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };

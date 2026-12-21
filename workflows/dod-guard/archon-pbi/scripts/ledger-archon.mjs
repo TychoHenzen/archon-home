@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pickOf } from "./idle.mjs";
-import { CAPACITY_CONFLICT, heldCapacity } from "./ledger-health.mjs";
+import { CAPACITY_CONFLICT, heldCapacity } from "./ledger-capacity.mjs";
 import { progressOf } from "./ledger-running.mjs";
 
 const RESOURCE = /^pbi:github\.com\/([^:]+):([a-z]+)$/u;
