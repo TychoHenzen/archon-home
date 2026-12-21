@@ -69,9 +69,9 @@ before this session:
   nobody would resume one, or is null. `worktree.keep` says why its worktree
   must stay, or is null.
 - `openRead`: how much of `open` was read. `complete: false` means the list
-  reached the most runs the script reads, so only the newest `runsRead` open
-  runs are in `open` and older failed runs nothing picked up exist that you
-  cannot see. Do not take a run's absence from `open` to mean it was handled,
+  reached the most runs the script reads, or its time ran out, so only the
+  newest `runsRead` open runs were read and older failed runs nothing picked
+  up may exist that you cannot see. Do not take a run's absence from `open` to mean it was handled,
   and say in `summary` that the list was cut.
 - `parks`: every parked issue on the bound repositories. `comment` is the
   park comment's id. `after` lists every later comment by someone with

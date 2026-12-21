@@ -14,7 +14,7 @@ import { parkedIn } from "./issues.mjs";
 import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry } from "./run-entries.mjs";
 import { files, writeJson } from "./run-files.mjs";
 import { bindingOf } from "./run-nodes.mjs";
-import { readOpen } from "./run-open.mjs";
+import { OPEN_UNTIL_MS, readOpen } from "./run-open.mjs";
 import { githubReads, readsOf, workflowStats } from "./run-stats.mjs";
 import { listingRun, runsOfWindow } from "./run-window.mjs";
 
@@ -28,7 +28,8 @@ function runsListed(run, extra, limit) {
   return archonJson(run, args).runs;
 }
 
-export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf }) {
+export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf, clock = Date.now }) {
+  const openUntil = clock() + OPEN_UNTIL_MS;
   const since = now - hours * HOUR_MS;
   const { runs: newest, complete } = runsOfWindow((limit) => runsListed(run, [], limit), { now, since });
   const listed = newest.filter(({ id }) => id !== self);
@@ -37,15 +38,18 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
   const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
   const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
-  const open = readOpen((limit) => runsListed(run, ["--open"], limit), { run, git, now, known, repositoryOfRun });
   const failed = recent.filter(
     (r) => r.status === "failed" && !gaveUpForWorktree(r),
   );
   const failures = failed.map((r) => runEntry(r, now, repositoryOfRun));
-  const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
-  const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
+  const workflows = workflowStats(recent, read, fired.hour);
+  const parks = bound.flatMap((repository) => parkedIn(run, repository, listed));
+  // Read last: it is the read that can run long, so it gets the time left.
+  const open = readOpen((limit) => runsListed(run, ["--open"], limit), { run, git, now, known, repositoryOfRun }, () => clock() < openUntil);
+  const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
+  const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
   return {
     window: {
       from: new Date(since).toISOString(),
@@ -56,13 +60,13 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
     },
     writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
     bindings,
-    workflows: workflowStats(recent, read, fired.hour),
+    workflows,
     githubReads: fired,
     failures,
     failureGroups: failureGroups([...failures, ...stillOpen]),
     open: open.entries,
     openRead: open.read,
-    parks: bound.flatMap((repository) => parkedIn(run, repository, listed)),
+    parks,
   };
 }
 
@@ -78,7 +82,7 @@ function whole(value, name, { min, max }) {
 const cutNote = ({ complete, runsRead }) =>
   complete ? "" : `; only the newest ${runsRead} runs were read`;
 
-// What collect says of an open list that reached its limit.
+// What collect says of an open list it did not read whole.
 const openCutNote = ({ complete, runsRead }) =>
   complete ? "" : `; only ${runsRead} of the failed runs nothing picked up were read`;
 

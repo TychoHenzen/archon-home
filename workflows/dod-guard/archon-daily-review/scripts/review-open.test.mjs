@@ -49,6 +49,21 @@ test("an open list of exactly the ceiling's runs is said to be cut", (t) => {
   assert.deepEqual(shorter.openRead, { complete: true, runsRead: 399 });
 });
 
+test("lookups stop nine minutes into collect, and the cut is said", (t) => {
+  // The window's read takes 8 minutes, then each open run takes 15 seconds.
+  let reads = 0;
+  const clock = (limits) => (limits.length === 0 ? 0 : 8 * MINUTE_MS + 15_000 * reads++);
+  const open = failedRuns(242);
+  const { digest } = digestOver(t, [], { open, clock });
+
+  assert.deepEqual(
+    digest.open.map(({ id }) => id),
+    open.slice(0, 4).map(({ id }) => id),
+  );
+  assert.deepEqual(digest.openRead, { complete: false, runsRead: 4 });
+  assert.match(collected(digest).reason, /; only 4 of the failed runs nothing picked up were read$/u);
+});
+
 test("a cut window and a cut open list are each said, the window first", (t) => {
   const { digest } = digestOver(t, runsBack(5000, { everyMs: 1000 }), { open: failedRuns(450) });
   assert.equal(digest.window.complete, false);

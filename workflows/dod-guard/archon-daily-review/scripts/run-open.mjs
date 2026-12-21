@@ -10,6 +10,13 @@ import { runEntry, staleOf, worktreeState } from "./run-entries.mjs";
 // 2026-12-17 (49 lookups); 400 runs with a lookup each would take 6 minutes.
 const OPEN_LIMIT = 400;
 
+// How long after its start collect still builds open entries. The window read
+// alone takes up to 4.4 minutes (run-window.mjs), so the lookups cannot have a
+// fixed share of the timeout.
+// ASSUMPTION: the minute left over covers node startup, the last entry's
+// lookup and writing the digest.
+export const OPEN_UNTIL_MS = 9 * 60 * 1000;
+
 function openEntry(r, { run, git, now, known, repositoryOfRun }) {
   const entry = runEntry(r, now, repositoryOfRun);
   const lookup = entry.issue && REPOSITORY.test(entry.project ?? "");
@@ -23,14 +30,18 @@ function openEntry(r, { run, git, now, known, repositoryOfRun }) {
 }
 
 // The newest open runs, up to OPEN_LIMIT, as Archon listed them (`runs`) and as
-// the digest lists them (`entries`). A listing as long as its limit may have
-// left runs out and cannot tell, so `read` says it is cut. `listing(limit)`
-// lists the newest `limit` open runs; `context` is what an entry is built from.
-export function readOpen(listing, context) {
+// the digest lists them (`entries`), which stop once `inTime()` is false. A
+// listing as long as its limit may have left runs out and cannot tell, so
+// `read` says it is cut, as it does when time ran out before the last entry.
+// `listing(limit)` lists the newest `limit` open runs; `context` is what an
+// entry is built from.
+export function readOpen(listing, context, inTime) {
   const runs = listing(OPEN_LIMIT);
-  return {
-    runs,
-    entries: runs.map((r) => openEntry(r, context)),
-    read: { complete: runs.length < OPEN_LIMIT, runsRead: runs.length },
-  };
+  const entries = [];
+  for (const r of runs) {
+    if (!inTime()) break;
+    entries.push(openEntry(r, context));
+  }
+  const complete = runs.length < OPEN_LIMIT && entries.length === runs.length;
+  return { runs, entries, read: { complete, runsRead: entries.length } };
 }

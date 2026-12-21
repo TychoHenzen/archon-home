@@ -27,8 +27,10 @@ function archonWith(runs, open, limits) {
 }
 
 // `runs` are the window's runs and `open` the failed runs nothing picked up,
-// both newest first. `limits` are the limits the window's reads asked for.
-export function digestOver(t, runs, { hours = 24, open = [] } = {}) {
+// both newest first. `hours` is the window's length. `clock(limits)` is the time
+// collect has been running, in ms; by default none passes. The returned
+// `limits` are the limits the window's reads asked for.
+export function digestOver(t, runs, { hours = 24, open = [], clock = () => 0 } = {}) {
   const limits = [];
   const digest = gather({
     run: archonWith(runs, open, limits).fn,
@@ -39,6 +41,7 @@ export function digestOver(t, runs, { hours = 24, open = [] } = {}) {
     hours,
     self: "no-such-run",
     read: () => null,
+    clock: () => clock(limits),
   });
   return { digest, limits };
 }
