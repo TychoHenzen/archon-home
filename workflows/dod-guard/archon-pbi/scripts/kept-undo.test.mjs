@@ -10,7 +10,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
-import { resumeBranch } from "./build-start.mjs";
+import { resumeBranch } from "./issue-branch.mjs";
 import { keptSubject } from "./kept.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptName } from "./publish.mjs";
