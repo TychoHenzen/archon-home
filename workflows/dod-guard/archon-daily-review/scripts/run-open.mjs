@@ -10,11 +10,9 @@ import { runEntry, staleOf, worktreeState } from "./run-entries.mjs";
 // 2026-12-17 (49 lookups); 400 runs with a lookup each would take 6 minutes.
 const OPEN_LIMIT = 400;
 
-// How long after its start collect still builds open entries. The window read
-// alone takes up to 4.4 minutes (run-window.mjs), so the lookups cannot have a
-// fixed share of the timeout.
-// ASSUMPTION: the minute left over covers node startup, the last entry's
-// lookup and writing the digest.
+// How long after its start collect still builds open entries, however long the
+// reads before them took (the window's alone takes up to 4.4 minutes).
+// ASSUMPTION: the minute left covers startup, the last lookup and the digest.
 export const OPEN_UNTIL_MS = 9 * 60 * 1000;
 
 function openEntry(r, { run, git, now, known, repositoryOfRun }) {

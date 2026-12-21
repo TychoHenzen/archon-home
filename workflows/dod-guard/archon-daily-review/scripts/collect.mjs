@@ -47,7 +47,11 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
   const workflows = workflowStats(recent, read, fired.hour);
   const parks = bound.flatMap((repository) => parkedIn(run, repository, listed));
   // Read last: it is the read that can run long, so it gets the time left.
-  const open = readOpen((limit) => runsListed(run, ["--open"], limit), { run, git, now, known, repositoryOfRun }, () => clock() < openUntil);
+  const open = readOpen(
+    (limit) => runsListed(run, ["--open"], limit),
+    { run, git, now, known, repositoryOfRun },
+    () => clock() < openUntil,
+  );
   const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
   const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
   return {
