@@ -37,14 +37,14 @@ import {
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
 
-function readIssue(repository, issue) {
+export function readIssue(repository, issue, run = runProcess) {
   const path = `repos/${repository}/issues/${issue}`;
-  const { title, body, labels } = ghJson(runProcess, ["api", path], `reading #${issue}`);
+  const { title, body, labels } = ghJson(run, ["api", path], `reading #${issue}`);
   return {
     title: String(title ?? ""),
     body: String(body ?? ""),
     labels: (labels ?? []).map((label) => String(label?.name ?? label)),
-    comments: listComments(runProcess, repository, issue),
+    comments: listComments(run, repository, issue),
   };
 }
 
