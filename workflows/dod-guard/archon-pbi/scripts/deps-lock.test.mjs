@@ -7,14 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
 import { installDependencies } from "./deps.mjs";
-import {
-  installedVersion,
-  npm,
-  offline,
-  pack,
-  pinDep,
-  twoLocks,
-} from "./testing/deps-repo.mjs";
+import { installedVersion, npm, offline, pack, pinDep, twoLocks } from "./testing/deps-lockfiles.mjs";
 
 const install = (repo) => installDependencies({ repo });
 const treeAgrees = (repo) => npm(repo, "ls --all").status === 0;

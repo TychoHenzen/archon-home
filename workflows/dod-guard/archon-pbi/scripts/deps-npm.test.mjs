@@ -15,7 +15,7 @@ import {
   scratch,
 } from "../../archon-shared/scripts/testing.mjs";
 import { installDependencies } from "./deps.mjs";
-import { offline } from "./testing/deps-repo.mjs";
+import { offline } from "./testing/deps-lockfiles.mjs";
 
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const TASK = join(PACK, "archon-pbi-task", "pbi-task.yaml");

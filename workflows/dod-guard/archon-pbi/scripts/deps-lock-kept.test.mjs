@@ -6,16 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { commitAll, initRepo } from "../../archon-shared/scripts/testing.mjs";
 import { installDependencies } from "./deps.mjs";
-import {
-  fakeNpm,
-  IGNORED,
-  npm,
-  offline,
-  pack,
-  pinDep,
-  repoWith,
-  twoLocks,
-} from "./testing/deps-repo.mjs";
+import { npm, offline, pack, pinDep, twoLocks } from "./testing/deps-lockfiles.mjs";
+import { fakeNpm, IGNORED, repoWith } from "./testing/deps-repo.mjs";
 
 const install = (repo) => installDependencies({ repo });
 

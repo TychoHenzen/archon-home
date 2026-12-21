@@ -9,7 +9,7 @@ import { installDependencies } from "./deps.mjs";
 import { detachAtBase } from "./detach.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
-import { installedVersion, offline, pinDep } from "./testing/deps-repo.mjs";
+import { installedVersion, offline, pinDep } from "./testing/deps-lockfiles.mjs";
 import { issueBranch } from "./testing/origin.mjs";
 
 const BRANCH = "codex/3-new-lockfile";

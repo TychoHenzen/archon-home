@@ -21,6 +21,20 @@ import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { openHousekeeping } from "./housekeeping.mjs";
 import { collectedPath, queuePath, writeJson } from "./run-files.mjs";
 
+// The records of `found`, one issue's discoveries comments, that have no
+// decision yet.
+function undecided(issue, found) {
+  return found
+    .filter(({ data }) => data)
+    .flatMap(({ commentId, data }) =>
+      data.records.flatMap(({ title, where, evidence, effect, decision }, index) => {
+        if (decision !== null) return [];
+        const ref = refOf(issue, commentId, index);
+        return [{ ref, issue, run: data.run, queue: data.queue ?? "", title, where, evidence, effect }];
+      }),
+    );
+}
+
 // The undecided records on every labelled issue, oldest issue first. An issue
 // whose records are all decided is `settled`: it kept the label only because
 // an earlier pass stopped before removing it. A record comment that does not
@@ -35,26 +49,7 @@ export function gather(run, { repository }) {
     const found = listComments(run, repository, issue).map(discoveriesOf).filter(Boolean);
     const broken = found.filter(({ problem }) => problem);
     damaged.push(...broken.map(({ commentId, problem }) => `#${issue} comment ${commentId}: ${problem}`));
-    const waiting = found
-      .filter(({ data }) => data)
-      .flatMap(({ commentId, data }) =>
-        data.records.flatMap(({ title, where, evidence, effect, decision }, index) =>
-          decision === null
-            ? [
-                {
-                  ref: refOf(issue, commentId, index),
-                  issue,
-                  run: data.run,
-                  queue: data.queue ?? "",
-                  title,
-                  where,
-                  evidence,
-                  effect,
-                },
-              ]
-            : [],
-        ),
-      );
+    const waiting = undecided(issue, found);
     records.push(...waiting);
     if (waiting.length === 0 && broken.length === 0) {
       settled.push(issue);
