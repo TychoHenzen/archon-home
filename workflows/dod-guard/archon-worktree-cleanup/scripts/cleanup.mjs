@@ -85,26 +85,30 @@ export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArc
   return judged.report;
 }
 
-// Checks each worktree git refused for its submodules, and empties the
-// submodules of each that loses nothing.
+// Checks one worktree git refused for its submodules, and empties them when
+// that loses nothing.
+function emptyWorktree(git, worktree, { kept, deinitialized }) {
+  const { branch, path } = worktree;
+  const reason = keepReason(git, worktree);
+  if (reason) {
+    kept.push({ branch, path, reason });
+    return;
+  }
+  deinitialize(git, worktree);
+  deinitialized.push({ branch, path });
+}
+
+// Each worktree git refused for its submodules, emptied or kept, or failed.
 function emptyRefused(refused, git) {
-  const kept = [];
-  const deinitialized = [];
-  const failed = [];
+  const report = { deinitialized: [], kept: [], failed: [] };
   for (const worktree of refused) {
     try {
-      const reason = keepReason(git, worktree);
-      if (reason) {
-        kept.push({ branch: worktree.branch, path: worktree.path, reason });
-      } else {
-        deinitialize(git, worktree);
-        deinitialized.push({ branch: worktree.branch, path: worktree.path });
-      }
+      emptyWorktree(git, worktree, report);
     } catch (error) {
-      failed.push({ branch: worktree.branch, error: error.message });
+      report.failed.push({ branch: worktree.branch, error: error.message });
     }
   }
-  return { deinitialized, kept, failed };
+  return report;
 }
 
 // The report when the cleanup could not run a second time. The worktrees
