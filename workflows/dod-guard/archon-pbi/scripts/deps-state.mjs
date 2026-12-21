@@ -56,15 +56,19 @@ function mayBeAbsent(packages, entry) {
   return Boolean(target.optional || target.devOptional);
 }
 
-function treeHolds(tree, locked) {
-  const installed = tree === null ? null : packagesOf(tree);
-  if (!installed || !locked) return false;
+// Whether the tree holds every locked package and no other.
+function sameTree(installed, locked) {
   if (Object.keys(installed).some((name) => !locked[name])) return false;
   return Object.entries(locked).every(([name, entry]) =>
     installed[name]
       ? samePackage(entry, installed[name])
       : mayBeAbsent(locked, entry),
   );
+}
+
+function treeHolds(tree, locked) {
+  const installed = tree === null ? null : packagesOf(tree);
+  return Boolean(installed && locked) && sameTree(installed, locked);
 }
 
 export function installedFrom(repo, lockText) {

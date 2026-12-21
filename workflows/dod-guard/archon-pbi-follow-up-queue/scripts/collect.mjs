@@ -3,10 +3,8 @@
 // for the worker run. A follow-up is due once the issue it follows has
 // closed (design decision 3 of #162), unless the queue already asked the
 // owner about it, or it waits for the owner's answer on a hold.
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import process from "node:process";
-import { installDependencies } from "../../archon-pbi/scripts/deps.mjs";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { referenceOf } from "../../archon-pbi/scripts/result-follow-up.mjs";
@@ -16,7 +14,6 @@ import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { isNetworkFailure, unlessOffline } from "../../archon-shared/scripts/network.mjs";
-import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { collectedPath, queuePath, writeJson } from "./run-files.mjs";
 import { ASKED, oneLine } from "./texts.mjs";
 
@@ -24,8 +21,6 @@ const { trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
 const DAY_MS = 86_400_000;
-
-const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 // The follow-up's Project roots: open issues whose body is a follow-up
 // (result-follow-up.mjs), oldest first.
@@ -100,21 +95,6 @@ export function gather(run, { repository, classified, now = Date.now() }) {
   return { due, waiting };
 }
 
-// The deciding worker reads the code as it is on the default branch now, so a
-// command runs the merged fix. The worker's own worktree is detached at that
-// commit with its submodules and dependencies moved along, which leaves the
-// checkout clean.
-// The tick leaves this to the worker: it has no worktree to move.
-export function detachAtBase(repo, run = runProcess) {
-  const view = ghJson(run, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
-  const branch = view.defaultBranchRef.name;
-  git(["fetch", "-q", "origin", branch], repo);
-  git(["switch", "--detach", "-q", `origin/${branch}`], repo);
-  syncSubmodules(repo);
-  installDependencies({ repo });
-  return { branch, sha: git(["rev-parse", "HEAD"], repo) };
-}
-
 // Picks the follow-ups this run checks, up to `max`, oldest first. It reads
 // the Project as the queues do and writes nothing there.
 function choose({ repository, dir, workflow, preview, max, askAfterDays, now }, { live, read: readSnapshot }) {
@@ -148,7 +128,15 @@ function choose({ repository, dir, workflow, preview, max, askAfterDays, now }, 
 // --ask-after-days has no default here: the workflow input holds the one default.
 // `reads` is the tests' seam: the runs that are live and the Project snapshot.
 export function collectCommand(
-  { repository, dir, workflow, "pick-only": pickOnly = "false", limit = "10", "ask-after-days": askAfter, now = Date.now() },
+  {
+    repository,
+    dir,
+    workflow,
+    "pick-only": pickOnly = "false",
+    limit = "10",
+    "ask-after-days": askAfter,
+    now = Date.now(),
+  },
   reads = {},
 ) {
   const max = countOption(limit, "limit");

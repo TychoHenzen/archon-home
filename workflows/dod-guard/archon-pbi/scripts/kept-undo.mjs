@@ -1,9 +1,8 @@
 // Undoes the commits that a queue run before #88 made to keep a stopped
 // stage's edits on the issue's own branch (kept.mjs now sends them to a kept/
-// branch). A branch that still ends in such a commit has it undone by a new
-// commit on top, once the work is on a kept/ branch, because nothing
-// force-pushes an issue branch. The build starts and the plans node of
-// pbi-step call it as `kept-undo.mjs undo`.
+// branch). A branch that still ends in one has it undone by a new commit on
+// top, once the work is on a kept/ branch, because nothing force-pushes an
+// issue branch. The build starts and pbi-step's plans node call `undo`.
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { installDependencies } from "./deps.mjs";

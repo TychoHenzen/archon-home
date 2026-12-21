@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import {
   commitAll,
+  git,
   initRepo,
   scratch,
 } from "../../../archon-shared/scripts/testing.mjs";
@@ -73,9 +74,9 @@ export function pack(t, folder, { name = "dep", version, ...rest }) {
 }
 
 // Writes a package.json that depends on version `version` of "dep", with the
-// lockfile npm makes for it, and leaves both uncommitted. `extra` adds to
-// the package.json.
-export function pinDep(t, repo, version, extra = {}) {
+// lockfile npm makes for it, and leaves both uncommitted. What `pins` names
+// beside `dep` goes into the package.json.
+export function pinDep(t, repo, { dep: version, ...extra }) {
   const file = pack(t, join(repo, "vendor"), { version });
   const manifest = {
     name: "app",
@@ -94,3 +95,17 @@ export function pinDep(t, repo, version, extra = {}) {
 export const installedVersion = (repo) =>
   JSON.parse(readFileSync(join(repo, "node_modules", "dep", "package.json")))
     .version;
+
+// A repository whose main pins dep 1.0.0 and whose branch `next` pins 2.0.0,
+// checked out on main with no node_modules.
+export function twoLocks(t) {
+  offline(t);
+  const repo = initRepo(t, "deps-lock-");
+  pinDep(t, repo, { dep: "1.0.0" });
+  commitAll(repo);
+  git(repo, ["switch", "-q", "-c", "next"]);
+  pinDep(t, repo, { dep: "2.0.0" });
+  commitAll(repo);
+  git(repo, ["switch", "-q", "-"]);
+  return repo;
+}

@@ -5,32 +5,16 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { commitAll, git, initRepo } from "../../archon-shared/scripts/testing.mjs";
+import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
 import { installDependencies } from "./deps.mjs";
 import {
-  fakeNpm,
-  IGNORED,
   installedVersion,
   npm,
   offline,
   pack,
   pinDep,
-  repoWith,
+  twoLocks,
 } from "./testing/deps-repo.mjs";
-
-// A repository whose main pins dep 1.0.0 and whose branch `next` pins 2.0.0,
-// checked out on main with no node_modules.
-function twoLocks(t) {
-  offline(t);
-  const repo = initRepo(t, "deps-lock-");
-  pinDep(t, repo, "1.0.0");
-  commitAll(repo);
-  git(repo, ["switch", "-q", "-c", "next"]);
-  pinDep(t, repo, "2.0.0");
-  commitAll(repo);
-  git(repo, ["switch", "-q", "-"]);
-  return repo;
-}
 
 const install = (repo) => installDependencies({ repo });
 const treeAgrees = (repo) => npm(repo, "ls --all").status === 0;
@@ -78,36 +62,4 @@ test("a package a session added with npm install is left in place", (t) => {
   const file = pack(t, join(repo, "vendor"), { name: "more", version: "1.0.0" });
   assert.equal(npm(repo, `install ./vendor/${file}`).status, 0);
   assert.equal(install(repo).state, "skipped");
-});
-
-test("a new version of the project itself installs nothing", (t) => {
-  const repo = twoLocks(t);
-  install(repo);
-  pinDep(t, repo, "1.0.0", { version: "1.0.1" });
-  assert.equal(install(repo).state, "skipped");
-});
-
-test("an optional package for another platform installs nothing", (t) => {
-  offline(t);
-  const repo = initRepo(t, "deps-optional-");
-  const other = { name: "elsewhere", version: "1.0.0", os: ["aix"] };
-  const file = pack(t, join(repo, "vendor"), other);
-  const optionalDependencies = { elsewhere: `file:vendor/${file}` };
-  pinDep(t, repo, "1.0.0", { optionalDependencies });
-  commitAll(repo);
-  assert.equal(install(repo).state, "installed");
-  assert.equal(install(repo).state, "skipped");
-  assert.equal(npm(repo, "ci").status, 0);
-  assert.equal(install(repo).state, "skipped");
-});
-
-test("an npm 6 lockfile installs once", (t) => {
-  const lock = { lockfileVersion: 1, dependencies: { pkg: { version: "1.0.0" } } };
-  const files = { "package.json": "{}\n", "package-lock.json": JSON.stringify(lock) };
-  const repo = repoWith(t, { ...files, ...IGNORED });
-  const calls = [];
-  const run = fakeNpm(calls);
-  assert.equal(installDependencies({ repo, run }).state, "installed");
-  assert.equal(installDependencies({ repo, run }).state, "skipped");
-  assert.equal(calls.length, 1);
 });

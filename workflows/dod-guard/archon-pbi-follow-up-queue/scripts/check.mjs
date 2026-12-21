@@ -10,6 +10,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { checkoutReady, repositoryReady } from "../../archon-pbi/scripts/checkout.mjs";
+import { detachAtBase } from "../../archon-pbi/scripts/detach.mjs";
 import { runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { startWorker } from "../../archon-pbi/scripts/work.mjs";
 import { linkedProject } from "../../archon-shared/scripts/backlog.mjs";
@@ -17,7 +18,7 @@ import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { pinnedRoot } from "../../archon-shared/scripts/dod-guard.mjs";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { applyCommand } from "./apply.mjs";
-import { collectCommand, detachAtBase } from "./collect.mjs";
+import { collectCommand } from "./collect.mjs";
 import { executeCommand } from "./execute.mjs";
 import { collectedPath, queuePath, readJson, workPath, writeJson } from "./run-files.mjs";
 

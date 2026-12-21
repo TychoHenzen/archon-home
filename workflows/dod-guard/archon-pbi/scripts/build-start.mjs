@@ -51,18 +51,11 @@ export function branchName(issue, title) {
   return `${prefix}${slug.slice(0, room).replace(/-+$/u, "") || "spec"}`;
 }
 
-// Puts the checkout on the issue's `branch` at GitHub's copy of it. Returns
-// the note for the run's log: where the commits that only the local branch
-// held went, and what became of a kept commit at the branch's tip, or "".
-// -C resets the branch to origin's copy. The test-first build wants that,
-// because the only commit its scripts leave unpushed is a red test, which
-// settle has kept on a kept/ branch (publish.mjs) and never pushes to the
-// issue branch. The plain build first puts the commits a stopped session
-// made on GitHub (keep): its session commits as it works and only finish
-// pushes. They go to the branch, or to a kept/ branch when GitHub's copy
-// moved too (publish.mjs), so the reset loses nothing.
-// A kept commit that a run before #88 left at the branch's tip is undone, so
-// the build redoes the cut-off work from the start (kept-undo.mjs).
+// Puts the checkout on the issue's `branch` at GitHub's copy of it, with -C.
+// Returns the note for the run's log, or "". The test-first build's only
+// unpushed commit is a red test, already on a kept/ branch (publish.mjs). The
+// plain build first pushes a stopped session's commits (keep), so the reset
+// loses nothing. A kept commit from before #88 is undone (kept-undo.mjs).
 export function resumeBranch(repo, { branch, issue, keep }) {
   const published = keep ? publishBranch(repo, { branch, issue }) : null;
   git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);
@@ -113,11 +106,13 @@ export function readIssue(repo, { repository, number, build }) {
       ],
     };
   }
-  const read = ghJson(runProcess, ["issue", "view", String(number), "--repo", repository, "--json", "title,body,assignees"], `#${number}`);
+  const view = ["issue", "view", String(number), "--repo", repository];
+  const read = ghJson(runProcess, [...view, "--json", "title,body,assignees"], `#${number}`);
   const me = ghJson(runProcess, ["api", "user"], "the signed-in login").login;
   const others = read.assignees.map(({ login }) => login).filter((login) => login !== me);
   if (others.length > 0) {
-    return { stop: [`#${number} is assigned to ${others.join(", ")}, so another person owns the work.`, "The assignee hands the issue back."] };
+    const owned = `#${number} is assigned to ${others.join(", ")}, so another person owns the work.`;
+    return { stop: [owned, "The assignee hands the issue back."] };
   }
   return { read };
 }
@@ -132,6 +127,7 @@ export function takeIssue(repo, { repository, number, title, keep = false }) {
   if (assigned.status !== 0) {
     throw new Error(`assigning #${number} failed: ${replyLine(assigned)}`);
   }
-  inStatus(runProcess, { repository, issue: number, project: linkedProject(runProcess, repository), name: "In Progress" });
+  const project = linkedProject(runProcess, repository);
+  inStatus(runProcess, { repository, issue: number, project, name: "In Progress" });
   return taken;
 }

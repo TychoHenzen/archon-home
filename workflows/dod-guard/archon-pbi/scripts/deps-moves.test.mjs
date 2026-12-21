@@ -3,11 +3,10 @@
 // dep 1.0.0 and has it installed, and the branch it goes to pins 2.0.0.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detachAtBase as discoveryDetach } from "../../archon-pbi-discovery-queue/scripts/collect.mjs";
-import { detachAtBase as followUpDetach } from "../../archon-pbi-follow-up-queue/scripts/collect.mjs";
 import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
 import { branchFor, resumeBranch } from "./build-start.mjs";
 import { installDependencies } from "./deps.mjs";
+import { detachAtBase } from "./detach.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
 import { installedVersion, offline, pinDep } from "./testing/deps-repo.mjs";
@@ -20,11 +19,11 @@ const BRANCH = "codex/3-new-lockfile";
 function behind(t) {
   offline(t);
   const run = issueBranch(t, BRANCH);
-  pinDep(t, run.repo, "2.0.0");
+  pinDep(t, run.repo, { dep: "2.0.0" });
   commitAll(run.repo, "Pin dep 2.0.0 (#3)");
   git(run.repo, ["push", "-q", "origin", BRANCH]);
   git(run.repo, ["switch", "-q", run.base]);
-  pinDep(t, run.repo, "1.0.0");
+  pinDep(t, run.repo, { dep: "1.0.0" });
   commitAll(run.repo, "Pin dep 1.0.0");
   git(run.repo, ["push", "-q", "origin", run.base]);
   installDependencies({ repo: run.repo });
@@ -68,7 +67,7 @@ test("a build that makes a branch installs the base's dependencies", (t) => {
 test("undoing a kept commit installs what the branch pins again", (t) => {
   const run = behind(t);
   git(run.repo, ["switch", "-q", BRANCH]);
-  pinDep(t, run.repo, "3.0.0");
+  pinDep(t, run.repo, { dep: "3.0.0" });
   commitAll(run.repo, keptSubject(3, "next-ticket"));
   git(run.repo, ["push", "-q", "origin", BRANCH]);
   installDependencies({ repo: run.repo });
@@ -76,13 +75,8 @@ test("undoing a kept commit installs what the branch pins again", (t) => {
   assert.equal(installedVersion(run.repo), "2.0.0");
 });
 
-for (const [queue, detach] of [
-  ["discovery", discoveryDetach],
-  ["follow-up", followUpDetach],
-]) {
-  test(`the ${queue} worker installs the default branch's dependencies`, (t) => {
-    const { repo } = behind(t);
-    detach(repo, defaultBranch(BRANCH));
-    assert.equal(installedVersion(repo), "2.0.0");
-  });
-}
+test("the discovery and follow-up workers install the default branch's", (t) => {
+  const { repo } = behind(t);
+  detachAtBase(repo, defaultBranch(BRANCH));
+  assert.equal(installedVersion(repo), "2.0.0");
+});
