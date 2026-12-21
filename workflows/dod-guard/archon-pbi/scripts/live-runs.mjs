@@ -1,7 +1,7 @@
 // Asking Archon for its list of live workflow runs, and what each way the
 // status command can end says (SilentStatus and the errors around it).
 import { spawnSync } from "node:child_process";
-import { archonJson } from "../../archon-shared/scripts/archon.mjs";
+import { listedRuns } from "../../archon-shared/scripts/archon.mjs";
 
 // A status command that printed nothing, whether it failed or exited 0: a
 // queue's tick goes busy on it (busyReason below), and the next tick lists the
@@ -15,13 +15,17 @@ const endedAs = ({ status, signal }) => (signal ? `was stopped by ${signal}` : `
 // What the command printed: its stderr, else its stdout, with blank text as nothing.
 const printed = ({ stderr, stdout }) => [stderr, stdout].map((text) => (text ?? "").trim()).find(Boolean) ?? "";
 
-// How the status command failed, as an error, or null when it succeeded. The
-// message names its exit code or the signal that stopped it, and what it printed.
+// Whether the command ran to its end and printed a reply to read.
+const answered = ({ status, signal, stdout }) => !signal && status === 0 && (stdout ?? "").trim() !== "";
+
+// How the status command failed, as an error, or null when it exited 0 with a
+// reply on stdout. The message names its exit code or the signal that stopped
+// it, and what it printed.
 function statusFailure(result) {
   if (result.error) {
     return new Error(`${STATUS} could not be started: ${result.error.message}`);
   }
-  if (!result.signal && result.status === 0) {
+  if (answered(result)) {
     return null;
   }
   const how = `${STATUS} ${endedAs(result)}`;
@@ -29,21 +33,9 @@ function statusFailure(result) {
   return said === "" ? new SilentStatus(`${how} and printed nothing`) : new Error(`${how}: ${said}`);
 }
 
-// The run list in the reply of a status command that exited 0. Blank output is
-// SilentStatus; text that is not JSON and Archon's {"ok": false, "error"} are
-// read by archonJson, which Archon's other readers share (archon-shared).
-function runsOf(result, args) {
-  if ((result.stdout ?? "").trim() === "") {
-    throw new SilentStatus(`${STATUS} ended with exit code 0 and printed nothing`);
-  }
-  const { runs } = archonJson(() => result, args);
-  if (!Array.isArray(runs)) {
-    throw new Error(`${STATUS} failed: its reply had no list of runs`);
-  }
-  return runs;
-}
-
-// `spawn` is the tests' seam.
+// The project's running and paused runs. It leaves out a pending run. A reply
+// that is not a list of runs is read by listedRuns (archon-shared), which
+// Archon's other readers share. `spawn` is the tests' seam.
 export function liveRuns(cwd, spawn = spawnSync) {
   const args = ["workflow", "status", "--json"];
   const result = spawn("archon", args, { cwd, encoding: "utf8" });
@@ -51,5 +43,5 @@ export function liveRuns(cwd, spawn = spawnSync) {
   if (failure) {
     throw failure;
   }
-  return runsOf(result, args);
+  return listedRuns(() => result, args);
 }

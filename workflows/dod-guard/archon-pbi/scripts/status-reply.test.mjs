@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import process from "node:process";
 import { test } from "node:test";
+import { runsOf, statusRuns } from "./ask.mjs";
 import { choose } from "./pick-choice.mjs";
-import { liveRuns } from "./runs.mjs";
+import { liveRuns, SilentStatus } from "./runs.mjs";
 
 // A status call as spawnSync reports it, read through liveRuns.
 const exited = { stdout: "", stderr: "", status: 0, signal: null };
@@ -65,7 +66,24 @@ test("E3: a refusal with no error text still fails, saying ok was false", () => 
 });
 
 test("a reply that is JSON but has no list of runs fails instead of throwing a TypeError", () => {
-  assert.throws(status({ stdout: "{}" }), { message: "archon workflow status failed: its reply had no list of runs" });
+  const message = "archon workflow status failed: its reply had no list of runs";
+  assert.throws(status({ stdout: "{}" }), { message });
+  assert.throws(status({ stdout: "null" }), { message });
+});
+
+test("exit 0 with blank output but a message on stderr fails the run with that message", () => {
+  const message = "archon workflow status ended with exit code 0: error: database is locked";
+  assert.throws(status({ stderr: "error: database is locked" }), (error) => {
+    assert.equal(error instanceof SilentStatus, false);
+    assert.equal(error.message, message);
+    return true;
+  });
+});
+
+test("the question runs' listings are read by the same rules, never by a bare parse", () => {
+  assert.equal(statusRuns, liveRuns);
+  assert.throws(() => runsOf(""), { message: "archon workflow runs failed: its output was not JSON" });
+  assert.throws(() => runsOf("null"), { message: "archon workflow runs failed: its reply had no list of runs" });
 });
 
 test("the live runs of a good reply are read as before", () => {

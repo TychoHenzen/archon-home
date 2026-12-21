@@ -30,3 +30,13 @@ export function archonJson(run, args) {
   }
   return reply.status === 0 ? parsed : fail(replyLine(reply));
 }
+
+// The runs in a run listing's reply (`workflow status` or `workflow runs`). A
+// reply with no list throws, so it is never read as no runs.
+export function listedRuns(run, args) {
+  const runs = archonJson(run, args)?.runs;
+  if (!Array.isArray(runs)) {
+    throw new Error(`archon ${args.slice(0, 2).join(" ")} failed: its reply had no list of runs`);
+  }
+  return runs;
+}
