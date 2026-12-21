@@ -56,6 +56,7 @@ function fake({ body = spec(), comments = [], labels = [], waits = [], todo = ()
       calls.push(["todo", issue]);
       todo();
     },
+    pause: (milliseconds) => calls.push(["pause", milliseconds]),
     ask: (args) => {
       calls.push(["ask", args.issue, args.question]);
       return asked;
@@ -128,6 +129,60 @@ test("a spec with no marker, no criteria, no examples, a failed Todo or a failed
   const unasked = { asked: false, parked: false, problem: "park failed" };
   const failedAsk = fake({ body: spec(QUESTIONS), asked: unasked });
   assert.match(specGate(at, failedAsk.deps).blocked, /could not be asked: park failed/u);
+});
+
+const MEMORY = "setting item 350217593 to Todo failed: project-status failed: fatal error: runtime: cannot allocate memory";
+
+// A move that throws each of `failures` in turn and then succeeds.
+const failing = (...failures) => () => {
+  if (failures.length > 0) {
+    throw new Error(failures.shift());
+  }
+};
+const gateOf = (todo) => {
+  const { calls, deps } = fake({ todo });
+  return { gate: specGate(at, deps), calls };
+};
+
+test("E1: running out of memory once does not stop a finished spec", () => {
+  const { gate, calls } = gateOf(failing(MEMORY));
+  assert.deepEqual(gate, { state: "ready", blocked: "", problem: "" });
+  assert.deepEqual(calls, [["todo", 5], ["pause", 2000], ["todo", 5]]);
+});
+
+test("E2: a lost connection or a failing GitHub server does not stop it either", () => {
+  const passing = [
+    "setting item 1 to Todo failed: project-status failed: gh: HTTP 502",
+    'reading #5 failed: Get "https://api.github.com/x": net/http: TLS handshake timeout',
+  ];
+  for (const failure of passing) {
+    const { gate, calls } = gateOf(failing(failure));
+    assert.equal(gate.state, "ready", failure);
+    assert.equal(calls.filter(([name]) => name === "todo").length, 2);
+  }
+});
+
+test("E3: a shortage that does not pass blocks after five tries, with the error", () => {
+  const { gate, calls } = gateOf(failing(MEMORY, MEMORY, MEMORY, MEMORY, MEMORY, MEMORY));
+  assert.equal(gate.state, "blocked");
+  assert.equal(gate.blocked, `#5's spec is ready, but its Status could not be set to Todo: ${MEMORY}`);
+  assert.equal(calls.filter(([name]) => name === "todo").length, 5);
+  assert.deepEqual(
+    calls.filter(([name]) => name === "pause").map(([, milliseconds]) => milliseconds),
+    [2000, 8000, 30000, 60000],
+  );
+});
+
+test("a failure that will not pass blocks on the first try and names its cause", () => {
+  const lasting = [
+    "setting item 1 to Todo failed: project-status failed: gh: Resource not accessible by integration (HTTP 403)",
+    "o/r has no single linked GitHub Project: exit 1",
+  ];
+  for (const failure of lasting) {
+    const { gate, calls } = gateOf(failing(failure));
+    assert.ok(gate.blocked.includes(failure), gate.blocked);
+    assert.deepEqual(calls, [["todo", 5]]);
+  }
 });
 
 // refine-spec learns every fault from one stop, and the owner is never shown

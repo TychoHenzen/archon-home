@@ -804,7 +804,11 @@ The question on archon-home #126 was written that way, and you could not
 tell what it asked without opening the issue. refine-spec decides every
 other choice itself and records it under `## Design decisions`, as it
 always has. A spec with no question goes straight to Todo without asking
-you anything, and most specs are like that.
+you anything, and most specs are like that. When setting that Status fails
+for a reason that passes by itself, such as a lost connection, HTTP 502 to
+504 or a machine short of memory, the gate step tries five times in all, with
+pauses of 2, 8, 30 and 60 seconds, and only then stops as blocked. Any other
+failure, such as a missing permission, stops it at once.
 
 A spec with questions waits for your answers. The gate step
 (`archon-pbi/scripts/questions.mjs`) checks the questions' shape, parks the

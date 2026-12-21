@@ -364,6 +364,9 @@ nodes:
   - id: gate
     depends_on: [pick, refine-spec]
     when: "$refine-spec.output.outcome == 'advanced'"
+    # The move to Todo is tried up to five times, with 100 seconds of pauses
+    # (retry-move.mjs), which can outlast the five-minute default.
+    timeout: 900000
     bash: |
       set -euo pipefail
       issue=$pick.output.issue
