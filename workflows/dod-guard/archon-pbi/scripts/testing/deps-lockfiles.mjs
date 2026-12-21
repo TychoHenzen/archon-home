@@ -83,8 +83,7 @@ export function pinDep(t, repo, pins) {
 
 // The version of "dep" that node_modules holds.
 export const installedVersion = (repo) =>
-  JSON.parse(readFileSync(join(repo, "node_modules", "dep", "package.json")))
-    .version;
+  JSON.parse(readFileSync(join(repo, "node_modules", "dep", "package.json"))).version;
 
 // A repository whose main pins dep 1.0.0 and whose branch `next` pins 2.0.0,
 // checked out on main with no node_modules.
