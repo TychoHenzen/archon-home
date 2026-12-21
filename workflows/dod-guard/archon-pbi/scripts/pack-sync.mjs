@@ -71,26 +71,63 @@ export const placesOf = (home) => {
   };
 };
 
-// The part of a sync that holds the lock: it reads the status again, since
-// another run may have written it after this one looked, decides, and claims
-// the alert by writing alertedAt before it lets go.
-function lockedSync(git, { places, now, print, home }) {
-  const previous = readJson(places.status, {});
-  if (previous.at && now() - Date.parse(previous.at) < FETCH_EVERY_MS) {
-    return { result: { outcome: "skipped", reason: `another run synced the pack at ${previous.at}` }, alert: "" };
-  }
-  const alertFailed = existsSync(places.alertFailed);
-  rmSync(places.alertFailed, { force: true });
+const syncedLately = ({ at }, now) => at && now() - Date.parse(at) < FETCH_EVERY_MS;
+
+function syncOnce(git, { places, now, print }) {
   const checkout = readCheckout(git);
-  const result = checkout.problem ? { outcome: "problem", problem: checkout.problem } : fastForward(git, { places, now, print });
+  return checkout.problem ? { outcome: "problem", problem: checkout.problem } : fastForward(git, { places, now, print });
+}
+
+// Whether the last alert could not be started, clearing that record.
+function takeAlertFailed({ alertFailed }) {
+  const failed = existsSync(alertFailed);
+  rmSync(alertFailed, { force: true });
+  return failed;
+}
+
+// Writes the new status, and claims the alert by writing alertedAt when one is
+// due. Returns the alert's text, or "" when none is.
+function claimAlert({ previous, result, alertFailed }, { places, now, home }) {
   const at = new Date(now()).toISOString();
-  const status = nextStatus(previous, result, at, alertFailed);
+  const status = nextStatus(previous, result, { at, alertFailed });
   const due = alertDue(status, now());
   if (due) {
     status.alertedAt = at;
   }
   writeAtomic(places.status, `${JSON.stringify(status, null, 2)}\n`);
-  return { result, alert: due ? alertText(status, home) : "" };
+  return due ? alertText(status, home) : "";
+}
+
+// The part of a sync that holds the lock: it reads the status again, since
+// another run may have written it after this one looked, decides, and claims
+// the alert before it lets go.
+function lockedSync(git, run) {
+  const { places, now } = run;
+  const previous = readJson(places.status, {});
+  if (syncedLately(previous, now)) {
+    return { result: { outcome: "skipped", reason: `another run synced the pack at ${previous.at}` }, alert: "" };
+  }
+  const alertFailed = takeAlertFailed(places);
+  const result = syncOnce(git, run);
+  return { result, alert: claimAlert({ previous, result, alertFailed }, run) };
+}
+
+// Starts the alert the sync claimed. A start that fails is recorded, so the
+// next sync tries again.
+async function raise({ alert, result }, places, { start, cwd }) {
+  try {
+    await start(alert, cwd);
+  } catch (error) {
+    writeFileSync(places.alertFailed, firstLine(error.message));
+    result.alertError = firstLine(error.message);
+  }
+}
+
+// Stops the sync when this run's own copy of the pack is torn.
+function checkCopy(deps, places, { now, print }) {
+  const writesText = existsSync(places.writes) ? readFileSync(places.writes, "utf8") : "";
+  const copy = deps.copy === undefined ? copyOf(dirname(fileURLToPath(import.meta.url))) : deps.copy;
+  checkOwnCopy({ copy, writesText, now: now(), print });
 }
 
 // One preflight's sync. `deps` are the tests' seams.
@@ -100,9 +137,7 @@ export async function sync({ home = LIVE_PACK, cwd = process.cwd() }, deps = {})
   const git = deps.git ?? gitRunner(home);
   const places = placesOf(home);
   mkdirSync(places.state, { recursive: true });
-  const writesText = existsSync(places.writes) ? readFileSync(places.writes, "utf8") : "";
-  const copy = deps.copy === undefined ? copyOf(dirname(fileURLToPath(import.meta.url))) : deps.copy;
-  checkOwnCopy({ copy, writesText, now: now(), print });
+  checkCopy(deps, places, { now, print });
   const token = takeLock(places.lock, now);
   if (!token) {
     return { outcome: "skipped", reason: "another run is syncing the pack" };
@@ -115,12 +150,7 @@ export async function sync({ home = LIVE_PACK, cwd = process.cwd() }, deps = {})
   }
   // The alert starts after the lock is let go, so a slow start never holds it.
   if (locked.alert) {
-    try {
-      await (deps.alert ?? startAlert)(locked.alert, cwd);
-    } catch (error) {
-      writeFileSync(places.alertFailed, firstLine(error.message));
-      locked.result.alertError = firstLine(error.message);
-    }
+    await raise(locked, places, { start: deps.alert ?? startAlert, cwd });
   }
   return locked.result;
 }
@@ -135,6 +165,18 @@ function describe(result) {
   return lines[result.outcome]();
 }
 
+// The sync's result, with a failure other than a torn copy as a problem.
+async function syncedAt(home) {
+  try {
+    return await sync({ home: home || LIVE_PACK });
+  } catch (error) {
+    if (error.code === TORN) {
+      throw error;
+    }
+    return { outcome: "problem", problem: `pack-sync failed: ${firstLine(error.message)}` };
+  }
+}
+
 // The command line: `node pack-sync.mjs sync --dir=<artifacts>`. Only a
 // mixed copy of the pack exits non-zero.
 async function main(argv) {
@@ -143,15 +185,7 @@ async function main(argv) {
   if (command !== "sync") {
     throw new Error(`usage: pack-sync.mjs sync [--dir=<artifacts>] [--home=<archon home>]; got ${argv.join(" ")}`);
   }
-  let result;
-  try {
-    result = await sync({ home: options.home || LIVE_PACK });
-  } catch (error) {
-    if (error.code === TORN) {
-      throw error;
-    }
-    result = { outcome: "problem", problem: `pack-sync failed: ${firstLine(error.message)}` };
-  }
+  const result = await syncedAt(options.home);
   process.stderr.write(`${describe(result)}\n`);
   if (options.dir) {
     // The run's own record, beside dod-guard.json.

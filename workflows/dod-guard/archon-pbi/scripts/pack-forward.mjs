@@ -29,46 +29,55 @@ export function writeAtomic(path, text) {
   renameSync(temporary, path);
 }
 
-// Where the checkout stands, or why it cannot be fast-forwarded.
-export function readCheckout(git) {
+// Why the checkout is not on the branch a fast-forward can move, or "".
+function branchProblem(git) {
   const branch = git(["branch", "--show-current"]);
   if (!branch.ok) {
-    return { problem: `git could not read the checkout: ${branch.err}` };
+    return `git could not read the checkout: ${branch.err}`;
   }
   if (branch.out !== BRANCH) {
-    return { problem: `it is on ${branch.out ? `branch ${branch.out}` : "a detached HEAD"}, not ${BRANCH}` };
+    return `it is on ${branch.out ? `branch ${branch.out}` : "a detached HEAD"}, not ${BRANCH}`;
   }
+  return "";
+}
+
+// Why uncommitted changes stop a fast-forward, or "".
+function changesProblem(git) {
   const changed = git(["status", "--porcelain", "--untracked-files=no"]);
   if (!changed.ok) {
-    return { problem: `git could not read the checkout: ${changed.err}` };
+    return `git could not read the checkout: ${changed.err}`;
   }
   // Each porcelain line is two status letters, a space and the path, so it is
   // read untrimmed: a trim would take the leading space of " M path".
   const files = changed.raw.split(/\r?\n/u).filter(Boolean);
   if (files.length > 0) {
-    return { problem: `it has uncommitted changes to ${files.length} tracked file(s), such as ${files[0].slice(3)}` };
+    return `it has uncommitted changes to ${files.length} tracked file(s), such as ${files[0].slice(3)}`;
   }
-  return {};
+  return "";
 }
 
-// Fetches origin's main and fast-forwards to it, recording the write with a
-// fingerprint of the pack on each side of it.
-export function fastForward(git, { places, now, print }) {
-  const fetched = git(["fetch", "--quiet", "origin", BRANCH]);
-  if (!fetched.ok) {
-    return { outcome: "problem", problem: `git could not fetch origin ${BRANCH}: ${fetched.err}` };
-  }
+// Where the checkout stands, or why it cannot be fast-forwarded.
+export function readCheckout(git) {
+  const problem = branchProblem(git) || changesProblem(git);
+  return problem ? { problem } : {};
+}
+
+const stuck = (problem) => ({ outcome: "problem", problem });
+
+// How many commits origin's branch is ahead of HEAD, or why HEAD cannot be
+// fast-forwarded to it.
+function behindOrigin(git) {
   const counts = git(["rev-list", "--left-right", "--count", `HEAD...origin/${BRANCH}`]);
   const [ahead, behind] = counts.out.split(/\s+/u).map(Number);
   if (!counts.ok || Number.isNaN(ahead) || Number.isNaN(behind)) {
-    return { outcome: "problem", problem: `git could not compare HEAD with origin/${BRANCH}: ${counts.err}` };
+    return { problem: `git could not compare HEAD with origin/${BRANCH}: ${counts.err}` };
   }
-  if (ahead > 0) {
-    return { outcome: "problem", problem: `it has ${ahead} commit(s) that origin/${BRANCH} does not` };
-  }
-  if (behind === 0) {
-    return { outcome: "current" };
-  }
+  return ahead > 0 ? { problem: `it has ${ahead} commit(s) that origin/${BRANCH} does not` } : { behind };
+}
+
+// The fast-forward itself, recorded with a fingerprint of the pack on each
+// side of it.
+function recordedMerge(git, { places, now, print }, behind) {
   const from = git(["rev-parse", "HEAD"]).out;
   const to = git(["rev-parse", `origin/${BRANCH}`]).out;
   const start = new Date(now()).toISOString();
@@ -77,7 +86,20 @@ export function fastForward(git, { places, now, print }) {
   const end = new Date(now()).toISOString();
   appendFileSync(places.writes, `${JSON.stringify({ start, end, after: print(places.pack) })}\n`);
   if (!merged.ok) {
-    return { outcome: "problem", problem: `git would not fast-forward to origin/${BRANCH}: ${merged.err}` };
+    return stuck(`git would not fast-forward to origin/${BRANCH}: ${merged.err}`);
   }
   return { outcome: "updated", from, to, behind };
+}
+
+// Fetches origin's main and fast-forwards to it.
+export function fastForward(git, run) {
+  const fetched = git(["fetch", "--quiet", "origin", BRANCH]);
+  if (!fetched.ok) {
+    return stuck(`git could not fetch origin ${BRANCH}: ${fetched.err}`);
+  }
+  const { behind, problem } = behindOrigin(git);
+  if (problem) {
+    return stuck(problem);
+  }
+  return behind === 0 ? { outcome: "current" } : recordedMerge(git, run, behind);
 }

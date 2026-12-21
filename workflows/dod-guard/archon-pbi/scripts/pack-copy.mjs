@@ -50,26 +50,36 @@ export function fingerprint(root) {
   return createHash("sha256").update(entries.sort().join("\n")).digest("hex");
 }
 
+// The event on one line of the write log, or null for a blank or broken line.
+function eventOn(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+// Adds a write's start, or closes the write its end belongs to.
+function noteWrite(writes, event) {
+  if (!event?.start) {
+    return;
+  }
+  if (!event.end) {
+    writes.set(event.start, { start: Date.parse(event.start), end: null, before: event.before, after: null });
+    return;
+  }
+  if (writes.has(event.start)) {
+    Object.assign(writes.get(event.start), { end: Date.parse(event.end), after: event.after ?? null });
+  }
+}
+
 // Every recorded write still worth checking, as { start, end, before, after }
 // with times in ms. A write with no end is one whose run died mid-checkout:
 // it stays open for OPEN_WINDOW_MS, and its `after` is unknown.
 export function writesOf(text, now) {
   const writes = new Map();
   for (const line of String(text ?? "").split(/\r?\n/u)) {
-    let event = null;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!event?.start) {
-      continue;
-    }
-    if (!event.end) {
-      writes.set(event.start, { start: Date.parse(event.start), end: null, before: event.before, after: null });
-    } else if (writes.has(event.start)) {
-      Object.assign(writes.get(event.start), { end: Date.parse(event.end), after: event.after ?? null });
-    }
+    noteWrite(writes, eventOn(line));
   }
   return [...writes.values()]
     .map((write) => ({ ...write, end: write.end ?? write.start + OPEN_WINDOW_MS }))

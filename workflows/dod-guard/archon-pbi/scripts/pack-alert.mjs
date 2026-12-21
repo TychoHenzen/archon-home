@@ -14,7 +14,7 @@ export const ALERT_AGAIN_MS = 8 * 60 * MINUTE;
 // The status file carries when the pack got stuck and when the owner was
 // last told, across runs of every repository's queues. An alert that could
 // not be started leaves alert-failed, so the next sync tries again.
-export function nextStatus(previous, result, at, alertFailed) {
+export function nextStatus(previous, result, { at, alertFailed }) {
   if (result.outcome !== "problem") {
     return { at, outcome: result.outcome, problem: "", stuckSince: null, alertedAt: null };
   }
