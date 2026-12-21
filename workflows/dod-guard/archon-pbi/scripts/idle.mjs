@@ -1,5 +1,5 @@
 // The alert for a build queue that keeps holding ready work back. The build
-// queue starts no Todo root while a root is in flight (route.mjs startable),
+// queue starts no Todo root while a root is in flight (route-next.mjs startable),
 // and nothing in that rule proves the hold can end. The merge gate holds
 // Todo roots back too, but it opens when the merge queue merges a root, and
 // ledger.mjs reports a merge queue that cannot run, so it raises no alert.
@@ -154,7 +154,7 @@ function stopOf({ issue, branch, park }, repository, reason) {
 }
 
 // What the owner reads in Archon. `holding` is the first root in flight as
-// the pick tells it (route.mjs pickRoot), absent on a pick saved before
+// the pick tells it (route-next.mjs pickRoot), absent on a pick saved before
 // picks carried it, and `reason` is the pick's status line, which the text
 // quotes only when nothing better says why the root stopped. The alert used
 // to quote that line whole. For write-off #142 on 2026-12-12 it read "Todo

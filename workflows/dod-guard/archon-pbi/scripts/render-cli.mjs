@@ -51,52 +51,53 @@ const print = (outcome, blocked, unblocksWhen, summary = blocked) =>
   JSON.stringify({ outcome, blocked, unblocks_when: unblocksWhen, summary });
 
 function defaultBranch(repository) {
-  return ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], `${repository}'s default branch`).defaultBranchRef.name;
+  const args = ["repo", "view", repository, "--json", "defaultBranchRef"];
+  return ghJson(runProcess, args, `${repository}'s default branch`).defaultBranchRef.name;
 }
 
-// The base, the branch, the capture tool, the shot keys the tool knows and the
-// examples the two sessions work from. The base and the tool are worktrees of
-// their own, which finish removes, or this does when it cannot finish.
-function prepare({ repository, number, dir, repo, body, kind }) {
-  const profile = RENDER_PROFILES[repository];
+function namedExamples({ number, body, kind }) {
   const examples = examplesFrom(body).map(({ id, name }) => ({ id, name }));
   if (examples.length === 0) {
     throw new Error(`#${number} is a ${kind} with no example under ## Examples, so there is nothing to look for`);
   }
-  const ref = `origin/${defaultBranch(repository)}`;
-  const base = git(repo, ["merge-base", "HEAD", ref]);
-  const baseDir = join(tmpdir(), `${BASE_PREFIX}${number}-${base.slice(0, 8)}`);
-  const toolDir = join(tmpdir(), `${BASE_PREFIX}${number}-tool`);
+  return examples;
+}
+
+// Mounts the capture tool and the branch's base in their worktrees, and
+// returns the shot keys the tool knows and the engine each side needs. It
+// removes both worktrees when it cannot finish.
+function mountSides({ repo, profile, ref, base, baseDir, toolDir }) {
   sweepBases(repo);
-  let godot;
-  let shotKeys;
   try {
     mountTool(repo, toolDir, ref, profile.tool);
-    shotKeys = toolKeys(profile, toolDir, ref);
+    const shotKeys = toolKeys(profile, toolDir, ref);
     mountBase(repo, baseDir, base);
-    godot = { before: engineOf(profile, baseDir), after: engineOf(profile, repo) };
+    return { godot: { before: engineOf(profile, baseDir), after: engineOf(profile, repo) }, shotKeys };
   } catch (error) {
     unmountBase(repo, toolDir);
     unmountBase(repo, baseDir);
     throw error;
   }
+}
+
+// The base, the branch, the capture tool, the shot keys the tool knows and the
+// examples the two sessions work from. The base and the tool are worktrees of
+// their own, which finish removes.
+function prepare({ repository, number, dir, repo, body, kind }) {
+  const profile = RENDER_PROFILES[repository];
+  const examples = namedExamples({ number, body, kind });
+  const ref = `origin/${defaultBranch(repository)}`;
+  const base = git(repo, ["merge-base", "HEAD", ref]);
+  const baseDir = join(tmpdir(), `${BASE_PREFIX}${number}-${base.slice(0, 8)}`);
+  const toolDir = join(tmpdir(), `${BASE_PREFIX}${number}-tool`);
+  const { godot, shotKeys } = mountSides({ repo, profile, ref, base, baseDir, toolDir });
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const state = {
-    issue: number,
-    repository,
-    kind,
-    repo: resolve(repo),
-    branch: git(repo, ["branch", "--show-current"]),
-    base,
-    head: git(repo, ["rev-parse", "HEAD"]),
-    baseDir,
-    toolDir,
-    tool: join(toolDir, profile.tool),
-    godot,
-    shotKeys,
-    examples,
-  };
+  const branch = git(repo, ["branch", "--show-current"]);
+  const head = git(repo, ["rev-parse", "HEAD"]);
+  const tool = join(toolDir, profile.tool);
+  const checkout = { repo: resolve(repo), branch, base, head };
+  const state = { issue: number, repository, kind, ...checkout, baseDir, toolDir, tool, godot, shotKeys, examples };
   writeFileSync(statePath(dir), `${JSON.stringify(state, null, 2)}\n`);
   writeFileSync(join(dir, "examples.md"), `${examplesOf(body)}\n`);
   return state;
@@ -105,17 +106,20 @@ function prepare({ repository, number, dir, repo, body, kind }) {
 function startCommand({ repository, issue, dir, repo }) {
   const number = issueOf(issue);
   if (!RENDER_PROFILES[repository]) {
-    return print("skip", "", "", `The render check does not apply to #${number}, because ${repository} has no render profile.`);
+    const why = `${repository} has no render profile`;
+    return print("skip", "", "", `The render check does not apply to #${number}, because ${why}.`);
   }
   try {
-    const { body } = ghJson(runProcess, ["issue", "view", String(number), "--repo", repository, "--json", "body"], `#${number}`);
+    const view = ["issue", "view", String(number), "--repo", repository, "--json", "body"];
+    const { body } = ghJson(runProcess, view, `#${number}`);
     const gate = gateOf(repository, body);
     if (!gate.apply) {
       return print("skip", "", "", `The render check does not apply to #${number}, because ${gate.reason}.`);
     }
     const state = prepare({ repository, number, dir, repo, body, kind: gate.kind });
     const ids = state.examples.map(({ id }) => id).join(", ");
-    return print("ready", "", "", `#${number} is a ${gate.kind}: the show session renders ${ids} from ${state.base.slice(0, 8)} and ${state.head.slice(0, 8)}.`);
+    const commits = `${state.base.slice(0, 8)} and ${state.head.slice(0, 8)}`;
+    return print("ready", "", "", `#${number} is a ${gate.kind}: the show session renders ${ids} from ${commits}.`);
   } catch (error) {
     return print(
       "blocked",
@@ -125,7 +129,7 @@ function startCommand({ repository, issue, dir, repo }) {
   }
 }
 
-function renderSide(state, side, project, dir) {
+function renderSide(state, { side, project, dir }) {
   const args = [
     state.tool,
     `--godot=${state.godot[side]}`,
@@ -147,7 +151,8 @@ function captureCommand({ dir, shots }) {
   const state = readState(dir);
   const head = git(state.repo, ["rev-parse", "HEAD"]);
   if (head !== state.head) {
-    throw new Error(`the checkout moved from ${state.head.slice(0, 8)} to ${head.slice(0, 8)}; the show session must not commit`);
+    const moved = `the checkout moved from ${state.head.slice(0, 8)} to ${head.slice(0, 8)}`;
+    throw new Error(`${moved}; the show session must not commit`);
   }
   const list = readShots(resolve(shots), state.examples.map(({ id }) => id));
   const refused = unknownKeys(list, state.shotKeys);
@@ -156,8 +161,8 @@ function captureCommand({ dir, shots }) {
     throw new Error(refusalError(refused));
   }
   writeFileSync(shotsPath(dir), `${JSON.stringify(list, null, 2)}\n`);
-  renderSide(state, "before", state.baseDir, dir);
-  renderSide(state, "after", state.repo, dir);
+  renderSide(state, { side: "before", project: state.baseDir, dir });
+  renderSide(state, { side: "after", project: state.repo, dir });
   const pairs = pairsOf(dir, list);
   const broken = brokenFrames(pairs);
   if (broken) {
@@ -165,7 +170,8 @@ function captureCommand({ dir, shots }) {
   }
   const lines = pairs.map(
     (pair, index) =>
-      `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ${pair.changed ? "changed" : "unchanged"}`,
+      `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ` +
+      (pair.changed ? "changed" : "unchanged"),
   );
   writeFileSync(join(dir, "frames.md"), `${lines.map((line) => `- ${line}`).join("\n")}\n`);
   return lines.join("\n");
@@ -179,33 +185,87 @@ function comment(state, text, dir) {
   if (result.status === 0) {
     return ` The verdict is on #${state.issue}.`;
   }
-  return ` The verdict could not be posted on #${state.issue} (${(result.stderr || result.stdout || "").trim().split("\n")[0]}); it is in ${file}.`;
+  const [reason] = (result.stderr || result.stdout || "").trim().split("\n");
+  return ` The verdict could not be posted on #${state.issue} (${reason}); it is in ${file}.`;
+}
+
+// How the show session left the checkout other than it found it, or "".
+function checkoutMoved(state) {
+  const dirty = changedPaths(state.repo);
+  const head = git(state.repo, ["rev-parse", "HEAD"]);
+  if (head === state.head && dirty.length === 0) {
+    return "";
+  }
+  const what = dirty.length > 0 ? `left ${someOf(dirty)} in the checkout` : `moved the checkout to ${head.slice(0, 8)}`;
+  return `The show session ${what}, but it may only render.`;
+}
+
+// Why the rendered frames cannot be judged, or "".
+function framesProblem({ dir, shots, pairs }) {
+  const broken = brokenFrames(pairs);
+  if (broken) {
+    return broken;
+  }
+  const absent = pairs.filter((pair) => !pair.present).map((pair) => pair.name);
+  if (absent.length > 0 || pngCount(join(dir, "after")) !== shots.length) {
+    return `The frames of ${absent.join(", ") || "some shots"} are missing.`;
+  }
+  return "";
 }
 
 function verdictFor(state, dir, look) {
-  const dirty = changedPaths(state.repo);
-  const head = git(state.repo, ["rev-parse", "HEAD"]);
-  if (head !== state.head || dirty.length > 0) {
-    const what = dirty.length > 0 ? `left ${someOf(dirty)} in the checkout` : `moved the checkout to ${head.slice(0, 8)}`;
-    return { stop: `The show session ${what}, but it may only render.` };
+  const moved = checkoutMoved(state);
+  if (moved) {
+    return { stop: moved };
   }
   if (!existsSync(shotsPath(dir))) {
     return { stop: "The show session never rendered any frames." };
   }
   const shots = JSON.parse(readFileSync(shotsPath(dir), "utf8"));
   const pairs = pairsOf(dir, shots);
-  const broken = brokenFrames(pairs);
-  if (broken) {
-    return { stop: broken };
+  const problem = framesProblem({ dir, shots, pairs });
+  if (problem) {
+    return { stop: problem };
   }
-  const absent = pairs.filter((pair) => !pair.present).map((pair) => pair.name);
-  if (absent.length > 0 || pngCount(join(dir, "after")) !== shots.length) {
-    return { stop: `The frames of ${absent.join(", ") || "some shots"} are missing.` };
-  }
-  if (!look || !Array.isArray(look.examples)) {
+  if (!Array.isArray(look?.examples)) {
     return { stop: "The look session ended without a verdict on the examples." };
   }
   return { verdict: judge({ kind: state.kind, examples: state.examples, verdicts: look.examples, pairs }) };
+}
+
+const AGAIN = "Someone fixes what the message names, then the queue runs the build again.";
+
+// Comments the verdict on the issue and reports whether the frames passed.
+function report(state, dir, verdict) {
+  const { base, head, branch } = state;
+  const refused = readRefusals(refusedPath(dir));
+  const posted = comment(state, commentOf({ verdict, dir, base, head, branch, refused }), dir);
+  if (!verdict.passed) {
+    return print(
+      "blocked",
+      `#${state.issue}'s render check found what a player cannot see: ${problemsOf(verdict)}.${posted}`,
+      "The build changes the game so that the rendered frames show each example, " +
+        "or the owner changes the examples on the issue.",
+    );
+  }
+  const shown = verdict.results.filter((result) => result.verdict === "shown").map((result) => result.id);
+  const listed = shown.join(", ") || "no example, which a bug may do";
+  return print("ready", "", "", `The rendered frames show ${listed}.${posted}`);
+}
+
+const notRendered = (show) =>
+  print("blocked", show?.blocked || "The show session did not render the examples.", show?.unblocks_when || AGAIN);
+
+function judgeSessions(state, dir, sessions) {
+  const { show, look } = JSON.parse(readFileSync(sessions, "utf8") || "{}");
+  if (show?.outcome !== "advanced") {
+    return notRendered(show);
+  }
+  const { stop, verdict } = verdictFor(state, dir, look);
+  if (stop) {
+    return print("blocked", `#${state.issue}'s render check stopped: ${stop}`, AGAIN);
+  }
+  return report(state, dir, verdict);
 }
 
 // `sessions` names the file that holds the show and look sessions' output,
@@ -216,30 +276,10 @@ function finishCommand({ dir, sessions }) {
     return print("blocked", "The render check never started.", "The start step's message says what to fix.");
   }
   const state = readState(dir);
-  const again = "Someone fixes what the message names, then the queue runs the build again.";
   try {
-    const { show, look } = JSON.parse(readFileSync(sessions, "utf8") || "{}");
-    if (show?.outcome !== "advanced") {
-      return print("blocked", show?.blocked || "The show session did not render the examples.", show?.unblocks_when || again);
-    }
-    const { stop, verdict } = verdictFor(state, dir, look);
-    if (stop) {
-      return print("blocked", `#${state.issue}'s render check stopped: ${stop}`, again);
-    }
-    const { base, head, branch } = state;
-    const refused = readRefusals(refusedPath(dir));
-    const posted = comment(state, commentOf({ verdict, dir, base, head, branch, refused }), dir);
-    if (!verdict.passed) {
-      return print(
-        "blocked",
-        `#${state.issue}'s render check found what a player cannot see: ${problemsOf(verdict)}.${posted}`,
-        "The build changes the game so that the rendered frames show each example, or the owner changes the examples on the issue.",
-      );
-    }
-    const shown = verdict.results.filter((result) => result.verdict === "shown").map((result) => result.id);
-    return print("ready", "", "", `The rendered frames show ${shown.join(", ") || "no example, which a bug may do"}.${posted}`);
+    return judgeSessions(state, dir, sessions);
   } catch (error) {
-    return print("blocked", `#${state.issue}'s render check failed: ${error.message}`, again);
+    return print("blocked", `#${state.issue}'s render check failed: ${error.message}`, AGAIN);
   } finally {
     unmountBase(state.repo, state.baseDir);
     unmountBase(state.repo, state.toolDir);

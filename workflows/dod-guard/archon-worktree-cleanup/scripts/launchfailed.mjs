@@ -11,7 +11,7 @@
 // For each registered repository this takes the worktrees locked that way,
 // asks Archon what became of the run that built each, and removes the ones
 // whose run failed, was cancelled or has no record, when nothing in them would
-// be lost: the checks of cleanup.mjs's keepReason, and no commit of the
+// be lost: the checks of cleanup-worktree.mjs's keepReason, and no commit of the
 // worktree's own on no remote. A worktree whose run is still live, or that
 // fails a check, stays, and the report lists it under `kept` with the reason.
 import { runCli } from "../../archon-shared/scripts/cli.mjs";

@@ -118,7 +118,7 @@ nodes:
   # pass after the last answer only keeps that answer and ends the loop, with
   # no wait. An answered wait grants the loop one more pass on top of
   # max_iterations, which counts the passes that run without a pause: up to
-  # spec.mjs LIMITS.questions questions and the pass that ends the loop.
+  # spec-questions.mjs LIMITS.questions questions and the pass that ends the loop.
   - id: questions
     depends_on: [question, ask]
     trigger_rule: all_done

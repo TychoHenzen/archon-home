@@ -7,11 +7,11 @@ import { mergeGate, pickRoot, refineGate } from "./route.mjs";
 import { heldElsewhere } from "./worktrees.mjs";
 
 // What pick reports from the queue it read. While `todoLimit` Todo roots or
-// more are ready for the build queue (route.mjs refineGate), the refine queue
+// more are ready for the build queue (route-gates.mjs refineGate), the refine queue
 // refines only what a root in flight waits for, and otherwise goes idle; a
 // pick-only run says so too rather than name a root. The build queue starts
 // no Todo root while `mergeLimit` roots or more wait for the merge queue
-// (route.mjs mergeGate), but still resumes its other work. The merge queue
+// (route-gates.mjs mergeGate), but still resumes its other work. The merge queue
 // has no gate. `held` is heldElsewhere's map.
 export function pickFrom(queue, { classified, verdicts, held, preview, todoLimit = null, mergeLimit = null }) {
   const gates = {

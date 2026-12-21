@@ -55,6 +55,36 @@ function startCommand({ repository, issue, dir, repo }) {
   }
 }
 
+const AGAIN = "Someone fixes what the message names, then the queue runs the build again.";
+
+// The commits the branch has ahead of its base, when the implementation left
+// it fit to push, or else `stop`, the blocked result's two lines.
+function leftBehind(repo, { issue, branch, base }) {
+  const current = git(repo, ["branch", "--show-current"]);
+  if (current !== branch) {
+    const found = current || "a detached HEAD";
+    return { stop: [`#${issue}'s implementation left the checkout on ${found}, not ${branch}.`, AGAIN] };
+  }
+  const dirty = changedPaths(repo);
+  if (dirty.length > 0) {
+    const paths = `#${issue}'s implementation left uncommitted paths: ${someOf(dirty)}.`;
+    return { stop: [paths, "Someone reads the kept edits that the stop's report names, if any of them is wanted."] };
+  }
+  const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));
+  return ahead === 0 ? { stop: [`#${issue}'s implementation committed nothing on ${branch}.`, AGAIN] } : { ahead };
+}
+
+function pushWork(repo, state) {
+  const { stop, ahead } = leftBehind(repo, state);
+  if (stop) {
+    return print("blocked", ...stop);
+  }
+  const { branch, base } = state;
+  const head = pushed(repo, branch);
+  const summary = `${branch} is pushed at ${head.slice(0, 8)}, ${commits(ahead)} ahead of ${base}.`;
+  return print("ready", "", "", summary, branch);
+}
+
 // Runs once the implement session declared its work done. It always prints a
 // result for the step to read. Uncommitted paths stop it and stay where they
 // are: settle keeps them on a kept/ branch (kept.mjs), and the next run's
@@ -63,29 +93,11 @@ function finishCommand({ dir, repo }) {
   if (!existsSync(statePath(dir))) {
     return print("blocked", "The plain build never started.", "The start step's message says what to fix.");
   }
-  const { issue, branch, base } = JSON.parse(readFileSync(statePath(dir), "utf8"));
-  const again = "Someone fixes what the message names, then the queue runs the build again.";
+  const state = JSON.parse(readFileSync(statePath(dir), "utf8"));
   try {
-    const current = git(repo, ["branch", "--show-current"]);
-    if (current !== branch) {
-      return print("blocked", `#${issue}'s implementation left the checkout on ${current || "a detached HEAD"}, not ${branch}.`, again);
-    }
-    const dirty = changedPaths(repo);
-    if (dirty.length > 0) {
-      return print(
-        "blocked",
-        `#${issue}'s implementation left uncommitted paths: ${someOf(dirty)}.`,
-        "Someone reads the kept edits that the stop's report names, if any of them is wanted.",
-      );
-    }
-    const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));
-    if (ahead === 0) {
-      return print("blocked", `#${issue}'s implementation committed nothing on ${branch}.`, again);
-    }
-    const head = pushed(repo, branch);
-    return print("ready", "", "", `${branch} is pushed at ${head.slice(0, 8)}, ${commits(ahead)} ahead of ${base}.`, branch);
+    return pushWork(repo, state);
   } catch (error) {
-    return print("blocked", `#${issue}'s build could not finish: ${error.message}`, again);
+    return print("blocked", `#${state.issue}'s build could not finish: ${error.message}`, AGAIN);
   }
 }
 

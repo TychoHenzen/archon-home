@@ -39,7 +39,7 @@ export function inFlightBranch({ rootIssueNumber, kind }, branches, closed) {
 // the workflow leaves after the root stopped twice, which stays until
 // someone deletes it (reask.mjs planOfPark "ask" and "keep"). No run of any
 // queue ends such a wait, so the build queue starts one more Todo root
-// beside it (route.mjs heldByFlight). A stuck hold counted as an ordinary
+// beside it (route-next.mjs heldByFlight). A stuck hold counted as an ordinary
 // root in flight until 2026-12-13: write-off #142 stopped twice on
 // timeouts on 2026-12-12, and eight refined Todo roots waited behind it
 // through the night while the queue alert was all that told the owner.
@@ -66,7 +66,7 @@ const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 // The issues of this repository that a root in flight waits for: its open
 // blockers, the issue its newest park waits for (ask.mjs waitPark), and in
 // turn everything those wait for (ahead.mjs waitsOn). The build and refine
-// queues still start these (route.mjs startable), because holding them back
+// queues still start these (route-next.mjs startable), because holding them back
 // as well would leave the root waiting on work that never starts, and that
 // holds for a blocker's own blocker as much as for the blocker.
 export function awaitedBy(root, line, repository) {
