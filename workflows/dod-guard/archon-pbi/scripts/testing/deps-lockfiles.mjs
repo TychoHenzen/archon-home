@@ -63,10 +63,9 @@ function writePinned(t, repo, { dep: version, ...extra }) {
 // test file's process and written again from here.
 const made = new Map();
 
-function filesOf(repo, version) {
-  const names = ["package.json", "package-lock.json", ".gitignore", `vendor/dep-${version}.tgz`];
-  return names.map((name) => [name, readFileSync(join(repo, name))]);
-}
+const filesOf = (repo, version) =>
+  ["package.json", "package-lock.json", ".gitignore", `vendor/dep-${version}.tgz`]
+    .map((name) => [name, readFileSync(join(repo, name))]);
 
 // Writes a package.json that depends on version `dep` of "dep", with the
 // lockfile npm makes for it, and leaves both uncommitted. What `pins` names
