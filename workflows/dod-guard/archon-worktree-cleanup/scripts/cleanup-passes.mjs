@@ -29,6 +29,23 @@ const STATUS = /^\s*Status: (Cleaned|Skipped)\b(?: \u2014 (.*))?/u;
 const STATUS_FAILED = /^\s*Status: Failed - (.*)$/u;
 const CONTAINER_FAILED = /^\s*Failed: ([0-9a-f]{8}) \u2014 (.*)$/u;
 
+// Which of the five kinds a removal Archon could not make is, and its entry.
+function kindOf({ branch, error }) {
+  const match = SUBMODULES.exec(error);
+  if (match) {
+    return ["refused", { branch, repo: match[1].trim(), path: match[2].trim() }];
+  }
+  const said = error.trim();
+  if (UNCOMMITTED.test(said)) {
+    return ["skipped", { branch, reason: "has uncommitted changes" }];
+  }
+  const orphan = ORPHAN.exec(said);
+  if (orphan) {
+    return ["orphans", { branch, path: orphan[1].trim(), reason: "the folder has no .git entry, so it is no worktree any more" }];
+  }
+  return [isCheckError(said) ? "unchecked" : "failed", { branch, error: said }];
+}
+
 // Each removal Archon could not make, sorted five ways: git's refusal for
 // submodules, which this can make safe; Archon's own refusal of a worktree
 // with uncommitted changes, a skip like any other; a folder with no .git
@@ -38,33 +55,20 @@ const CONTAINER_FAILED = /^\s*Failed: ([0-9a-f]{8}) \u2014 (.*)$/u;
 // failures. An orphan folder stays on disk: its files may be work no commit
 // holds, and with no .git nothing here can tell.
 function sortFailures(failures) {
-  const refused = [];
-  const skipped = [];
-  const orphans = [];
-  const unchecked = [];
-  const failed = [];
-  for (const { branch, error } of failures) {
-    const match = SUBMODULES.exec(error);
-    const orphan = ORPHAN.exec(error.trim());
-    if (match) {
-      refused.push({ branch, repo: match[1].trim(), path: match[2].trim() });
-    } else if (UNCOMMITTED.test(error.trim())) {
-      skipped.push({ branch, reason: "has uncommitted changes" });
-    } else if (orphan) {
-      orphans.push({ branch, path: orphan[1].trim(), reason: "the folder has no .git entry, so it is no worktree any more" });
-    } else if (isCheckError(error.trim())) {
-      unchecked.push({ branch, error: error.trim() });
-    } else {
-      failed.push({ branch, error: error.trim() });
-    }
+  const sorted = { refused: [], skipped: [], orphans: [], unchecked: [], failed: [] };
+  for (const failure of failures) {
+    const [kind, entry] = kindOf(failure);
+    sorted[kind].push(entry);
   }
-  return { refused, skipped, orphans, unchecked, failed };
+  return sorted;
 }
 
 // Collects stderr entries that start on a line `start` matches; an error's
 // further lines run on until a blank line, a JSON log line or the start of
 // any entry, this kind or another.
 const ENTRY_START = /^\s*(?:Status: Failed - |Failed: |Error processing codebase: )/u;
+
+const continues = (line) => line.trim() !== "" && !line.trimStart().startsWith("{") && !ENTRY_START.test(line);
 
 function readEntries(stderr, start) {
   const entries = [];
@@ -74,7 +78,7 @@ function readEntries(stderr, start) {
     if (match) {
       current = match;
       entries.push(current);
-    } else if (current && line.trim() !== "" && !line.trimStart().startsWith("{") && !ENTRY_START.test(line)) {
+    } else if (current && continues(line)) {
       current.error += `\n${line}`;
     } else {
       current = null;
@@ -88,34 +92,44 @@ const noSummary = ({ status, stdout, stderr }) =>
 
 const formatChanged = (detail, stderr) => new Error(`${detail}; its output format changed:\n${stderr}`);
 
-// One merged pass, read from what it prints. Each removal it could not make is
-// one "Failed:" line on stderr, `Failed: <branch> (<error>)`, so the last ")"
-// closes Archon's own parenthesis and is not part of the error. A project
-// whose whole cleanup threw is one `Error processing codebase: <error>` line
-// instead, and no branch to name, so it is a failed entry with branch null; the
-// worktrees the other projects cleaned and skipped are still reported. A count
-// that disagrees with Archon's own summary means the format changed, so
-// nothing is trusted and the run stops.
-export function readMergedPass({ status, stdout, stderr }) {
-  const summary = MERGED_SUMMARY.exec(stdout);
-  if (!summary) throw noSummary({ status, stdout, stderr });
-  const failures = readEntries(stderr, (line) => {
-    const start = FAILED.exec(line);
-    return start ? { branch: start[1], error: start[3], wrapped: start[2] === "(" } : null;
-  }).map(({ branch, error, wrapped }) => ({
-    branch,
-    error: wrapped ? error.trimEnd().replace(/\)$/u, "") : error,
-  }));
-  const branchFailures = failures.filter((failure) => !/^[0-9a-f]{8}$/u.test(failure.branch));
-  const projects = readEntries(stderr, (line) => {
-    const start = PROJECT_FAILED.exec(line);
-    return start ? { error: start[1] } : null;
-  });
-  const printed = branchFailures.length + projects.length;
-  if (printed !== Number(summary[3])) {
-    throw formatChanged(`archon reported ${summary[3]} failed but printed ${printed} failure lines`, stderr);
-  }
-  const sorted = sortFailures(failures);
+function summaryOf(pattern, output) {
+  const summary = pattern.exec(output.stdout);
+  if (!summary) throw noSummary(output);
+  return summary;
+}
+
+// A pass's report from what it cleaned and skipped, its removals Archon could
+// not make (`sorted`), and `others`, the failures that have no worktree.
+function passReport({ cleaned, skipped }, sorted, others) {
+  return {
+    cleaned,
+    skipped: [...skipped, ...sorted.skipped],
+    refused: sorted.refused,
+    unchecked: sorted.unchecked,
+    orphans: sorted.orphans,
+    failed: [...sorted.failed, ...others.map(({ branch, error }) => ({ branch, error: error.trim() }))],
+  };
+}
+
+// Each removal a merged pass could not make is one "Failed:" line on stderr,
+// `Failed: <branch> (<error>)`, so the last ")" closes Archon's own
+// parenthesis and is not part of the error.
+function mergedFailure(line) {
+  const start = FAILED.exec(line);
+  return start ? { branch: start[1], error: start[3], wrapped: start[2] === "(" } : null;
+}
+
+const unwrapped = ({ branch, error, wrapped }) => ({
+  branch,
+  error: wrapped ? error.trimEnd().replace(/\)$/u, "") : error,
+});
+
+function projectFailure(line) {
+  const start = PROJECT_FAILED.exec(line);
+  return start ? { branch: null, error: start[1] } : null;
+}
+
+function mergedOutcomes(stdout) {
   const cleaned = [];
   const skipped = [];
   for (const line of stdout.split(/\r?\n/u)) {
@@ -124,43 +138,72 @@ export function readMergedPass({ status, stdout, stderr }) {
     const skip = SKIPPED.exec(line);
     if (skip) skipped.push({ branch: skip[1], reason: skip[2] });
   }
+  return { cleaned, skipped };
+}
+
+// One merged pass, read from what it prints. A project whose whole cleanup
+// threw is one `Error processing codebase: <error>` line instead of a "Failed:"
+// line, and no branch to name, so it is a failed entry with branch null; the
+// worktrees the other projects cleaned and skipped are still reported. A count
+// that disagrees with Archon's own summary means the format changed, so
+// nothing is trusted and the run stops.
+export function readMergedPass(output) {
+  const summary = summaryOf(MERGED_SUMMARY, output);
+  const { stdout, stderr } = output;
+  const failures = readEntries(stderr, mergedFailure).map(unwrapped);
+  const branchFailures = failures.filter((failure) => !/^[0-9a-f]{8}$/u.test(failure.branch));
+  const projects = readEntries(stderr, projectFailure);
+  const printed = branchFailures.length + projects.length;
+  if (printed !== Number(summary[3])) {
+    throw formatChanged(`archon reported ${summary[3]} failed but printed ${printed} failure lines`, stderr);
+  }
+  return passReport(mergedOutcomes(stdout), sortFailures(failures), projects);
+}
+
+const outcomeOf = (state) => (state[1] === "Cleaned" ? { cleaned: true } : { reason: state[2] ?? "" });
+
+function noteBlockLine(blocks, line) {
+  const start = CLEANING.exec(line);
+  if (start) {
+    blocks.push({ branch: start[1], outcome: null });
+    return;
+  }
+  const state = STATUS.exec(line);
+  if (state && blocks.at(-1)?.outcome === null) {
+    blocks.at(-1).outcome = outcomeOf(state);
+  }
+}
+
+// The "Cleaning:" blocks above an age pass's summary, sorted by how each ended.
+// A block left without a status is a failure, whose status went to stderr.
+function staleOutcomes(printed) {
+  const blocks = [];
+  for (const line of printed.split(/\r?\n/u)) {
+    noteBlockLine(blocks, line);
+  }
   return {
-    cleaned,
-    skipped: [...skipped, ...sorted.skipped],
-    refused: sorted.refused,
-    unchecked: sorted.unchecked,
-    orphans: sorted.orphans,
-    failed: [...sorted.failed, ...projects.map(({ error }) => ({ branch: null, error: error.trim() }))],
+    unfinished: blocks.filter((block) => block.outcome === null),
+    cleaned: blocks.filter((block) => block.outcome?.cleaned).map((block) => block.branch),
+    skipped: blocks
+      .filter((block) => block.outcome && !block.outcome.cleaned)
+      .map((block) => ({ branch: block.branch, reason: block.outcome.reason })),
   };
 }
 
-// One age pass. Archon prints a "Cleaning:" block per worktree on stdout,
-// ending in its status, except that a failed removal's status goes to stderr,
-// in the same order. So the blocks left without a status are the failures, one
-// for each "Status: Failed" entry. Counts that disagree with each other or
-// with Archon's summary mean the format changed, and the run stops.
-export function readStalePass({ status, stdout, stderr }) {
-  const summary = STALE_SUMMARY.exec(stdout);
-  if (!summary) throw noSummary({ status, stdout, stderr });
-  const blocks = [];
-  for (const line of stdout.slice(0, summary.index).split(/\r?\n/u)) {
-    const start = CLEANING.exec(line);
-    const state = STATUS.exec(line);
-    if (start) {
-      blocks.push({ branch: start[1], outcome: null });
-    } else if (state && blocks.length > 0 && blocks.at(-1).outcome === null) {
-      blocks.at(-1).outcome = state[1] === "Cleaned" ? { cleaned: true } : { reason: state[2] ?? "" };
-    }
-  }
-  const failures = readEntries(stderr, (line) => {
-    const start = STATUS_FAILED.exec(line);
-    return start ? { branch: null, error: start[1] } : null;
-  });
-  const unfinished = blocks.filter((block) => block.outcome === null);
-  const cleaned = blocks.filter((block) => block.outcome?.cleaned).map((block) => block.branch);
-  const skipped = blocks
-    .filter((block) => block.outcome && !block.outcome.cleaned)
-    .map((block) => ({ branch: block.branch, reason: block.outcome.reason }));
+function statusFailure(line) {
+  const start = STATUS_FAILED.exec(line);
+  return start ? { branch: null, error: start[1] } : null;
+}
+
+function containerFailure(line) {
+  const start = CONTAINER_FAILED.exec(line);
+  return start ? { branch: `container ${start[1]}`, error: start[2] } : null;
+}
+
+// Counts that disagree with each other or with Archon's summary mean the
+// format changed, and the run stops.
+function checkStaleCounts({ summary, outcomes, failures }, stderr) {
+  const { cleaned, skipped, unfinished } = outcomes;
   const counts = [cleaned.length, skipped.length, failures.length];
   if (unfinished.length !== failures.length || counts.some((count, i) => count !== Number(summary[i + 1]))) {
     throw formatChanged(
@@ -169,20 +212,20 @@ export function readStalePass({ status, stdout, stderr }) {
       stderr,
     );
   }
-  unfinished.forEach((block, i) => {
+}
+
+// One age pass. Archon prints a "Cleaning:" block per worktree on stdout,
+// ending in its status, except that a failed removal's status goes to stderr,
+// in the same order. So the blocks left without a status are the failures, one
+// for each "Status: Failed" entry.
+export function readStalePass(output) {
+  const summary = summaryOf(STALE_SUMMARY, output);
+  const { stdout, stderr } = output;
+  const outcomes = staleOutcomes(stdout.slice(0, summary.index));
+  const failures = readEntries(stderr, statusFailure);
+  checkStaleCounts({ summary, outcomes, failures }, stderr);
+  outcomes.unfinished.forEach((block, i) => {
     failures[i].branch = block.branch;
   });
-  const sorted = sortFailures(failures);
-  const containers = readEntries(stderr, (line) => {
-    const start = CONTAINER_FAILED.exec(line);
-    return start ? { branch: `container ${start[1]}`, error: start[2] } : null;
-  });
-  return {
-    cleaned,
-    skipped: [...skipped, ...sorted.skipped],
-    refused: sorted.refused,
-    unchecked: sorted.unchecked,
-    orphans: sorted.orphans,
-    failed: [...sorted.failed, ...containers.map(({ branch, error }) => ({ branch, error: error.trim() }))],
-  };
+  return passReport(outcomes, sortFailures(failures), readEntries(stderr, containerFailure));
 }
