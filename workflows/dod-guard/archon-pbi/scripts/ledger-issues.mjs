@@ -98,15 +98,59 @@ function followUpState(group, { live, issues }) {
   return { state: "queued", queue: null, detail };
 }
 
+// A run that works on a root, as the root's state.
+function runState(run, now, how) {
+  const { stalled, detail } = runLine(run, now, how);
+  return { state: stalled ? "stuck" : "working", queue: run.workflow_name, run: run.id, detail };
+}
+
+// A root whose issue branch is checked out somewhere, so queue `at` cannot take it.
+function branchHeldState(at, [branch, path], { live, now }) {
+  const owner = live.find((liveRun) => liveRun.working_path && samePath(liveRun.working_path, path));
+  if (!owner) {
+    return { state: "stuck", queue: at, detail: `its branch ${branch} is checked out in ${path}, which no live run uses` };
+  }
+  return runState(owner, now, "has its branch checked out");
+}
+
+// A root that waits for one of the issue queues.
+function queuedState(at, group, context) {
+  const queueRow = context.queues.find((row) => row.queue === at);
+  if (stuckQueue(queueRow)) {
+    return { state: "stuck", queue: at, detail: `the ${at} queue cannot run: ${queueRow.detail}` };
+  }
+  const holder = holderOf(context.held, group);
+  return holder ? branchHeldState(at, holder, context) : { state: "queued", queue: at, detail: `waits for the ${at} queue` };
+}
+
+function heldState(group, context) {
+  const issue = group.rootIssueNumber;
+  const parks = parkedRecords(context.issues.get(issue)?.comments ?? []);
+  return parks.length === 0 ? heldWithoutPark(group, context) : parkedState(parks, askingRun(context.live, issue));
+}
+
+// The state of a root that no run works on, by the queue it is at.
+function stateAt(at, group, context) {
+  if (at === "held") {
+    return heldState(group, context);
+  }
+  if (at === "follow-up") {
+    return followUpState(group, context);
+  }
+  if (!ISSUE_QUEUES.has(at)) {
+    return { state: "stuck", queue: null, detail: `its Project status is ${group.status}, which no queue takes` };
+  }
+  return queuedState(at, group, context);
+}
+
 // What happens to one root, before the build queue's rule that Todo roots wait
 // behind an unfinished branch, which needs the other roots' answers first.
 function rootState(group, context) {
-  const { readiness, live, held, issues, queues, now } = context;
+  const { readiness, live, issues, now } = context;
   const issue = group.rootIssueNumber;
   const run = workingRun(live, issue);
   if (run) {
-    const { stalled, detail } = runLine(run, now, "took it");
-    return { state: stalled ? "stuck" : "working", queue: run.workflow_name, run: run.id, detail };
+    return runState(run, now, "took it");
   }
   const at = queueOf(group, readiness.get(issue)?.ready === true);
   // A closed root needs nothing from any queue, even while the classifier
@@ -115,31 +159,7 @@ function rootState(group, context) {
   if (at === "done" || stateOf(issues.get(issue)) === "closed") {
     return { state: "done" };
   }
-  if (at === "held") {
-    const parks = parkedRecords(issues.get(issue)?.comments ?? []);
-    return parks.length === 0 ? heldWithoutPark(group, context) : parkedState(parks, askingRun(live, issue));
-  }
-  if (at === "follow-up") {
-    return followUpState(group, context);
-  }
-  if (!ISSUE_QUEUES.has(at)) {
-    return { state: "stuck", queue: null, detail: `its Project status is ${group.status}, which no queue takes` };
-  }
-  const queueRow = queues.find((row) => row.queue === at);
-  if (stuckQueue(queueRow)) {
-    return { state: "stuck", queue: at, detail: `the ${at} queue cannot run: ${queueRow.detail}` };
-  }
-  const holder = holderOf(held, group);
-  if (holder) {
-    const [branch, path] = holder;
-    const owner = live.find((liveRun) => liveRun.working_path && samePath(liveRun.working_path, path));
-    if (!owner) {
-      return { state: "stuck", queue: at, detail: `its branch ${branch} is checked out in ${path}, which no live run uses` };
-    }
-    const { stalled, detail } = runLine(owner, now, "has its branch checked out");
-    return { state: stalled ? "stuck" : "working", queue: owner.workflow_name, run: owner.id, detail };
-  }
-  return { state: "queued", queue: at, detail: `waits for the ${at} queue` };
+  return stateAt(at, group, context);
 }
 
 const samePath = (a, b) => a.replace(/[\\/]+/gu, "/").toLowerCase() === b.replace(/[\\/]+/gu, "/").toLowerCase();
@@ -148,41 +168,51 @@ function openPullOf(pullRequests, issue) {
   return pullRequests.find((pull) => pull.state === "open" && pull.head?.ref?.startsWith(`codex/${issue}-`))?.number ?? null;
 }
 
-// Every root's row. Todo roots the build queue withholds behind a root in
-// flight (route-next.mjs startable) are queued while that root moves, and stuck
-// while it does not.
-export function issueStates(context) {
-  const { groups, pullRequests } = context;
-  const states = new Map(groups.map((group) => [group.rootIssueNumber, rootState(group, context)]));
-  settleWaits(states);
+// A Todo root the build queue withholds behind a root in flight
+// (route-next.mjs startable): queued while that root moves, and stuck while it
+// does not.
+function behind(row, blocker, stuck) {
+  const detail = stuck
+    ? `waits behind #${blocker}'s unfinished branch, and #${blocker} is stuck`
+    : `waits for the build queue, after #${blocker}'s unfinished branch`;
+  return { ...row, state: stuck ? "stuck" : "queued", detail };
+}
+
+const withheld = (row, group, groups) =>
+  row.state === "queued" && row.queue === "build" && !startable("build", groups)(group);
+
+function holdBehind(states, groups) {
   const [withholding] = inFlightRoots(groups);
   for (const group of groups) {
     const row = states.get(group.rootIssueNumber);
-    if (row.state !== "queued" || row.queue !== "build" || startable("build", groups)(group)) {
+    if (!withheld(row, group, groups)) {
       continue;
     }
     const blocker = withholding.rootIssueNumber;
-    const stuck = states.get(blocker)?.state === "stuck";
-    states.set(group.rootIssueNumber, {
-      ...row,
-      state: stuck ? "stuck" : "queued",
-      detail: stuck
-        ? `waits behind #${blocker}'s unfinished branch, and #${blocker} is stuck`
-        : `waits for the build queue, after #${blocker}'s unfinished branch`,
-    });
+    states.set(group.rootIssueNumber, behind(row, blocker, states.get(blocker)?.state === "stuck"));
   }
+}
+
+function rootRow(group, state, { issues, pullRequests }) {
+  const { awaits, ...shown } = state;
+  return {
+    issue: group.rootIssueNumber,
+    title: issues.get(group.rootIssueNumber)?.title ?? "",
+    status: group.status,
+    pull: openPullOf(pullRequests, group.rootIssueNumber),
+    run: null,
+    ...shown,
+  };
+}
+
+// Every root's row.
+export function issueStates(context) {
+  const { groups } = context;
+  const states = new Map(groups.map((group) => [group.rootIssueNumber, rootState(group, context)]));
+  settleWaits(states);
+  holdBehind(states, groups);
   return groups
-    .map((group) => {
-      const { awaits, ...state } = states.get(group.rootIssueNumber);
-      return {
-        issue: group.rootIssueNumber,
-        title: context.issues.get(group.rootIssueNumber)?.title ?? "",
-        status: group.status,
-        pull: openPullOf(pullRequests, group.rootIssueNumber),
-        run: null,
-        ...state,
-      };
-    })
+    .map((group) => rootRow(group, states.get(group.rootIssueNumber), context))
     .filter((row) => row.state !== "done");
 }
 

@@ -40,77 +40,131 @@ const nodeOf = (step) => String(step ?? "").split(".").at(-1);
 // pick runs inside the steps loop as `root__pick`, so it never matches.
 const ROOT_START = "pick";
 
+const finished = (status) => status === "completed" || status === "failed";
+
+function openCall(step, event, at) {
+  step.calls += 1;
+  step.open.set(event.toolCallId, { name: event.name ?? "tool", title: clip(event.title), since: at });
+}
+
+function closeCall(step, event) {
+  step.open.delete(event.toolCallId);
+  step.failed += event.status === "failed" ? 1 : 0;
+}
+
+// What one provider event adds to the step it belongs to.
+function noteEvent(step, event, at) {
+  if (event.type === "tool_call") {
+    openCall(step, event, at);
+    return;
+  }
+  if (event.type === "tool_call_update" && finished(event.status)) {
+    closeCall(step, event);
+    return;
+  }
+  if (event.type === "agent_message_chunk") {
+    step.said = clip(event.text);
+  }
+}
+
+// A step that starts is the newest one, whatever it was before.
+function startStep(read, node, row) {
+  read.steps.delete(node);
+  read.steps.set(node, { since: row.ts ?? null, calls: 0, failed: 0, said: "", open: new Map() });
+  read.rootSince = node === ROOT_START ? (row.ts ?? read.rootSince) : read.rootSince;
+}
+
+function noteRow(read, row) {
+  read.lastAt = row.ts ?? row.observedAt ?? read.lastAt;
+  const node = nodeOf(row.step);
+  if (row.type === "node_start") {
+    startStep(read, node, row);
+    return;
+  }
+  if (String(row.type).startsWith("node_")) {
+    read.steps.delete(node);
+    return;
+  }
+  if (row.type === "provider_event" && read.steps.has(node)) {
+    noteEvent(read.steps.get(node), row.event ?? {}, row.observedAt ?? row.ts ?? null);
+  }
+}
+
+const tally = (step) =>
+  step
+    ? { calls: step.calls, failed: step.failed, waiting: [...step.open.values()].at(-1) ?? null, said: step.said }
+    : { calls: 0, failed: 0, waiting: null, said: "" };
+
 // What a running run's log says its current step is doing. `rows` are the
 // events of Archon's run log (its transcript_path), oldest first. `rootSince`
 // is when the run's latest pick started, so the root it works now dates
 // from then. A queue run takes one root (#85); one started before that took
 // roots until a pick found none, each from its own pick.
 export function progressOf(rows) {
-  const steps = new Map();
-  let lastAt = null;
-  let rootSince = null;
+  const read = { steps: new Map(), lastAt: null, rootSince: null };
   for (const row of rows) {
-    lastAt = row.ts ?? row.observedAt ?? lastAt;
-    const node = nodeOf(row.step);
-    if (row.type === "node_start") {
-      steps.delete(node);
-      steps.set(node, { since: row.ts ?? null, calls: 0, failed: 0, said: "", open: new Map() });
-      rootSince = node === ROOT_START ? (row.ts ?? rootSince) : rootSince;
-    } else if (String(row.type).startsWith("node_")) {
-      steps.delete(node);
-    } else if (row.type === "provider_event" && steps.has(node)) {
-      const step = steps.get(node);
-      const event = row.event ?? {};
-      if (event.type === "tool_call") {
-        step.calls += 1;
-        step.open.set(event.toolCallId, { name: event.name ?? "tool", title: clip(event.title), since: row.observedAt ?? row.ts ?? null });
-      } else if (event.type === "tool_call_update" && (event.status === "completed" || event.status === "failed")) {
-        step.open.delete(event.toolCallId);
-        step.failed += event.status === "failed" ? 1 : 0;
-      } else if (event.type === "agent_message_chunk") {
-        step.said = clip(event.text);
-      }
-    }
+    noteRow(read, row);
   }
-  const [name, step] = [...steps].at(-1) ?? [null, null];
-  return {
-    step: name,
-    since: step?.since ?? null,
-    rootSince,
-    lastAt,
-    calls: step?.calls ?? 0,
-    failed: step?.failed ?? 0,
-    waiting: step ? ([...step.open.values()].at(-1) ?? null) : null,
-    said: step?.said ?? "",
-  };
+  const [name, step] = [...read.steps].at(-1) ?? [null, null];
+  const { rootSince, lastAt } = read;
+  return { step: name, since: step?.since ?? null, rootSince, lastAt, ...tally(step) };
+}
+
+const atLeast = (hours, limit) => hours !== null && hours * HOUR >= limit;
+const recent = (hours) => hours !== null && hours * HOUR < SPINNING_AFTER;
+
+// The reasons a running run is stalled, each null while it does not hold. A
+// reason reads `where` the run is, its log's `progress`, its worktree's `tree`,
+// `now` and when the run started.
+function hungReason({ where, progress, now }) {
+  const silent = hoursSince(progress.lastAt, now);
+  if (!atLeast(silent, HUNG_AFTER)) {
+    return null;
+  }
+  if (progress.waiting) {
+    const { name, title } = progress.waiting;
+    return `${where} has logged nothing for ${span(silent)}, waiting on a ${name} call that never returned: ${title}`;
+  }
+  return `${where} has logged nothing for ${span(silent)}${progress.said ? `; it last said: ${progress.said}` : ""}`;
+}
+
+function spinningReason({ where, progress, now }) {
+  const inStep = hoursSince(progress.since, now);
+  return atLeast(inStep, SPINNING_AFTER)
+    ? `${where} has run for ${span(inStep)} without finishing, over ${progress.calls} tool calls with ${progress.failed} failed`
+    : null;
+}
+
+// How long the run has worked on its current root: the no-commit clock runs
+// from the later of the run's start and its latest pick, since a run started
+// before queue runs took one root (#85) started each of its roots afresh, and
+// the refine queue never commits.
+const onRoot = ({ progress, now, startedAt }) =>
+  [hoursSince(startedAt, now), hoursSince(progress.rootSince, now)]
+    .filter((hours) => hours !== null)
+    .reduce((least, hours) => (least === null || hours < least ? hours : least), null);
+
+function commitlessReason(facts) {
+  const { where, progress, tree, now } = facts;
+  const ran = onRoot(facts);
+  if (!tree || !atLeast(ran, SPINNING_AFTER)) {
+    return null;
+  }
+  if (recent(hoursSince(tree.lastCommitAt, now))) {
+    return null;
+  }
+  const what = progress.rootSince ? "the run's current root has" : "the run has";
+  return `${what} gone ${span(ran)} without a commit, though ${where} is still logging`;
 }
 
 // Why a running run is stalled, or null while it moves. `progress` is
 // progressOf's reading of its log; `tree` is its worktree's last commit time
 // and count of uncommitted paths, or null when the worktree cannot be read;
-// `startedAt` is when the run started. The no-commit clock runs from the
-// later of the run's start and its latest pick, since a run started before
-// queue runs took one root (#85) started each of its roots afresh, and the
-// refine queue never commits.
-export function stallOf(progress, tree, now, startedAt = null) {
+// `startedAt` is when the run started.
+export function stallOf(progress, tree, { now, startedAt = null }) {
   const where = progress.step ? `its step ${progress.step}` : "it";
-  const silent = hoursSince(progress.lastAt, now);
-  const inStep = hoursSince(progress.since, now);
-  const ran = [hoursSince(startedAt, now), hoursSince(progress.rootSince, now)]
-    .filter((hours) => hours !== null)
-    .reduce((least, hours) => (least === null || hours < least ? hours : least), null);
-  const commit = tree ? hoursSince(tree.lastCommitAt, now) : null;
-  let why = null;
-  if (silent !== null && silent * HOUR >= HUNG_AFTER) {
-    why = progress.waiting
-      ? `${where} has logged nothing for ${span(silent)}, waiting on a ${progress.waiting.name} call that never returned: ${progress.waiting.title}`
-      : `${where} has logged nothing for ${span(silent)}${progress.said ? `; it last said: ${progress.said}` : ""}`;
-  } else if (inStep !== null && inStep * HOUR >= SPINNING_AFTER) {
-    why = `${where} has run for ${span(inStep)} without finishing, over ${progress.calls} tool calls with ${progress.failed} failed`;
-  } else if (tree && ran !== null && ran * HOUR >= SPINNING_AFTER && (commit === null || commit * HOUR >= SPINNING_AFTER)) {
-    const what = progress.rootSince ? "the run's current root has" : "the run has";
-    why = `${what} gone ${span(ran)} without a commit, though ${where} is still logging`;
-  }
+  const facts = { where, progress, tree, now, startedAt };
+  const why = hungReason(facts) ?? spinningReason(facts) ?? commitlessReason(facts);
   return why && `${why}${treeNote(tree, now)}`;
 }
 

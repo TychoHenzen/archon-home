@@ -36,7 +36,8 @@ const ORDER = { stuck: 0, asking: 1, working: 2, queued: 3 };
 
 export function ledger(inputs) {
   const { repository, now, queues: queueInputs, annotated, classified, readiness, held } = inputs;
-  const live = inputs.live.map((run) => ({ ...run, stall: run.progress ? stallOf(run.progress, run.tree ?? null, now, run.started_at) : null }));
+  const stallIn = ({ progress, tree, started_at: startedAt }) => stallOf(progress, tree ?? null, { now, startedAt });
+  const live = inputs.live.map((run) => ({ ...run, stall: run.progress ? stallIn(run) : null }));
   const queues = queueInputs.map((input) => queueState(input, live, now));
   const issues = new Map((annotated.issues ?? []).map((issue) => [issue.number, issue]));
   const roots = issueStates({
@@ -64,50 +65,77 @@ export function ledger(inputs) {
 // archon-home's root: this file sits in workflows/dod-guard/archon-pbi/scripts.
 const HOME = fileURLToPath(new URL("../../../../", import.meta.url));
 
-// Reads everything the ledger needs. It takes the snapshot the queues take,
-// without the merge queue's closure writes, in a folder of its own.
-export function readLedger({ repository, home = HOME, now = new Date().toISOString() }) {
-  const bindings = bindingsOf(triggerFiles(home), repository);
+// The run a skipped receipt names, read only when that run is not live.
+function blockerOf(receipt, live, cwd) {
+  const id = receipt?.blocker?.kind === "run" ? receipt.blocker.id : null;
+  return id && !live.some((run) => run.id === id) ? runRecord(id, cwd) : null;
+}
+
+// What each queue's health is judged from: its binding, the newest receipt of
+// the binding that fires it, and the run a skipped receipt names.
+function queueInputsOf(bindings, live, cwd) {
+  // 1000 is the most Archon lists. The three repositories' half-hourly
+  // queues fill 300 receipts in about 33 hours, so on 2026-12-05 a daily
+  // binding whose last fire was a day and a half old read as silent.
+  const receipts = archonJson(["trigger", "list", "--limit", "1000"], cwd);
+  // Three queues that one dispatch binding starts read its receipt once.
+  const received = new Map();
+  const receiptFor = (driver) => {
+    if (!received.has(driver.name)) {
+      received.set(driver.name, receiptOf(driver, receipts, cwd));
+    }
+    return received.get(driver.name);
+  };
+  return QUEUES.map((queue) => {
+    const { binding, driver } = triggerOf(bindings, queue);
+    const receipt = driver ? receiptFor(driver) : null;
+    return { queue, binding, receipt, blocker: blockerOf(receipt, live, cwd) };
+  });
+}
+
+// The ledger reads the build queue's snapshot, so it classifies the way the
+// build queue does: with its flow, which says whether a spec body is ready for
+// build, and the repository, which decides the spec's build.
+function boardOf(repository, bindings, dir) {
+  const annotated = snapshot({ queue: "build", repository, dir, apply: false });
+  const flow = flowOf(bindings.find((binding) => binding.queue === "build")?.flow);
+  const classified = classify(annotated, { flow, repository });
+  return { annotated, classified, readiness: readinessOf(classified, ghPulls(repository)) };
+}
+
+// The branches checked out in a worktree. From the main checkout every
+// worktree counts, its own included, so no path is left out.
+function heldIn(cwd, dir) {
+  const porcelain = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
+  return worktreeBranches(porcelain, join(dir, "none"));
+}
+
+function openIssuesOf(repository) {
+  const listed = ["issue", "list", "--repo", repository, "--state", "open", "--limit", "1000", "--json", "number,title"];
+  return JSON.parse(execFileSync("gh", listed, { encoding: "utf8", maxBuffer: 1 << 26 }));
+}
+
+function checkoutOf(bindings, repository) {
   const cwd = bindings.find((binding) => binding.cwd && existsSync(binding.cwd))?.cwd;
   if (!cwd) {
     throw new Error(`no pbi trigger binding for ${repository} names a checkout that exists`);
   }
+  return cwd;
+}
+
+// Reads everything the ledger needs. It takes the snapshot the queues take,
+// without the merge queue's closure writes, in a folder of its own.
+export function readLedger({ repository, home = HOME, now = new Date().toISOString() }) {
+  const bindings = bindingsOf(triggerFiles(home), repository);
+  const cwd = checkoutOf(bindings, repository);
   const dir = mkdtempSync(join(tmpdir(), "pbi-ledger-"));
   try {
-    const annotated = snapshot({ queue: "build", repository, dir, apply: false });
-    // The ledger reads the build queue's snapshot, so it classifies the way
-    // the build queue does: with its flow, which says whether a spec body is
-    // ready for build, and the repository, which decides the spec's build.
-    const flow = flowOf(bindings.find((binding) => binding.queue === "build")?.flow);
-    const classified = classify(annotated, { flow, repository });
-    const readiness = readinessOf(classified, ghPulls(repository));
+    const board = boardOf(repository, bindings, dir);
     const live = liveOf(cwd);
-    // 1000 is the most Archon lists. The three repositories' half-hourly
-    // queues fill 300 receipts in about 33 hours, so on 2026-12-05 a daily
-    // binding whose last fire was a day and a half old read as silent.
-    const receipts = archonJson(["trigger", "list", "--limit", "1000"], cwd);
-    // Three queues that one dispatch binding starts read its receipt once.
-    const received = new Map();
-    const receiptFor = (driver) => {
-      if (!received.has(driver.name)) {
-        received.set(driver.name, receiptOf(driver, receipts, cwd));
-      }
-      return received.get(driver.name);
-    };
-    const queues = QUEUES.map((queue) => {
-      const { binding, driver } = triggerOf(bindings, queue);
-      const receipt = driver ? receiptFor(driver) : null;
-      const blockerId = receipt?.blocker?.kind === "run" ? receipt.blocker.id : null;
-      const blocker = blockerId && !live.some((run) => run.id === blockerId) ? runRecord(blockerId, cwd) : null;
-      return { queue, binding, receipt, blocker };
-    });
-    const porcelain = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
-    // From the main checkout every worktree counts, its own included, so no
-    // path is left out.
-    const held = worktreeBranches(porcelain, join(dir, "none"));
-    const listed = ["issue", "list", "--repo", repository, "--state", "open", "--limit", "1000", "--json", "number,title"];
-    const openIssues = JSON.parse(execFileSync("gh", listed, { encoding: "utf8", maxBuffer: 1 << 26 }));
-    return ledger({ repository, now, live, queues, annotated, classified, readiness, held, openIssues });
+    const queues = queueInputsOf(bindings, live, cwd);
+    const held = heldIn(cwd, dir);
+    const openIssues = openIssuesOf(repository);
+    return ledger({ repository, now, live, queues, ...board, held, openIssues });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

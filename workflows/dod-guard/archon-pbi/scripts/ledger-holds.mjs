@@ -5,6 +5,27 @@ export const stateOf = (issue) => String(issue?.state ?? "").toLowerCase();
 const BLOCKED = /^issue #\d+ is blocked by ([\w.-]+\/[\w.-]+)#(\d+)$/u;
 const SUPERSEDED = /^issue #\d+ is superseded by #(\d+)$/u;
 
+function blockedWait([, name, number], repository) {
+  const here = name.toLowerCase() === String(repository ?? "").toLowerCase();
+  return { ref: here ? `#${number}` : `${name}#${number}`, number: here ? Number(number) : null };
+}
+
+function replacementWait([, number], issues) {
+  return stateOf(issues.get(Number(number))) === "closed" ? { closed: true } : { ref: `#${number}`, number: Number(number) };
+}
+
+// What one of the classifier's reasons waits for: an issue to close, a
+// replacement that has closed, or null for a hold that no other issue's close
+// lifts.
+function waitOn(reason, { repository, issues }) {
+  const blocked = BLOCKED.exec(reason);
+  if (blocked) {
+    return blockedWait(blocked, repository);
+  }
+  const superseded = SUPERSEDED.exec(reason);
+  return superseded ? replacementWait(superseded, issues) : null;
+}
+
 // What a held root with no park waits for, read from the classifier's
 // reasons: each issue that blocks it, and each open issue that replaces it,
 // with its number when it belongs to this repository. `closed` counts the
@@ -14,27 +35,16 @@ const SUPERSEDED = /^issue #\d+ is superseded by #(\d+)$/u;
 // 32 stuck issues on write-off.
 // ASSUMPTION: the classifier names only open blockers, as awaitedBy in
 // queue.mjs reads them.
-export function waitsOf(reasons, { repository, issues }) {
+export function waitsOf(reasons, context) {
   if (reasons.length === 0) {
     return null;
   }
-  const on = [];
-  let closed = 0;
-  for (const reason of reasons) {
-    const blocked = BLOCKED.exec(reason);
-    const superseded = SUPERSEDED.exec(reason);
-    if (blocked) {
-      const here = blocked[1].toLowerCase() === String(repository ?? "").toLowerCase();
-      on.push({ ref: here ? `#${blocked[2]}` : `${blocked[1]}#${blocked[2]}`, number: here ? Number(blocked[2]) : null });
-    } else if (superseded && stateOf(issues.get(Number(superseded[1]))) === "closed") {
-      closed += 1;
-    } else if (superseded) {
-      on.push({ ref: `#${superseded[1]}`, number: Number(superseded[1]) });
-    } else {
-      return null;
-    }
+  const waits = reasons.map((reason) => waitOn(reason, context));
+  if (waits.includes(null)) {
+    return null;
   }
-  return { on, closed };
+  const on = waits.filter((wait) => !wait.closed);
+  return { on, closed: waits.length - on.length };
 }
 
 // A held root that carries no park. One that only waits for other issues to
@@ -65,22 +75,24 @@ export function heldWithoutPark(group, context) {
   };
 }
 
-// A root that waits for other issues moves only once every one of them can
-// close. It is stuck when one of them is stuck, or when the waits go round in
-// a circle, since then none of them ever closes. Waits are settled from the
-// roots that move upward, until no more roots are found to move.
+const awaiting = (row) => row.awaits?.length > 0;
+
+// Whether an issue can close, given the waiting roots already known to move.
 // ASSUMPTION: an awaited issue that is no root here (a sub-issue, or an issue
 // of another repository) moves on its own; the ledger has no row to judge it.
-export function settleWaits(states) {
-  const waiting = [...states].filter(([, row]) => row.awaits?.length > 0);
-  const moving = new Set();
-  const moves = (number) => {
+function canClose(states, moving) {
+  return (number) => {
     const row = states.get(number);
     if (row === undefined) {
       return true;
     }
-    return row.awaits?.length > 0 ? moving.has(number) : row.state !== "stuck";
+    return awaiting(row) ? moving.has(number) : row.state !== "stuck";
   };
+}
+
+// The waiting roots whose every wait can close, settled from the roots that
+// move upward until no more are found to move.
+function movingAmong(waiting, moves, moving) {
   let grew = true;
   while (grew) {
     grew = false;
@@ -91,10 +103,21 @@ export function settleWaits(states) {
       }
     }
   }
+}
+
+// A root that waits for other issues moves only once every one of them can
+// close. It is stuck when one of them is stuck, or when the waits go round in
+// a circle, since then none of them ever closes.
+export function settleWaits(states) {
+  const waiting = [...states].filter(([, row]) => awaiting(row));
+  const moving = new Set();
+  const moves = canClose(states, moving);
+  movingAmong(waiting, moves, moving);
   for (const [issue, row] of waiting) {
     if (!moving.has(issue)) {
       const stalled = row.awaits.filter((number) => !moves(number)).map((number) => `#${number}`);
-      states.set(issue, { ...row, state: "stuck", detail: `${row.detail}, and ${stalled.join(", ")} cannot close: stuck, or waiting in a circle` });
+      const detail = `${row.detail}, and ${stalled.join(", ")} cannot close: stuck, or waiting in a circle`;
+      states.set(issue, { ...row, state: "stuck", detail });
     }
   }
 }
