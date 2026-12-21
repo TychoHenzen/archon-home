@@ -23,9 +23,13 @@ export function unfinishedTodo({ kind, unfinishedTodo: branchOnly }) {
   return kind === "hold" && branchOnly === true;
 }
 
-// `ready` is ready.mjs's verdict, read only for In Progress roots.
-export function queueOf(group, ready = false) {
-  const { kind, status } = group;
+// A Backlog root held only by issues the build queue can take next is refined
+// one step ahead of them (queue.mjs aheadOf).
+const heldQueue = ({ ahead }) => (ahead ? "refine" : "held");
+
+// The queue of a root that its group alone decides, or "" when its status does.
+function groupQueue(group) {
+  const { kind } = group;
   if (kind === "complete") {
     return "done";
   }
@@ -39,13 +43,12 @@ export function queueOf(group, ready = false) {
     return "build";
   }
   if (kind === "hold") {
-    // A Backlog root held only by issues the build queue can take next is
-    // refined one step ahead of them (queue.mjs aheadOf).
-    return group.ahead ? "refine" : "held";
+    return heldQueue(group);
   }
-  if (kind === "needs-refinement" || status === "Backlog") {
-    return "refine";
-  }
+  return "";
+}
+
+function statusQueue(status, ready) {
   if (status === "Todo") {
     return "build";
   }
@@ -55,4 +58,14 @@ export function queueOf(group, ready = false) {
   // ASSUMPTION: the classifier marks every other status eligible only by
   // mistake; no queue takes such a root, so it waits where a person sees it.
   return "none";
+}
+
+// `ready` is ready.mjs's verdict, read only for In Progress roots.
+export function queueOf(group, ready = false) {
+  const settled = groupQueue(group);
+  if (settled) {
+    return settled;
+  }
+  const { kind, status } = group;
+  return kind === "needs-refinement" || status === "Backlog" ? "refine" : statusQueue(status, ready);
 }
