@@ -43,7 +43,7 @@ test("listRuns reads the runs archon prints, and throws when archon fails", () =
   assert.equal(listRuns("x", said({ status: 0, stdout: out })).length, 1);
   const failed = said({ status: 0, stdout: '{"ok":false,"error":"not a project"}' });
   assert.throws(() => listRuns("x", failed), /not a project/u);
-  assert.throws(() => listRuns("x", said({ status: 0, stdout: "{not json" })), SyntaxError);
+  assert.throws(() => listRuns("x", said({ status: 0, stdout: "{not json" })), /runs failed: its output was not JSON/u);
   assert.throws(() => listRuns("x", said({ status: 1, stdout: "", stderr: "down" })), /down/u);
   assert.throws(() => listRuns("x", said({ status: null, stdout: "", error: new Error("ETIMEDOUT") })), /ETIMEDOUT/u);
 });
