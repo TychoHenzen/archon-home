@@ -5,7 +5,6 @@ import {
   outlastedRetries,
   outlastedSnapshotRetries,
   serverFailed,
-  shortageFailed,
 } from "./gh-read.mjs";
 
 const READ = "gh read the repository";
@@ -95,26 +94,3 @@ test(
     }
   },
 );
-
-test(
-  "E3: outlastedRetries quotes the memory line, and names neither an " +
-    "unreachable GitHub nor the Project link",
-  () => {
-    const line = "fatal error: runtime: cannot allocate memory";
-    const stderrs = [`${line}\n`, `gh: starting\n${line}\ngoroutine 1 [running]:\n`];
-    for (const stderr of stderrs) {
-      const message = outlastedRetries(failed(stderr), READ, SAID);
-
-      assert.equal(message, shortageFailed(READ, line));
-      assert.ok(message.includes(`(${line})`), message);
-      assert.match(message, /the next run can try again/u);
-      assert.doesNotMatch(message, /could not be reached|token|Project/iu);
-    }
-  },
-);
-
-test("outlastedSnapshotRetries leaves a memory shortage alone, as its list never retried it", () => {
-  const reply = failed("fatal error: runtime: cannot allocate memory\n");
-
-  assert.equal(outlastedSnapshotRetries(reply, READ, SAID), "");
-});

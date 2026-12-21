@@ -178,6 +178,10 @@ test("the shared runner asks gh again after a comment read that timed out", () =
   assert.deepEqual(waits, [2000]);
 });
 
+// A post of one comment through `run`, with its scratch folder made under test `t`.
+const postNote = (run, t) =>
+  postComment(run, { repository: "o/r", issue: 12, body: "a note", scratch: scratch(t, "pbi-post-") });
+
 const NO_MEMORY = { status: 1, stdout: "", stderr: "fatal error: runtime: cannot allocate memory\n" };
 
 test("E1: the shared runner asks gh again after a read that ran out of memory", () => {
@@ -192,7 +196,7 @@ test("E1: the shared runner asks gh again after a read that ran out of memory", 
 test("the shared runner posts a comment once, even when gh ran out of memory", (t) => {
   const { calls, waits, run } = scriptedRunner(NO_MEMORY, { status: 0, stdout: "{}", stderr: "" });
 
-  assert.throws(() => postComment(run, { repository: "o/r", issue: 12, body: "a note", scratch: scratch(t, "pbi-post-") }), /commenting on #12 failed/u);
+  assert.throws(() => postNote(run, t), /commenting on #12 failed/u);
   assert.equal(calls.length, 1);
   assert.deepEqual(waits, []);
 });
@@ -200,7 +204,7 @@ test("the shared runner posts a comment once, even when gh ran out of memory", (
 test("the shared runner posts a comment once, even when the post timed out", (t) => {
   const { calls, waits, run } = scriptedRunner(TLS_TIMEOUT, { status: 0, stdout: "{}", stderr: "" });
 
-  assert.throws(() => postComment(run, { repository: "o/r", issue: 12, body: "a note", scratch: scratch(t, "pbi-post-") }), /commenting on #12 failed/u);
+  assert.throws(() => postNote(run, t), /commenting on #12 failed/u);
   assert.equal(calls.length, 1);
   assert.deepEqual(waits, []);
 });

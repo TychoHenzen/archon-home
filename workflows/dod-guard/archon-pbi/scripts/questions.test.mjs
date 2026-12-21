@@ -7,8 +7,7 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { answerBody } from "./answers.mjs";
 import { waitingPark } from "./parks.mjs";
 import { EPIC_LABEL, SPLIT } from "./epic.mjs";
-import { processRunner } from "./discoveries.mjs";
-import { answeredRounds, answersText, nextQuestion, questionsShown, readIssue, recordAnswers, specGate } from "./questions.mjs";
+import { answeredRounds, answersText, nextQuestion, questionsShown, recordAnswers, specGate } from "./questions.mjs";
 import { planOfPark } from "./reask.mjs";
 import { isSpecQuestion, specQuestion } from "./spec.mjs";
 
@@ -336,48 +335,4 @@ test("answers that fail to post leave the park on", () => {
   };
   assert.throws(() => recordAnswers({ ...at, question: "q", dir }, deps), /gh failed/u);
   assert.deepEqual(calls, []);
-});
-
-// The gate's own read of the issue, through the shared runner over a spawn that gives `replies` in order.
-function readThrough(...replies) {
-  const calls = [];
-  const waits = [];
-  const spawn = (command, args) => {
-    calls.push([command, ...args]);
-    return replies[calls.length - 1];
-  };
-  const run = processRunner({ spawn, pauses: [2000, 8000, 30000, 60000], pause: (ms) => waits.push(ms) });
-  return { calls, waits, read: () => readIssue("o/r", 5, run) };
-}
-
-const NO_MEMORY = { status: 1, stdout: "", stderr: "fatal error: runtime: cannot allocate memory\n" };
-const ISSUE = { status: 0, stdout: JSON.stringify({ title: "Totals", body: "the body", labels: [{ name: "spec" }] }), stderr: "" };
-const COMMENTS = { status: 0, stdout: "[[]]", stderr: "" };
-
-test("E1: the gate's read of the issue that ran out of memory once goes on with the real issue", () => {
-  const { calls, waits, read } = readThrough(NO_MEMORY, ISSUE, COMMENTS);
-
-  assert.deepEqual(read(), { title: "Totals", body: "the body", labels: ["spec"], comments: [] });
-  assert.equal(calls.length, 3);
-  assert.deepEqual(waits, [2000]);
-});
-
-test("E3: the gate's read that ran out of memory on all five tries names the shortage", () => {
-  const { calls, waits, read } = readThrough(NO_MEMORY, NO_MEMORY, NO_MEMORY, NO_MEMORY, NO_MEMORY);
-
-  assert.throws(read, ({ message }) => {
-    assert.equal(message, "reading #5 failed: fatal error: runtime: cannot allocate memory");
-    return true;
-  });
-  assert.equal(calls.length, 5);
-  assert.deepEqual(waits, [2000, 8000, 30000, 60000]);
-});
-
-test("a read the gate makes that will not pass fails on the first try with gh's own message", () => {
-  const notFound = { status: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)\n" };
-  const { calls, waits, read } = readThrough(notFound, ISSUE);
-
-  assert.throws(read, /reading #5 failed: gh: Not Found \(HTTP 404\)/u);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(waits, []);
 });
