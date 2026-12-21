@@ -11,7 +11,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { dodGuardPath } from "./dod-guard.mjs";
 import { outlastedRetries, retryingReads } from "./gh-read.mjs";
-import { isPassingFailure, shortageLine } from "./retry-move.mjs";
+import { isPassingFailure } from "./retry-move.mjs";
+import { shortageLine } from "./shortage.mjs";
 
 // GitHub refuses a longer issue title or body.
 const TITLE_LIMIT = 256;

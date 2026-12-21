@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { importDodGuard } from "./dod-guard.mjs";
 import { countRequests } from "./gh-tally.mjs";
 import { isNetworkFailure } from "./network.mjs";
+import { saysNoMemory, shortageLine } from "./shortage.mjs";
 
 const { isTransientFailure: snapshotRetries, RETRY_PAUSES_MS, sleep } = await importDodGuard(
   "skills",
@@ -19,8 +20,10 @@ const { isTransientFailure: snapshotRetries, RETRY_PAUSES_MS, sleep } = await im
 
 export { sleep };
 
-// The snapshot's list, and network.mjs's words for a lost connection, which know Windows's own.
-export const isTransientFailure = (text) => snapshotRetries(text) || isNetworkFailure(text);
+// The snapshot's list, network.mjs's words for a lost connection, which know Windows's own, and
+// shortage.mjs's words for a process that ran out of memory (#249), which passes in seconds too.
+export const isTransientFailure = (text) =>
+  snapshotRetries(text) || isNetworkFailure(text) || saysNoMemory(text);
 
 // gh and linked-project.mjs both print a failure on stderr. Stdout is left out because it carries the
 // answer, and an answer that quotes "HTTP 502", such as a review body, must not be asked again.
@@ -85,10 +88,20 @@ export function networkFailed(read, said) {
   );
 }
 
+// What a read that gave up on a memory shortage says: the line that names it, quoted, and the read. It
+// says nothing about the network, a token or a Project link, because none of them caused the failure.
+export function shortageFailed(read, line) {
+  return (
+    `gh ran out of memory while ${read}, on the first try and on every retry (${line}); ` +
+    "the shortage passes on its own, so the next run can try again"
+  );
+}
+
 // What a read that failed on every try says when the failure is one the retry above asks again on, or ""
 // when it is not. The retry and this message read one list (dod-guard's snapshot-retry.mjs), so a read
 // that was retried never ends in advice about a token or a Project link that works. A 502, 503 or 504
-// keeps serverFailed's message, and every other passing failure gets networkFailed's. `reply` looks like
+// keeps serverFailed's message, a memory shortage gets shortageFailed's, and every other passing failure
+// gets networkFailed's. `reply` looks like
 // spawnSync's, or is the error execFileSync throws. `read` and `said` are for the message, as in
 // serverFailed. `retried` is the list the read's own retry asks again on.
 const outlasting = (retried) => (reply, read, said) => {
@@ -96,7 +109,12 @@ const outlasting = (retried) => (reply, read, said) => {
   if (status) {
     return serverFailed(status, read, said);
   }
-  return retried(failureText(reply)) ? networkFailed(read, said) : "";
+  const text = failureText(reply);
+  if (!retried(text)) {
+    return "";
+  }
+  const line = shortageLine(text);
+  return line ? shortageFailed(read, line) : networkFailed(read, said);
 };
 
 // For every read that goes through retryingReads: this module's list, which adds network.mjs's words.

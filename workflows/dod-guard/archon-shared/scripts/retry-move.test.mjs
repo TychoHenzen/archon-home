@@ -68,7 +68,8 @@ test("a shortage below the first line is tried again at each step of the move, a
         const target = { repository: "o/r", issue: 5, name: "Todo" };
         return inStatus(run, { ...target, project: linkedProject(run, "o/r", { pauses: [] }) });
       };
-      assert.throws(moved, (error) => isPassingFailure(error) && /: .*out of memory$/u.test(error.message), step);
+      const named = /out of memory(?:\); the shortage passes on its own.*)?$/u;
+      assert.throws(moved, (error) => isPassingFailure(error) && named.test(error.message), step);
       shortages = 1;
       assert.equal(retryingMove(moved, { pause: () => {} }), "u", step);
       assert.equal(shortages, 0, step);
