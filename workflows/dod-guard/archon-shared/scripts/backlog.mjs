@@ -26,7 +26,9 @@ export const firstLine = (text) =>
     .find((line) => line.trim() !== "")
     ?.trim() ?? "";
 
-export const replyLine = (reply) => firstLine(reply.stderr) || firstLine(reply.stdout) || `exit ${reply.status}`;
+// A command that could not start says why only in `error`.
+export const replyLine = (reply) =>
+  firstLine(reply.stderr) || firstLine(reply.stdout) || reply.error?.message || `exit ${reply.status}`;
 
 // The layout's sections found outside code fences, and the body with every
 // other top-level heading demoted to ###, so it stays inside the section above
@@ -179,7 +181,10 @@ function setStatus(run, { project, itemId, name }) {
   const args = [script, project.ownerLogin, String(project.number), fieldNodeId, optionId, name, itemId];
   const reply = run(process.execPath, args);
   if (reply.status !== 0) {
-    throw new Error(`setting item ${itemId} to ${name} failed: ${replyLine(reply)}`);
+    // The whole stderr goes along: Node says it ran out of memory below the
+    // first line, and retry-move.mjs reads it there.
+    const error = new Error(`setting item ${itemId} to ${name} failed: ${replyLine(reply)}`);
+    throw Object.assign(error, { stderr: reply.stderr });
   }
 }
 
