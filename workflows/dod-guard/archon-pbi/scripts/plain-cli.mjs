@@ -16,8 +16,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { git, issueNumber, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
+import { git, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import { criteriaOf } from "./spec.mjs";
 
 const statePath = (dir) => join(dir, "state.json");
@@ -26,7 +27,7 @@ const print = (outcome, blocked, unblocksWhen, summary = blocked, branch = "") =
   JSON.stringify({ outcome, branch, blocked, unblocks_when: unblocksWhen, summary });
 
 function startCommand({ repository, issue, dir, repo }) {
-  const number = issueNumber(issue);
+  const number = issueOf(issue);
   try {
     const { read, stop } = readIssue(repo, { repository, number, build: "build" });
     if (stop) {

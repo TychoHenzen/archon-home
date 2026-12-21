@@ -13,6 +13,7 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { headingOf, readBack } from "./comment-keeps.mjs";
 import { listComments, runProcess } from "./discoveries.mjs";
+import { issueOf } from "./pbi-io.mjs";
 import { git } from "./refs.mjs";
 
 const { acceptanceCriteria } = await importDodGuard("lib", "acceptance-criteria.mjs");
@@ -31,14 +32,6 @@ export function proveKeeps(run, { repository, issue, head }) {
     about.includes(line) ? { line, how: "read-back", ...readBack({ comments, line, head }) } : { line, how: "test" },
   );
   return { issue, head, lines };
-}
-
-function issueOf(value) {
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) {
-    throw new Error(`--issue must be an issue number, not ${value}`);
-  }
-  return number;
 }
 
 runCli({

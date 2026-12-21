@@ -19,14 +19,6 @@ export function someOf(paths, count = 5) {
 // A build's start summary, with what its branch step did when it did anything.
 export const withBranchNote = (summary, note) => (note ? `${summary}. ${note}` : summary);
 
-export function issueNumber(value) {
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) {
-    throw new Error(`--issue must be an issue number, not ${value}`);
-  }
-  return number;
-}
-
 // Pushes the checkout's head to the branch and checks origin holds it.
 // Returns the head.
 export function pushed(repo, branch) {
