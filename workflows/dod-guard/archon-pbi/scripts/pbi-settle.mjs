@@ -13,8 +13,9 @@ import { holdIssue } from "./hold.mjs";
 import { keepLeftovers } from "./kept.mjs";
 import { runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
+import { endStep } from "./open-step.mjs";
 import { historyOf, readJson, writeJson } from "./pbi-io.mjs";
-import { reroutesOf } from "./pbi-route.mjs";
+import { markFollowed, reroutesOf } from "./pbi-route.mjs";
 import { settleMarks } from "./pending.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { REROUTE_FILE, RESOLVED_FILE, reroutesLeft, resolution, resolvedOf } from "./resolve.mjs";
@@ -69,6 +70,9 @@ function keepWork(repo, step) {
 // also goes to SETTLED_FILE beside the history, where act reads it. Both
 // outgrow a Windows command line (32,767 characters) once a stage stops with
 // a long report.
+//
+// Once the stage's leftovers are kept the checkout holds nothing of the step,
+// so its record goes, and a resumed run finds no unfinished step (open-step.mjs).
 export function settleCommand({ step: stepFile, queue, history, repository, repo }) {
   const dir = dirname(history);
   rmSync(join(dir, RESOLVED_FILE), { force: true });
@@ -76,6 +80,7 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   const joined = readJson(stepFile);
   const step = stepOf(joined);
   const { kept, published } = keepWork(repo, step);
+  endStep(dir);
   const limit = runLimitStop();
   // `published` says in the run's log where the branch's local commits went.
   const pushed = published ? publishNote(published) : "";
@@ -91,6 +96,7 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   const past = historyOf(history);
   const decision = settle(step, past, kept);
   writeJson(history, [...past, step]);
+  markFollowed(dir, joined.pick?.rerouted);
   const used = settleMarks({ repository, pick: joined.pick, step });
   if (!decision.park) {
     return print({ problem: used });
@@ -147,7 +153,8 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
   const resolved = resolvedOf(existsSync(answer) ? readFileSync(answer, "utf8") : null);
   const isOpen = (ref) => (parks?.isOpen ?? issueOpen)(repository, ref);
   const takes = (to) => takesIssues(runProcess, to);
-  const decided = { queue, repository, issue: stop.issue, decision: stop, resolved, reroutes, isOpen, takesIssues: takes };
+  const { issue } = stop;
+  const decided = { queue, repository, issue, decision: stop, resolved, reroutes, isOpen, takesIssues: takes };
   const chosen = resolution(decided);
   const acted = { rerouted: false, owner: "", parked: false, asked: false, waits_on: "", moved_to: "", problem: "" };
   if (chosen.reroute) {

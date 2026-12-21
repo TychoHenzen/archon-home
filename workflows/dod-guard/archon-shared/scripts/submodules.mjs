@@ -7,8 +7,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import process from "node:process";
+import { stallLimits, timeLeft } from "./time-box.mjs";
 
-const git = (repo, args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
+// A submodule update can fetch, so a stalled transfer ends by itself (time-box.mjs).
+const git = (repo, args) => {
+  const env = { ...process.env, ...stallLimits() };
+  return execFileSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true, timeout: timeLeft(), env });
+};
 
 // A checkout has submodules only where its HEAD tracks a `.gitmodules` file.
 // `git submodule` is a shell script on Windows, so a call that finds nothing to

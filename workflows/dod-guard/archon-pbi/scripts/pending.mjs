@@ -5,10 +5,13 @@
 // try again (retry.mjs), and, for a refine step alone, the owner's plain
 // replies that no refinement has read (reply.mjs). Route reads them for a
 // route that runs a stage, and settle marks them used once that step is
-// recorded, so no later step follows them again.
+// recorded, so no later step follows them again. Only a direction that the
+// step's stage read is marked: a review leaves the owner's answer and the
+// follow-up waiting for the next step that reads them (directions.mjs).
 
 import { isNotFound } from "../../archon-shared/scripts/gh-read.mjs";
 import { askGh, issueComments, markUsed, pendingAnswer, usedBody } from "./answers.mjs";
+import { reads } from "./directions.mjs";
 import { pendingFollowUp, usedFollowUp } from "./follow-up.mjs";
 import { markRead, pendingReplies } from "./reply.mjs";
 import { pendingRetry, usedRetry } from "./retry.mjs";
@@ -31,7 +34,7 @@ export function readPending(repository, issue, run = gh) {
 
 // The routes that run a stage on the root. Only they carry the directions,
 // so a route that stops leaves them for the queue that takes the root next.
-const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
+export const STAGE_ACTIONS = new Set(["refine", "next-ticket", "assess"]);
 const NOTHING = Object.freeze({ answer: null, followUp: null, retry: null, replies: null });
 
 // The directions for a route whose action is `action`, as `read` reads them.
@@ -78,6 +81,14 @@ export function noteOf({ answer, followUp, retry = null, replies = null }, own) 
   };
 }
 
+// The note of a review's planner: the reason in the retry note, then `own`.
+// The owner's answer and the follow-up stay out of it, since the questions
+// the planner writes go to the review's judges, who must not see an owner's
+// conclusion, and both wait for a stage that follows them (directions.mjs).
+export function reviewNoteOf({ retry = null }, own) {
+  return [retry?.note, own].filter(Boolean).join(" ");
+}
+
 const MARKS = [
   ["answer", usedBody, "the owner's answer"],
   ["follow_up", usedFollowUp, "the follow-up beside the issue's hold"],
@@ -102,10 +113,12 @@ export function repliesRead(repository, pick, step, run = gh) {
   }
 }
 
-// Marks used each comment `pick` names, as noteOf gave its ids. Returns what
-// stays pending, or "". `run` is the tests' gh.
+// Marks used each comment `pick` names, as noteOf gave its ids, that the
+// stage `pick.owner` read (directions.mjs): a comment it did not read stays
+// pending for the next step that does. Returns what stays pending because
+// marking failed, or "". `run` is the tests' gh.
 export function followed(repository, pick, run) {
-  return MARKS.filter(([key]) => pick?.[key])
+  return MARKS.filter(([key]) => pick?.[key] && reads(pick.owner, key))
     .map(([key, used, what]) => {
       try {
         markUsed(repository, pick[key], used, run);

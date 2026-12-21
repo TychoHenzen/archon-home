@@ -75,6 +75,12 @@ smoke check is always housekeeping.
   `idea`. Under `context`, put the problem, the evidence at the base with
   paths and lines, why it matters, what must keep working, and how to tell it
   is done. Player records that one change would fix may share an issue.
+- A player issue is filed at 4000 characters or less, for the same reason as
+  the combined issue. Hold `idea` to 300 characters, `context` to 2800 and the
+  open questions to 400 together. The script does not cut a longer one and
+  does not refuse it: it files none of that decision's issue, leaves its
+  records undecided, and names it in its report with its length. The next run
+  writes the defect up again. Other decisions of the run are filed as usual.
 - If an open issue already covers a record, track the record on that issue.
   Add the new evidence there only when the record shows something the issue
   does not already say, and otherwise add nothing.

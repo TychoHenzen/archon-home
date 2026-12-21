@@ -9,6 +9,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { git } from "./build-start.mjs";
+import { readShotKeys } from "./shot-keys.mjs";
+import { refusalLines } from "./shot-refusal.mjs";
 import { CHORE, RENDER_HELD, RENDER_PASSED, specKind } from "./spec.mjs";
 
 // ASSUMPTION: the gate runs on write-off alone, like the test-first profiles
@@ -24,7 +26,13 @@ import { CHORE, RENDER_HELD, RENDER_PASSED, specKind } from "./spec.mjs";
 const godotConsole = (version) => `C:/Development/Godot_v${version}-stable_mono_win64/Godot_v${version}-stable_mono_win64_console.exe`;
 
 export const RENDER_PROFILES = {
-  "TychoHenzen/write-off": { tool: "tools/godot-capture/capture.mjs", project: "WriteOff.csproj", godot: godotConsole },
+  "TychoHenzen/write-off": {
+    tool: "tools/godot-capture/capture.mjs",
+    // The scene script that reads each shot, which says what keys a shot may have.
+    reader: "tools/godot-capture/capture.gd",
+    project: "WriteOff.csproj",
+    godot: godotConsole,
+  },
 };
 
 // The engine that renders one side: the version the side's own project pins
@@ -97,6 +105,24 @@ export function mountTool(repo, toolDir, ref, tool) {
   }
 }
 
+// The shot keys the default branch's capture tool knows, read from the tool's
+// own scene script in its worktree and never from the issue's branch. A key
+// that script does not read is ignored, so a shots file may not use one.
+export function toolKeys(profile, toolDir, ref) {
+  const file = join(toolDir, profile.reader);
+  if (!existsSync(file)) {
+    throw new Error(`${ref} has no ${profile.reader}, the script that says which shot keys the capture tool knows`);
+  }
+  try {
+    return readShotKeys(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `${profile.reader} on ${ref} reads its shots in a way the render check cannot follow (${error.message}), ` +
+        "so the check cannot tell which shot keys the capture tool knows",
+    );
+  }
+}
+
 // Removes what mountBase or mountTool made. It never fails, because it runs
 // in cleanup.
 export function unmountBase(repo, baseDir) {
@@ -154,18 +180,44 @@ export function readShots(file, exampleIds) {
 // The capture's file for shot `index`, as the capture tool names it.
 export const shotFile = (index, name) => `${String(index).padStart(2, "0")}-${name}.png`;
 
+const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_END_TYPE = Buffer.from("IEND");
+
+// Whether a frame file holds a whole picture. A full disk leaves a frame of
+// 0 bytes or one cut short, so a whole frame starts with the PNG signature
+// and ends with the IEND chunk (its type, then a 4-byte checksum).
+export function wholeFrame(file) {
+  const bytes = readFileSync(file);
+  return bytes.subarray(0, 8).equals(PNG_START) && bytes.length >= 20 && bytes.subarray(-8, -4).equals(PNG_END_TYPE);
+}
+
 // Each shot's before and after frames, and whether the two differ. The
 // capture runs at a fixed frame rate, so the same commit and shots give
 // byte-identical frames, and a frame that is the same bytes did not change.
+// A frame that exists but is not whole is listed in `broken` and never makes
+// the pair present or changed, because it differs from a picture by being blank.
 export function pairsOf(dir, shots) {
   return shots.map((shot, index) => {
     const file = shotFile(index, shot.name);
     const before = join(dir, "before", file);
     const after = join(dir, "after", file);
-    const both = existsSync(before) && existsSync(after);
+    const sides = [["before", before], ["after", after]];
+    const broken = sides.filter(([, path]) => existsSync(path) && !wholeFrame(path)).map(([side]) => side);
+    const both = existsSync(before) && existsSync(after) && broken.length === 0;
     const changed = both && !readFileSync(before).equals(readFileSync(after));
-    return { name: shot.name, file, before, after, present: both, changed };
+    return { name: shot.name, file, before, after, present: both, changed, broken };
   });
+}
+
+// The sentence that names each shot and side whose frame is not whole, and the
+// likely cause, or "" when every frame is whole.
+export function brokenFrames(pairs) {
+  const sentence = (pair, side) => `the ${side} frame of the shot ${pair.name} (${pair[side]}) is empty or cut short`;
+  const named = pairs.flatMap((pair) => pair.broken.map((side) => sentence(pair, side)));
+  if (named.length === 0) {
+    return "";
+  }
+  return `The capture left frames with no whole picture: ${named.join("; ")}. A full disk can cause this.`;
 }
 
 export const pngCount = (folder) => (existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".png")).length : 0);
@@ -218,7 +270,7 @@ export const problemsOf = (verdict) => verdict.problems.map((problem) => problem
 
 // The issue comment that tells the owner what the gate saw and where the
 // frames are. Archon runs on the owner's machine, so the folder is theirs.
-export function commentOf({ verdict, dir, base, head, branch }) {
+export function commentOf({ verdict, dir, base, head, branch, refused = [] }) {
   const rows = verdict.results.map(
     (result) => `| ${result.id} | ${result.verdict} | ${cell(result.shots.join(", ")) || "none"} | ${cell(result.reason)} |`,
   );
@@ -236,6 +288,7 @@ export function commentOf({ verdict, dir, base, head, branch }) {
     ...rows,
     "",
     outcome,
+    ...refusalLines(refused),
     "",
     `The frames are on the owner's machine in \`${dir}\`: \`before/\` holds the base and \`after/\` the branch.`,
   ].join("\n");

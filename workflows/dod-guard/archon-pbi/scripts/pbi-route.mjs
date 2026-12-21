@@ -2,14 +2,14 @@
 // goes to next, and whether the queue runs the owner that assess picked.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
+import { unlessDeferred } from "../../archon-shared/scripts/project-changed.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
-import { noteOf, pendingFor, readPending } from "./pending.mjs";
+import { STAGE_ACTIONS, noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
 import { readQueue } from "./queue.mjs";
 import { REROUTE_FILE, pendingReroute } from "./resolve.mjs";
-import { builtSpec, misfit, ownersOf, routeRoot, secondReview, specBuild } from "./route.mjs";
+import { builtSpec, misfit, oneLine, ownersOf, routeRoot, secondReview, specBuild } from "./route.mjs";
 import { flowOf } from "./spec.mjs";
 
 // What routeRoot calls to read the root's handoff verdict. A read that fails
@@ -39,16 +39,22 @@ function routeFacts({ classified, verdicts }, number, read) {
 // history so close can tell a run that stopped from one that did not.
 // When GitHub's API budget is too low to read the Project, the route stops
 // with the root still in this queue, so close leaves it unparked and the
-// queue's next run carries on with it. A route that runs a stage carries
+// queue's next run carries on with it. So does a read that found the Project
+// changed under it (project-changed.mjs): the root itself is fine, and the
+// next run reads the Project again. A route that runs a stage carries
 // the directions waiting on the root (pending.mjs), and stops when their
-// read finds the issue gone. `queueOf` and `pendingOf` are the tests' seams.
+// read finds the issue gone. A resolver's send-back with its own written
+// direction waits like those: the route names it in `rerouted` (its place in
+// the run's reroutes), and settle marks it followed once the step ran
+// (markFollowed), so a step cut off before that gets it again (#191).
+// `queueOf` and `pendingOf` are the tests' seams.
 export function routeOf(options, seams = {}) {
   const { queue, repository, dir, issue, history, flow = "plan" } = options;
   const { queueOf = readQueue, pendingOf = readPending } = seams;
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
-  const queued = unlessShort(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
+  const queued = unlessDeferred(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
   if (queued.action === "stop") {
     return queued;
   }
@@ -62,14 +68,45 @@ export function routeOf(options, seams = {}) {
   if (directions.stop) {
     return stopped(directions.stop);
   }
+  const rerouted = reroutedOf({ dir, reroutes, pending }, routed.action);
+  const facts = routeFacts(queued, number, read);
+  const chose = routed.chose ?? "";
+  const review = reviewNoteOf(directions, routed.note);
+  return { ...routed, ...noteOf(directions, routed.note), review_note: review, ...facts, chose, rerouted };
+}
+
+// The reroute a route that runs a stage hands that stage, as its place among
+// the run's reroutes counted from 1, or 0 for none. Only the resolver's own
+// `note` says whether a direction waits: the routed note adds the workflow's
+// sentence naming its choice. With no direction, or a route that runs no
+// stage, the reroute counts as followed now.
+function reroutedOf({ dir, reroutes, pending }, action) {
+  if (!pending) {
+    return 0;
+  }
+  if (STAGE_ACTIONS.has(action) && oneLine(pending.note)) {
+    return reroutes.indexOf(pending) + 1;
+  }
   // A route that stops leaves the reroute unfollowed; the run ends anyway.
-  if (pending && routed.action !== "stop") {
+  if (action !== "stop") {
     pending.followed = true;
     writeJson(join(dir, REROUTE_FILE), reroutes);
   }
-  const facts = routeFacts(queued, number, read);
-  const chose = routed.chose ?? "";
-  return { ...routed, ...noteOf(directions, routed.note), ...facts, chose };
+  return 0;
+}
+
+// Records that the step which carried reroute number `rerouted` (see
+// reroutedOf) ran, whatever it ended with: a stage that read the direction
+// and then stopped did read it. A step that a usage limit cut off never
+// reaches this, so the next route hands the direction over again.
+export function markFollowed(dir, rerouted) {
+  const reroutes = reroutesOf(dir);
+  const sent = reroutes[Number(rerouted) - 1];
+  if (!sent || sent.followed) {
+    return;
+  }
+  sent.followed = true;
+  writeJson(join(dir, REROUTE_FILE), reroutes);
 }
 
 // A route reads GitHub and repairs it only as the closure plan says, so it runs

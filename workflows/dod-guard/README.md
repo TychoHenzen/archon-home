@@ -4,7 +4,7 @@ This folder is an Archon workflow pack (`archon-plugin.json`). It holds only the
 workflows. dod-guard is a separate repository, and these workflows read its
 skills, agent instructions, standards and scripts from a copy of it.
 
-The pbi queues (refine, build, merge, discovery and upkeep) read a copy that
+The pbi queues (refine, build, merge, discovery, follow-up and upkeep) read a copy that
 only they update. Each run's preflight first runs
 `archon-shared/scripts/dod-guard-copy.mjs pin`, which fetches dod-guard's
 master from GitHub into the clone at `~/.archon/dod-guard/clone`,
@@ -43,7 +43,8 @@ checkout.
 A queue's `report` node runs even when the pin failed, so the run still says
 why it stopped, and its script loads no dod-guard at all: `pbi-report.mjs` for
 the build, refine and merge queues and their worker runs,
-`discovery-report.mjs` for the discovery queue and its worker run, and
+`discovery-report.mjs` for the discovery queue and its worker run,
+`check-report.mjs` for the follow-up queue and its worker run, and
 `upkeep-report.mjs` for the upkeep queue. A run with no pin file would read
 your checkout, which a report that loaded dod-guard would crash on whenever
 that checkout is on a branch where its modules fail to load. Each report has a
@@ -191,7 +192,8 @@ failed with nothing done and left a locked, half-built worktree behind
   runs `pick`. A tick that picks nothing (idle, busy, or short of API budget
   or memory) ends there, and costs no worktree.
 - The **worker** (`pbi-refine-work`, `pbi-build-work`, `pbi-merge-work`;
-  `pbi-discovery-work` for the discovery queue) is the run the tick starts,
+  `pbi-discovery-work` for the discovery queue, `pbi-follow-up-work` for the
+  follow-up queue) is the run the tick starts,
   detached, once its pick or collect has found work. Archon builds its
   worktree, with the submodules, as for any run, so the work still happens in
   a worktree of its own, isolated from the other queues'. Its first node copies
@@ -249,7 +251,9 @@ branch) gets fresh checks, never a second review.
 An ordinary ticket merges with no session: `complete.mjs` runs complete-pr's
 ordinary proof and its guarded merge helper directly, and syncs a branch that
 fell behind its base once. When the proof classifies a ticket as structured,
-or refuses it, the ticket still goes to a complete-pr session.
+or refuses it, the ticket still goes to a complete-pr session. So does a
+ticket with a direction waiting on its issue (the owner's answer, the
+resolver's follow-up or a retry note), since only a session reads one.
 
 Dependabot's pull requests link no issue, so no root stands for them and
 `pick` never takes one. When a merge queue run's `pick` finds no root, its
@@ -405,6 +409,12 @@ has that commit kept on a `kept/` branch the same way, and the next test-first
 start begins from GitHub's copy. Nothing force-pushes, and old `kept/`
 branches stay until someone deletes them.
 
+A killed git process can leave an empty `index.lock` in the checkout's git
+folder, which would fail every later switch. Before the switch to a pull
+request's branch and before a build's start, the pack removes an empty lock
+that no running git process holds, and the output names the file
+(`archon-pbi/scripts/index-lock.mjs`). A lock with content stays.
+
 The half-done edits of a stage that stopped go to a `kept/` branch too, never
 onto the issue's branch (`archon-pbi/scripts/kept.mjs`). Before 2026-12-12
 `settle` committed them on the issue's branch. The next run's step plan, which
@@ -420,6 +430,29 @@ nested repository is in no commit of the issue's repository, so it stays in
 the checkout, and then `settle` fails and names it, which keeps the stop from
 being reported as saved. The next run redoes the cut-off task from the start
 of its step plan, and nothing continues it from the kept edits.
+A stage that dies instead of stopping never reaches `settle`, so its edits are
+still in the checkout when Archon resumes the run. The switch to a pull
+request's branch (`branch.mjs`) records the step it begins in the run's
+`pbi/open-step.json` (`open-step.mjs`), and `settle` takes that record away
+once it has kept what the stage left. A resumed run's loop starts the step
+over, and its switch finds the record of the step that never settled. The
+paths in the checkout are that step's own then, because only a step of the run
+writes in the run's worktree. They go to a pushed `kept/<issue>-<commit>`
+branch as a stopped stage's do, the checkout is clean with no merge in
+progress, the node's report names the branch and the commit, and the stage
+starts again from GitHub's copy of the branch. write-off #149 failed at this
+switch on 2026-12-17 and was held, with a conflict triage's staged merge of
+about 60 files in the checkout (#206). A path that no unfinished step of the
+run left, such as a run that starts in a dirty checkout, still refuses the
+switch and stays where it is. The refusal is one sentence that says how many
+changed files the checkout held and names the first five, because Archon shows
+only the last 2,000 characters of a failed node's stderr as its error, and the
+hold reads that. If GitHub cannot take the kept commit, the switch fails and
+says so, with every file still in the checkout. The start of a build
+(`next-ticket`) has no such switch and keeps its own stop for a dirty
+checkout. A run that dies again after its last resume is abandoned
+(`dead-runs.mjs`), and its edits are first kept on a pushed kept/ branch, as
+a stopped stage's are (`dead-kept.mjs`).
 A branch that an earlier queue run left a kept commit on, as its newest commit
 or its newest few, gets one commit on top that undoes them when a build starts
 (`kept-undo.mjs undo`, from the `plans` node of pbi-step and from the start
@@ -452,9 +485,12 @@ to Sonnet, large to Opus), by the kind of work it does:
 
 | Tier | Sessions |
 | --- | --- |
-| small: carry out a written plan or a scripted procedure | step-plan tasks (first rungs), finish, submit-draft-pr |
-| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, lens judges and merge pass, discovery decisions |
+| small: carry out a written plan or a scripted procedure, or judge where a miss costs little | step-plan tasks (first rungs), finish, submit-draft-pr, the design and hygiene lens judges, the review merge pass |
+| medium: plan, choose, and make first-line fixes | refinement, assessment, start, the plain build's implementation, the render gate's shots, complete-pr, fix-pr-review, conflict triage, failed-check repair, review planner, feature and reliability lens judges, discovery decisions |
 | large: solve what the others could not, and decide | the resolver, the quick-pbi interview, the render gate's judge, the last rung of every ladder |
+
+The plain build's implementation and fix-pr-review run at high effort, below
+the medium tier's xhigh, because they are the two costliest sessions.
 
 Refinement plans from reading the code and never tries a plan out: the work
 is done once, by implementation, and a plan it cannot carry out comes back
@@ -467,8 +503,10 @@ ladder: cheap tasks climb small, small, medium, medium, large, and standard
 tasks climb medium, medium, large. A new worktree has no `node_modules`, so
 before the first task session the workflow installs an npm project's
 dependencies there (`deps.mjs`: `npm ci` from the lockfile, else
-`npm install --no-package-lock`), once per worktree. It leaves a repository with
-no `package.json` at its root alone, and stops the run when an install fails or
+`npm install --no-package-lock`). It installs again only when `node_modules`
+came from another lockfile than the checkout holds (`deps-state.mjs`). It
+leaves a repository with no `package.json` at its root, or with only another
+package manager's lockfile, alone, and stops the run when an install fails or
 leaves a path in `git status`, so no task fails on a missing package. An install
 that fails with a network error runs again after 30, 60, 120 and 240 seconds.
 Any other failure stops it at once. A finish
@@ -503,8 +541,15 @@ written before the awaited issue closed, and tells the step to check it
 against GitHub first.
 On an In Progress root a pending follow-up, like an owner's answer, sends the
 choice of the next stage to the assess session, since a scripted pick could
-start a review or a merge that never reads a direction, and every turn of a
-test-first build gets the direction. When the awaited issue is already closed
+start a review or a merge that reads no direction, and every turn of a
+test-first build gets the direction. The session may still pick either, and
+no direction is marked used by a step that did not read it (`directions.mjs`).
+A merge with an answer, a follow-up or a retry note waiting is not the script's
+merge: `complete.mjs` waits for the required checks and hands it to the merge
+session, which follows the direction. A review leaves the owner's answer and
+the follow-up pending, because its judges must not see an owner's conclusion
+(its planner reads only the hold's reason, below), so the next step that reads
+a direction, such as the one that fixes the review's findings, gets them. When the awaited issue is already closed
 by the time the workflow places the hold, it holds the root quietly instead,
 and the hold's reason ends with the follow-up, which the retry quotes whole.
 Moving a root asks no one either. When every file the fix changes is in another repository under
@@ -548,9 +593,10 @@ beside the hold, so the reason is on the issue once. The root's queue then
 tries it again, and the first step that works on the root, whichever stage it
 runs, gets the whole reason as its direction (`retry.mjs`), once, after any
 answer from the owner. No stage command reads the issue's comments for it,
-and a review step hands it to its planner, the session that plans the
-review's questions. The direction says the reason was written when the issue
-was held, and tells the step to check it against GitHub first. On an In
+and a review step's note is that reason alone, which goes to its planner, the
+session that plans the review's questions, and is what the step is recorded as
+following, without the answer or the follow-up. The
+direction says the reason was written when the issue was held, and tells the step to check it against GitHub first. On an In
 Progress root it sends the choice of the next stage to the assess session, as
 a follow-up does. The "Trying again" comment keeps its `pbi-retry` marker, which turns from
 pending to used once the step is recorded, and its `pbi-hold retried` marker,
@@ -602,6 +648,19 @@ low on memory (`archon-shared/scripts/memory.mjs`), whose reason starts with
 "This machine is low on memory": the read of the whole Project that `reask`
 would take is the one that `pick` skipped to spare the machine. The next
 tick checks again and sweeps again.
+
+A Project that changed while a queue read it ends the tick the same way
+(`archon-shared/scripts/project-changed.mjs`). Refinement, discovery and merge
+run in the same Project, so an item added or taken off during a read is
+expected. dod-guard's closure snapshot then stops with "item list is
+incomplete: read 62, Project reports 63", and no queue plans from a short or
+long list (dod-guard #1067). The pick ends busy, with a reason that starts
+"The Project changed while it was read", and `reask` skips the tick, so the
+turn reads the Project once. The route step stops with its root still in the
+queue, and the close step leaves its root unparked. The discovery and follow-up
+queues' collect steps end busy. The next tick reads the Project again. A
+refused read, such as a token
+without the Project scope or an HTTP 403 or 404, still fails the run.
 
 A stage the provider's usage or rate limit stops parks nothing. Archon pauses
 the run, which other runs of the queue see as busy, and at the reset it
@@ -939,8 +998,14 @@ ordinary path. The test-first build runs these steps:
    has no handoff, and criterion `E<n>`'s evidence is its closing commit,
    together with the render check's comment when the implementer built the
    example for the render check with no test. A
-   `Keeps:` line's evidence is a passing test that submit names, and a
-   `Measured:` line's is its command's output at the head. After a plain
+   `Keeps:` line's evidence is a passing test that submit names, unless its
+   whole claim is about GitHub state, such as a comment that must stay in
+   place: no test shows that, so submit reads the issue's comments with
+   `archon-pbi/scripts/github-keeps.mjs`, ticks the line when the comment is
+   there and holds what the line says, and the draft names the comment it
+   read and what it held. When the comment is gone, the line stays unticked
+   and submit's summary names it. A `Measured:` line's evidence is its
+   command's output at the head. After a plain
    build, submit takes each criterion's evidence from the tests and
    commands the implementation session named, run again at the head.
 
@@ -976,9 +1041,15 @@ every root in a repository with no profile.
    of it, and a build that can change any file must not be able to change
    the tool that judges it, so the tool comes from the default branch. The
    start command first removes any worktree that a crashed run left behind,
-   and it writes the issue's examples to `pbi/render/<n>/examples.md`. In a
-   repository with no render profile it skips the gate before it reads
-   anything from GitHub.
+   reads which shot keys that tool knows from its scene script (`reader` in
+   `RENDER_PROFILES`, read by `shot-keys.mjs`) into `shotKeys` in
+   `state.json`, and writes the issue's examples to
+   `pbi/render/<n>/examples.md`. When the script uses a shot, or a value it
+   reads a key of, in a way the reader cannot follow (a loop over it,
+   `keys()`, or a key read through a variable), the command stops with a
+   message that names the line, because a partial list would refuse a key
+   the tool knows. In a repository with no render profile it skips the gate
+   before it reads anything from GitHub.
 2. The show session (`archon-pbi-step/commands/show.md`, medium tier) reads
    the examples and the branch's diff and writes up to 12 camera shots. It
    then runs `render-cli.mjs capture`, which renders every shot from the base
@@ -986,9 +1057,18 @@ every root in a repository with no profile.
    version that its own project pins (`engineOf` in `render.mjs`), so the
    commit that upgrades Godot renders its base with the old engine and its
    branch with the new one. The capture runs at a fixed frame rate, so the
-   same commit and shots give byte-identical frames. The session may move
-   the camera and render again, four times at most. The session may not
-   change the checkout, and the finish step checks that it did not.
+   same commit and shots give byte-identical frames. Before it renders, the
+   command refuses a shots file in which a shot uses a key that the default
+   branch's tool does not read, at the top of a shot or inside another key
+   such as `wreck`, because that tool ignores such a key and every frame would
+   come out the same before and after (write-off#145). It stops with one
+   error that names each such shot and key and says how to go on: reach the
+   game's state with keys the tool knows, such as a debug input action
+   through `press`, or land the new key in a pull request of its own first.
+   The tool stays the default branch's, so a key counts once it has landed
+   there. The session may move the camera and render again, four times at
+   most. The session may not change the checkout, and the finish step checks
+   that it did not.
 3. The look session (`archon-pbi-step/commands/look.md`, large tier) sees
    only the examples and the frames, never the code or what the show session
    said. It judges each example as `shown`, `missing`, or `offscreen` when no
@@ -1000,7 +1080,9 @@ every root in a repository with no profile.
    fixed with nothing on screen. The finish command comments the verdict on
    the issue, starting with `<!-- pbi-render passed -->` or
    `<!-- pbi-render held -->`, and names the folder that holds the frames.
-   It removes both worktrees whatever happened.
+   It also names each shot that the capture refused during the run, with the
+   key, whether the build passed or not, so that the next build does not look
+   for the fault in the game. It removes both worktrees whatever happened.
 
 When the verdict fails, the finish command blocks the issue, so no draft
 pull request opens, and the resolver reads the block to decide what happens
@@ -1065,8 +1147,14 @@ characters or less, so that refinement can quote it whole under its own cap of
 8000. The session lists its items, the script keeps the ones that fit in
 order, and the records of the rest wait and are added to the new issue as
 comments by the next run (#134 was filed at 10773 characters and had to be
-split into five issues). A comment
-on a combined issue that refinement has already moved past Backlog does not
+split into five issues). A player issue is held to the same 4000
+characters, for the same reason: the form tells the session to keep the idea to
+300 characters, the context to 2800 and the open questions to 400, and one that
+still comes out longer is not filed. The script does not cut it or refuse the
+file: it leaves that decision's records undecided, so the next day's run writes
+the defect up again, files the run's other decisions as usual, and names the
+write-up in its report under `tooLong` with its title, length and the limit. A
+comment on a combined issue that refinement has already moved past Backlog does not
 change its refined spec, so whoever builds or reviews that issue reads the
 addition in its comments. A defect in dod-guard is filed in
 `TychoHenzen/dod-guard` and one in this pack in `TychoHenzen/archon-home`,
@@ -1090,7 +1178,13 @@ GitHub's alerts and writes issues and comments, and changes no file.
 
 It files one Backlog issue per package and manifest, in add-backlog-idea's
 layout, labelled `pbi-upkeep`. `## Context` lists each alert with its
-advisory, severity, vulnerable range and first patched version. A new alert
+advisory, severity, vulnerable range and first patched version. An issue body
+is held to 4000 characters, so refinement can quote it whole. A package whose
+alerts do not fit is filed as as few parts as the limit allows ("part 1 of 4"
+in each title), each alert in full in exactly one part, most severe first, then
+lowest alert number. Every part says the other parts hold the rest, and that
+one upgrade usually fixes them all, so the others can be closed once one part
+is built. A split package still counts as one package toward the run's limit. A new alert
 on a package whose issue still waits in Backlog goes there as a comment
 instead. Once that issue has left Backlog its scope is settled, so the alert
 gets an issue of its own that names the open one. Each
@@ -1111,6 +1205,101 @@ Reading the alerts needs more than gh's default login: a classic token needs
 the `security_events` scope (`gh auth refresh -s security_events`), a
 fine-grained one Dependabot alerts read access. Preflight stops with GitHub's
 message when it cannot read them, rather than reading that as no alerts.
+
+### Follow-ups
+
+A result that only a merged fix can show, such as "the next daily review over
+an evening with several working runs shows no pick timeouts", cannot be shown
+by the pull request that carries the fix, so a pull request cannot wait for
+it. Such a result lives in a **follow-up**: an issue that changes no code,
+that no queue refines or builds, and that `pbi-follow-up-queue` checks (owner,
+2026-12-13, on #145: "the queues check it, meaning once the fix merges, a
+queue runs its command and closes it or asks you"). #121, which follows #89, is
+the model:
+
+- a line that starts `Follow-up of #89` (or `Follow-up of owner/name#89`),
+  which names the issue it follows;
+- the words "changes no code";
+- one checklist line that starts `Measured:`, with the command that prints
+  the result in one pair of backticks.
+
+`archon-pbi/scripts/result-follow-up.mjs` reads that shape. A root on the
+Project that has it is no root of the refine, build or merge queue
+(`route.mjs queueOf` says "follow-up"), whatever its Status or any reply on
+it, and the Pipeline page lists it as queued for the follow-up queue, not as
+stuck. A body that lacks any of the three parts is an ordinary issue.
+
+```bash
+archon workflow run pbi-follow-up-queue
+```
+
+It is a tick and a worker like the other queues ("A tick and its worker"
+above), run once a day by a binding or by the dispatch run's `follow-up`
+stage. The tick reads the Project, then the issue each follow-up follows and
+the follow-up's own comments. A follow-up is due once the followed issue has
+closed. One that the queue already asked the owner about, or that waits on a
+question to the owner, is not. Output that can show nothing yet leaves a
+follow-up for the next day, so a run with nothing due ends there and costs no
+worktree. `pbi-follow-up-work` then moves a worktree to the default branch and
+runs each due command there in bash, five minutes at most each. One fresh
+session reads each line and its output and writes a verdict for each
+follow-up, judged by the line's own words and never loosening its bound
+(`archon-pbi-follow-up-work/commands/judge.md`):
+
+| Verdict | The output | The script then |
+| --- | --- | --- |
+| `shown` | covers the situation the line names, and the result holds | comments with the command and the lines that show it, closes the issue as completed and sets it Done, and asks nobody |
+| `missed` | covers the situation and the result did not come | asks the owner, in a question that quotes the line and the output, and leaves a record |
+| `not-yet` | cannot show it yet, such as a quiet evening | writes nothing, and the next day's run checks again |
+
+A `shown` or `missed` verdict carries an excerpt of the output, and the script
+refuses every verdict of the run, writing nothing, when an excerpt is not in
+the output word for word or the command timed out or printed nothing. A
+follow-up still `not-yet` when `ask_after_days` days have passed since the
+followed issue closed is asked about too. The default is 14, a starting value
+the owner has not yet confirmed. The question goes through `askOwner`, which
+parks the issue and puts the question in Archon's attention queue. The record
+(`## Follow-up result not shown`) means the queue asks about an issue once:
+whatever the owner answers, the owner closes it or files the fix. A question
+that could not be asked leaves no record, so the next run asks again.
+
+A follow-up that is not on the Project board is not seen, so #121, which the
+owner filed by hand and keeps off the board, stays the owner's to close. A
+follow-up's command runs as written, the way a build runs a `Measured:` line's
+command, so only issues on the owner's own Project count.
+
+Refinement and the build file a follow-up, so that a pull request never
+carries a line that only the merged code can show (#163). Before that, the
+refine command told refinement that no later step checks a `Measured:` line,
+and the merge check refuses a pull request with any unticked line, so #89's
+pull request #108 stopped at the merge until the owner moved its last line to
+#121 by hand. A result belongs in a follow-up when no command run at the pull
+request's newest commit can print it, because it needs the merged code running
+in normal use, such as a later daily review. A `Measured:` line that a command
+prints at that commit is still run and judged, a value outside its bound is a
+failure that stays on the line, and a look is never a `Measured:` line. A
+session judges which kind a result is, and treats one it cannot place as
+printable at the commit. `archon-pbi/scripts/result-follow-up-file.mjs` does
+the filing, from a JSON file with `what`, `command` and `words`, the owner's
+bound word for word, so every follow-up has the shape above:
+
+| Stage | Command | What it does |
+| --- | --- | --- |
+| refine-spec | `file` | files the follow-up of the issue (`Follow-up of #N: <what>`, no labels), puts it on the Project in Backlog and comments `## Result moved to follow-up #M` on the issue. The spec has no example or line for the result, and its `## Out of scope` carries the printed bullet that names the follow-up. `move` takes its place when the body already holds the line. |
+| submit | `move` | does the same for a `Measured:` line it reaches that only the merged code can show, also takes the line off the issue's checklist and, with `--pull`, the pull request's, which the merge check compares line by line, and adds the bullet to the issue's `## Out of scope`. It asks nobody. |
+
+The follow-up's own body ends in a hidden mark with the issue's number and a
+short key of the words, and the comment on the issue carries a second mark with
+the follow-up's number. A run that stopped halfway, at any step, run again with
+the same arguments, finds its follow-up by the mark in its body (a read of the
+repository's issue list, which shows a new issue at once, where a search can
+lag), posts the comment if it is missing, and files no second one. The follow-up
+is on the Project before the line leaves a checklist, so a Project failure
+leaves the line where it was. A `move` takes a line only when the `words` are
+its whole bound, after its `Measured:` label or after the command it names, so
+a shorter bound is refused and no part of the owner's bound is dropped. The
+build (`implement.md`) leaves such a line alone and names it in its summary,
+and does not report blocked for it.
 
 ### Metrics
 
@@ -1232,7 +1421,9 @@ own. `pbi-discovery-queue` takes the same shape with resource
 `pbi:github.com/<owner>/<repo>:discovery` and 86400 seconds, once a day,
 since it only decides what the other three found and its combined
 housekeeping issue collects a day's records at a time.
-`pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
+`pbi-follow-up-queue` takes resource `pbi:github.com/<owner>/<repo>:follow-up`
+and 86400 seconds, once a day, since a follow-up's result is read from a daily
+review or a similar report. `pbi-upkeep-queue` takes resource `pbi:github.com/<owner>/<repo>:upkeep` and
 86400 seconds, once a day. `pbi-metrics` takes resource
 `pbi:github.com/<owner>/<repo>:metrics`, 86400 seconds and no worktree
 isolation, since it reads GitHub and Archon and no checkout.
@@ -1252,12 +1443,12 @@ dispatch run does none of a stage's work.
 
 The stages are the bindings in `~/.archon/triggers/` that start
 `pbi-merge-queue`, `pbi-build-queue`, `pbi-refine-queue`,
-`pbi-discovery-queue`, `pbi-upkeep-queue`, `pbi-metrics`, `worktree-cleanup`
-or `daily-review` from the dispatch binding's own `cwd`. Their timers are
+`pbi-discovery-queue`, `pbi-follow-up-queue`, `pbi-upkeep-queue`, `pbi-metrics`,
+`worktree-cleanup` or `daily-review` from the dispatch binding's own `cwd`. Their timers are
 removed, because the dispatch run now fires them, and their files stay,
 because it reads them. The `stages` input of the dispatch binding narrows the
 list to the names it gives (`merge`, `build`, `refine`, `discovery`,
-`upkeep`, `metrics`, `cleanup`, `review`), so leaving a name out switches that
+`follow-up`, `upkeep`, `metrics`, `cleanup`, `review`), so leaving a name out switches that
 stage off. A name that no binding here starts is an error that fails the run,
 so a stage is never lost without a sign.
 
@@ -1299,10 +1490,53 @@ previews took, because nothing reads them.
 
 `archon trigger fire` exits 0 even when Archon refuses the start, so the run
 reads the receipt it prints. The run records a request as started when Archon
-admitted or queued it. It does not record one that the binding's overlap rule
+admitted or queued it, or is still preparing it. The run waits three minutes for
+each stage's answer and then leaves the start to finish by itself, because a
+start that is killed while Archon prepares it stays listed as under way until
+someone resets it. It does not record one that the binding's overlap rule
 skipped, so the next fire tries that stage again. The run treats any other
 receipt as a refusal, and a refused stage fails the `fire` node after the
 other stages have started, so the run's log and the daily review show it.
+
+A start that Archon is still preparing after three minutes is recorded as
+started, together with the folder where its process goes on writing the
+receipt (`dispatch-late.mjs`). The next dispatch run to find that process
+ended reads the receipt as it reads a timely one. An admitted or queued start
+stays a start. A skipped or refused start is taken back out of the record, which
+returns to the start before it, so the stage fires again as soon as it is due.
+The `plan` node only reads the receipt to decide the stage. The `fire` node of
+the run that finds it saves the record without that start, deletes the folder,
+and fails on a refusal, naming the stage and Archon's reason, and no later run
+reports it again. A `plan` node that stops first changes nothing, so the next
+run finds the receipt. A process that ended
+without a readable receipt counts as a refusal.
+
+Before it plans, the run checks how much memory and disk space the machine has
+left (`dispatch-room.mjs`). With less than 1 GB of memory and page file, or less
+than 5 GB of disk space, it starts no stage and records nothing, and the next
+fire checks again. Disk space does not come back by itself, so a full disk also
+starts one `pbi-queue-alert`, and another a day later if it is still that full.
+
+Before it starts the stages, the run resets every start on this machine whose
+process died while Archon was preparing it (`lost-starts.mjs`), whichever
+repository the start belongs to. Archon otherwise lists such a start as under way,
+and as a card in the owner's attention queue, until someone resets it by hand.
+
+The run also clears every run on this machine whose process died while Archon
+still lists it as running (`dead-runs.mjs`), again for every repository. A
+queue counts such a run as live work and starts nothing until it is gone. The
+sweep covers the runs that timers and queues start, and never a paused run or
+one the owner started by hand. A queue's tick or a dispatch run is abandoned,
+because the next one does the same work. Any other run is resumed, at
+most three times and at least half an hour apart. If it dies again after that,
+it is abandoned: Archon removes its worktree, with any uncommitted changes, and
+keeps its branch. So before the abandon the sweep keeps those changes as one
+commit on a pushed `kept/<issue>-<commit>` branch, as a stopped stage's edits
+are kept, and its log line names the branch and the commit. If the save fails,
+or the worktree is not on an issue's branch, the run is abandoned all the same
+and the log line gives the reason and names the files that are lost, the first
+10 of them when there are more. Neither sweep runs
+in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:
 
@@ -1352,17 +1586,60 @@ snapshot.
 So `pick` (`archon-pbi/scripts/pick-queue.mjs` `pickQueue`) first asks GitHub
 one GraphQL query (`archon-pbi/scripts/unchanged.mjs`): the newest issue and
 pull request update, the last push and the branch count, and each linked
-Project's last update and item count. When the answer matches the one saved
-with the repository's last snapshot, on the same local date and less than
-two hours ago, the pick decides from that snapshot. A fire that finds
-nothing to do ends there, after the budget check, that query and the
-preflight's `gh repo view`, however large the Project. The build queue's
-sweep of parked issues (`reask`) then reads the same snapshot: a park that
-waits for an issue the snapshot holds takes that issue's state from it, so
-only a wait on another repository's issue or on a pull request costs one
-read each fire. A fire that finds
-work, or that GitHub changed under, reads the whole Project before it acts
-and saves it for the repository's next fire of any queue. The merge queue
+Project's last update and item count. That is the fingerprint. The same query
+also reads the watch: the open pull requests, and every Project item that is
+not Done with its Status, state, comment count, parent, and its counts of
+sub-issues and blockers. When the answer matches the one saved with the
+repository's last snapshot, on the same local date and less than two hours
+ago, the pick decides from that snapshot. A fire that finds nothing to do ends
+there, after the budget check, that query and the preflight's `gh repo view`,
+however large the Project.
+
+On 2026-12-14 that was not enough on a busy day. Any change at all made the
+fire read the whole Project again, so archon-home's build queue, held by the
+merge gate in 22 of its 24 fires, averaged 13 requests a fire, and
+write-off's merge queue 14 over 59 idle fires, with a full read of 45 to 49
+requests every two hours for the snapshot's age alone (#168). Now a change
+makes the fire read the whole Project only when it could give the queue work.
+When the answer differs, or the snapshot is two hours old, the pick works out
+what changed from the watch (`archon-pbi/scripts/changes.mjs`):
+
+- A branch made or deleted, a change to the open pull requests, an issue that
+  closed or reopened, and an item that joined or left the active items read
+  the whole Project. A Backlog item that joins or leaves is no change to the
+  build or the merge queue. A push that makes no branch, and a change to a
+  Done item, read nothing.
+- Every other change names the active issues that changed, and the pick reads
+  just those in one more query (`archon-pbi/scripts/patch.mjs`): their title,
+  body, comments, parent, sub-issues and blockers. It applies them to the
+  saved snapshot, and the Status that moved to the issue's Project item, and
+  decides again with the classifier on the result. A comment, an edit, a
+  Status move, a sub-issue or a blocker linked or unlinked is judged by what
+  it does to the classification, not by a list of the changes that matter. A
+  fire whose queue is still idle ends there, so it costs the preflight, the
+  change query and that one read: 4 requests, not the 13 to 49 of a whole
+  read. A fire that finds work in the saved snapshot or in the changed one
+  reads the whole Project before it acts, as before.
+- A saved snapshot that is two hours old reads every active issue again, so a
+  change that no count shows, such as a comment edited in place, is seen at
+  most two hours late. That replaces the whole read the age used to cause.
+- A change the patch cannot place (more than one page of comments, sub-issues
+  or blockers, a sub-issue link whose other end is not an active issue, more
+  active issues than one read holds) reads the whole Project too.
+
+A fire that patched the snapshot and found nothing to do saves the patched
+snapshot with the fingerprint and watch it looked at, so the next fire does not
+read the same issues again (`archon-pbi/scripts/pick-save.mjs`). It keeps the
+saved time, so the two hours still count from the last read of every active
+issue, unless the fire read every active issue again for the snapshot's age: then
+it saves the time of that fire. The three queues of a repository still share that
+one snapshot. The build queue's sweep of parked
+issues (`reask`) then reads the snapshot the pick left in the run's folder, the
+patched one when the pick patched it: a park that waits for an issue the
+snapshot holds takes that issue's state from it, so only a wait on another
+repository's issue or on a pull request costs one read each fire. A fire that
+finds work, or that a change gave work, reads the whole Project before it
+acts and saves it for the repository's next fire of any queue. The merge queue
 also reads the whole Project while the saved snapshot holds closes to apply.
 The snapshots live in `archon-pbi/snapshots` under `LOCALAPPDATA`,
 `XDG_CACHE_HOME` or `~/.cache`, or in the folder `PBI_SNAPSHOT_CACHE` names;
@@ -1392,6 +1669,8 @@ what one run of it does:
 | Workflow | One run of it is |
 | --- | --- |
 | `pbi-refine-queue` | preflight, then one root picked, stepped and closed, then report |
+| `pbi-follow-up-queue` | preflight, then the follow-ups whose followed issue has closed collected, and a worker run started for them, then report |
+| `pbi-follow-up-work` | the worker of one follow-up tick: the default branch checked out, each due command run, one session's verdicts checked, then each follow-up closed, asked about or left for the next day, then report |
 | `pbi-merge-queue` | preflight, then one root picked, stepped and closed, or with no root one dependabot pull request merged, then report |
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
@@ -1403,7 +1682,7 @@ what one run of it does:
 | `pbi-metrics-test-value` | one judge run per delivery pull request merged in its window, recorded as test counts |
 | `pbi-queue-alert` | one alert that the build queue has held ready Todo roots back for hours, which waits until the owner has seen it |
 
-Only the three queues, `pbi-discovery-queue`, `pbi-upkeep-queue` and the two
+Only the three queues, `pbi-discovery-queue`, `pbi-follow-up-queue`, `pbi-upkeep-queue` and the two
 metrics workflows are meant to be run. A queue starts `pbi-ask` itself, detached and without a worktree,
 because a paused queue run would hold its queue and every other issue would
 wait behind the question. Archon allows at most three levels of include, which is why each
@@ -1417,7 +1696,7 @@ folder may hold only one workflow file. The scripts the queues share live in
 and `handoff.mjs` read GitHub, `discoveries.mjs`
 writes and reads the discoveries comment, and
 `pbi.mjs` is the command line the nodes call, and its commands live in
-`pbi-pick.mjs` (preflight, pick), `pbi-route.mjs` (route, fit),
+`pbi-pick.mjs` (pick), `pick-checks.mjs` (preflight), `pick-choice.mjs` and `pick-read.mjs`, `pbi-route.mjs` (route, fit),
 `pbi-close.mjs` (close), `pbi-settle.mjs` (settle, act),
 `pbi-ask.mjs` (question, answer, gate, ask-record) and `pbi-tasks.mjs`
 (tasks, next, record, left, status). Its report node is not among them: it has
@@ -1449,7 +1728,8 @@ build queue never runs; a render gate that passes a build, one that holds a
 build back, and one whose capture failed; review-pr, and complete-pr by script and by session;
 for the
 discovery queue, a pass that files, tracks and drops, and one whose session
-stopped; and for the upkeep queue, a pass that files one package and comments
+stopped; for the follow-up queue, a follow-up closed, one asked about and one left for the next day;
+and for the upkeep queue, a pass that files one package and comments
 on another:
 
 ```bash
@@ -1457,6 +1737,8 @@ archon workflow test pbi-refine-queue
 archon workflow test pbi-build-queue
 archon workflow test pbi-merge-queue
 archon workflow test pbi-discovery-queue
+archon workflow test pbi-follow-up-queue
+archon workflow test pbi-follow-up-work
 archon workflow test pbi-upkeep-queue
 archon workflow test pbi-ask
 archon workflow test pbi-queue-alert
@@ -1607,6 +1889,15 @@ move, using `archon-shared/scripts/submodules.mjs`. The stage rules tell
 each session to do the same after its own switch, merge or pull, and that
 includes the merges that dod-guard's complete-pr and conflict-triage scripts
 make during the session, since those scripts do not move submodules.
+
+A switch leaves `node_modules` as it was too, so a check could pass against the
+packages of the branch the checkout left. Every script that moves a run's
+checkout to another branch therefore runs `deps.mjs` after the move, and the
+stage rules tell each session to run it after its own switch, merge or pull.
+A failed npm command does not stop such a script, or no stage could start on a
+branch that needs repair. The script removes `node_modules`, puts the failure
+in its note and goes on. An install that leaves a path in `git status` still
+stops it.
 
 ### Run artifacts
 

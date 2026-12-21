@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghLimits } from "../../archon-shared/scripts/gh-budget.mjs";
 import { outlastedSnapshotRetries } from "../../archon-shared/scripts/gh-read.mjs";
+import { changedWhileRead } from "../../archon-shared/scripts/project-changed.mjs";
 import { inTime, stoppedLate, timeoutFor } from "./deadline.mjs";
 import { readEpics } from "./epic.mjs";
-import { ghPulls } from "./ready.mjs";
+import { ghPulls } from "./open-pulls.mjs";
 import { countedSnapshot } from "./snapshot.mjs";
 
 const CLOSURE = dodGuardPath("skills", "complete-pr", "scripts", "closure.mjs");
@@ -36,13 +37,16 @@ function failure(args, error) {
 
 // Runs one closure command and returns what it printed. A pick passes its
 // `deadline` (deadline.mjs): no command starts after it, and one still
-// running then is stopped and throws OutOfTime. `run` is the tests' seam.
+// running then is stopped and throws OutOfTime. A snapshot that read an
+// incomplete item list read while the Project changed (project-changed.mjs).
+// `run` is the tests' seam.
 export function closure(args, run = execFileSync, deadline = null) {
   const timeout = timeoutFor(deadline);
   try {
     return run(process.execPath, [CLOSURE, ...args], { ...PIPED, timeout });
   } catch (error) {
-    throw stoppedLate(error, deadline) ?? failure(args, error);
+    const changed = args[0] === "snapshot" ? changedWhileRead(error) : null;
+    throw stoppedLate(error, deadline) ?? changed ?? failure(args, error);
   }
 }
 
@@ -109,4 +113,21 @@ export function fullSnapshot(options, github = GITHUB) {
   const taken = join(options.dir, "snapshot.json");
   const pending = options.plan ? planned(taken, github.run, options.deadline) : null;
   return { read, pending };
+}
+
+// A saved snapshot that patch.mjs changed, annotated again (annotate derives
+// activeCheckpoint and trustedHeadSha from the comments the patch replaced)
+// and, with `plan` set, with the closes its plan holds now. Both commands read
+// the file they are given and nothing on GitHub, so this costs no request.
+// The epics are the patch's own, as takeSnapshot reads them into the snapshot.
+// It writes the files takeSnapshot does, which a run that found nothing drops
+// when it reports (pbi-report.mjs).
+export function reannotate(patched, { dir, plan = false, deadline = null }, { run } = GITHUB) {
+  const taken = join(dir, "snapshot.json");
+  const annotated = join(dir, "annotated.json");
+  writeFileSync(taken, JSON.stringify(patched));
+  logged(["annotate", `--snapshot=${taken}`, `--output=${annotated}`], run, deadline);
+  const read = { ...readJson(annotated), epics: patched.epics };
+  writeFileSync(annotated, `${JSON.stringify(read, null, 2)}\n`);
+  return { read, pending: plan ? planned(annotated, run, deadline) : null };
 }

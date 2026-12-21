@@ -10,17 +10,24 @@ const TITLE_LIMIT = 200;
 // repository's product would notice it, `housekeeping` when nobody would:
 // CI, docs, tests, smoke checks, tooling and consistency.
 const KINDS = ["player", "housekeeping"];
-// The label on a repository's combined housekeeping issue. On 2026-12-01 to
-// 2026-12-04 discovery filed every small finding on write-off as an issue of
-// its own, and more than 25 closed with no change a player would see. The
-// owner ruled that one run files at most one housekeeping issue, and that
-// while it is open later runs add their records to it.
+// The combined housekeeping issue's label: the owner ruled that a run files at
+// most one housekeeping issue, after 25+ small ones closed with no player change.
 export const HOUSEKEEPING = "pbi-housekeeping";
 // The longest body a combined housekeeping issue is filed with: #134 was filed
 // at 10773 characters, too long for refinement to quote, and was split into #139
 // to #143. ASSUMPTION: the quote and a spec of up to 3200 characters (#140 to
 // #143) share the refined body's 8000-character cap, so 4000 leaves room.
 export const COMBINED_BODY_LIMIT = 4000;
+// The longest body a player issue is filed with, for the same reason: refinement
+// quotes the issue whole inside its 8000 characters. A longer write-up is not
+// filed, and its records wait for the next run to write it again (#190). The
+// longest player issue filed before this was #191, at 3954 characters.
+export const PLAYER_BODY_LIMIT = 4000;
+// The longest each part of a player write-up may be, which the deciding session's
+// form states (decide.md). ASSUMPTION: a title of the 200 characters it may take,
+// the markers, the headings and the found-by line take about 500 more, so a
+// write-up within these fits PLAYER_BODY_LIMIT (decisions.test.mjs checks it).
+export const PLAYER_PART_LIMITS = Object.freeze({ idea: 300, context: 2800, questions: 400 });
 // The longest one item of that issue, so that several fit one body and no
 // item is ever cut to fit. ASSUMPTION: a record's own text (title, places,
 // evidence and effect) runs to about 1000 characters at most, and the session
@@ -84,23 +91,20 @@ function strayRefs(decision, items) {
 const ITEM_CHECKS = [noItems, partialItem, longItem, strayRefs];
 const itemProblem = (decision) => firstProblem(ITEM_CHECKS, decision, itemsOf(decision));
 
+// A missing, null or numeric key fails the first check, rather than passing as the text "undefined".
+const SHAPE_CHECKS = [
+  [
+    (d) => !(typeof d?.key === "string" && KEY.test(d.key)),
+    (name) => `${name}: key must be 3 to 81 lowercase letters, digits and hyphens`,
+  ],
+  [(d) => !OUTCOMES.includes(d?.outcome), (name) => `${name}: outcome must be one of ${OUTCOMES.join(", ")}`],
+  [(d) => text(d?.reason) === "", (name) => `${name}: reason is empty`],
+  [(d) => !Array.isArray(d?.refs) || d.refs.length === 0, (name) => `${name}: refs is empty`],
+];
+
 function shapeProblems(decision, at) {
-  const problems = [];
   const name = typeof decision?.key === "string" ? decision.key : `decision ${at + 1}`;
-  // A missing, null or numeric key fails here, rather than passing as the text "undefined", "null" or its digits.
-  if (!(typeof decision?.key === "string" && KEY.test(decision.key))) {
-    problems.push(`${name}: key must be 3 to 81 lowercase letters, digits and hyphens`);
-  }
-  if (!OUTCOMES.includes(decision?.outcome)) {
-    problems.push(`${name}: outcome must be one of ${OUTCOMES.join(", ")}`);
-  }
-  if (text(decision?.reason) === "") {
-    problems.push(`${name}: reason is empty`);
-  }
-  if (!Array.isArray(decision?.refs) || decision.refs.length === 0) {
-    problems.push(`${name}: refs is empty`);
-  }
-  return problems;
+  return SHAPE_CHECKS.filter(([bad]) => bad(decision)).map(([, message]) => message(name));
 }
 
 // A kept record names what it is and where it goes. Whether a defect is the
@@ -113,7 +117,8 @@ function keptProblems(decision, queue) {
     problems.push(`${key}: kind must be one of ${KINDS.join(", ")}`);
   }
   if (targetOf(queue, decision.repository) === "") {
-    problems.push(`${key}: repository must be one of ${targetsOf(queue).join(", ")}, not "${text(decision.repository)}"`);
+    const names = targetsOf(queue).join(", ");
+    problems.push(`${key}: repository must be one of ${names}, not "${text(decision.repository)}"`);
   }
   return problems;
 }
@@ -171,7 +176,9 @@ function housekeepingFilings(queue, decisions) {
   }
   return [...byTarget]
     .filter(([, keys]) => keys.length > 1)
-    .map(([target, keys]) => `${keys.join(", ")} each file a housekeeping issue in ${target}; file one there that names every item`);
+    .map(([target, keys]) => {
+      return `${keys.join(", ")} each file a housekeeping issue in ${target}; file one there that names every item`;
+    });
 }
 
 const keyProblems = (decision, keys) => {

@@ -38,16 +38,19 @@ function moveOnGitHub(t, origin, branch) {
   return sha;
 }
 
-// pbi-step's checkout node, run as the workflow runs it.
-function checkout(repo, branch) {
-  const args = [BRANCH_CLI, "checkout", `--branch=${branch}`];
-  args.push("--issue=3", `--repo=${repo}`);
+// pbi-step's checkout node, run as the workflow runs it. `dir` is the run's
+// pbi folder, where the node records the step it begins (open-step.mjs).
+function checkout(repo, { branch, dir }) {
+  const args = [BRANCH_CLI, "checkout", `--branch=${branch}`, "--owner=conflict-triage"];
+  args.push("--issue=3", `--dir=${dir}`, `--repo=${repo}`);
   return spawnSync(process.execPath, args, { cwd: repo, encoding: "utf8" });
 }
 
 // A checkout on `branch`, which GitHub holds level with the base branch.
 // `moveOnGitHub()` commits to GitHub's copy from elsewhere, `checkout()`
 // switches to the branch, and `switched()` does too and returns its output.
+// `dir` is the run's own folder, which every switch of the test shares, as
+// the steps of one run do.
 export function issueBranch(t, branch) {
   const holder = scratch(t, "origin-");
   const origin = join(holder, "origin.git");
@@ -61,8 +64,9 @@ export function issueBranch(t, branch) {
   git(repo, ["push", "-q", "-u", "origin", base]);
   git(repo, ["switch", "-q", "-c", branch]);
   git(repo, ["push", "-q", "-u", "origin", branch]);
+  const dir = scratch(t, "origin-run-");
   const switched = () => {
-    const result = checkout(repo, branch);
+    const result = checkout(repo, { branch, dir });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   };
@@ -70,8 +74,9 @@ export function issueBranch(t, branch) {
     repo,
     origin,
     base,
+    dir,
     moveOnGitHub: () => moveOnGitHub(t, origin, branch),
-    checkout: () => checkout(repo, branch),
+    checkout: () => checkout(repo, { branch, dir }),
     switched,
   };
 }

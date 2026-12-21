@@ -1,9 +1,10 @@
 // Which other runs of the Archon workflows are at work: another live run of the
-// same queue, and the branches that Archon's run worktrees still have checked
-// out. A queue's pick reads these before it takes a root.
-import { execFileSync, spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+// same queue. A queue's tick reads this before it takes work.
+import process from "node:process";
 import { queueNames } from "../../archon-shared/scripts/worker.mjs";
+import { liveRuns, SilentStatus } from "./live-runs.mjs";
+
+export { liveRuns, SilentStatus };
 
 export const LIVE = new Set(["running", "pending", "paused"]);
 
@@ -18,39 +19,39 @@ export function busyWith(runs, workflow, self) {
   return runs.filter((run) => names.includes(run.workflow_name) && run.id !== self && LIVE.has(run.status));
 }
 
-export function liveRuns(cwd) {
-  const result = spawnSync("archon", ["workflow", "status", "--json"], { cwd, encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`archon workflow status failed: ${result.stderr.trim()}`);
+// This run's id, which Archon gives every node as WORKFLOW_ID.
+export function runId() {
+  const self = process.env.WORKFLOW_ID;
+  if (!self) {
+    throw new Error(
+      "WORKFLOW_ID is not set; Archon sets it for every node of a run",
+    );
   }
-  return JSON.parse(result.stdout).runs;
+  return self;
 }
 
-// Whether `path` is `folder`, which is null when no folder is left out.
-const isFolder = (path, folder) =>
-  folder !== null && resolve(path) === resolve(folder);
-
-// Archon's run worktrees outlive their runs, so a branch one of them has
-// checked out stays there until something switches away from it. `porcelain`
-// is `git worktree list --porcelain`; `self`, when given, is the one
-// worktree to leave out.
-export function worktreeBranches(porcelain, self = null) {
-  const held = new Map();
-  for (const block of porcelain.split(/\n\s*\n/u)) {
-    const path = block.match(/^worktree (.+)$/mu)?.[1];
-    const branch = block.match(/^branch refs\/heads\/(.+)$/mu)?.[1];
-    if (path && branch && !isFolder(path, self)) {
-      held.set(branch, path);
+// The live runs, or what a silent status failure says. Any other failure throws.
+function listRuns(status) {
+  try {
+    return { runs: status(process.cwd()) };
+  } catch (error) {
+    if (error instanceof SilentStatus) {
+      return { silent: error.message };
     }
+    throw error;
   }
-  return held;
 }
 
-// Every worktree of the repository holds its branch, the checkout `cwd` is in
-// too: a tick runs in the repository's own checkout and has no worktree of its
-// own (worker.mjs), and the worker's new worktree cannot take a branch any of
-// them has checked out.
-export function heldElsewhere(cwd) {
-  const args = ["worktree", "list", "--porcelain"];
-  return worktreeBranches(execFileSync("git", args, { cwd, encoding: "utf8" }));
+// Why another live run of `workflow` keeps this one from taking work, or ""
+// when none does. A status command that ended without printing anything
+// (SilentStatus) is busy too, so the tick takes nothing and the next one asks
+// again; any other failure of it fails the run. Every queue's tick asks through
+// this. `status` is the tests' seam.
+export function busyReason(workflow, status = liveRuns) {
+  const { runs, silent } = listRuns(status);
+  if (silent) {
+    return `${silent}, so this tick cannot tell whether ${workflow} is running and waits for the next one`;
+  }
+  const busy = busyWith(runs, workflow, runId());
+  return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
 }

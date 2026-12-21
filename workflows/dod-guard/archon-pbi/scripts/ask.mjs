@@ -7,7 +7,9 @@
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import process from "node:process";
+import { archonJson, listedRuns } from "../../archon-shared/scripts/archon.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { liveRuns as statusRuns } from "./live-runs.mjs";
 import { unaskedPark, waitingPark, waitPark } from "./parks.mjs";
 import { oneLine } from "./route.mjs";
 import { LIVE } from "./runs.mjs";
@@ -18,7 +20,8 @@ const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "pa
 // worktree that a later cleanup removes, and the question may wait for days,
 // so pbi-ask starts in the checkout the worktree belongs to.
 export function mainCheckout(cwd) {
-  const result = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
+  const args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
   if (result.status !== 0) {
     throw new Error(`${cwd} is not inside a git checkout: ${result.stderr.trim()}`);
   }
@@ -29,20 +32,15 @@ export function mainCheckout(cwd) {
 // folder and id, loop state) must not reach the run it starts, which gets its own.
 const RUN_VARS = new Set(["ARTIFACTS_DIR", "WORKFLOW_ID"]);
 const ownVariable = ([key]) => !key.startsWith("INPUTS_") && !key.startsWith("LOOP_") && !RUN_VARS.has(key);
+export const ownEnvironment = () => Object.fromEntries(Object.entries(process.env).filter(ownVariable));
 
-// Archon's --json mode can report a failed command as {"ok": false} with exit
-// 0, so every JSON answer is checked before it is read.
-function answerOf(stdout, command) {
-  const parsed = JSON.parse(stdout);
-  if (parsed?.ok === false) {
-    throw new Error(`archon workflow ${command} failed: ${parsed.error ?? "ok: false"}`);
-  }
-  return parsed;
-}
+// Output the caller already holds, as Archon's shared reader takes a reply.
+const printedReply = (stdout) => () => ({ status: 0, stdout });
+const answerOf = (stdout, command) => archonJson(printedReply(stdout), ["workflow", command]);
 
 // The id of the run `archon workflow run --detach --json` started.
 export function startedRun(stdout) {
-  const { runId } = answerOf(stdout, "run");
+  const runId = answerOf(stdout, "run")?.runId;
   if (typeof runId !== "string" || runId === "") {
     throw new Error(`archon started a run without naming it: ${stdout.trim()}`);
   }
@@ -51,7 +49,7 @@ export function startedRun(stdout) {
 
 // The status of one run, as `archon workflow get <id> --json` reports it.
 export function statusOf(stdout) {
-  return String(answerOf(stdout, "get").status ?? "");
+  return String(answerOf(stdout, "get")?.status ?? "");
 }
 
 // Starts a detached run of `workflow` in `folder` with `inputs`, each a
@@ -59,7 +57,7 @@ export function statusOf(stdout) {
 // options, such as the `--branch` a worker's worktree is built on.
 export function startRun(workflow, inputs, folder, extra = []) {
   const args = ["workflow", "run", workflow, "--detach", "--json", ...extra];
-  const env = Object.fromEntries(Object.entries(process.env).filter(ownVariable));
+  const env = ownEnvironment();
   const result = spawnSync("archon", [...args, ...inputs.flatMap((input) => ["--input", input])], {
     cwd: folder,
     env,
@@ -85,9 +83,7 @@ function runStatus(folder, id) {
 
 // A failed listing would otherwise read as no runs, and so as no question
 // asked.
-export function runsOf(stdout) {
-  return answerOf(stdout, "listing").runs ?? [];
-}
+export const runsOf = (stdout) => listedRuns(printedReply(stdout), ["workflow", "runs"]);
 
 function archonRuns(folder, args) {
   const result = spawnSync("archon", ["workflow", ...args, "--json"], { cwd: folder, encoding: "utf8" });
@@ -97,8 +93,9 @@ function archonRuns(folder, args) {
   return runsOf(result.stdout);
 }
 
-// The project's running and paused runs. It leaves out a pending run.
-export const statusRuns = (folder) => archonRuns(folder, ["status"]);
+// The project's running and paused runs, read as the queues' picks read them
+// (live-runs.mjs). It leaves out a pending run.
+export { statusRuns };
 
 // The project's latest runs, ended ones too, newest first.
 export const recentRuns = (folder) => archonRuns(folder, ["runs", "--limit", "50"]);
@@ -175,7 +172,8 @@ export function putQuestion({ repository, issue, question, cwd }, deps = DEPS) {
       return;
     }
     if (!STARTING_STATES.has(status)) {
-      throw new Error(`Archon ended the pbi-ask run for #${issue} (${status || "no status"}) before it reached its question`);
+      const ended = `Archon ended the pbi-ask run for #${issue} (${status || "no status"})`;
+      throw new Error(`${ended} before it reached its question`);
     }
   } while (deps.now() < deadline);
 }

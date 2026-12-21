@@ -10,18 +10,15 @@
 // compared with the pull request's: a fix, a check repair or a conflict merge
 // pushes after the review, and a moved head needs fresh checks, never a
 // second review.
-import { spawnSync } from "node:child_process";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { retryingReads } from "../../archon-shared/scripts/gh-read.mjs";
 
 const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
-const readGh = retryingReads(spawnSync);
 
 function notReady(reason, pullRequest = 0, reviewed = false) {
   return { ready: false, pullRequest, reason, reviewed };
 }
 
-// `pull` is one pull request as PULL_REQUEST_QUERY reads it.
+// `pull` is one pull request as PULL_REQUEST_QUERY (open-pulls.mjs) reads it.
 export function pullReadiness(pull) {
   const number = pull.number;
   const reviews = pull.reviews.nodes.map((review) => ({ id: review.databaseId, body: review.body }));
@@ -52,31 +49,4 @@ export function readiness(issue, branches, readPulls) {
     return notReady(`${open[0].name} has ${pulls.length} open pull requests from this repository (${found})`);
   }
   return pullReadiness(pulls[0]);
-}
-
-export const PULL_REQUEST_QUERY = `
-query($owner: String!, $name: String!, $branch: String!) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, headRefName: $branch, first: 5) {
-      nodes {
-        number
-        isCrossRepository
-        reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId body } }
-      }
-    }
-  }
-}`;
-
-// The GitHub read behind readiness, one GraphQL call per delivery branch.
-export function ghPulls(repository) {
-  const [owner, name] = repository.split("/");
-  return (branch) => {
-    const args = ["api", "graphql", "-f", `query=${PULL_REQUEST_QUERY}`];
-    args.push("-f", `owner=${owner}`, "-f", `name=${name}`, "-f", `branch=${branch}`);
-    const result = readGh("gh", args, { encoding: "utf8" });
-    if (result.status !== 0) {
-      throw new Error(`gh could not read the pull requests of ${branch}: ${result.stderr.trim()}`);
-    }
-    return JSON.parse(result.stdout).data.repository.pullRequests.nodes;
-  };
 }

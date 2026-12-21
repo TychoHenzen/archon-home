@@ -9,6 +9,7 @@ import {
   initRepo,
 } from "../../../archon-shared/scripts/testing.mjs";
 import { shotFile } from "../render.mjs";
+import { pngFrame } from "./frames.mjs";
 import { artifacts, STEP } from "./long-output.mjs";
 import { runNode, slash, spilled } from "./nodes.mjs";
 
@@ -72,6 +73,6 @@ export function renderFrames(folder) {
   writeFileSync(join(folder, "shots.json"), JSON.stringify([SHOT]));
   for (const side of ["before", "after"]) {
     mkdirSync(join(folder, side), { recursive: true });
-    writeFileSync(join(folder, side, shotFile(0, SHOT.name)), side);
+    writeFileSync(join(folder, side, shotFile(0, SHOT.name)), pngFrame(side));
   }
 }

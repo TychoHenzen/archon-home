@@ -7,7 +7,9 @@
 //     worktrees of their own and writes the examples for the two sessions to
 //     read.
 //   - capture renders the show session's shots from the base and from the
-//     branch, and says which frames changed.
+//     branch, and says which frames changed. It refuses, before it renders,
+//     a shot that uses a key the default branch's capture tool does not know,
+//     and keeps the refusal for the issue comment.
 //   - finish checks the frames and the look session's verdict, comments the
 //     result on the issue, and always removes the base's worktree.
 import { spawnSync } from "node:child_process";
@@ -21,6 +23,7 @@ import { changedPaths } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
 import {
   BASE_PREFIX,
+  brokenFrames,
   commentOf,
   engineOf,
   gateOf,
@@ -33,12 +36,15 @@ import {
   readShots,
   RENDER_PROFILES,
   sweepBases,
+  toolKeys,
   unmountBase,
 } from "./render.mjs";
+import { readRefusals, recordRefusals, refusalError, unknownKeys } from "./shot-refusal.mjs";
 import { examplesFrom, examplesOf } from "./spec.mjs";
 
 const statePath = (dir) => join(dir, "state.json");
 const shotsPath = (dir) => join(dir, "shots.json");
+const refusedPath = (dir) => join(dir, "refused.json");
 const readState = (dir) => JSON.parse(readFileSync(statePath(dir), "utf8"));
 const print = (outcome, blocked, unblocksWhen, summary = blocked) =>
   JSON.stringify({ outcome, blocked, unblocks_when: unblocksWhen, summary });
@@ -47,9 +53,9 @@ function defaultBranch(repository) {
   return ghJson(runProcess, ["repo", "view", repository, "--json", "defaultBranchRef"], `${repository}'s default branch`).defaultBranchRef.name;
 }
 
-// The base, the branch, the capture tool and the examples the two sessions
-// work from. The base and the tool are worktrees of their own, which finish
-// removes, or this does when it cannot finish.
+// The base, the branch, the capture tool, the shot keys the tool knows and the
+// examples the two sessions work from. The base and the tool are worktrees of
+// their own, which finish removes, or this does when it cannot finish.
 function prepare({ repository, number, dir, repo, body, kind }) {
   const profile = RENDER_PROFILES[repository];
   const examples = examplesFrom(body).map(({ id, name }) => ({ id, name }));
@@ -62,8 +68,10 @@ function prepare({ repository, number, dir, repo, body, kind }) {
   const toolDir = join(tmpdir(), `${BASE_PREFIX}${number}-tool`);
   sweepBases(repo);
   let godot;
+  let shotKeys;
   try {
     mountTool(repo, toolDir, ref, profile.tool);
+    shotKeys = toolKeys(profile, toolDir, ref);
     mountBase(repo, baseDir, base);
     godot = { before: engineOf(profile, baseDir), after: engineOf(profile, repo) };
   } catch (error) {
@@ -85,6 +93,7 @@ function prepare({ repository, number, dir, repo, body, kind }) {
     toolDir,
     tool: join(toolDir, profile.tool),
     godot,
+    shotKeys,
     examples,
   };
   writeFileSync(statePath(dir), `${JSON.stringify(state, null, 2)}\n`);
@@ -123,7 +132,8 @@ function renderSide(state, side, project, dir) {
     `--shots=${shotsPath(dir)}`,
     `--out=${join(dir, side)}`,
   ];
-  const result = spawnSync(process.execPath, args, { cwd: state.toolDir, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
+  const options = { cwd: state.toolDir, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 };
+  const result = spawnSync(process.execPath, args, options);
   if (result.status !== 0) {
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().slice(-1500);
     throw new Error(`rendering the ${side} frames failed (exit ${result.status}):\n${output}`);
@@ -139,10 +149,19 @@ function captureCommand({ dir, shots }) {
     throw new Error(`the checkout moved from ${state.head.slice(0, 8)} to ${head.slice(0, 8)}; the show session must not commit`);
   }
   const list = readShots(resolve(shots), state.examples.map(({ id }) => id));
+  const refused = unknownKeys(list, state.shotKeys);
+  if (refused.length > 0) {
+    recordRefusals(refusedPath(dir), refused);
+    throw new Error(refusalError(refused));
+  }
   writeFileSync(shotsPath(dir), `${JSON.stringify(list, null, 2)}\n`);
   renderSide(state, "before", state.baseDir, dir);
   renderSide(state, "after", state.repo, dir);
   const pairs = pairsOf(dir, list);
+  const broken = brokenFrames(pairs);
+  if (broken) {
+    throw new Error(broken);
+  }
   const lines = pairs.map(
     (pair, index) =>
       `${pair.name} (${list[index].examples.join(", ")}): before ${pair.before}, after ${pair.after}, ${pair.changed ? "changed" : "unchanged"}`,
@@ -174,6 +193,10 @@ function verdictFor(state, dir, look) {
   }
   const shots = JSON.parse(readFileSync(shotsPath(dir), "utf8"));
   const pairs = pairsOf(dir, shots);
+  const broken = brokenFrames(pairs);
+  if (broken) {
+    return { stop: broken };
+  }
   const absent = pairs.filter((pair) => !pair.present).map((pair) => pair.name);
   if (absent.length > 0 || pngCount(join(dir, "after")) !== shots.length) {
     return { stop: `The frames of ${absent.join(", ") || "some shots"} are missing.` };
@@ -202,7 +225,9 @@ function finishCommand({ dir, sessions }) {
     if (stop) {
       return print("blocked", `#${state.issue}'s render check stopped: ${stop}`, again);
     }
-    const posted = comment(state, commentOf({ verdict, dir, base: state.base, head: state.head, branch: state.branch }), dir);
+    const { base, head, branch } = state;
+    const refused = readRefusals(refusedPath(dir));
+    const posted = comment(state, commentOf({ verdict, dir, base, head, branch, refused }), dir);
     if (!verdict.passed) {
       return print(
         "blocked",

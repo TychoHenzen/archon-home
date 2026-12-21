@@ -43,7 +43,12 @@ example, so that a separate reviewer can judge the frames afterwards.
    `ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/render-cli.mjs" capture --dir="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue" --shots="$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/request.json"`.
    The command renders every shot from the base and from the branch. This
    takes about a minute and opens a game window. When it finishes, it lists
-   each shot's two frames and whether they changed.
+   each shot's two frames and whether they changed. Before it renders, it
+   refuses a shot that uses a key the tool does not read, at the top of a
+   shot or inside another key, and an error names each such shot and key.
+   The tool ignores such a key, so do not keep it: reach the game's state
+   with keys the tool knows, such as a debug input action through `press`.
+   The keys it knows are in `shotKeys` in `state.json`.
 5. Open the after frames with the Read tool and check that each one shows
    what you meant it to show. When a shot misses, move the camera or change
    the actions, and render again. Stop after four renders.

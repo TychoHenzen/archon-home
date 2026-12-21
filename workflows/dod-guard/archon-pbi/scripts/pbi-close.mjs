@@ -3,8 +3,8 @@
 // did is pbi-report.mjs, which loads no dod-guard.
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { unlessShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { isNetworkFailure, reachGitHub, waitOutOutage } from "../../archon-shared/scripts/network.mjs";
+import { unlessDeferred } from "../../archon-shared/scripts/project-changed.mjs";
 import { letGo } from "./checkout.mjs";
 import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { holdIssue } from "./hold.mjs";
@@ -71,11 +71,12 @@ export function settleRoot(root, seams = {}) {
   if (stays !== null) {
     return { fields: { parked: false, issue: number, reason: stays }, code: 0 };
   }
-  // A root this run could not read again for want of API budget is left
+  // A root this run could not read again, for want of API budget or because
+  // the Project changed during the read (project-changed.mjs), is left
   // unparked, as a provider limit leaves it, for the next run to take.
   const unread = (reason) => ({ fields: { parked: false, issue: number, reason: `${reason}; the root stays unparked` }, code: 0 });
   const read = () => queueOf({ queue, repository, dir, only: number });
-  const queued = unlessShort(read, unread);
+  const queued = unlessDeferred(read, unread);
   if (queued.fields) {
     return queued;
   }

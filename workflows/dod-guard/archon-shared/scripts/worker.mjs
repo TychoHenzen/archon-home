@@ -33,6 +33,7 @@ export const WORKERS = {
   "pbi-build-queue": "pbi-build-work",
   "pbi-merge-queue": "pbi-merge-work",
   "pbi-discovery-queue": "pbi-discovery-work",
+  "pbi-follow-up-queue": "pbi-follow-up-work",
 };
 
 export const workerOf = (workflow) => WORKERS[workflow] ?? null;
@@ -70,17 +71,28 @@ export const NO_WORKTREE = "This tick's worktree could not be built";
 
 // The errors Archon gives a run whose worktree it could not build and that a
 // later tick can expect to build: a git that was slow (the timeout), a
-// submodule checkout that did not finish, and a lost connection (network.mjs). Every other error, such as no
+// submodule checkout that did not finish, a base-branch fetch that ended with
+// no word from git, and a lost connection (network.mjs). Every other error, such as no
 // disk space or a refused permission, still fails the run, because the owner
 // has to act.
 const SETUP_ERRORS = [/Timed out creating workspace/u, /Submodule initialization failed/u];
+
+// A base-branch fetch that failed with no word from git: the text ends with
+// the command's refspec. ASSUMPTION: a time limit stopped git, as in the five
+// runs of 2026-12-20. Git's words after it, such as "repository not found",
+// make it another error, which fails the run unless it names a lost connection.
+const SILENT_FETCH =
+  /the base branch this run's definitions come from: Command failed: git\b[^\n]*\bfetch\s+\S+\s+\+?\S+:\S+\s*$/u;
+
+const givesUp = (text) =>
+  SETUP_ERRORS.some((pattern) => pattern.test(text)) || SILENT_FETCH.test(text) || isNetworkFailure(text);
 
 // Archon's own error text for a run that failed while its worktree was built,
 // or "". The text arrives as Archon words it, "**Error:** ...", so the markup
 // goes and only the first line stays.
 export function setupError(text) {
   const whole = String(text ?? "");
-  if (!SETUP_ERRORS.some((pattern) => pattern.test(whole)) && !isNetworkFailure(whole)) {
+  if (!givesUp(whole)) {
     return "";
   }
   return whole.replace(/\*\*Error:\*\*/gu, "").split(/\r?\n/u)[0].trim();

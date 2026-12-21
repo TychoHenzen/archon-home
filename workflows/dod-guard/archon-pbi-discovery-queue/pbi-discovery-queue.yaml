@@ -176,5 +176,8 @@ nodes:
         filed: { type: array }
         tracked: { type: array }
         dropped: { type: array }
+        # A player write-up over its size limit, named by its title, with its
+        # length, the limit and the records that wait. Present only when one was.
+        tooLong: { type: array }
         summary: { type: string }
       required: [state, reason, filed, tracked, dropped, summary]

@@ -1,7 +1,6 @@
 // pbi-discovery-queue's collect node: gathers the undecided records from the
 // discoveries comments that pbi queue runs left on their roots, and queues
 // them for the deciding session.
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import process from "node:process";
 import {
@@ -14,16 +13,27 @@ import {
 } from "../../archon-pbi/scripts/discoveries.mjs";
 import { classify, snapshot } from "../../archon-pbi/scripts/queue.mjs";
 import { discoveryGate } from "../../archon-pbi/scripts/route.mjs";
-import { busyWith, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
+import { busyReason, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
+import { tickSnapshot } from "../../archon-pbi/scripts/tick-snapshot.mjs";
 import { ghJson } from "../../archon-shared/scripts/backlog.mjs";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
-import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
-import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { openHousekeeping } from "./housekeeping.mjs";
 import { collectedPath, queuePath, writeJson } from "./run-files.mjs";
 
-const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+// The records of `found`, one issue's discoveries comments, that have no
+// decision yet.
+function undecided(issue, found) {
+  return found
+    .filter(({ data }) => data)
+    .flatMap(({ commentId, data }) =>
+      data.records.flatMap(({ title, where, evidence, effect, decision }, index) => {
+        if (decision !== null) return [];
+        const ref = refOf(issue, commentId, index);
+        return [{ ref, issue, run: data.run, queue: data.queue ?? "", title, where, evidence, effect }];
+      }),
+    );
+}
 
 // The undecided records on every labelled issue, oldest issue first. An issue
 // whose records are all decided is `settled`: it kept the label only because
@@ -39,15 +49,7 @@ export function gather(run, { repository }) {
     const found = listComments(run, repository, issue).map(discoveriesOf).filter(Boolean);
     const broken = found.filter(({ problem }) => problem);
     damaged.push(...broken.map(({ commentId, problem }) => `#${issue} comment ${commentId}: ${problem}`));
-    const waiting = found
-      .filter(({ data }) => data)
-      .flatMap(({ commentId, data }) =>
-        data.records.flatMap(({ title, where, evidence, effect, decision }, index) =>
-          decision === null
-            ? [{ ref: refOf(issue, commentId, index), issue, run: data.run, queue: data.queue ?? "", title, where, evidence, effect }]
-            : [],
-        ),
-      );
+    const waiting = undecided(issue, found);
     records.push(...waiting);
     if (waiting.length === 0 && broken.length === 0) {
       settled.push(issue);
@@ -56,43 +58,21 @@ export function gather(run, { repository }) {
   return { records, settled, damaged };
 }
 
-// The deciding session reads the code as it is on the default branch now, so
-// a record already fixed there is dropped. The worker run's own worktree is
-// detached at that commit with its submodules moved along, which leaves the
-// checkout clean. The tick leaves this to the worker: it has no worktree to
-// move.
-export function detachAtBase(repo) {
-  const view = ghJson(runProcess, ["repo", "view", "--json", "defaultBranchRef"], "reading the default branch");
-  const branch = view.defaultBranchRef.name;
-  git(["fetch", "-q", "origin", branch], repo);
-  git(["switch", "--detach", "-q", `origin/${branch}`], repo);
-  syncSubmodules(repo);
-  return { branch, sha: git(["rev-parse", "HEAD"], repo) };
-}
-
 // The run takes no record while `waiting` roots or more already wait for the
 // refine and build queues (route.mjs discoveryGate), a pick-only run as well.
 // It reads the Project as the queues do and writes nothing there.
-function choose({ repository, dir, workflow, preview, max, waiting }) {
-  const self = process.env.WORKFLOW_ID;
-  if (!self) {
-    throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
+function choose({ repository, dir, workflow, preview, max, waiting }, { live, read: readSnapshot }) {
+  const busy = busyReason(workflow, live);
+  if (busy) {
+    return { state: "busy", count: 0, reason: busy };
   }
-  const busy = busyWith(liveRuns(process.cwd()), workflow, self);
-  if (busy.length > 0) {
-    return { state: "busy", count: 0, reason: `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})` };
+  // A tick GitHub's API budget cannot pay for, or whose read found the Project
+  // changed, is busy too: the next one reads.
+  const read = tickSnapshot({ queue: "discovery", repository, dir, apply: false }, readSnapshot);
+  if (read.busy) {
+    return read.busy;
   }
-  // A tick GitHub's API budget cannot pay for is busy too: the next one reads.
-  let project;
-  try {
-    project = snapshot({ queue: "discovery", repository, dir, apply: false });
-  } catch (error) {
-    if (isBudgetShort(error)) {
-      return { state: "busy", count: 0, reason: error.message };
-    }
-    throw error;
-  }
-  const gated = discoveryGate(classify(project), waiting);
+  const gated = discoveryGate(classify(read.project), waiting);
   if (gated) {
     return { state: "idle", count: 0, reason: gated };
   }
@@ -109,7 +89,8 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
   }
   const taken = `${records.length} of the ${found.records.length} waiting`;
   if (preview) {
-    return { state: "preview", count: records.length, reason: `would decide ${taken}: ${records.map(({ ref }) => ref).join(", ")}${unread}` };
+    const refs = records.map(({ ref }) => ref).join(", ");
+    return { state: "preview", count: records.length, reason: `would decide ${taken}: ${refs}${unread}` };
   }
   // The combined issue a run adds records to: one that was split or replaced
   // is not built, so queue.json names none and the session files a new one.
@@ -121,12 +102,17 @@ function choose({ repository, dir, workflow, preview, max, waiting }) {
 // With --pick-only=true it says which records it would decide and changes
 // nothing on GitHub. The result is also written to collected.json for report.
 // --waiting-limit has no default here: the workflow input holds the one default.
-export function collectCommand({ repository, dir, workflow, "pick-only": pickOnly = "false", limit = "20", "waiting-limit": waitingLimit }) {
+// `reads` is the tests' seam: the runs that are live and the Project snapshot.
+export function collectCommand(
+  { repository, dir, workflow, "pick-only": pickOnly = "false", limit = "20", "waiting-limit": waitingLimit },
+  reads = {},
+) {
   const max = countOption(limit, "limit");
   const waiting = countOption(waitingLimit, "waiting-limit");
   mkdirSync(dir, { recursive: true });
   // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
-  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting });
+  const { live = () => liveRuns(process.cwd()), read = snapshot } = reads;
+  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting }, { live, read });
   const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);

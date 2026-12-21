@@ -22,6 +22,7 @@ export const STAGES = [
   { name: "build", workflow: "pbi-build-queue", gate: "pick", limit: "merge_limit" },
   { name: "refine", workflow: "pbi-refine-queue", gate: "pick", limit: "todo_limit" },
   { name: "discovery", workflow: "pbi-discovery-queue", gate: "interval" },
+  { name: "follow-up", workflow: "pbi-follow-up-queue", gate: "interval" },
   { name: "upkeep", workflow: "pbi-upkeep-queue", gate: "interval" },
   { name: "metrics", workflow: "pbi-metrics", gate: "interval" },
   { name: "cleanup", workflow: "worktree-cleanup", gate: "interval" },

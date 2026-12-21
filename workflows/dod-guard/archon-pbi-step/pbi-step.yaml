@@ -87,15 +87,27 @@ nodes:
         # the follow-up the resolver left beside a hold that waited for
         # another issue (follow-up.mjs), then the reason in the note that
         # released a quiet hold (retry.mjs), which the stage follows, and the
-        # ids of the comments that hold them. settle marks all three used. A
+        # ids of the comments that hold them. settle marks each used that the
+        # stage read: a review reads only the reason in the retry note, so
+        # it leaves the other two waiting (directions.mjs). A
         # refine step also gets the owner's plain replies that no refinement
         # has read (reply.mjs), and `replies` is the id of the newest one,
         # which settle records as read once the step advanced.
         note: { type: string }
+        # The note of a review's planner: the reason in the retry note and
+        # the step's own direction, without the answer and the follow-up. The
+        # route does not know the stage, so pick takes it as the note when
+        # the stage is a review.
+        review_note: { type: string }
         answer: { type: integer }
         follow_up: { type: integer }
         retry_note: { type: integer }
         replies: { type: integer }
+        # The place, counted from 1, of the resolver's send-back whose written
+        # direction this step follows, or 0 (pbi-route.mjs reroutedOf). Unlike
+        # the comments above it is a run file, and settle marks it followed
+        # once the step ran, so a step a usage limit cut off gets it again.
+        rerouted: { type: integer }
         # The stage a reroute chose, which the scripted assess follows; empty
         # when the step has no reroute.
         chose: { type: string }
@@ -105,9 +117,12 @@ nodes:
   # handoff, the pull request and its review read together. A script applies
   # assess.md's rules to that read (assess.mjs). Only what the rules cannot
   # settle on it goes to the assess session: the owner's pending answer, the
-  # resolver's pending follow-up or the reason in a retry note, which a review
-  # or a merge would never read, a failed read, two branches or pull
-  # requests, or a mergeability GitHub has not worked out yet.
+  # resolver's pending follow-up or the reason in a retry note, which a script
+  # reads no comment for, a failed read, two branches or pull requests, or a
+  # mergeability GitHub has not worked out yet. The session may then pick a
+  # review or a merge: the merge node below hands a waiting direction to the
+  # session that follows it, and a review leaves the answer and the follow-up
+  # waiting.
   - id: assess-read
     depends_on: [route]
     when: "$route.output.action == 'assess'"
@@ -219,8 +234,13 @@ nodes:
     script: |
       const routed = JSON.parse(process.env.INPUTS_ROUTED);
       const assessed = JSON.parse(process.env.INPUTS_ASSESSED);
-      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, ...routed };
-      console.log(JSON.stringify(assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed }));
+      const base = { pull_request: 0, branch: "", finding_ids: "", blocked: "", unblocks_when: "", note: "", review_note: "", answer: 0, follow_up: 0, retry_note: 0, replies: 0, rerouted: 0, ...routed };
+      const { review_note, ...pick } = assessed === null ? { ...base, owner: routed.action } : { ...base, ...assessed };
+      // The note is what the stage reads, and settle and the resolver record it
+      // as the direction the step followed: a review's planner reads only the
+      // review note (directions.mjs), so the answer and the follow-up are not
+      // in the note a review is given.
+      console.log(JSON.stringify(pick.owner === "review-pr" ? { ...pick, note: review_note } : pick));
     with:
       routed: "$route.output"
       assessed: { from: "$fit.output", if_skipped: null }
@@ -242,6 +262,7 @@ nodes:
         follow_up: { type: integer }
         retry_note: { type: integer }
         replies: { type: integer }
+        rerouted: { type: integer }
       required: [owner, issue, pull_request, branch, finding_ids, note, answer]
 
   # Stages on an existing pull request work on its head branch, from
@@ -253,14 +274,22 @@ nodes:
   # stage's work, because settle already kept each stage's leftovers on a
   # pushed kept/ branch and put the checkout back at HEAD, submodules
   # included (kept.mjs), and fails the run when it cannot.
+  # The one exception is a step of this run that never settled because the
+  # run's process died: Archon resumes the run, the loop starts that step
+  # over, and the paths it left are saved on a kept/ branch here before the
+  # switch (open-step.mjs). Any other path in the checkout refuses the switch.
   - id: checkout
     depends_on: [pick]
     when: "$pick.output.branch != '' && $pick.output.owner != 'next-ticket' && $pick.output.owner != 'blocked'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       branch=$pick.output.branch
       issue=$pick.output.issue
+      owner=$pick.output.owner
       node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch="$branch" \
-        --issue="$issue" --repo="$(pwd)"
+        --issue="$issue" --owner="$owner" --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)"
 
   # The plan path's refinement. In a spec queue a root that already has step
   # plans keeps it too, since route gives that root the plan flow (spec.mjs).
@@ -349,10 +378,19 @@ nodes:
         waits_for: { type: string }
       required: [state, blocked, problem]
 
+  # next-ticket-start's session switches branches itself, with no script of
+  # this pack before it, so a leftover empty index.lock goes here, and the
+  # output names the removed file (index-lock.mjs, #227).
+  - id: unlock
+    depends_on: [pick]
+    when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd' && $pick.output.build != 'plain'"
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/index-lock.mjs" clear --repo="$(pwd)"
+
   # next-ticket: start (branch, assignee, In Progress, readiness), one
   # fresh session per task, then the verified push and handoff.
   - id: start
-    depends_on: [pick]
+    depends_on: [pick, unlock]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build != 'tdd' && $pick.output.build != 'plain'"
     command: next-ticket-start
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
@@ -395,6 +433,9 @@ nodes:
   - id: plans
     depends_on: [start]
     when: "$start.output.outcome == 'ready'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       set -euo pipefail
       issue=$pick.output.issue
@@ -477,6 +518,9 @@ nodes:
   - id: tdd-start
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'tdd'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       set -euo pipefail
       issue=$pick.output.issue
@@ -568,6 +612,9 @@ nodes:
   - id: plain-start
     depends_on: [pick]
     when: "$pick.output.owner == 'next-ticket' && $pick.output.build == 'plain'"
+    # The script installs the branch's dependencies after it moves the checkout
+    # (deps.mjs), which can wait out a network outage.
+    timeout: 1800000
     bash: |
       set -euo pipefail
       issue=$pick.output.issue
@@ -591,6 +638,9 @@ nodes:
     # Judgement and code together: the design is settled, the files and
     # tests are not.
     model: medium
+    # High, not the medium tier xhigh: this node is one of the two that cost
+    # the most, and the review still checks what it pushes.
+    effort: high
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
@@ -794,6 +844,7 @@ nodes:
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
+      repository: "$INPUTS.repository"
       issue: "$pick.output.issue"
       note: "$pick.output.note"
     output_format: *stage
@@ -812,6 +863,7 @@ nodes:
     settingSources: [project]
     with:
       dod_guard: "$INPUTS.dod_guard"
+      repository: "$INPUTS.repository"
       issue: "$pick.output.issue"
       note: "$pick.output.note"
     output_format: *stage
@@ -822,6 +874,9 @@ nodes:
     command: fix
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
+    # High, not the medium tier xhigh: this node is one of the two that cost
+    # the most, and the review still checks what it pushes.
+    effort: high
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
@@ -841,8 +896,12 @@ nodes:
   # so the node allows two full waits and the reads around them. A structured
   # ticket, or one the proof refuses, goes on to the session below with
   # route "session", after complete.mjs has waited up to 40 minutes for the
-  # required checks at the head, so the session does not poll for them. The
-  # head is the one checkout just verified against origin.
+  # required checks at the head, so the session does not poll for them. A
+  # merge with the owner's answer, the resolver's follow-up, a retry note or
+  # the resolver's send-back to this stage waiting goes there too, since only
+  # the session reads a direction, and settle marks it used after that
+  # session ran. The head is the one checkout
+  # just verified against origin.
   - id: merge
     depends_on: [checkout]
     when: "$pick.output.owner == 'complete-pr'"
@@ -850,8 +909,13 @@ nodes:
     bash: |
       set -euo pipefail
       pr=$pick.output.pull_request
+      answer=$pick.output.answer
+      follow_up=$pick.output.follow_up
+      retry_note=$pick.output.retry_note
+      rerouted=$pick.output.rerouted
       node "$PACK_DIR/archon-pbi/scripts/complete.mjs" run --repository=$INPUTS.repository \
-        --pr="$pr" --head="$(git rev-parse HEAD)"
+        --pr="$pr" --answer="$answer" --follow-up="$follow_up" --retry-note="$retry_note" \
+        --rerouted="$rerouted" --head="$(git rev-parse HEAD)"
     output_format:
       type: object
       properties:
@@ -920,6 +984,11 @@ nodes:
   # review-pr: review.mjs runs the skill's deterministic steps. The
   # planner, the four lens judges and the merge pass are separate sessions,
   # so no judge sees another lens's result or an owner's conclusion. The
+  # planner gets only the reason in a retry note, since the questions it plans
+  # go to the judges: pick sets the note of a review to that reason, so the
+  # owner's answer and the resolver's follow-up are neither given to the review
+  # nor recorded as followed, and stay waiting for the next step that reads
+  # them. The
   # skill's investigators and verifier do not run here: each judge answers
   # its own lens's questions (review-judge.mjs says why).
   - id: review-prep

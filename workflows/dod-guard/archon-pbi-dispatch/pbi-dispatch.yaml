@@ -1,7 +1,7 @@
 name: pbi-dispatch
 description: |
   The one run a repository's timer fires for all of its pbi stages. It starts
-  the refine, build, merge, discovery and upkeep queues, pbi-metrics,
+  the refine, build, merge, discovery, follow-up and upkeep queues, pbi-metrics,
   worktree-cleanup and, in the archon-home repository, daily-review, each
   through the trigger binding that used to have a timer of its own. Because it
   fires the binding, a stage keeps its resource, its capacity, its overlap
@@ -46,7 +46,7 @@ inputs:
     default: ""
     description: >-
       The stages to start, as names split by commas or spaces: merge, build,
-      refine, discovery, upkeep, metrics, cleanup, review. Empty starts every
+      refine, discovery, follow-up, upkeep, metrics, cleanup, review. Empty starts every
       stage that has a binding for this checkout.
 
   dry_run:
@@ -85,14 +85,27 @@ nodes:
         repository: { type: string }
       required: [repository]
 
-  # Which stages to start and why. Each queue stage's preview pick may read the
-  # whole Project, which stops at 8 minutes of its own (deadline.mjs), so the
-  # node has room for three of them.
+  # Which stages to start and why. First it reads the answers of earlier runs'
+  # fires that Archon was still preparing when those runs stopped waiting, so a
+  # stage whose start was refused or skipped is due again (dispatch-late.mjs).
+  # It only reads them: the fire node saves the record without them and fails
+  # on a refusal, so a plan node that stops loses no answer. Each queue stage's preview pick
+  # may read the whole Project, which stops at 8 minutes of its own
+  # (deadline.mjs), so the node has room for three of them. While the machine
+  # is short of memory or disk the run starts nothing (dispatch-room.mjs).
   - id: plan
     depends_on: [preflight]
     timeout: 1800000
     bash: |
+      set -euo pipefail
       repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi/scripts/dispatch-room.mjs" check --repository="$repository" \
+        --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
+      # Runs whose process died are resumed or abandoned before the picks count
+      # them as live work (dead-runs.mjs). A sweep that fails says why in the
+      # node's log and stops no stage.
+      node "$PACK_DIR/archon-pbi/scripts/dead-runs.mjs" sweep --dir="$ARTIFACTS_DIR" \
+        --dry-run="${INPUTS_DRY_RUN:-false}" || true
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" plan --repository="$repository" \
         --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}"
     output_format:
@@ -103,14 +116,19 @@ nodes:
       required: [fire, reason]
 
   # Starts them, one after another. Archon prepares each run before it answers,
-  # about 17 seconds for an idle queue, so eight stages need at most 24 minutes
-  # at the limit of 3 each. A refused stage fails this node after the others
-  # have started, and report still says what the run did.
+  # about 17 seconds for an idle queue, and the node waits at most 3 minutes
+  # for each of them. A start that takes longer goes on by itself and is listed
+  # as preparing. A refused stage fails this node after the others have
+  # started, and report still says what the run did.
   - id: fire
     depends_on: [preflight, plan]
     timeout: 1800000
     bash: |
       repository=$preflight.output.repository
+      # Starts whose process died are reset first (lost-starts.mjs). A sweep that
+      # fails says why in the node's log and stops no stage.
+      node "$PACK_DIR/archon-pbi/scripts/lost-starts.mjs" recover --dir="$ARTIFACTS_DIR" \
+        --dry-run="${INPUTS_DRY_RUN:-false}" || true
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" fire --repository="$repository" \
         --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
     output_format:

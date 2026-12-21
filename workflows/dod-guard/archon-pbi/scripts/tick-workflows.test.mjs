@@ -14,6 +14,7 @@ import {
   refusedIsolation,
   WORKERS,
 } from "../../archon-shared/scripts/worker.mjs";
+import { STAGES } from "./dispatch-stages.mjs";
 
 const PACK = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(join(PACK, path), "utf8").replaceAll("\r\n", "\n");
@@ -24,6 +25,7 @@ const TICKS = [
   { name: "pbi-build-queue", folder: "archon-pbi-build-queue", finds: "pick", state: "picked" },
   { name: "pbi-merge-queue", folder: "archon-pbi-merge-queue", finds: "pick", state: "picked" },
   { name: "pbi-discovery-queue", folder: "archon-pbi-discovery-queue", finds: "collect", state: "ready" },
+  { name: "pbi-follow-up-queue", folder: "archon-pbi-follow-up-queue", finds: "collect", state: "ready" },
 ];
 // The upkeep queue has no worker: it only reads and writes GitHub. Nor has the
 // dispatch run, which only reads GitHub and fires the stages' bindings.
@@ -56,6 +58,16 @@ for (const tick of [...TICKS, ...NO_WORKER]) {
     assert.match(text, /^worktree:\n {2}enabled: false$/mu);
     assert.match(text, /^mutates_checkout: false$/mu);
     assert.doesNotMatch(text, /initSubmodules/u);
+  });
+}
+
+// The dispatch run fires every stage from the checkout it is live in itself, so
+// Archon skips a stage that may change files there, at every fire.
+for (const { workflow } of STAGES) {
+  test(`${workflow} can start while the dispatch run that fires it is live`, () => {
+    const text = textOf({ name: workflow, folder: `archon-${workflow}` });
+    assert.match(text, /^worktree:\n {2}enabled: false$/mu);
+    assert.match(text, /^mutates_checkout: false$/mu);
   });
 }
 
@@ -97,6 +109,12 @@ for (const tick of TICKS) {
   // E2 and E3: a worktree Archon could not build is the worker node's "gave-up"
   // outcome, which is a success of the node, and the node that closes the tick
   // waits for it and still runs, so the run ends completed and says why.
+  test(`${tick.name}'s work node declares run a required string, which a refused start prints as ""`, () => {
+    const work = nodeOf(textOf(tick), "work");
+    assert.match(work, /run: \{ type: string \}/u);
+    assert.match(work, /required: \[[^\]]*\brun\b[^\]]*\]/u);
+  });
+
   test(`${tick.name} lets the worker's give-up end the run completed`, () => {
     const text = textOf(tick);
     assert.ok(nodeOf(text, "work").includes("enum: [started, gave-up]"));
