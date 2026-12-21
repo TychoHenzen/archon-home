@@ -61,7 +61,7 @@ test("the build queue resumes a Todo root that already has work on its branch", 
   const [five] = classified.groups;
   assert.deepEqual([five.kind, five.status, five.unfinishedBranch, five.unfinishedTodo], ["hold", null, true, true]);
   assert.equal(pickRoot("build", classified, new Map()).issue, 5);
-  const routed = routeRoot("build", classified, new Map(), [], 5);
+  const routed = routeRoot("build", classified, { readiness: new Map(), history: [], issue: 5 });
   assert.equal(routed.action, "next-ticket");
   assert.match(routed.reason, /^Todo, with work already pushed: issue #5 has unfinished delivery branch codex\/5-wait-helper/u);
 });
@@ -217,8 +217,8 @@ test("a root refinement closed as not planned is complete once Done, and held un
   };
   const done = closedAs("Done");
   const complete = { action: "stop", issue: 4, reason: "#4 is complete", at: "done" };
-  assert.deepEqual(routeRoot("refine", done, new Map(), [], 4), complete);
-  const routed = routeRoot("refine", closedAs("Backlog"), new Map(), [], 4);
+  assert.deepEqual(routeRoot("refine", done, { readiness: new Map(), history: [], issue: 4 }), complete);
+  const routed = routeRoot("refine", closedAs("Backlog"), { readiness: new Map(), history: [], issue: 4 });
   assert.deepEqual([routed.action, routed.at], ["stop", "held"]);
   assert.match(routed.reason, /^#4 is held: .*closed as not planned but its Project status is Backlog, not Done/u);
 });

@@ -81,7 +81,12 @@ export function settleRoot(root, seams = {}) {
     return queued;
   }
   const { classified, verdicts } = queued;
-  const fresh = routeRoot(queue, classified, verdicts, past, number, null, handoffReader(repository, number, classified));
+  const fresh = routeRoot(queue, classified, {
+    readiness: verdicts,
+    history: past,
+    issue: number,
+    handoffOf: handoffReader(repository, number, classified),
+  });
   const decision = capped(queue, fresh, past.filter((step) => step.issue === number).length, max, failed);
   if (!decision.park) {
     return { fields: { parked: false, issue: number, reason: fresh.reason }, code: 0 };

@@ -42,7 +42,7 @@ test(NO_COMMENT, () => {
   assert.equal(classified.groups[0].kind, "eligible");
   assert.equal(pickRoot("build", classified, new Map()).issue, 5);
   assert.equal(pickRoot("refine", classified, new Map()).issue, null);
-  const routed = routeRoot("build", classified, new Map(), [], 5);
+  const routed = routeRoot("build", classified, { readiness: new Map(), history: [], issue: 5 });
   assert.deepEqual([routed.action, routed.reason], ["next-ticket", "Todo"]);
 });
 
@@ -56,6 +56,6 @@ test(AGAIN, () => {
   const classified = classify(projectWith([request]));
   assert.equal(pickRoot("build", classified, new Map()).issue, null);
   assert.equal(pickRoot("refine", classified, new Map()).issue, 5);
-  const routed = routeRoot("refine", classified, new Map(), [], 5);
+  const routed = routeRoot("refine", classified, { readiness: new Map(), history: [], issue: 5 });
   assert.match(routed.reason, /asks to be refined again/u);
 });

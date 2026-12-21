@@ -164,7 +164,7 @@ test("a spec root held only by its own branch is build work, read by the spec ru
     ],
   );
   assert.equal(pickRoot("build", chore, new Map()).issue, 5);
-  const routed = routeRoot("build", chore, new Map(), [], 5);
+  const routed = routeRoot("build", chore, { readiness: new Map(), history: [], issue: 5 });
   assert.deepEqual([routed.action, routed.reason], ["next-ticket", "Todo, with its branch already pushed, a spec built by the plain build"]);
 
   // A feature with questions open still waits for the owner's answers first.

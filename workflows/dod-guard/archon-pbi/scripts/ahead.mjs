@@ -32,102 +32,122 @@ const closedState = (state) => String(state ?? "").toLowerCase() === "closed";
 // Status (not on the Project) counts as not refined.
 const refinedStatus = (status) => typeof status === "string" && status !== "" && status !== "Backlog";
 
-// `taken` is the annotated snapshot: its repository, items and issues.
-export function lineup(taken) {
+// The snapshot's issues, and which of them are open.
+// ASSUMPTION: the snapshot's own copy of an issue is newer than a reference's
+// state.
+function issueBook(taken) {
   const { repository } = taken;
   const issues = new Map((taken.issues ?? []).map((found) => [found.number, found]));
   const here = (ref) => same(ref?.repository, repository);
-  const status = new Map(
-    (taken.items ?? [])
-      .filter((item) => here(item.content ?? item))
-      .map((item) => [item.content?.number, item.fields?.find(({ name }) => name === "Status")?.value ?? null]),
-  );
-  const { roots } = supersedesRecords(indexSnapshot({ items: [], issues: [], pullRequests: [], branches: [], ...taken }));
-  // A blocker reference from a `blockedBy` list, or an issue number of this
-  // repository. The snapshot's own copy of an issue is newer than a
-  // reference's state.
+  // A blocker reference from a `blockedBy` list, or an issue number of this repository.
   const refOf = (ref) => (typeof ref === "number" ? { repository, number: ref } : ref);
   const closed = (ref) => {
     const found = here(ref) ? issues.get(ref.number) : undefined;
     return closedState(found ? found.state : ref?.state);
   };
   const open = (number) => issues.has(number) && !closed({ repository, number });
-  // What carries an issue's work: its open sub-issues and the open issues
-  // whose supersedes record names it (a split epic's new issues).
+  return { issues, here, refOf, closed, open };
+}
+
+// Each issue's Project Status, by number.
+function statuses(taken, { here }) {
+  return new Map(
+    (taken.items ?? [])
+      .filter((item) => here(item.content ?? item))
+      .map((item) => [item.content?.number, item.fields?.find(({ name }) => name === "Status")?.value ?? null]),
+  );
+}
+
+// What carries each issue's work, and what still holds it.
+function board(taken) {
+  const book = issueBook(taken);
+  const { issues, here, closed, open } = book;
+  const empty = { items: [], issues: [], pullRequests: [], branches: [] };
+  const { roots } = supersedesRecords(indexSnapshot({ ...empty, ...taken }));
+  // Its open sub-issues and the open issues whose supersedes record names it (a split epic's new issues).
   const allParts = (number) => [
     ...(issues.get(number)?.children ?? []).filter(here).map((child) => child.number),
     ...rootsNaming(roots, number),
   ];
   const parts = (number) => allParts(number).filter(open);
+  const split = (ref) => here(ref) && issues.has(ref.number) && allParts(ref.number).length > 0;
   // Closed, or a parent or split epic whose parts are all closed, which has
   // delivered its work and only waits for the closure walk to close it.
-  const delivered = (ref) =>
-    closed(ref) || (here(ref) && issues.has(ref.number) && allParts(ref.number).length > 0 && parts(ref.number).length === 0);
+  const delivered = (ref) => closed(ref) || (split(ref) && parts(ref.number).length === 0);
   const openBlockers = (number) => (issues.get(number)?.blockedBy ?? []).filter((ref) => !delivered(ref));
+  return { ...book, status: statuses(taken, book), parts, delivered, openBlockers };
+}
 
-  // The issue and every open issue that carries its work, through any depth.
-  function family(number) {
-    const members = new Set();
-    const pending = [number];
-    while (pending.length > 0) {
-      const next = pending.pop();
-      if (!members.has(next)) {
-        members.add(next);
-        pending.push(...parts(next));
-      }
-    }
-    return members;
-  }
-
-  // Whether the build queue could take the issue's work next: it is closed,
-  // or every member of its family that does the work itself is refined and
-  // nothing outside the family holds any of them. A blocker in another
-  // repository, or one the snapshot does not hold, is not.
-  // ASSUMPTION: the owner asked that refinement wait until each blocker is
-  // "closed or already refined", so that it stays one milestone ahead. A
-  // blocker refined but itself still waiting for another open issue does not
-  // count: write-off's milestone 4 would otherwise be refined as soon as
-  // milestone 3 was, milestone 5 after it, and so on to the last.
-  function nextToBuild(reference) {
-    const ref = refOf(reference);
-    if (delivered(ref)) {
-      return true;
-    }
-    if (!here(ref) || !issues.has(ref.number)) {
-      return false;
-    }
-    const members = family(ref.number);
-    const working = [...members].filter((member) => parts(member).length === 0 && !delivered(refOf(member)));
-    const refined = working.every((member) => refinedStatus(status.get(member)));
-    const inside = (blocker) => here(blocker) && members.has(blocker.number);
-    return refined && [...members].every((member) => openBlockers(member).every(inside));
-  }
-
-  // Every open issue of this repository that `numbers` wait for, themselves
-  // included: their blockers, and the issues that carry each one's work, to
-  // any depth. An issue the snapshot does not hold is kept but not followed.
-  function waitsOn(numbers) {
-    const reached = new Set();
-    const pending = [...numbers];
-    while (pending.length > 0) {
-      const number = pending.pop();
-      if (reached.has(number) || (issues.has(number) && !open(number))) {
-        continue;
-      }
+// Every number reached from `starts` through `after`, the starts included.
+function reach(starts, after) {
+  const reached = new Set();
+  const pending = [...starts];
+  while (pending.length > 0) {
+    const number = pending.pop();
+    if (!reached.has(number)) {
       reached.add(number);
-      pending.push(...parts(number), ...openBlockers(number).filter(here).map((ref) => ref.number));
+      pending.push(...after(number));
     }
-    return [...reached].sort((a, b) => a - b);
   }
+  return reached;
+}
 
+// The issue and every open issue that carries its work, through any depth.
+const familyOf = ({ parts }, number) => reach([number], parts);
+
+// Whether every member of a family that does the work itself is refined, and
+// nothing outside the family holds any of them.
+function familyReady(issueBoard, members) {
+  const { parts, delivered, refOf, here, status, openBlockers } = issueBoard;
+  const working = [...members].filter((member) => parts(member).length === 0 && !delivered(refOf(member)));
+  const refined = working.every((member) => refinedStatus(status.get(member)));
+  const inside = (blocker) => here(blocker) && members.has(blocker.number);
+  return refined && [...members].every((member) => openBlockers(member).every(inside));
+}
+
+// Whether the build queue could take the issue's work next: it is closed, or
+// its family is ready. A blocker in another repository, or one the snapshot
+// does not hold, is not.
+// ASSUMPTION: the owner asked that refinement wait until each blocker is
+// "closed or already refined", so that it stays one milestone ahead. A
+// blocker refined but itself still waiting for another open issue does not
+// count: write-off's milestone 4 would otherwise be refined as soon as
+// milestone 3 was, milestone 5 after it, and so on to the last.
+function isNextToBuild(issueBoard, reference) {
+  const ref = issueBoard.refOf(reference);
+  if (issueBoard.delivered(ref)) {
+    return true;
+  }
+  if (!issueBoard.here(ref) || !issueBoard.issues.has(ref.number)) {
+    return false;
+  }
+  return familyReady(issueBoard, familyOf(issueBoard, ref.number));
+}
+
+// Every open issue of this repository that `numbers` wait for, themselves
+// included: their blockers, and the issues that carry each one's work, to
+// any depth. An issue the snapshot does not hold is kept but not followed.
+function waitsFor({ issues, open, here, parts, openBlockers }, numbers) {
+  const kept = (number) => !issues.has(number) || open(number);
+  const after = (number) =>
+    [...parts(number), ...openBlockers(number).filter(here).map((ref) => ref.number)].filter(kept);
+  return [...reach(numbers.filter(kept), after)].sort((a, b) => a - b);
+}
+
+// `taken` is the annotated snapshot: its repository, items and issues.
+export function lineup(taken) {
+  const issueBoard = board(taken);
+  const { here, openBlockers } = issueBoard;
+  const family = (number) => familyOf(issueBoard, number);
+  const nextToBuild = (reference) => isNextToBuild(issueBoard, reference);
+  const waitsOn = (numbers) => waitsFor(issueBoard, numbers);
   // The blockers in `refs` that are open and not next to build, as
   // `#<number>` for this repository and `owner/name#<number>` for another.
   // A reference's own state is GitHub's newest word on whether it is closed.
-  function notNext(refs) {
-    return refs
+  const notNext = (refs) =>
+    refs
       .filter((ref) => !closedState(ref?.state) && !nextToBuild(ref))
       .map((ref) => (here(ref) ? `#${ref.number}` : `${ref.repository}#${ref.number}`));
-  }
 
   return { family, nextToBuild, notNext, openBlockers, waitsOn };
 }
