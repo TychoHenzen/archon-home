@@ -6,7 +6,16 @@ import { git, someOf } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { RED_TRAILER } from "./refs.mjs";
 import { RENDER_PROFILES } from "./render.mjs";
-import { caseVerdict, failingSmoke, frameVerdict, linesRemoved, oneLine, outsideTests, redVerdict, testCounts } from "./tdd-checks.mjs";
+import {
+  caseVerdict,
+  failingSmoke,
+  frameVerdict,
+  linesRemoved,
+  oneLine,
+  outsideTests,
+  redVerdict,
+  testCounts,
+} from "./tdd-checks.mjs";
 import { issueText } from "./tdd-files.mjs";
 import { godot } from "./tdd-gates.mjs";
 import { rerecordVerdict } from "./tdd-rerecord.mjs";
@@ -32,7 +41,10 @@ const addedScenes = (repo) =>
     .map((path) => basename(path, ".tscn"));
 
 const taggedWith = (repo, path, id) =>
-  path.startsWith("UnitTests/") && path.endsWith(".cs") && existsSync(join(repo, path)) && trait(id).test(readFileSync(join(repo, path), "utf8"));
+  path.startsWith("UnitTests/") &&
+  path.endsWith(".cs") &&
+  existsSync(join(repo, path)) &&
+  trait(id).test(readFileSync(join(repo, path), "utf8"));
 
 // What the tester's turn changed, staged: the cases and smoke scenes it added,
 // and why it changed any line that was there.
@@ -106,7 +118,8 @@ export function redCheck(args) {
     return rerecord.wrong;
   }
   const verdict = redVerdict({ scene: written.scenes[0] ?? "", ...redRuns(args, written.smoke), id: turn.id });
-  return verdict.outcome === "red" ? commitRed(args, verdict, { retired: written.retired, words: rerecord.words }) : verdict;
+  const reason = { retired: written.retired, words: rerecord.words };
+  return verdict.outcome === "red" ? commitRed(args, verdict, reason) : verdict;
 }
 
 // The tester's covered turn: nothing changed, and at least one case of the
@@ -121,10 +134,14 @@ export function coveredCheck({ repo, state, turn }) {
   if (example.cycles === 0) {
     return wrong(`no test case of ${turn.id} passes yet, so it cannot be covered.`);
   }
-  git(repo, ["commit", "-q", "--allow-empty", "-m", `Cover ${turn.id}: ${turn.name} (#${state.issue})`, "-m", `Example: ${turn.id}`]);
+  const subject = `Cover ${turn.id}: ${turn.name} (#${state.issue})`;
+  git(repo, ["commit", "-q", "--allow-empty", "-m", subject, "-m", `Example: ${turn.id}`]);
   return pushedAs(repo, state.branch, {
     verdict: { outcome: "covered", detail: `${example.cycles} passing case(s) pin ${turn.id}` },
-    failed: (message) => ({ outcome: "blocked", detail: `the workflow could not push the commit that closes ${turn.id}: ${message}` }),
+    failed: (message) => ({
+      outcome: "blocked",
+      detail: `the workflow could not push the commit that closes ${turn.id}: ${message}`,
+    }),
   });
 }
 

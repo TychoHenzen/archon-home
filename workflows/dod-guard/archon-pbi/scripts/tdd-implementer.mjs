@@ -27,7 +27,8 @@ function withRecord(record, { body, detail }) {
   if (!record.note) {
     return { body, detail };
   }
-  return { body: `${record.note}\n\n${body}`, detail: `${detail}, with ${record.recorded.join(", ")} recorded again from the new code` };
+  const recorded = record.recorded.join(", ");
+  return { body: `${record.note}\n\n${body}`, detail: `${detail}, with ${recorded} recorded again from the new code` };
 }
 
 // The implementer's turn: the tests and the saved files untouched, every gate
@@ -54,7 +55,10 @@ function implemented(args, message, verdict) {
   // from origin and goes on from there.
   return pushedAs(repo, state.branch, {
     verdict: { ...verdict, detail },
-    failed: (error) => ({ outcome: "blocked", detail: `the workflow could not push the ${verdict.outcome} commit: ${error}` }),
+    failed: (error) => ({
+      outcome: "blocked",
+      detail: `the workflow could not push the ${verdict.outcome} commit: ${error}`,
+    }),
   });
 }
 

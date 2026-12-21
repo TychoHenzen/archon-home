@@ -14,7 +14,9 @@ function recordFresh({ repo, profile, run }) {
   const result = run(repo, profile.record, profile.limit);
   if (!result.ok) {
     const [program, args] = profile.record;
-    return { error: `The build could not record the saved files again from the new code, because ${program} ${args.join(" ")} failed: ${tail(result.output, 600)}` };
+    const command = `${program} ${args.join(" ")}`;
+    const why = `because ${command} failed: ${tail(result.output, 600)}`;
+    return { error: `The build could not record the saved files again from the new code, ${why}` };
   }
   return { fresh: changedPaths(repo).filter((path) => !before.has(path)) };
 }

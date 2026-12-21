@@ -24,8 +24,8 @@
 // (tdd-checks.mjs).
 //
 // This module says which repositories are built this way and with which
-// commands. It also re-exports the rest of the build's rules, so callers
-// import them from one place: tdd-state.mjs holds the turn state,
+// commands. It also re-exports the rest of the build's rules, so that one
+// module offers them all. tdd-state.mjs holds the turn state,
 // tdd-brief.mjs writes each turn's brief, and tdd-shared.mjs the roles and
 // limits both use. tdd-cli.mjs runs git, dotnet and Godot. spec.mjs reads the
 // examples from the issue body.

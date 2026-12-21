@@ -95,7 +95,8 @@ function prepare({ repository, number, dir, repo, body, kind }) {
   const branch = git(repo, ["branch", "--show-current"]);
   const head = git(repo, ["rev-parse", "HEAD"]);
   const tool = join(toolDir, profile.tool);
-  const state = { issue: number, repository, kind, repo: resolve(repo), branch, base, head, baseDir, toolDir, tool, godot, shotKeys, examples };
+  const checkout = { repo: resolve(repo), branch, base, head };
+  const state = { issue: number, repository, kind, ...checkout, baseDir, toolDir, tool, godot, shotKeys, examples };
   writeFileSync(statePath(dir), `${JSON.stringify(state, null, 2)}\n`);
   writeFileSync(join(dir, "examples.md"), `${examplesOf(body)}\n`);
   return state;

@@ -29,7 +29,8 @@ export function nextCommand({ dir, repo }) {
   let brief = "";
   if (next.state === "run") {
     const head = git(repo, ["rev-parse", "HEAD"]);
-    brief = join(dir, "turns", `${String(state.log.length + 1).padStart(3, "0")}-${ROLE_NAMES[next.role]}.md`);
+    const turn = String(state.log.length + 1).padStart(3, "0");
+    brief = join(dir, "turns", `${turn}-${ROLE_NAMES[next.role]}.md`);
     writeFileSync(brief, briefFor(state, { file: join(dir, `${next.id}.md`), head }));
     writeState(dir, begin(state, { base: head }));
   }
@@ -91,7 +92,8 @@ function finishCommand({ dir, repo }) {
   const state = readState(dir);
   const next = nextTurn(state);
   if (next.state !== "done") {
-    return notFinished(next.blocked || `#${state.issue}'s examples are not all built.`, "The example loop's verdicts say what to fix.");
+    const why = next.blocked || `#${state.issue}'s examples are not all built.`;
+    return notFinished(why, "The example loop's verdicts say what to fix.");
   }
   try {
     return pushBuild(repo, state);

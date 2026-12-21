@@ -9,7 +9,13 @@ const { selectHandoff } = await importDodGuard("lib", "handoff-comments.mjs");
 const { readPreflightCheckpoint } = await importDodGuard("lib", "preflight-checkpoint.mjs");
 const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
 const { markdownSection, markedLines } = await importDodGuard("lib", "acceptance-criteria.mjs");
-const { ORDINARY_DECLARATION, structuredMarkers } = await importDodGuard("skills", "complete-pr", "scripts", "lib", "ordinary-evidence.mjs");
+const { ORDINARY_DECLARATION, structuredMarkers } = await importDodGuard(
+  "skills",
+  "complete-pr",
+  "scripts",
+  "lib",
+  "ordinary-evidence.mjs",
+);
 
 // The owners assess.md chooses among; a reroute naming any other goes to the session.
 const OWNERS = new Set([

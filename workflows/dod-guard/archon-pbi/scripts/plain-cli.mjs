@@ -62,7 +62,8 @@ const AGAIN = "Someone fixes what the message names, then the queue runs the bui
 function leftBehind(repo, { issue, branch, base }) {
   const current = git(repo, ["branch", "--show-current"]);
   if (current !== branch) {
-    return { stop: [`#${issue}'s implementation left the checkout on ${current || "a detached HEAD"}, not ${branch}.`, AGAIN] };
+    const found = current || "a detached HEAD";
+    return { stop: [`#${issue}'s implementation left the checkout on ${found}, not ${branch}.`, AGAIN] };
   }
   const dirty = changedPaths(repo);
   if (dirty.length > 0) {
