@@ -98,13 +98,41 @@ export function readReceipt(stdout) {
   return refused(`the request's status is ${one.requestStatus}`);
 }
 
+// Whether a line of stderr is one of Archon's own log records below the error
+// level (50), such as the warning it writes while its database is busy:
+// {"level":40,"module":"db.sqlite","code":"SQLITE_BUSY","msg":"db.sqlite_busy_waiting"}.
+// It says nothing of whether the fire worked.
+function isWarning(line) {
+  try {
+    const level = JSON.parse(line)?.level;
+    return typeof level === "number" && level < 50;
+  } catch {
+    return false;
+  }
+}
+
+// The lines of stderr that can name why a fire failed: everything but Archon's
+// log records below the error level.
+const errorLines = (stderr) =>
+  String(stderr)
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !isWarning(line));
+
+// A fire that printed no receipt and no error line, though it may have printed
+// warnings. Archon can start the run all the same, so this is not yet a
+// refusal (dispatch-started.mjs lookForRun).
+export const isSilent = ({ stdout, stderr }) => !String(stdout).includes("{") && errorLines(stderr).length === 0;
+
 // What a fire that has ended answered, from what it printed: a receipt is read
-// as it is, and anything else is a refusal that quotes the first line of its
-// stderr, since `archon trigger fire` prints no receipt when it fails.
+// as it is, and anything else is a refusal that quotes the first error line of
+// its stderr, since `archon trigger fire` prints no receipt when it fails. A
+// warning before that line is not quoted, and a fire with no error line says
+// so.
 export function answerOf({ stdout, stderr }) {
   if (!String(stdout).includes("{")) {
-    const said = String(stderr || "it printed nothing").trim();
-    return refused(`archon trigger fire failed: ${said.split(/\r?\n/u)[0]}`);
+    const said = errorLines(stderr)[0] ?? "Archon printed no receipt and no error line";
+    return refused(`archon trigger fire failed: ${said}`);
   }
   return readReceipt(stdout);
 }
@@ -113,7 +141,9 @@ export function answerOf({ stdout, stderr }) {
 // item of the run that fires it, as the timer's own fire has no item. `run`
 // is the tests' seam. A fire that has not answered yet says where it goes on
 // writing its output (`pending`), for the run that finds the answer later
-// (dispatch-late.mjs). One that answered in time has no more use for its folder.
+// (dispatch-late.mjs). One that answered in time has no more use for its folder,
+// unless it is silent: that one is marked `silent` and keeps its folder as
+// `kept` until the look for a run it started is done (lookForRun).
 export function fireBinding({ file, cwd }, { run = runToEnd, logs } = {}) {
   const result = run("archon", ["trigger", "fire", "--binding", file, "--no-item"], {
     cwd,
@@ -123,6 +153,10 @@ export function fireBinding({ file, cwd }, { run = runToEnd, logs } = {}) {
   if (result.running) {
     const pending = result.dir ? { pending: { dir: result.dir, pid: result.pid } } : {};
     return { status: "preparing", run: null, reason: "", ...pending };
+  }
+  if (isSilent(result)) {
+    const kept = result.dir ? { kept: { dir: result.dir, pid: result.pid } } : {};
+    return { ...answerOf(result), silent: true, ...kept };
   }
   if (result.dir) {
     rmSync(result.dir, { recursive: true, force: true });
