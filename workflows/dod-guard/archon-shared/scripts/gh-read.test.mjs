@@ -31,6 +31,33 @@ test("a read that timed out in the TLS handshake runs again with the same argume
   assert.deepEqual(waits, [PAUSES[0]]);
 });
 
+test("E1: a read that ran out of memory runs again and returns the answer", () => {
+  const noMemory = { status: 1, stdout: "", stderr: "fatal error: runtime: cannot allocate memory\n" };
+  const { calls, waits, read } = scripted(noMemory, ANSWER);
+
+  assert.equal(read("gh", ["repo", "view"], { cwd: "C:/repo" }), ANSWER);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(waits, [PAUSES[0]]);
+});
+
+test("a read that ran out of memory on every try runs once more than it has pauses", () => {
+  const noMemory = { status: 1, stdout: "", stderr: "fatal error: runtime: cannot allocate memory\n" };
+  const { calls, waits, read } = scripted(noMemory, noMemory, noMemory);
+
+  assert.equal(read("gh", ["repo", "view"]), noMemory);
+  assert.equal(calls.length, PAUSES.length + 1);
+  assert.deepEqual(waits, PAUSES);
+});
+
+test("a read with no pauses tries once, even when gh ran out of memory", () => {
+  const noMemory = { status: 1, stdout: "", stderr: "fatal error: runtime: cannot allocate memory\n" };
+  const calls = [];
+  const read = retryingReads((...call) => (calls.push(call), noMemory), { pauses: [] });
+
+  assert.equal(read("gh", ["repo", "view"]), noMemory);
+  assert.equal(calls.length, 1);
+});
+
 test("a read that keeps failing runs three times and returns its last reply", () => {
   const busy = { status: 1, stdout: "", stderr: "gh: Server Error (HTTP 502)" };
   const { calls, waits, read } = scripted(TLS_TIMEOUT, TLS_TIMEOUT, busy);
