@@ -58,7 +58,7 @@ test("listRuns gives the archon spawn a timeout", () => {
   assert.ok(options.timeout > 0);
 });
 
-test("readLateAnswer marks a fire that printed nothing at all as silent, and no other", (t) => {
+test("readLateAnswer marks a fire with no receipt and no error line as silent, and no other", (t) => {
   const dir = scratch(t);
   writeFileSync(join(dir, "stdout.txt"), "");
   assert.equal(readLateAnswer({ dir }).silent, true);

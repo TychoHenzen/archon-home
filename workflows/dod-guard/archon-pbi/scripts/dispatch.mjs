@@ -13,6 +13,7 @@ import { fireDecisions } from "./dispatch-fire.mjs";
 import { forgetFires, settleFires, withFire } from "./dispatch-late.mjs";
 import { planStages } from "./dispatch-plan.mjs";
 import { shortOfRoom } from "./dispatch-room.mjs";
+import { lookForRun } from "./dispatch-started.mjs";
 import { readState, stateDir, writeState } from "./dispatch-state.mjs";
 import { chosenStages, inputOf, stageBindings, triggersFolder } from "./dispatch-stages.mjs";
 import { repositoryOf } from "./repository.mjs";
@@ -138,14 +139,17 @@ function recorded(state, { remember, fired }, at) {
   return { stages, ...(fires.length > 0 ? { fires } : {}) };
 }
 
+// When the run's fire began: the time the plan was made, so a queue's heartbeat
+// does not slip by what the previews took. The record keeps it as the start,
+// and the look for a run Archon began after the fire starts from it.
+const fireTime = (plan, now) => plan.at ?? new Date(now).toISOString();
+
 // Saves the record of what this run started, and says why when it cannot: a
 // record never saved leaves every interval stage waiting for good. The same
 // save settles the earlier runs' fires (dispatch-late.mjs), deleting their
 // folders only after it, so a node that stops before it loses no answer.
 function keepRecord({ state, repository, plan, fired, now, alive, started }) {
-  // The record carries the time the plan was made, which is the time the run's
-  // fire began, so a queue's heartbeat does not slip by what the previews took.
-  const at = plan.at ?? new Date(now).toISOString();
+  const at = fireTime(plan, now);
   const settled = settleFires(readState(state, repository), { alive, started, now });
   try {
     writeState(state, repository, recorded(settled.state, { remember: plan.remember, fired }, at));
@@ -171,7 +175,11 @@ export function fireCommand({ dir, repository, "dry-run": dry = "false" }, seams
   // a slow fire may still be writing its output.
   // The fires write beside the record and not in the run's folder, because the
   // run that finds a slow fire's answer is a later one (dispatch-late.mjs).
-  const fired = dryRun ? [] : fireDecisions(plan.decisions, { cwd: process.cwd(), run, logs: join(state, "fires") });
+  const fires = dryRun ? [] : fireDecisions(plan.decisions, { cwd: process.cwd(), run, logs: join(state, "fires") });
+  // A fire that answered with no receipt and no error line may still have
+  // started its stage, so it gets the look for a run that a late one gets.
+  const look = { at: fireTime(plan, now), now: () => seams.now ?? Date.now(), started };
+  const fired = fires.map((one) => lookForRun(one, look));
   const kept = dryRun ? { unsaved: "", late: [] } : keepRecord({ state, repository, plan, fired, now, alive, started });
   const { unsaved } = kept;
   writeJson(join(folderOf(dir), FIRED_FILE), { dryRun, fired });
