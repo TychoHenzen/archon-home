@@ -1894,6 +1894,23 @@ each session to do the same after its own switch, merge or pull, and that
 includes the merges that dod-guard's complete-pr and conflict-triage scripts
 make during the session, since those scripts do not move submodules.
 
+A push needs the same care in the other direction. Git pushes only the outer
+repository, so a build that committed new art inside a submodule such as
+write-off's `Assets/` used to publish a branch whose art only its own machine
+held, and every later review or merge failed its checkout with "not our ref"
+(#254). Now every push the scripts make (`archon-pbi/scripts/refs.mjs` and
+`build-start.mjs`) first sends each submodule commit that the new commits
+record to the submodule's own remote, as a plain fast-forward onto the branch
+the submodule tracks (`archon-shared/scripts/submodule-art.mjs`). A commit the
+remote already holds goes nowhere. When the art repository refuses, because the
+login may not write to it or because its branch moved on, the push stops
+before the outer branch goes to GitHub, and the error names the folder and
+the commit. A build's own `git push` is covered the same way: the branch step
+(`issue-branch.mjs`) installs a `pre-push` hook (`archon-shared/scripts/art-hook.mjs`)
+that acts only in that worktree. A repository that sets `core.hooksPath` or
+has a `pre-push` hook of its own keeps it, and the step's note says the
+session's own push is then unchecked.
+
 A switch leaves `node_modules` as it was too, so a check could pass against the
 packages of the branch the checkout left. Every script that moves a run's
 checkout to another branch therefore runs `deps.mjs` after the move, and the

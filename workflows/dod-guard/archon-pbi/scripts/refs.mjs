@@ -2,6 +2,7 @@
 // on GitHub's copy of it (#111), and the trailer that marks a red test.
 import { spawnSync } from "node:child_process";
 import process from "node:process";
+import { pushSubmoduleArt } from "../../archon-shared/scripts/submodule-art.mjs";
 import { reapHelpers, stallLimits, timeLeft } from "../../archon-shared/scripts/time-box.mjs";
 
 const run = (repo, args, env) => {
@@ -57,7 +58,10 @@ export function fetchBranch(repo, branch) {
 
 // A plain push, which GitHub refuses unless it fast-forwards `target`, read
 // back from GitHub before it counts (working-defaults: confirm every push).
+// The submodule commits `sha` records go to their own remotes first, or this
+// throws before it pushes anything (#254).
 export function pushTo(repo, sha, target) {
+  pushSubmoduleArt(repo, sha);
   git(repo, ["push", "-q", "origin", `${sha}:refs/heads/${target}`]);
   const landed = remoteHead(repo, target);
   if (landed !== sha) {
