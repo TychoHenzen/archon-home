@@ -1,6 +1,7 @@
 // The issue's codex/ branch at a spec build's start (build-start.mjs): its
 // name, and the switch onto it. A stopped run's branch is resumed, never
 // recreated, so a second run goes on from the commits the first one pushed.
+import { installArtGuard } from "../../archon-shared/scripts/art-hook.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
@@ -74,5 +75,7 @@ function switchToIssue(repo, { number, title, keep, base }) {
 export function branchFor(repo, { number, title, keep, base }) {
   const lock = clearLeftoverLock(repo);
   const { branch, resumed } = withNote(lock, () => switchToIssue(repo, { number, title, keep, base }));
-  return { branch, base, note: [lock, resumed].filter(Boolean).join(" ") };
+  // The session's own `git push` carries new submodule commits along (#254).
+  const guard = withNote([lock, resumed].filter(Boolean).join(" "), () => installArtGuard(repo));
+  return { branch, base, note: [lock, resumed, guard].filter(Boolean).join(" ") };
 }

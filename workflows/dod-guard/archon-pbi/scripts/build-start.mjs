@@ -2,6 +2,7 @@
 // test-first build (tdd-cli.mjs) and the plain build (plain-cli.mjs) each
 // start on a clean checkout, claim the issue, check out its codex/ branch
 // (issue-branch.mjs) and end with that branch pushed.
+import { pushSubmoduleArt } from "../../archon-shared/scripts/submodule-art.mjs";
 import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { withNote } from "./index-lock.mjs";
@@ -19,9 +20,11 @@ export function someOf(paths, count = 5) {
 // A build's start summary, with what its branch step did when it did anything.
 export const withBranchNote = (summary, note) => (note ? `${summary}. ${note}` : summary);
 
-// Pushes the checkout's head to the branch and checks origin holds it.
+// Pushes the checkout's head to the branch and checks origin holds it, after
+// the submodule commits it records have reached their own remotes (#254).
 // Returns the head.
 export function pushed(repo, branch) {
+  pushSubmoduleArt(repo, "HEAD");
   git(repo, ["push", "-q", "origin", `HEAD:refs/heads/${branch}`]);
   const remote = git(repo, ["ls-remote", "--heads", "origin", branch]).split(/\s+/u)[0] ?? "";
   const head = git(repo, ["rev-parse", "HEAD"]);

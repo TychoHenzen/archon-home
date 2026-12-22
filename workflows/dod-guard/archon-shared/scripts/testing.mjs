@@ -88,3 +88,33 @@ export function moveAssets(repo, assets, text) {
   git(join(repo, "Assets"), ["checkout", "-q", sha]);
   return sha;
 }
+
+// Adds an `Assets` submodule to `repo` whose origin is a bare repository, so a
+// test can push to it, and commits it. `main` is the branch the submodule
+// tracks. Returns `{ art, seed, main }`: the bare repository, a clone of it
+// that can move its `main`, and that branch's name.
+export function addArt(t, repo) {
+  allowLocalSubmodules(t);
+  const holder = scratch(t, "art-");
+  const art = join(holder, "art.git");
+  git(holder, ["init", "-q", "--bare", "art.git"]);
+  const seed = initRepo(t, "art-seed-");
+  writeFileSync(join(seed, "a.txt"), "one\n");
+  commitAll(seed);
+  const main = git(seed, ["branch", "--show-current"]);
+  git(seed, ["remote", "add", "origin", art]);
+  git(seed, ["push", "-q", "origin", main]);
+  git(art, ["symbolic-ref", "HEAD", `refs/heads/${main}`]);
+  git(repo, ["submodule", "add", "-q", "-b", main, art, "Assets"]);
+  commitAll(repo, "add Assets");
+  return { art, seed, main };
+}
+
+// Commits new art inside `repo`'s Assets, which only that clone holds, and
+// returns the commit. The outer repository is left for the caller to commit.
+export function commitArt(repo, text) {
+  const assets = join(repo, "Assets");
+  writeFileSync(join(assets, "a.txt"), text);
+  git(assets, ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-am", `art ${text.trim()}`]);
+  return git(assets, ["rev-parse", "HEAD"]);
+}
