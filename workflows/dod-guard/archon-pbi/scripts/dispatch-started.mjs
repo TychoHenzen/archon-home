@@ -1,15 +1,17 @@
 // Whether Archon started a stage's run from a fire that ended without printing
-// anything. An empty answer is no proof of a refusal: on 2026-12-20 Archon
-// started the daily review's run 30 minutes after its fire began, and the fire
-// then ended with nothing printed. A refused fire starts no run, so a run of
+// a receipt or an error line. An empty answer is no proof of a refusal: on
+// 2026-12-20 Archon started the daily review's run 30 minutes after its fire
+// began, and the fire then ended with nothing printed. On 2026-12-21 the same
+// happened to fires that printed only Archon's database-busy warning. A
+// refused fire starts no run, so a run of
 // the stage's workflow in this checkout that began after the fire is the
 // fire's own (dispatch-late.mjs). The same file reads what a late fire printed.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { runsOf } from "./ask.mjs";
-import { answerOf } from "./dispatch-fire.mjs";
+import { answerOf, isSilent } from "./dispatch-fire.mjs";
 import { STAGES } from "./dispatch-stages.mjs";
 
 // ASSUMPTION: the latest 100 runs of the checkout reach back to a fire that
@@ -67,6 +69,29 @@ export function answerFor(fire, now, { read = readLateAnswer, started = startedA
   }
 }
 
+// What a fire that answered within the wait is, once it has been read
+// (fireBinding): a silent one is a start when Archon began a run of the stage
+// after the fire (`at`) and no later than `now()`, and then the run is the
+// fire's. Any other answer is read as it is. When the look for the run fails,
+// whether the fire started one is not known: the fire goes on as a fire that
+// has not answered, in the folder it kept, and the next dispatch looks again
+// (dispatch-late.mjs). Without a folder to look in later it stays refused. The
+// marks `silent` and `kept` end here.
+export function lookForRun(fired, { at, now, started = startedAfter }) {
+  const { silent, kept, ...answer } = fired;
+  if (!silent) {
+    return answer;
+  }
+  const forget = () => kept && rmSync(kept.dir, { recursive: true, force: true });
+  try {
+    const run = started({ stage: fired.stage, at }, now());
+    forget();
+    return run ? { ...answer, status: "admitted", run, reason: "" } : answer;
+  } catch {
+    return kept ? { ...answer, status: "preparing", reason: "", pending: kept } : answer;
+  }
+}
+
 // What the fire printed. A folder that is gone leaves no answer to read, which
 // counts as a refusal, as a fire that ended without a receipt does.
 export function readLateAnswer({ dir }) {
@@ -78,7 +103,6 @@ export function readLateAnswer({ dir }) {
   return { ...answerOf(printed), silent: isSilent(printed) };
 }
 
-// A fire that printed no receipt and nothing on its error output. Archon can
-// start the run all the same, so this is not yet a refusal (settleFires). One
-// that printed an error stays a refusal, as does one whose folder is gone.
-const isSilent = ({ stdout, stderr }) => !String(stdout).includes("{") && String(stderr).trim() === "";
+// A fire that printed no receipt and no error line is not yet a refusal
+// (isSilent, settleFires). One that printed an error line stays a refusal, as
+// does one whose folder is gone.

@@ -50,7 +50,7 @@ test("Keeps: a silent fire with no run after it is refused, fails the run and it
   assert.deepEqual(found.plan.fire, ["metrics"]);
   assert.equal(found.fired.code, 1);
   assert.match(found.fired.err, /^metrics: Archon refused the start the run of 2026-12-15T10:00:00.000Z fired/u);
-  assert.match(found.fired.err, /archon trigger fire failed: it printed nothing/u);
+  assert.match(found.fired.err, /archon trigger fire failed: Archon printed no receipt and no error line/u);
   assert.equal(existsSync(fire), false);
   assert.equal(readState(made.state, REPO).stages.metrics.run, "run-new");
 });

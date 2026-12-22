@@ -162,7 +162,7 @@ test("answerOf reads a receipt, and refuses a fire that printed none with the fi
   assert.deepEqual(answerOf({ stdout: "", stderr: "" }), {
     status: "refused",
     run: null,
-    reason: "archon trigger fire failed: it printed nothing",
+    reason: "archon trigger fire failed: Archon printed no receipt and no error line",
   });
   assert.match(answerOf({ stdout: "", stderr: "no server\nmore" }).reason, /failed: no server$/u);
 });
