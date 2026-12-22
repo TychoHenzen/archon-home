@@ -49,10 +49,11 @@ export function readIssue(repository, issue, run = runProcess) {
 }
 
 // specGate tries this whole move again (retry-move.mjs), so its reads try once
-// here: two layers of tries would make 25 of one failing read.
-function toTodo(repository, issue) {
+// here: two layers of tries would make 25 of one failing read. `seam` lets a test
+// give the spawn and the pause the reads go through.
+export function toTodo(repository, issue, seam = {}) {
   const once = { pauses: [] };
-  const run = processRunner(once);
+  const run = processRunner({ ...seam, ...once });
   inStatus(run, { repository, issue, project: linkedProject(run, repository, once), name: "Todo" });
 }
 

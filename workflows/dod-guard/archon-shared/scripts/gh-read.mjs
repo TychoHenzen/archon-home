@@ -27,8 +27,11 @@ export const isTransientFailure = (text) =>
 
 // gh and linked-project.mjs both print a failure on stderr. Stdout is left out because it carries the
 // answer, and an answer that quotes "HTTP 502", such as a review body, must not be asked again.
+// A child that Windows ended with no output has only its exit status, so that status is part of the
+// text, in the form shortage.mjs's pattern reads ("exit 3221225773").
 function failureText(reply) {
-  return [reply.stderr, reply.error?.message].filter(Boolean).join("\n");
+  const exited = typeof reply.status === "number" && reply.status !== 0 ? `exit ${reply.status}` : "";
+  return [reply.stderr, reply.error?.message, exited].filter(Boolean).join("\n");
 }
 
 // Wraps a runner whose replies look like spawnSync's: { status, stdout, stderr }. Wrap only a runner that
