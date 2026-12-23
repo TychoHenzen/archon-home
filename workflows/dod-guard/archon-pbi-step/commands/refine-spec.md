@@ -103,7 +103,9 @@ the same older issue in their supersedes records, the two are slices of one
 split, as "Split a composite issue" describes. They quote the
 same request, but neither is a duplicate of the other, so routes 1 to 4
 never apply between them. Take route 5 when one needs the other's work
-first, and no route otherwise.
+first, and no route otherwise. The same holds for an issue that this issue's
+own supersedes record names: this issue delivers a part of it, so take no
+route for it.
 
 1. It asks for the same change. Close this issue as a duplicate, as the
    "Close instead of refining" section of
@@ -331,6 +333,9 @@ filed. Don't create a slice, link it, or post the split comment yourself.
      that another open issue owns it. Name the words or the issue in `why`.
    - `whole` is `{ "slice": "<key>", "criterion": "<its acceptance line, without the checkbox>" }`
      or `{ "none": "<why no result needs the parts together>" }`.
+   - `replaces` lists the older issues that route 3 of "Other open issues"
+     found this issue replaces, as numbers such as `[62]`. The script names
+     them in every slice's supersedes record. Leave it out when there are none.
    - Choose each slice's `labels` as "Refine requests, labels, closing" says.
    - `title` runs to at most 100 characters and `gives` to at most 200, and
      both are read by the owner in the comment on the original issue.
@@ -349,6 +354,11 @@ filed. Don't create a slice, link it, or post the split comment yourself.
    When it stops with an error, run it again with the same plan: it keeps what
    it already filed. When it then says the issue was split already, run
    `finish`, as below.
+
+When you close the issue instead of refining it, whatever the reason, first run
+the command with `clear` in place of `check` and without `--plan`. It closes
+what an earlier split that never finished left behind, and does nothing when
+there is none.
 
 When the script says the issue cannot be split because its build has started,
 declare `blocked` and name the branch or the Status it names, so the owner can

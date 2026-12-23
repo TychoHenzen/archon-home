@@ -21,10 +21,13 @@ export function unreleased(body) {
   return key === undefined ? null : { of: Number(of), key };
 }
 
-export const keyOf = ({ title, body }) => createHash("sha1").update(`${title}\n${body}`).digest("hex").slice(0, 12);
+// What a slice waits for is part of its key, because a leftover keeps the
+// links it was filed with.
+export const keyOf = ({ title, body, needs = [] }) =>
+  createHash("sha1").update(`${title}\n${needs.join()}\n${body}`).digest("hex").slice(0, 12);
 
-export const marked = ({ title, body, of }) =>
-  `${body}\n\n<!-- pbi-slice-unreleased of=#${of} key=${keyOf({ title, body })} -->`;
+export const marked = ({ of, ...slice }) =>
+  `${slice.body}\n\n<!-- pbi-slice-unreleased of=#${of} key=${keyOf(slice)} -->`;
 
 const quoted = (lines) => lines.map((line) => `> ${line}`.trimEnd()).join("\n");
 
@@ -77,9 +80,20 @@ function sliceLine({ number, title, gives, labels, needs }, numbers) {
   return `- #${number} ${title}. ${gives} ${effortOf(labels)}.${waits}`;
 }
 
+// The line that names the older issues the slices replace with the original.
+// finish reads it back, since a stopped run leaves only the comment.
+const ALSO = "They also replace: ";
+export function alsoReplaced(comment) {
+  const line =
+    plainText(comment)
+      .split("\n")
+      .find((one) => one.startsWith(ALSO)) ?? "";
+  return [...line.matchAll(/#(\d+)/gu)].map(([, number]) => Number(number));
+}
+
 // The comment on the original. Its marker is what every queue reads as "this
 // issue was split" (epic.mjs wasSplit), and its list is what finish reads.
-export function splitText({ slices, whole, dropped = [] }) {
+export function splitText({ slices, whole, dropped = [], replaces = [] }) {
   const numbers = new Map(slices.map(({ key, number }) => [key, number]));
   const together = whole.slice
     ? `#${numbers.get(whole.slice)} is built last and shows that the parts work together: ${whole.criterion}`
@@ -93,6 +107,7 @@ export function splitText({ slices, whole, dropped = [] }) {
     "",
     together,
     ...dropped.map(({ why }) => `\nLeft out: ${why}`),
+    ...(replaces.length > 0 ? [`\n${ALSO}${replaces.map((number) => `#${number}`).join(", ")}`] : []),
     "",
     "Each new issue is refined on its own before its build starts, and any question it carries comes to you then. " +
       "This issue closes once all of them are delivered.",

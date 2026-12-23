@@ -61,12 +61,22 @@ test("a split whose records are missing, in full or in part, goes back to refine
   }
 });
 
-test("while the original has no split comment, no queue takes a slice that waits for it", () => {
-  const classified = read(board({ comments: [], first: marked, second: marked, link: behind }));
-  assert.equal(pick("refine", classified), 10);
-  for (const number of [11, 12]) {
-    assert.equal(rootOf(classified, number).kind, "hold");
-    assert.equal(rootOf(classified, number).ahead, "");
+test("no queue takes an unreleased slice, linked behind the original or not, and even once that has closed", () => {
+  const unreleased = { comments: [], first: marked, second: marked };
+  const closed = board({ ...unreleased, status: "Done" });
+  closed.issues[0] = { ...closed.issues[0], state: "closed", state_reason: "not_planned" };
+  const boards = [
+    [board({ ...unreleased, link: behind }), 10],
+    [board(unreleased), 10],
+    [closed, null],
+  ];
+  for (const [taken, picked] of boards) {
+    const classified = read(taken);
+    assert.equal(pick("refine", classified), picked);
+    for (const number of [11, 12]) {
+      assert.equal(rootOf(classified, number).kind, "hold");
+      assert.equal(rootOf(classified, number).ahead, "");
+    }
   }
 });
 

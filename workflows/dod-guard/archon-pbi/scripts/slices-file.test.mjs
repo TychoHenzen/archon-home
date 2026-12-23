@@ -111,6 +111,47 @@ test("a slice also replaces what the original replaced", (t) => {
   );
 });
 
+test("the older issues a plan names are replaced too, even when finish is all that is left to do", (t) => {
+  const plan = planOf({ replaces: [11] });
+  const { run, state } = fakeGitHub(board());
+  fileSlices(run, given(t, plan));
+  for (const slice of open(state)) {
+    assert.deepEqual(replacedBy(slice.body, REPO), [10, 11]);
+    slice.body = "## Goal\n\nrewritten";
+  }
+  finishSlices(run, given(t));
+  assert.deepEqual(
+    open(state).map(({ body }) => replacedBy(body, REPO)),
+    [
+      [10, 11],
+      [10, 11],
+    ],
+  );
+});
+
+test("a leftover filed behind another slice is not kept by a plan that turns the order round", (t) => {
+  const independent = { whole: { none: "Neither changes the other." } };
+  const { run, state } = fakeGitHub(board(), { stopAfter: 9 });
+  assert.throws(() => fileSlices(run, given(t, planOf(independent))));
+  state.stopAfter = Infinity;
+  const plan = planOf(independent);
+  const [boxes, parts] = plan.slices;
+  plan.slices = [
+    { ...parts, needs: [] },
+    { ...boxes, needs: ["parts"] },
+  ];
+  fileSlices(run, given(t, plan));
+  const [first, second, ...more] = open(state);
+  assert.deepEqual([first.blockedBy, second.blockedBy, more], [[7], [7, first.number], []]);
+});
+
+test("an original whose supersedes record cannot be read is refused before anything is filed", (t) => {
+  const body = `${REQUEST}\n\n## Implementation notes\n\n### supersedes\n\n\`\`\`json\n["o/other#5"]\n\`\`\``;
+  const { run, state } = fakeGitHub(board({ body }));
+  assert.throws(() => fileSlices(run, given(t, planOf({ context: "8,14-15" }))), /supersedes record cannot be read/u);
+  assert.equal(state.writes, 0);
+});
+
 test("an issue that is closed, split, a parent or already being built is not split, and nothing is written", (t) => {
   const comment = {
     body: "## Split into separate issues\n\n<!-- pbi-split -->\n\n- #11 x",

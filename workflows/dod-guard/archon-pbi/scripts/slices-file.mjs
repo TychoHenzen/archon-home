@@ -29,7 +29,7 @@ import {
   unblock,
   writeBody,
 } from "./slices-github.mjs";
-import { keyOf, marked, released, replacedBy, splitText } from "./slices-text.mjs";
+import { alsoReplaced, keyOf, marked, released, replacedBy, splitText } from "./slices-text.mjs";
 import { listedSlices, SPLIT } from "./split-state.mjs";
 
 const { trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
@@ -41,9 +41,9 @@ export function clearLeftovers(run, at, keep = new Set()) {
 }
 
 function fileOne(run, { at, slice, found, scratch }) {
-  const { title, body, labels } = slice;
+  const { title, labels } = slice;
   const kept = found.get(keyOf(slice));
-  const text = marked({ title, body, of: at.issue });
+  const text = marked({ ...slice, of: at.issue });
   const what = `filing the slice ${slice.key} of #${at.issue}`;
   return kept ?? createIssue(run, { repository: at.repository, title, body: text, labels, scratch, what });
 }
@@ -110,7 +110,7 @@ export function finishSlices(run, { repository, issue, scratch }) {
   // Every link goes before any record: the first record holds the original,
   // and a slice still blocked by a held original would wait for good.
   open.forEach((at) => unblock(run, at, original.id));
-  const names = [issue, ...replacedBy(original.body, repository)];
+  const names = [issue, ...replacedBy(original.body, repository), ...alsoReplaced(comment.body)];
   open.forEach((at) => release(run, { at, original: issue, names, scratch }));
   return { issue, slices, open: open.length };
 }

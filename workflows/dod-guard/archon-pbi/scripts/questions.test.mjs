@@ -126,12 +126,15 @@ test("a spec linked behind work that is not next to build waits, and nobody is a
   }
 });
 
-test("an epic that was not split is blocked, and neither goes to Todo nor to the owner", () => {
-  for (const body of [spec(), spec(QUESTIONS)]) {
-    const { calls, deps } = fake({ body, labels: ["enhancement", EPIC_LABEL] });
-    assert.match(specGate(at, deps).blocked, /#5 is labelled Effort 13 - Epic, but refine-spec did not split it/u);
-    assert.deepEqual(calls, []);
-  }
+test("an epic that was not split never goes to Todo, but may first ask what decides its split", () => {
+  const labels = ["enhancement", EPIC_LABEL];
+  const { calls, deps } = fake({ labels });
+  assert.match(specGate(at, deps).blocked, /#5 is labelled Effort 13 - Epic, but refine-spec did not split it/u);
+  assert.deepEqual(calls, []);
+
+  const asking = fake({ body: spec(QUESTIONS), labels });
+  assert.equal(specGate(at, asking.deps).state, "asked");
+  assert.deepEqual(asking.calls, [["ask", 5, specQuestion(5, 2)]]);
 });
 
 test("a spec with no marker, no criteria, no examples, a failed Todo or a failed ask is blocked", () => {

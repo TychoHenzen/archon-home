@@ -4,7 +4,7 @@
 // leave nobody to show that the parts work together. The plan:
 //
 //   { "slices": [{ "key", "title", "file", "labels", "gives", "lines", "needs" }],
-//     "context": "1-2", "dropped": [{ "lines", "why" }],
+//     "replaces": [12], "context": "1-2", "dropped": [{ "lines", "why" }],
 //     "whole": { "slice", "criterion" } or { "none": "<why>" } }
 //
 // `file` holds the slice's spec body without its `## Request`, which
@@ -167,6 +167,20 @@ function lineProblems(original, plan) {
   ];
 }
 
+// A result an earlier pass settled is never background: it goes to a slice, or
+// is dropped with a reason the owner reads.
+function contextProblems(original, context) {
+  const wanted = new Set(lineNumbers(context));
+  return bodyLines(original)
+    .filter(({ number, counts, section }) => counts && wanted.has(number) && VERBATIM.has(section))
+    .map(({ number }) => `line ${number} is part of the spec's results, so it cannot be context`);
+}
+
+const replacesProblems = (replaces = []) =>
+  Array.isArray(replaces) && replaces.every((number) => Number.isInteger(number) && number > 0)
+    ? []
+    : ['"replaces" must be a list of issue numbers'];
+
 const droppedProblems = (dropped = []) =>
   dropped.filter(({ why }) => !said(why)).map(({ lines }) => `lines ${lines} are dropped with no reason`);
 
@@ -183,6 +197,8 @@ export function planProblems(plan, { original, known }) {
     ...orderProblems(plan.slices),
     ...wholeProblems(plan.slices, plan.whole),
     ...droppedProblems(plan.dropped),
+    ...replacesProblems(plan.replaces),
+    ...(specKind(original) === null ? [] : contextProblems(original, plan.context)),
     ...lineProblems(original, plan),
   ];
 }

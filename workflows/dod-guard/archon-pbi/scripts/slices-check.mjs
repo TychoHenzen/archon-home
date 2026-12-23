@@ -4,7 +4,7 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { labelNames, readOriginal, startedAs } from "./slices-github.mjs";
 import { bodyLines, lineNumbers } from "./slices-lines.mjs";
 import { planProblems } from "./slices-plan.mjs";
-import { partRequest, splitText, wholeRequest, withRequest } from "./slices-text.mjs";
+import { partRequest, replacedBy, splitText, wholeRequest, withRequest } from "./slices-text.mjs";
 import { specKind } from "./spec.mjs";
 import { wasSplit } from "./split-state.mjs";
 
@@ -22,6 +22,11 @@ function refusal(run, at, original) {
   }
   if (wasSplit(original.comments)) {
     return "it was split already, so run finish instead";
+  }
+  try {
+    replacedBy(original.body, at.repository);
+  } catch (error) {
+    return error.message;
   }
   return original.children > 0 ? "it has sub-issues" : startedAs(run, at);
 }

@@ -24,7 +24,6 @@ import { listComments, processRunner, runProcess } from "./discoveries.mjs";
 import { EPIC_LABEL, wasSplit } from "./epic.mjs";
 import { oneLine } from "./route.mjs";
 import { clearLeftovers } from "./slices-file.mjs";
-import { unreleased } from "./slices-text.mjs";
 import {
   CHORE,
   criteriaOf,
@@ -81,14 +80,9 @@ function unreadyBlockers({ repository, issue, dir }) {
 // A split that stopped before its comment leaves slices blocked by this issue
 // (slices-file.mjs). When this pass keeps the issue whole instead, they would
 // come free once it closes and do its work twice, so they go before the move to
-// Todo. route's snapshot says whether there are any, so a pass with none reads
-// nothing more from GitHub.
-function dropLeftovers({ repository, issue, dir }) {
-  const { issues } = JSON.parse(readFileSync(join(dir, "annotated.json"), "utf8"));
-  if ((issues ?? []).some(({ body }) => unreleased(body)?.of === issue)) {
-    clearLeftovers(runProcess, { repository, issue });
-  }
-}
+// Todo. The list is read from GitHub each time, because this very pass may have
+// started the split, after route took its snapshot.
+const dropLeftovers = ({ repository, issue }) => clearLeftovers(runProcess, { repository, issue });
 
 const DEPS = {
   read: readIssue,
@@ -134,9 +128,6 @@ export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   if (waits.length > 0) {
     return { state: "waits", blocked: "", problem: "", waits_for: waits.join(", ") };
   }
-  if ((read.labels ?? []).includes(EPIC_LABEL)) {
-    return blocked(`#${issue} is labelled ${EPIC_LABEL}, but refine-spec did not split it, so it cannot go to Todo`);
-  }
   const kind = specKind(read.body);
   if (kind === null) {
     return blocked(`refine-spec reported #${issue} refined, but its body has no archon:spec marker`);
@@ -164,9 +155,13 @@ export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   if (problems.length > 0) {
     return blocked(`#${issue}'s questions for the owner cannot be asked as written: ${problems.join("; ")}`);
   }
+  // An epic may ask first, when the answer decides how it is split.
+  if (questions.length === 0 && (read.labels ?? []).includes(EPIC_LABEL)) {
+    return blocked(`#${issue} is labelled ${EPIC_LABEL}, but refine-spec did not split it, so it cannot go to Todo`);
+  }
   if (questions.length === 0) {
     try {
-      deps.leftovers({ repository, issue, dir });
+      deps.leftovers({ repository, issue });
     } catch (error) {
       return blocked(`the leftovers of an earlier split of #${issue} could not be closed: ${problemOf(error)}`);
     }

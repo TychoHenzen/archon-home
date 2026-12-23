@@ -108,8 +108,18 @@ test("a spec's result goes to one slice word for word, and a Keeps line may go t
     problems(cut({ lines: `${e1},${e2}` }), SPEC).join("\n"),
     /is one result, so one slice delivers it, not boxes and parts/u,
   );
+  const hidden = { ...cut({ lines: String(keeps) }), context: String(e2) };
+  assert.match(problems(hidden, SPEC).join("\n"), /line \d+ is part of the spec's results, so it cannot be context/u);
   const loose = cut({ body: sliceBody("E2", "the parts show something.") });
   assert.match(problems(loose, SPEC).join("\n"), /parts takes line \d+ but its body does not hold it word for word/u);
+});
+
+test("a heading with nothing under it is itself a request, and a heading over text is not", () => {
+  const counts = (body) =>
+    bodyLines(body)
+      .filter((line) => line.counts)
+      .map(({ number }) => number);
+  assert.deepEqual(counts("## Idea\n\n### Doors show their lock\n\n### Lamps dim\n\nThey dim at night."), [3, 7]);
 });
 
 test("line numbers read as numbers and ranges, and anything else is refused", () => {

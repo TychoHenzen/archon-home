@@ -5,9 +5,11 @@
 //   node slices.mjs check  --repository=o/r --issue=129 --plan=<file>
 //   node slices.mjs file   --repository=o/r --issue=129 --plan=<file>
 //   node slices.mjs finish --repository=o/r --issue=129
+//   node slices.mjs clear  --repository=o/r --issue=129
 //
 // `lines` prints the issue's body with the line numbers the plan uses.
-// `check` names every fault of a plan and writes nothing. The plan's `file`
+// `check` names every fault of a plan and writes nothing. `clear` closes what a
+// split that never finished left, for an issue that is closed instead. The plan's `file`
 // paths are read from the folder the plan is in.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +17,7 @@ import { dirname, join, resolve } from "node:path";
 import { countOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { checkSlices } from "./slices-check.mjs";
-import { fileSlices, finishSlices } from "./slices-file.mjs";
+import { clearLeftovers, fileSlices, finishSlices } from "./slices-file.mjs";
 import { readOne } from "./slices-github.mjs";
 import { numberedText } from "./slices-lines.mjs";
 
@@ -50,6 +52,7 @@ runCli({
   name: "slices.mjs",
   required: ["repository", "issue"],
   commands: {
+    clear: (args) => JSON.stringify({ closed: clearLeftovers(runProcess, atOf(args)) }),
     lines: (args) => numberedText(readOne(runProcess, atOf(args)).body),
     check: planned(checkSlices),
     file: planned(fileSlices),
