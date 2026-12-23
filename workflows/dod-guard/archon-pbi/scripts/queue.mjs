@@ -15,6 +15,7 @@ import { planOfPark } from "./reask.mjs";
 import { replyGroup } from "./reply.mjs";
 import { followUpOf } from "./result-follow-up.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
+import { detachDelivered, leftOut } from "./split.mjs";
 import { TEST_FIRST } from "./tdd.mjs";
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
@@ -152,13 +153,17 @@ function aheadOf(group, members, line, freed, summarize) {
 // `park` are what the queue alert says of a root in flight (flightFacts), and
 // `awaits` lists the issues a root in flight waits for (route.mjs). `members` lists
 // the group's issues, its root first. `ahead` says why the refine queue may
-// take a held Backlog root (aheadOf), or is "".
+// take a held Backlog root (aheadOf), or is "". `leftOut` lists the open
+// sub-issues of a held group that have an open pull request of their own
+// (split.mjs), which route-next.mjs says when a queue takes nothing. A
+// sub-issue that delivers on its own under an In Progress parent is cut from
+// the parent first (split.mjs detachDelivered), so it is a root of its own.
 // `repository` decides whether a spec is built test first or plain; a
 // caller that leaves it out reads every spec as plain. The input's `epics`
 // lists the open issues labelled Effort 13, which go to refinement
 // (epic.mjs epicGroup); a snapshot taken before that list existed has none.
 export function classify(input, { flow = "plan", repository = "" } = {}) {
-  const taken = { items: [], issues: [], pullRequests: [], branches: [], ...input };
+  const taken = detachDelivered({ items: [], issues: [], pullRequests: [], branches: [], ...input });
   const today = taken.today ?? localDate(new Date());
   const { groups, missingEvidence } = classifyQueue(taken, { today });
   const states = new Map(taken.issues.map(({ number, state }) => [number, String(state ?? "").toLowerCase()]));
@@ -185,10 +190,8 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
       const todo = group.unfinishedBranch && group.projectStatus === "Todo";
       const closed = String(root?.issue?.state ?? "").toLowerCase() === "closed";
       const inFlight = inFlightBranch(group, taken.branches, closed);
-      const members = [
-        found.rootIssueNumber,
-        ...(found.records ?? []).map(({ issueNumber }) => issueNumber).filter((number) => number !== found.rootIssueNumber),
-      ];
+      const others = (found.records ?? []).map(({ issueNumber }) => issueNumber);
+      const members = [found.rootIssueNumber, ...others.filter((number) => number !== found.rootIssueNumber)];
       // The owner's replies are applied last, to the finished group:
       // onlyItsBranch and aheadOf read the plain summary, so a reply never
       // turns a root's own unfinished branch into a refinement hold, and a
@@ -202,6 +205,7 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
         awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
         members,
         ahead: aheadOf(group, members, line, freed, summarize),
+        leftOut: group.kind === "hold" ? leftOut(found.records, found.rootIssueNumber) : [],
       };
     }),
     missingEvidence,
