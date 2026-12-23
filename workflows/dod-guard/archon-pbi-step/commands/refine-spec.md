@@ -213,8 +213,9 @@ The kinds below are not composite, and this list wins over the two tests:
   only makes sense once another one lands is a step, not an outcome.
 - A combined housekeeping issue, whose title starts with `Housekeeping:`. The
   owner asked on 2026-12-04 for small corrections to be delivered together.
-- An issue whose outcomes would each take less work than refining, building
-  and reviewing an issue of its own, such as two one-line fixes in one file.
+- An issue whose outcomes are each so small that refining and reviewing an
+  issue of its own would take more work than building it, such as two one-line
+  fixes in one file.
 
 When you cannot tell, keep the issue whole.
 
@@ -240,7 +241,9 @@ brings the answer.
 - Cut by outcome, never by layer. Each slice is something a player or user can
   see working, or for a chore, something a maintainer can check, and it is
   small enough for one pull request. Two to five slices; group the closest
-  outcomes when there are more.
+  outcomes when there are more. When five slices are still too few for each to
+  fit one pull request, give the ones that do not fit the `Effort 13 - Epic`
+  label, and refinement splits each of them again when its turn comes.
 - Each slice leaves the default branch working once it is merged, with the
   later slices not built yet. A slice adds no button, setting or file that does
   nothing until a later slice lands, and it removes nothing that a later slice

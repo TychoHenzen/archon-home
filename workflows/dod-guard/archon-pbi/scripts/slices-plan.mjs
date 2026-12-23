@@ -51,11 +51,13 @@ function textProblems({ key, title, gives }) {
   ].flatMap(([wrong, why]) => (wrong ? [`${key}: ${why}`] : []));
 }
 
-function labelProblems({ key, labels }, known) {
+// Only a split that already has its most slices may leave one still too big: that
+// slice is an epic, so refinement splits it again when its turn comes.
+function labelProblems({ key, labels }, known, full) {
   const count = (start) => labels.filter((label) => label.startsWith(start)).length;
   return [
     [count("Prio ") !== 1, "it needs exactly one priority label"],
-    [count("Effort ") !== 1 || labels.includes(EPIC_LABEL), `it needs exactly one effort label, below ${EPIC_LABEL}`],
+    [count("Effort ") !== 1 || (labels.includes(EPIC_LABEL) && !full), `it needs exactly one effort label, below ${EPIC_LABEL}`],
     [labels.length < 3, "it needs at least one standard label"],
     ...labels.map((label) => [!known.includes(label), `the repository has no label ${label}`]),
   ].flatMap(([wrong, why]) => (wrong ? [`${key}: ${why}`] : []));
@@ -193,7 +195,7 @@ export function planProblems(plan, { original, known }) {
     return shape;
   }
   return [
-    ...plan.slices.flatMap((slice) => [...textProblems(slice), ...labelProblems(slice, known), ...bodyProblems(slice)]),
+    ...plan.slices.flatMap((slice) => [...textProblems(slice), ...labelProblems(slice, known, plan.slices.length === MOST), ...bodyProblems(slice)]),
     ...orderProblems(plan.slices),
     ...wholeProblems(plan.slices, plan.whole),
     ...droppedProblems(plan.dropped),

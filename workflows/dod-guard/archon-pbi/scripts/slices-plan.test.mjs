@@ -67,6 +67,15 @@ test("a slice needs its labels, an example or the chore kind, and a body the bui
   );
 });
 
+test("only a split with 5 slices may leave one that is an epic itself", () => {
+  const labels = ["Prio 3 - Normal", "Effort 13 - Epic", "enhancement"];
+  const [boxes, parts] = planOf().slices;
+  const more = ["bins", "racks", "tanks"].map((key) => ({ ...boxes, key }));
+  const whole = { none: "Neither changes the other." };
+  assert.deepEqual(problems(planOf({ slices: [{ ...boxes, labels }, parts, ...more], whole })), []);
+  assert.match(problems(planOf({ slices: [{ ...boxes, labels }, parts], whole })).join(), /below Effort 13/u);
+});
+
 test("a split has 2 to 5 slices", () => {
   const [first] = planOf().slices;
   for (const slices of [undefined, [first], Array.from({ length: 6 }, () => first)]) {
