@@ -9,6 +9,8 @@ The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
 master on GitHub as it was when the run started. Read every dod-guard
 skill, agent, standard and script from there.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 The shared brief is `$INPUTS.brief`. Your lens brief is `$INPUTS.lens_brief`.
 It lists the slots assigned to your lens, with each question's id, its text
 and the files the planner named for it, or the exclusion's lens and reason.

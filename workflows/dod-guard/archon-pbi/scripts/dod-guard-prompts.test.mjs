@@ -51,3 +51,20 @@ test("E1: no pbi prompt names the owner's dod-guard checkout", () => {
   const named = rules.split(OWNER_DOD_GUARD).length - 1;
   assert.equal(named, 1, "stage-rules names it only as the default");
 });
+
+// A session gets no temp folder of its own, and one that is told of none
+// makes a folder in the owner's home, which nothing cleans up.
+test("every prompt that follows the stage rules names the scratch folder", () => {
+  const paths = readdirSync(PACK)
+    .map((name) => `${name}/commands`)
+    .filter((folder) => existsSync(join(PACK, folder)))
+    .flatMap((folder) =>
+      readdirSync(join(PACK, folder)).map((file) => `${folder}/${file}`),
+    )
+    .filter((path) => read(path).includes("stage-rules.md"));
+  assert.ok(paths.length > 0, "no prompt found");
+  const silent = paths.filter(
+    (path) => !read(path).includes("scratch folder is `$ARTIFACTS_DIR/scratch`"),
+  );
+  assert.deepEqual(silent, []);
+});

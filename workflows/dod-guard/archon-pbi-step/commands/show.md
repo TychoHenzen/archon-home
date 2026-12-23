@@ -7,6 +7,8 @@ The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
 master on GitHub as it was when the run started. Read every dod-guard
 skill, agent, standard and script from there.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 Issue: #$INPUTS.issue in $INPUTS.repository. The build of its branch is
 finished and pushed, and the workflow has checked the branch out. The render
 check is there so that a reviewer can confirm a player would see the change

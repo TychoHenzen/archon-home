@@ -9,6 +9,8 @@ The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
 master on GitHub as it was when the run started. Read every dod-guard
 skill, agent, standard and script from there.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 A follow-up is an issue that changes no code. It holds one `Measured:` line
 that states a result only a merged fix can show, and a command that prints
 what shows it. A script has run each command in this checkout, which is

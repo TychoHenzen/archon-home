@@ -5,6 +5,8 @@ Read `$PACK_DIR/archon-quick-pbi/stage-rules.md` and follow it. Then read
 5 for the request below. Step 6 belongs to this workflow: it files your PBI
 as one issue, and refinement takes the issue after you.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 The request, the message that started this run:
 
 $ARGUMENTS
