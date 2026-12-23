@@ -104,12 +104,30 @@ export function inFlightReason(groups) {
   return `Todo roots wait while ${root} is in flight on ${first.inFlight} with no pull request${others}. ${root} waits because ${why}`;
 }
 
+// What a queue that takes nothing says of the open sub-issues it leaves out:
+// each one with its open pull request and the reasons its group is held
+// (queue.mjs `leftOut`), so work that stands still never ends in silence.
+// "" when no held group has one.
+export function leftOutReason(groups) {
+  const lines = groups.flatMap((group) =>
+    (group.leftOut ?? []).map(({ issue, pulls }) => {
+      const requests = pulls.map((number) => `#${number}`).join(", ");
+      const why = group.reasons.join("; ") || `the classifier reads it as ${group.kind}`;
+      const held = `the group of #${group.rootIssueNumber} is held: ${why}`;
+      return `#${issue} (open pull request ${requests}) is left out because ${held}`;
+    }),
+  );
+  return lines.join(". ");
+}
+
 // `withheld` says why the build queue held its Todo roots back, or is "".
 function idleReason(queue, { groups, missingEvidence }, withheld) {
   if (groups.length === 0 && missingEvidence.length > 0) {
     return `held: the queue cannot be classified: ${missingEvidence.join("; ")}`;
   }
-  return withheld || `no root waits for the ${queue} queue`;
+  const left = leftOutReason(groups);
+  const reason = withheld || `no root waits for the ${queue} queue`;
+  return left ? `${reason}. ${left}` : reason;
 }
 
 // Why the build queue held back the Todo roots in `mine`: a root in flight,
