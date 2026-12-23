@@ -92,13 +92,3 @@ export function bindingStates({ bindings, runs, now, tasks }) {
       };
     });
 }
-
-// `rows` with each binding's state (bindingStates) added to its row. A row of
-// runs no binding started, and one of a binding Archon cannot start, has none.
-export const withStates = (rows, states) =>
-  rows.map((row) => {
-    const state = states.find(({ binding }) => binding === row.binding);
-    if (!state) return row;
-    const { binding: _binding, workflow: _workflow, ...rest } = state;
-    return { ...row, ...rest };
-  });
