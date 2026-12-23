@@ -159,9 +159,14 @@ function busiest(hours) {
 
 // One row per workflow and binding: how often it fired, how often it found
 // nothing to do, where its time went, and the GitHub reads it made, in the
-// digest's busiest hour too when `digestHour` names it.
-export function workflowStats(runs, read = readsOf, digestHour) {
+// digest's busiest hour too when `digestHour` names it. `silent` are bindings
+// ({ workflow, id }) that started no run in `runs`: each still gets a row, with
+// no runs, so a binding that went quiet shows.
+export function workflowStats(runs, read = readsOf, digestHour, silent = []) {
   const groups = new Map();
+  for (const { workflow, id } of silent) {
+    groups.set(`${workflow}|${id}`, { workflow, binding: id, runs: [] });
+  }
   for (const run of runs) {
     const key = `${run.workflow_name}|${bindingOf(run) ?? ""}`;
     if (!groups.has(key)) groups.set(key, { workflow: run.workflow_name, binding: bindingOf(run), runs: [] });

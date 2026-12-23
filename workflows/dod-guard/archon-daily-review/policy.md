@@ -99,6 +99,36 @@ Binding changes are findings only: the owner edits bindings in the console.
 A change to a workflow's code is a `file` action on the pack's repository.
 A finding an open issue already covers names that issue instead.
 
+## Stopped bindings and stuck runs
+
+A repository whose bindings start no run does no work, and nothing else in the
+digest shows it. Read every `workflows` row with a `binding` and the digest's
+`stuck` list:
+
+- A row with `stopped: true` is a binding that started no run for longer than
+  twice its interval and 2 hours (`lastStartedAt` is its newest start, null
+  when no run read reached it, and `stoppedHours` says for how long). A stage
+  the repository's dispatch run leaves out is never `stopped`.
+- A run in `stuck` has been pending or running for over 8 hours, and `binding`
+  names the binding that started it, or is null for a worker run its queue
+  started: a binding whose capacity is full skips every fire while its run
+  lives. A paused run waits on the owner and is never `stuck`.
+- Report every repository with a `stopped` binding or a `stuck` run to the
+  owner, in one finding per repository (area `trigger`), however many of its
+  bindings stopped, because one cause usually stops them all. Name every binding, `stoppedHours` and the
+  run, and say in it what the owner turns on or cancels:
+  - the run to cancel: each `stuck` run's id and its status, so the owner can
+    cancel it (`archon workflow cancel <run id>`), after which the binding
+    fires again. Cancel nothing yourself;
+  - the task to turn back on: a row whose `task` has `enabled: false` is a
+    binding whose Windows scheduled task is switched off, so name `task.name`
+    and say it is disabled. This is the usual cause when every binding of a
+    repository stopped and none has a `stuck` run.
+- `scheduledTasksRead: false` means the tasks were not read (off Windows, or
+  PowerShell failed), so a row's empty `task` then says nothing. Say so in the
+  finding when a repository stopped and no task was read.
+- Name an open issue that already covers the finding instead of repeating it.
+
 ## Filing
 
 - One issue per cause. Group the runs it failed into its evidence.
