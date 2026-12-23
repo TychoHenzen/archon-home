@@ -6,8 +6,12 @@ import process from "node:process";
 
 export const taskNameOf = (bindingId) => `Archon-${bindingId}`;
 
-const LIST_TASKS =
-  "Get-ScheduledTask -TaskName 'Archon-*' | ForEach-Object { [pscustomobject]@{ name = $_.TaskName; state = $_.State.ToString() } } | ConvertTo-Json -Compress";
+// State is an enum, which ConvertTo-Json writes as a number unless it is text.
+const LIST_TASKS = [
+  "Get-ScheduledTask -TaskName 'Archon-*'",
+  "ForEach-Object { [pscustomobject]@{ name = $_.TaskName; state = $_.State.ToString() } }",
+  "ConvertTo-Json -Compress",
+].join(" | ");
 
 // The Archon tasks on this machine, as { name, enabled }, or null when they
 // cannot be read: off Windows there is no Task Scheduler, and a failed

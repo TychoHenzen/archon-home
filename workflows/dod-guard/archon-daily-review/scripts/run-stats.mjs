@@ -157,53 +157,57 @@ function busiest(hours) {
   return top;
 }
 
+// One row of the digest: how often a workflow fired from a binding, how often
+// it found nothing to do, where its time went, and the GitHub reads it made.
+function rowOf({ workflow, binding, runs: group }, read, digestHour) {
+  const count = (status) => group.filter((run) => run.status === status).length;
+  const idle = group.filter(idleOf).length;
+  // ASSUMPTION: Archon moves started_at to the latest resume (a pbi-ask
+  // run's wait node began six hours before its started_at), so these
+  // minutes count a run that waited on a person from its resume only.
+  const durations = group
+    .filter((run) => run.completed_at)
+    .map((run) => Date.parse(run.completed_at) - Date.parse(run.started_at));
+  const costUsd = group.reduce((sum, run) => sum + runCost(run), 0);
+  return {
+    workflow,
+    binding,
+    runs: group.length,
+    completed: count("completed"),
+    failed: count("failed") - group.filter(gaveUpForWorktree).length,
+    cancelled: count("cancelled"),
+    live: group.filter((run) => LIVE.has(run.status)).length,
+    idle,
+    worked: count("completed") - idle,
+    budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
+    memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
+    slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
+    setupSkips: group.filter(setupSkip).length,
+    offlineSkips: group.filter((run) => says(run, LOST_CONNECTION)).length,
+    githubReads: githubReads(group, read, digestHour),
+    medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
+    totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
+    costUsd: dollars(costUsd),
+    heaviest: heaviestNodes(group),
+  };
+}
+
 // One row per workflow and binding: how often it fired, how often it found
 // nothing to do, where its time went, and the GitHub reads it made, in the
-// digest's busiest hour too when `digestHour` names it. `silent` are bindings
-// ({ workflow, id }) that started no run in `runs`: each still gets a row, with
-// no runs, so a binding that went quiet shows.
-export function workflowStats(runs, read = readsOf, digestHour, silent = []) {
+// digest's busiest hour too when `digestHour` names it.
+export function workflowStats(runs, read = readsOf, digestHour) {
   const groups = new Map();
-  for (const { workflow, id } of silent) {
-    groups.set(`${workflow}|${id}`, { workflow, binding: id, runs: [] });
-  }
   for (const run of runs) {
     const key = `${run.workflow_name}|${bindingOf(run) ?? ""}`;
     if (!groups.has(key)) groups.set(key, { workflow: run.workflow_name, binding: bindingOf(run), runs: [] });
     groups.get(key).runs.push(run);
   }
   return [...groups.values()]
-    .map(({ workflow, binding, runs: group }) => {
-      const count = (status) => group.filter((run) => run.status === status).length;
-      const idle = group.filter(idleOf).length;
-      // ASSUMPTION: Archon moves started_at to the latest resume (a pbi-ask
-      // run's wait node began six hours before its started_at), so these
-      // minutes count a run that waited on a person from its resume only.
-      const durations = group
-        .filter((run) => run.completed_at)
-        .map((run) => Date.parse(run.completed_at) - Date.parse(run.started_at));
-      const costUsd = group.reduce((sum, run) => sum + runCost(run), 0);
-      return {
-        workflow,
-        binding,
-        runs: group.length,
-        completed: count("completed"),
-        failed: count("failed") - group.filter(gaveUpForWorktree).length,
-        cancelled: count("cancelled"),
-        live: group.filter((run) => LIVE.has(run.status)).length,
-        idle,
-        worked: count("completed") - idle,
-        budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
-        memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
-        slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
-        setupSkips: group.filter(setupSkip).length,
-        offlineSkips: group.filter((run) => says(run, LOST_CONNECTION)).length,
-        githubReads: githubReads(group, read, digestHour),
-        medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
-        totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
-        costUsd: dollars(costUsd),
-        heaviest: heaviestNodes(group),
-      };
-    })
+    .map((group) => rowOf(group, read, digestHour))
     .sort((a, b) => b.costUsd - a.costUsd || b.totalMinutes - a.totalMinutes);
 }
+
+// The rows of the bindings in `silent` ({ workflow, id }) that started no run,
+// so a binding that went quiet still shows, with no runs.
+export const quietStats = (silent, read = readsOf, digestHour) =>
+  silent.map(({ workflow, id }) => rowOf({ workflow, binding: id, runs: [] }, read, digestHour));

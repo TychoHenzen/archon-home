@@ -15,8 +15,9 @@ import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry } from "./run-entri
 import { files, writeJson } from "./run-files.mjs";
 import { bindingOf } from "./run-nodes.mjs";
 import { OPEN_UNTIL_MS, readOpen } from "./run-open.mjs";
-import { bindingStates, stuckRuns, withStates } from "./run-quiet.mjs";
-import { githubReads, readsOf, workflowStats } from "./run-stats.mjs";
+import { quietOf } from "./quiet-report.mjs";
+import { withStates } from "./run-quiet.mjs";
+import { githubReads, quietStats, readsOf, workflowStats } from "./run-stats.mjs";
 import { listingRun, runsOfWindow } from "./run-window.mjs";
 import { readTasks } from "./scheduled-tasks.mjs";
 
@@ -30,16 +31,29 @@ function runsListed(run, extra, limit) {
   return archonJson(run, args).runs;
 }
 
-// The runs Archon lists as `status`, whenever they began, up to a limit no
-// machine reaches (a handful are live at once).
+// The pending and running runs Archon lists, whenever they began, up to a limit
+// no machine reaches (a handful are live at once). Archon's `workflow status`
+// lists running and paused runs but no pending one.
 const LIVE_LIMIT = 400;
-const liveRuns = (run, status, self) =>
-  runsListed(run, ["--status", status], LIVE_LIMIT).filter((r) => r.status === status && r.id !== self);
+const liveRuns = (run, self) =>
+  ["pending", "running"].flatMap((status) =>
+    runsListed(run, ["--status", status], LIVE_LIMIT).filter((r) => r.status === status && r.id !== self),
+  );
+
+const windowOf = ({ since, now, hours }, { runs, complete }) => ({
+  from: new Date(since).toISOString(),
+  to: new Date(now).toISOString(),
+  hours,
+  complete,
+  runsRead: runs.length,
+});
 
 // `tasks()` reads the machine's Archon scheduled tasks (scheduled-tasks.mjs),
 // or null when they cannot be read. Its default reads none, so a test never
 // reads the machine it runs on; collectCommand passes the real reader.
-export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf, clock = Date.now, tasks = () => null }) {
+export function gather(options) {
+  const { run, git, triggersDir, packDir, now, hours, self } = options;
+  const { read = readsOf, clock = Date.now, tasks = () => null } = options;
   const openUntil = clock() + OPEN_UNTIL_MS;
   const since = now - hours * HOUR_MS;
   const { runs: newest, complete } = runsOfWindow((limit) => runsListed(run, [], limit), { now, since });
@@ -49,18 +63,14 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
   const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
   const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
-  const failed = recent.filter(
-    (r) => r.status === "failed" && !gaveUpForWorktree(r),
-  );
-  const failures = failed.map((r) => runEntry(r, now, repositoryOfRun));
+  const failures = recent
+    .filter((r) => r.status === "failed" && !gaveUpForWorktree(r))
+    .map((r) => runEntry(r, now, repositoryOfRun));
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
-  const live = ["pending", "running"].flatMap((status) => liveRuns(run, status, self));
-  const machineTasks = tasks();
-  const states = bindingStates({ bindings, runs: [...listed, ...live], now, tasks: machineTasks });
-  const quiet = bindings.filter(({ id, problem }) => !problem && !recent.some((r) => bindingOf(r) === id));
-  const workflows = withStates(workflowStats(recent, read, fired.hour, quiet), states);
-  const stuck = stuckRuns(live, now, repositoryOfRun);
+  const live = liveRuns(run, self);
+  const quiet = quietOf({ bindings, runs: listed, recent, live, now, tasks: tasks(), repositoryOfRun });
+  const rows = [...workflowStats(recent, read, fired.hour), ...quietStats(quiet.silent, read, fired.hour)];
   const parks = bound.flatMap((repository) => parkedIn(run, repository, listed));
   // Read last: it is the read that can run long, so it gets the time left.
   const open = readOpen(
@@ -71,18 +81,12 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
   const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
   const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
   return {
-    window: {
-      from: new Date(since).toISOString(),
-      to: new Date(now).toISOString(),
-      hours,
-      complete,
-      runsRead: newest.length,
-    },
+    window: windowOf({ since, now, hours }, { runs: newest, complete }),
     writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
     bindings,
-    workflows,
-    stuck,
-    scheduledTasksRead: machineTasks !== null,
+    workflows: withStates(rows, quiet.states),
+    stuck: quiet.stuck,
+    scheduledTasksRead: quiet.tasksRead,
     githubReads: fired,
     failures,
     failureGroups: failureGroups([...failures, ...stillOpen]),
@@ -108,6 +112,13 @@ const cutNote = ({ complete, runsRead }) =>
 const openCutNote = ({ complete, runsRead }) =>
   complete ? "" : `; only ${runsRead} of the failed runs nothing picked up were read`;
 
+// The bindings that stopped and the runs that are stuck, which a quiet day
+// still reports.
+const quietCounts = (digest) => ({
+  stopped: digest.workflows.filter((row) => row.stopped).length,
+  stuck: (digest.stuck ?? []).length,
+});
+
 // What collect tells the workflow about a digest: whether a session should go
 // on, and the counts its one-line reason reports.
 export function collected(digest, preview = false) {
@@ -117,9 +128,8 @@ export function collected(digest, preview = false) {
     open: digest.open.length,
     parks: digest.parks.length,
   };
-  const stopped = digest.workflows.filter((row) => row.stopped).length;
-  const stuck = (digest.stuck ?? []).length;
-  const nothing = counts.runs === 0 && counts.open === 0 && counts.parks === 0 && stopped === 0 && stuck === 0;
+  const { stopped, stuck } = quietCounts(digest);
+  const nothing = counts.runs + counts.open + counts.parks + stopped + stuck === 0;
   const quietNote = stopped + stuck === 0 ? "" : `, ${stopped} stopped bindings, ${stuck} stuck runs`;
   const reason =
     `${counts.runs} runs in the last ${digest.window.hours} hours ` +

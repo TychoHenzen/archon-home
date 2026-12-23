@@ -8,7 +8,8 @@ import { gather } from "../collect.mjs";
 import { fakeRun, ok } from "./fakes.mjs";
 import { NOW } from "./window-runs.mjs";
 
-// The trigger files of `bindings`, as { id, workflow, seconds, cwd, inputs }.
+// Writes `bindings`, as { id, workflow, seconds, cwd, inputs }, into a
+// triggers folder the way Archon keeps them.
 function triggersFor(t, bindings) {
   const dir = scratch(t, "rw-triggers-");
   for (const { id, workflow, seconds, cwd = "/nowhere", inputs = {} } of bindings) {
@@ -29,7 +30,7 @@ const newest = (all, limits) => (said) => {
   return ok({ runs: all.slice(0, limit) });
 };
 
-function archonWith(runs, open, limits, live) {
+function archonWith({ runs, open, limits, live }) {
   return fakeRun([
     [`${RUNS} --open`, newest(open)],
     [`${RUNS} --status`, () => ok({ runs: live })],
@@ -46,10 +47,11 @@ function archonWith(runs, open, limits, live) {
 // tasks. `clock(limits)` is the time collect has been running, in ms; by
 // default none passes. The returned `limits` are the limits the window's reads
 // asked for.
-export function digestOver(t, runs, { hours = 24, open = [], live = [], clock = () => 0, bindings = [], tasks, now = NOW } = {}) {
+export function digestOver(t, runs, options = {}) {
+  const { hours = 24, open = [], live = [], clock = () => 0, bindings = [], tasks, now = NOW } = options;
   const limits = [];
   const digest = gather({
-    run: archonWith(runs, open, limits, live).fn,
+    run: archonWith({ runs, open, limits, live }).fn,
     git: runGit,
     triggersDir: triggersFor(t, bindings),
     packDir: initRepo(t, "rw-pack-"),
