@@ -5,6 +5,8 @@ Read `$PACK_DIR/archon-quick-pbi/stage-rules.md` and follow it. Then read
 and follow it for issue #$INPUTS.issue, through "Apply labels and verify",
 so the issue ends in Todo.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 Final pass: $INPUTS.final
 
 Transcript of this refinement's answer round, empty on the first pass:
