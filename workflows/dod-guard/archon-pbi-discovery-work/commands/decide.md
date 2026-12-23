@@ -10,6 +10,8 @@ The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
 master on GitHub as it was when the run started. Read every dod-guard
 skill, agent, standard and script from there.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 The records are in `$ARTIFACTS_DIR/discovery/queue.json`. `repository` is
 the repository, and `base` is the default branch commit this checkout is
 detached at. `housekeeping` is the number of the repository's open combined

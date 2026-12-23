@@ -7,6 +7,8 @@ directory is the pack repository's own checkout, not a run worktree: edit
 nothing in it. Then read `$PACK_DIR/archon-daily-review/policy.md`: it
 decides everything below.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 ## The digest
 
 `$ARTIFACTS_DIR/daily-review/digest.json` holds what a script read just

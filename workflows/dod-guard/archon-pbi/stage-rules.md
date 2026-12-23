@@ -27,6 +27,15 @@ In a pbi queue run, leave the owner's own dod-guard checkout at
 branches or stash there, even where a dod-guard standard says to fix a skill
 in that checkout. Record a dod-guard defect as a discovery instead.
 
+Your brief names a scratch folder inside the run's own artifacts. When a step
+needs a file that is not part of the change, such as saved issue text, a
+draft body, a log, a probe script or a throwaway clone, put it in a subfolder
+there named for your stage, and create that subfolder first. Put none of
+these in the checkout, in the home folder or directly in `~/.archon`, because
+nothing ever cleans those up, while Archon deletes a run's artifacts by
+itself. This also holds where a skill only says to save a file "outside the
+repo". A stage that may write no files still writes none.
+
 ## No subagents
 
 This session has no Agent tool and no `dod-guard:*` agents. Where the skill

@@ -8,6 +8,8 @@ The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
 master on GitHub as it was when the run started. Read every dod-guard
 skill, agent, standard and script from there.
 
+Your scratch folder is `$ARTIFACTS_DIR/scratch`.
+
 Read `candidates.json` and `plan.json` in `$INPUTS.dir`. Write the merge JSON
 that section describes to the file `merge.json` in `$INPUTS.dir`, and write no
 other file.
