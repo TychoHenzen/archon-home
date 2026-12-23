@@ -356,8 +356,8 @@ nodes:
 
   # A spec with no open question goes to Todo; a spec with questions under
   # "Questions for the owner" puts them to the owner through pbi-ask and
-  # parks, once per issue (questions.mjs). An epic refine-spec split stays
-  # where it is, and one it did not split is blocked (epic.mjs). A spec
+  # parks, once per issue (questions.mjs). An issue refine-spec split
+  # stays where it is, and an epic it did not split is blocked (epic.mjs). A spec
   # linked behind work the build queue cannot take next waits where it is,
   # and nobody is asked (ahead.mjs); route's snapshot in $ARTIFACTS_DIR/pbi
   # says what each blocker waits for.

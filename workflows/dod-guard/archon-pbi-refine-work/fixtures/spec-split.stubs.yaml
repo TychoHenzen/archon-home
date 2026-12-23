@@ -1,0 +1,15 @@
+# The spec flow on a Backlog issue that asks for two things that each deliver
+# alone. refine-spec files one issue for each (slices.mjs), and the gate step
+# reads its split comment, so it neither moves the original to Todo nor asks
+# the owner anything. The two new issues then hold the original, so the run
+# lets it go and ends.
+preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
+pick: { state: picked, issue: 5, reason: "Backlog" }
+root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
+root__pick: { owner: refine, issue: 5, flow: spec, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
+root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "split into #6 and #7, which replace it" }
+root__gate: { state: split, blocked: "", problem: "" }
+root__step: ok
+root__settle: { decision: none, parked: false }
+close: { parked: false, issue: 5, reason: "#5 is held: issue #5 is superseded by #6; issue #5 is superseded by #7", problem: "", steps: [] }
+report: { state: picked, issue: 5, reason: "#5 is held: issue #5 is superseded by #6; issue #5 is superseded by #7", roots: [5] }

@@ -15,6 +15,7 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { lineup } from "./ahead.mjs";
 import { issueOf } from "./pbi-io.mjs";
 import { classify } from "./queue.mjs";
+import { unreleased } from "./slices-text.mjs";
 
 const { indexSnapshot } = await importDodGuard("lib", "closure-index.mjs");
 const { rootsNaming, supersedesRecords } = await importDodGuard("lib", "supersedes-record.mjs");
@@ -136,6 +137,8 @@ export function waitingOn(taken, issue) {
 // `supersededBy` reads the records themselves, because the classifier names
 // only its first reason to hold a root, and a park comes before them: an
 // issue waiting on the owner's answers would hide that a root replaces it.
+// A slice of a split that stopped halfway is left out: it is no request of its
+// own, and the next split of its original keeps or closes it (slices-file.mjs).
 export function otherIssues(taken, classified, issue) {
   const { repository } = taken;
   const issues = new Map(taken.issues.map((found) => [found.number, found]));
@@ -145,6 +148,7 @@ export function otherIssues(taken, classified, issue) {
   return classified.groups
     .filter((group) => group.rootIssueNumber !== issue && group.kind !== "complete")
     .filter((group) => isOpen(issues.get(group.rootIssueNumber)))
+    .filter((group) => unreleased(issues.get(group.rootIssueNumber).body) === null)
     .sort((a, b) => a.rootIssueNumber - b.rootIssueNumber)
     .map((group) => {
       const found = issues.get(group.rootIssueNumber);
