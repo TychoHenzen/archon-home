@@ -14,6 +14,7 @@
 // be lost: the checks of cleanup-worktree.mjs's keepReason, and no commit of the
 // worktree's own on no remote. A worktree whose run is still live, or that
 // fails a check, stays, and the report lists it under `kept` with the reason.
+import { existsSync } from "node:fs";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import {
   REPORTS,
@@ -29,6 +30,20 @@ import { failureSentence } from "./failures.mjs";
 const lockedBySetup = ({ lockReason }) =>
   lockReason !== null && setupLock(lockReason);
 
+// Archon keeps a project registered after its folder is deleted or emptied, as
+// the two test projects of 2026-12-15 and 2026-12-16 were, and its command
+// line cannot unregister one. Such a folder has nothing to clean, so the
+// report keeps it with the reason. Any other git failure stays a failure.
+const NOT_A_REPO = /\bfatal: not a git repository\b/u;
+
+function goneReason(repo, error) {
+  if (!existsSync(repo)) return "the project's folder does not exist";
+  if (NOT_A_REPO.test(error.message)) {
+    return "the project's folder is not a git repository";
+  }
+  return null;
+}
+
 export function removeLeftBehind({ archon = runArchon, git = runGit } = {}) {
   const report = { removed: [], kept: [], failed: [] };
   for (const repo of registeredRepos(archon)) {
@@ -36,7 +51,9 @@ export function removeLeftBehind({ archon = runArchon, git = runGit } = {}) {
     try {
       locked = worktreeList(git, repo).slice(1).filter(lockedBySetup);
     } catch (error) {
-      report.failed.push({ branch: null, path: repo, error: error.message });
+      const reason = goneReason(repo, error);
+      if (reason) report.kept.push({ branch: null, path: repo, reason });
+      else report.failed.push({ branch: null, path: repo, error: error.message });
       continue;
     }
     for (const entry of locked) {
@@ -46,15 +63,16 @@ export function removeLeftBehind({ archon = runArchon, git = runGit } = {}) {
   return report;
 }
 
+// The run command: exit 1 when a git failed in a real repository, 0 otherwise.
+export function runCleanup(args, deps = {}) {
+  const report = removeLeftBehind(deps);
+  if (args.dir) saveReport(args.dir, REPORTS.launchFailed, report);
+  const err = failureSentence(report.failed, ["locked worktree", "locked worktrees"]);
+  return { out: JSON.stringify(report, null, 2), code: err ? 1 : 0, err };
+}
+
 runCli({
   url: import.meta.url,
   name: "launchfailed.mjs",
-  commands: {
-    run: (args) => {
-      const report = removeLeftBehind();
-      if (args.dir) saveReport(args.dir, REPORTS.launchFailed, report);
-      const err = failureSentence(report.failed, ["locked worktree", "locked worktrees"]);
-      return { out: JSON.stringify(report, null, 2), code: err ? 1 : 0, err };
-    },
-  },
+  commands: { run: (args) => runCleanup(args) },
 });

@@ -1813,8 +1813,11 @@ answer for, whose run completed, or whose folder name names no run, and the
 report gives that as the reason. A lock set any other way is never touched. The
 node's report has `removed` with each worktree's branch, path and run, `kept`,
 and `failed`. The run fails only when git refuses a removal, when the branch
-could not be deleted after its worktree was, or when git cannot list a
-repository's worktrees.
+could not be deleted after its worktree was, or when git cannot list the
+worktrees of a repository. A registered project whose folder is gone, or is no
+longer a git repository (Archon's command line cannot unregister one), is not
+such a failure: the report lists it under `kept` with the folder as its path
+and the reason.
 
 Archon checks a worktree before it removes it: the merged cleanup asks git and
 GitHub whether the branch merged, and a pass lists the project's worktrees.
