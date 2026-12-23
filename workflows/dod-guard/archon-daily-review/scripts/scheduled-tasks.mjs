@@ -1,9 +1,15 @@
-// The Windows scheduled tasks that fire Archon's trigger bindings. Archon's
-// own timer is a Task Scheduler task named Archon-<binding id>, so a binding
+// The Windows scheduled tasks that fire Archon's trigger bindings. A binding
 // whose task is disabled starts no run, and only Task Scheduler says so.
 import { spawnSync } from "node:child_process";
 import process from "node:process";
 
+// ASSUMPTION: Archon's timer for a binding is a Task Scheduler task named
+// Archon-<binding id>. Archon's source is not in this checkout, so the name is
+// read off this machine (2026-12-23): `Get-ScheduledTask -TaskName 'Archon-*'`
+// lists Archon-archon-home-pbi-dispatch, whose action is `archon.exe trigger
+// fire --config ~/.archon/triggers/archon-home-pbi-dispatch.json`, and the
+// binding's bindingId in that file is archon-home-pbi-dispatch. A different
+// name leaves every row's task null.
 export const taskNameOf = (bindingId) => `Archon-${bindingId}`;
 
 // State is an enum, which ConvertTo-Json writes as a number unless it is text.

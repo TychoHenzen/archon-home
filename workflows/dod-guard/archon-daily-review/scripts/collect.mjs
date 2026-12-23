@@ -10,6 +10,7 @@ import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { flagOption } from "../../archon-shared/scripts/cli.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { installedOf, projectRepositories, readBindings, repositoryOf, runRepository, TRIGGERS } from "./bindings.mjs";
+import { collected, windowOf } from "./collect-report.mjs";
 import { parkedIn } from "./issues.mjs";
 import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry } from "./run-entries.mjs";
 import { files, writeJson } from "./run-files.mjs";
@@ -17,35 +18,15 @@ import { bindingOf } from "./run-nodes.mjs";
 import { OPEN_UNTIL_MS, readOpen } from "./run-open.mjs";
 import { quietOf, withStates } from "./quiet-report.mjs";
 import { githubReads, quietStats, readsOf, workflowStats } from "./run-stats.mjs";
+import { liveRuns, runsListed } from "./run-reads.mjs";
 import { listingRun, runsOfWindow } from "./run-window.mjs";
 import { readTasks } from "./scheduled-tasks.mjs";
+
+export { collected };
 
 const WORKFLOW = "daily-review";
 
 const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
-
-// The newest `limit` runs Archon lists, narrowed by the options in `extra`.
-function runsListed(run, extra, limit) {
-  const args = ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)];
-  return archonJson(run, args).runs;
-}
-
-// The pending and running runs Archon lists, whenever they began, up to a limit
-// no machine reaches (a handful are live at once). Archon's `workflow status`
-// lists running and paused runs but no pending one.
-const LIVE_LIMIT = 400;
-const liveRuns = (run, self) =>
-  ["pending", "running"].flatMap((status) =>
-    runsListed(run, ["--status", status], LIVE_LIMIT).filter((r) => r.status === status && r.id !== self),
-  );
-
-const windowOf = ({ since, now, hours }, { runs, complete }) => ({
-  from: new Date(since).toISOString(),
-  to: new Date(now).toISOString(),
-  hours,
-  complete,
-  runsRead: runs.length,
-});
 
 // `tasks()` reads the machine's Archon scheduled tasks (scheduled-tasks.mjs),
 // or null when they cannot be read. Its default reads none, so a test never
@@ -68,7 +49,10 @@ export function gather(options) {
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
   const live = liveRuns(run, self);
-  const quiet = quietOf({ bindings, runs: listed, recent, live, now, tasks: tasks(), repositoryOfRun });
+  const readSince = (from) =>
+    runsOfWindow((limit) => runsListed(run, [], limit), { now, since: from }).runs.filter(({ id }) => id !== self);
+  const timing = { now, since, readSince };
+  const quiet = quietOf({ bindings, runs: listed, recent, live, timing, tasks: tasks(), repositoryOfRun });
   const rows = [...workflowStats(recent, read, fired.hour), ...quietStats(quiet.silent, read, fired.hour)];
   const parks = bound.flatMap((repository) => parkedIn(run, repository, listed));
   // Read last: it is the read that can run long, so it gets the time left.
@@ -103,41 +87,6 @@ function whole(value, name, { min, max }) {
   return number;
 }
 
-// What collect says of a window whose start the reads did not reach.
-const cutNote = ({ complete, runsRead }) =>
-  complete ? "" : `; only the newest ${runsRead} runs were read`;
-
-// What collect says of an open list it did not read whole.
-const openCutNote = ({ complete, runsRead }) =>
-  complete ? "" : `; only ${runsRead} of the failed runs nothing picked up were read`;
-
-// The bindings that stopped and the runs that are stuck, which a quiet day
-// still reports.
-const quietCounts = (digest) => ({
-  stopped: digest.workflows.filter((row) => row.stopped).length,
-  stuck: (digest.stuck ?? []).length,
-});
-
-// What collect tells the workflow about a digest: whether a session should go
-// on, and the counts its one-line reason reports.
-export function collected(digest, preview = false) {
-  const counts = {
-    runs: digest.workflows.reduce((sum, row) => sum + row.runs, 0),
-    failed: digest.failures.length,
-    open: digest.open.length,
-    parks: digest.parks.length,
-  };
-  const { stopped, stuck } = quietCounts(digest);
-  const nothing = counts.runs + counts.open + counts.parks + stopped + stuck === 0;
-  const quietNote = stopped + stuck === 0 ? "" : `, ${stopped} stopped bindings, ${stuck} stuck runs`;
-  const reason =
-    `${counts.runs} runs in the last ${digest.window.hours} hours ` +
-    `(${counts.failed} failed), ${counts.open} failed runs nothing ` +
-    `picked up, ${counts.parks} parked issues${quietNote}${cutNote(digest.window)}${openCutNote(digest.openRead)}`;
-  const state = nothing ? "quiet" : preview ? "preview" : "ready";
-  return { state, reason, ...counts };
-}
-
 export function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly = "false" }) {
   const span = whole(hours, "hours", { min: 1, max: 168 });
   const max = whole(limit, "limit", { min: 0, max: 50 });
@@ -150,9 +99,11 @@ export function collectCommand({ dir, hours = "24", limit = "10", "pick-only": p
   const busy = busyWith(archonJson(runProcess, ["workflow", "status", "--all", "--json"]).runs, WORKFLOW, self);
   let chosen;
   if (busy.length > 0) {
-    chosen = { state: "busy", reason: `${WORKFLOW} is already running (${busy.map(({ id }) => id).join(", ")})`, runs: 0, failed: 0, open: 0, parks: 0 };
+    const reason = `${WORKFLOW} is already running (${busy.map(({ id }) => id).join(", ")})`;
+    chosen = { state: "busy", reason, runs: 0, failed: 0, open: 0, parks: 0 };
   } else {
-    const digest = { ...gather({ run: listingRun, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now(), hours: span, self, tasks: readTasks }), limit: max };
+    const read = { run: listingRun, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now() };
+    const digest = { ...gather({ ...read, hours: span, self, tasks: readTasks }), limit: max };
     writeJson(files.digest(dir), digest);
     chosen = collected(digest, preview);
   }
