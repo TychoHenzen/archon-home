@@ -15,6 +15,7 @@ import { planOfPark } from "./reask.mjs";
 import { replyGroup } from "./reply.mjs";
 import { followUpOf } from "./result-follow-up.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
+import { unreleased } from "./slices-text.mjs";
 import { detachDelivered, leftOut } from "./split.mjs";
 import { TEST_FIRST } from "./tdd.mjs";
 
@@ -70,6 +71,18 @@ function awaitingAnswers(root) {
   });
 }
 
+// A slice of a split that has not finished (slices-file.mjs), held whatever its
+// links say: its siblings may be missing, and its original may yet be built
+// whole. Finishing the split takes the mark off, and clearing it closes the slice.
+function sliceGroup(group, body) {
+  const mark = group.kind === "complete" ? null : unreleased(body);
+  if (mark === null) {
+    return group;
+  }
+  const reason = `issue #${group.rootIssueNumber} is part of a split of #${mark.of} that has not finished`;
+  return { ...group, kind: "hold", reasons: [reason] };
+}
+
 // One classifier group cut to what route.mjs reads, all but `unfinishedTodo`
 // and `inFlight`.
 // `status` is the decision's, which a held root has none of; `projectStatus`
@@ -108,7 +121,8 @@ function summarizer({ flow, repository, epics, states }) {
       followUp: followUpOf(root?.issue?.body),
     };
     const split = { comments: root?.issue?.comments ?? [], states };
-    return epicGroup(spec ? specGroup(group, root?.issue, structured) : group, epics, split);
+    const read = epicGroup(spec ? specGroup(group, root?.issue, structured) : group, epics, split);
+    return sliceGroup(read, root?.issue?.body);
   };
 }
 

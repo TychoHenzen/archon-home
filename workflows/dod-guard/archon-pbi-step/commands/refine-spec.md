@@ -23,8 +23,8 @@ will observe once the issue is done, and why. Whoever implements the issue
 decides how to build it. So when you refine an issue, don't write a file
 list, class or function names, tasks, step plans, or
 `## Implementation notes` records. The only exception is a supersedes
-record, which "Other open issues" and "An issue too big for one pull
-request" describe. Don't edit the repository either, and read code only to
+record, which "Other open issues" and "Split a composite issue"
+describe. Don't edit the repository either, and read code only to
 learn what a player or user sees today.
 
 That holds even when the direction asks for step plans, a file list or
@@ -100,10 +100,12 @@ word.
 For each issue you read, take the first of these routes that fits. An issue
 that is only related takes none. When this issue and another one both name
 the same older issue in their supersedes records, the two are slices of one
-split, as "An issue too big for one pull request" describes. They quote the
+split, as "Split a composite issue" describes. They quote the
 same request, but neither is a duplicate of the other, so routes 1 to 4
 never apply between them. Take route 5 when one needs the other's work
-first, and no route otherwise.
+first, and no route otherwise. The same holds for an issue that this issue's
+own supersedes record names: this issue delivers a part of it, so take no
+route for it.
 
 1. It asks for the same change. Close this issue as a duplicate, as the
    "Close instead of refining" section of
@@ -161,79 +163,239 @@ you close this issue, name the route in the close comment instead. When the
 body is already a spec, don't change `## Examples` for any route, because
 "On a body that is already a spec" says when an example may change.
 
-## An issue too big for one pull request
+## Split a composite issue
 
-An issue labelled `Effort 13 - Epic` holds more work than one pull request
-can deliver, so no queue builds it as it stands. Until you split it, the
-build queue sends it back to this step with the reason that it is too big,
-and the step after this one will not move it to Todo. This rule came from
-write-off #60, #61 and #63. Each was refined as one spec of six or seven
-examples, the owner approved them, and on 2026-12-05 the build queue started
-#60 as a single build.
+A composite issue asks for two or more things that could each be delivered
+alone. Built as one piece, its first thing waits for its last, one failed
+check holds back all of it, and a reviewer has to judge unrelated changes
+together. So split a composite issue into issues that each deliver one thing
+and that together deliver everything the original asked for. The owner asked
+for this on 2026-12-23. Until then only an issue labelled
+`Effort 13 - Epic` was split, so size decided it and not what the issue holds.
 
-So when this issue carries that label, or when its examples together hold
-more work than one pull request can deliver, split it into separate issues,
-the way #62 was split into #94 to #98 on 2026-12-04:
+### Decide whether it is composite
 
-1. Group the examples into at most five slices. Each slice is something a
-   player can see working on its own, and small enough for one pull request.
-   Keep examples that depend on each other in the same slice.
-2. Open one issue per slice, with a body in the shape that "The body" below
-   gives. Copy this issue's `## Request` section into it word for word. Copy
-   the slice's examples word for word too, with their ids, so each slice
-   delivers what this issue's spec says. Carry over the acceptance lines,
-   design decisions, questions for the owner and out-of-scope lines that
-   belong to the slice. Under
-   `## Implementation notes`, write a supersedes record that names this
-   issue, in the shape "The body" gives. Choose the new issue's labels as
-   "Refine requests, labels, closing" says, with an effort below 13. Then put
-   the new issue on the Project in Backlog, as the "Created issues" paragraph
-   of
-   `$INPUTS.dod_guard/skills/refine-backlog-item/SKILL.md`
-   says.
-3. When a slice needs another slice's work first, link its issue as blocked
-   by that slice's issue, the way "Other open issues" links a blocker.
-4. Post one comment on this issue, and start it with these three lines,
-   exactly:
+Decide this after "Other open issues", and only for an issue you are still
+refining: one you close, or stop on because a blocker is not next to build, is
+not split. First check in the code that the work is still missing, and leave
+out any part that is already there. You may read code here to judge how much
+work an outcome is. Then, before you write the body, write down each outcome the issue asks for as one sentence that says what
+the player or user can then do or see, or for a chore, what is then true. The
+issue is composite when two of those outcomes pass both of these tests:
 
-   ```markdown
-   ## Split into separate issues
+- **Worth having alone.** If the other outcome were never built, the owner
+  would still want this one, and it would work.
+- **Safe to merge alone.** With only this outcome merged, everything a player
+  or user has today still works, and nothing on the screen or in the code
+  waits for a part that is not there yet.
 
-   <!-- pbi-split -->
+An outcome that builds on another one can still pass. Ask of the first whether
+the owner would want it if the second were never built, and of the second
+whether it adds something the owner would notice once the first is there. Two
+alternative ways to get the same result are one outcome.
+
+Write-off #129 is composite. It asked that boxes show the value of the items
+in them, and that a part show its part value and its scrap value when the
+player aims at it. A player gains from the signs on the boxes even if the tool
+panel never changes, so it is two issues.
+
+The kinds below are not composite, and this list wins over the two tests:
+
+- One behavior with several examples, or with its limits, errors and saved
+  state. Those stay with the behavior they belong to. Several causes of one
+  effect are one behavior when the same rule covers them, such as hunger and
+  thirst that both drain health each night. A cause that needs a rule of its
+  own, such as damage worked out from the weight and speed of what hits the
+  player, is an outcome of its own.
+- The same change made to several things, such as new art for breakers, valves
+  and hatches, unless one of them needs work of a different kind.
+- The layers, tests, wiring, docs or cleanup of one change. A slice that
+  only makes sense once another one lands is a step, not an outcome.
+- A combined housekeeping issue, whose title starts with `Housekeeping:`. The
+  owner asked on 2026-12-04 for small corrections to be delivered together.
+- An issue whose outcomes are each so small that refining and reviewing an
+  issue of its own would take more work than building it, such as two one-line
+  fixes in one file.
+
+When you cannot tell, keep the issue whole.
+
+An issue that is more than one pull request can deliver is split too, even
+when it is one of the kinds above. That is every issue labelled
+`Effort 13 - Epic`, which no queue builds until you split it and which the
+step after this one does not move to Todo, and every issue you would give
+that label.
+
+When the body is already a spec, an earlier pass made this decision. Make it
+again only when the issue is in Backlog and the owner's answers or replies
+changed what it asks for, or when it is more than one pull request can
+deliver. Judge it by its own goal, examples and acceptance lines, never by its
+`## Request`: a slice quotes the whole request of the issue it was split from,
+and its sibling issues deliver the rest.
+
+When a question for the owner decides what the slices are, don't split yet.
+Refine the issue whole with that question in it, and split it on the pass that
+brings the answer.
+
+### Cut it so that nothing breaks
+
+- Cut by outcome, never by layer. Each slice is something a player or user can
+  see working, or for a chore, something a maintainer can check, and it is
+  small enough for one pull request. Two to five slices; group the closest
+  outcomes when there are more. When five slices are still too few for each to
+  fit one pull request, give the ones that do not fit the `Effort 13 - Epic`
+  label, and refinement splits each of them again when its turn comes.
+- Each slice leaves the default branch working once it is merged, with the
+  later slices not built yet. A slice adds no button, setting or file that does
+  nothing until a later slice lands, and it removes nothing that a later slice
+  still has to replace. When something old is replaced, one slice adds the new
+  thing, moves everything over and removes the old one.
+- Work that several slices need goes in the first slice that uses it, together
+  with the outcome that uses it. The others name that slice in `needs`. Never
+  make a slice of groundwork alone.
+- A slice names in `needs` only the slices whose result it uses, so
+  the rest can be built in any order.
+- Behavior that must keep working goes, as a `Keeps:` line, in every slice
+  that could break it. When a later slice changes what an earlier one builds,
+  the later one keeps the earlier one's result as a `Keeps:` line.
+- Every other result goes to exactly one slice, as the request states it.
+  Splitting never loosens a number, a bound or a behavior.
+- Decide who shows that the parts work together. When the original asks for
+  something that only the parts together give, the last slice needs all the
+  others, directly or through one another, and one of its own examples goes
+  through the whole of it, so a build has to prove it. When the original is a
+  spec with no such example, write one for that slice. Name that slice and its
+  acceptance line as `whole` in the plan. When no result needs the parts
+  together, say why instead.
+
+### File the slices
+
+A script files the issues, because an earlier split done by hand could stop
+halfway and leave the original held for good with some of its work never
+filed. Don't create a slice, link it, or post the split comment yourself.
+
+1. Print the issue's body with line numbers:
+
+   ```
+   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" lines --repository=$INPUTS.repository --issue=$INPUTS.issue
    ```
 
-   Below the heading and the marker, list each new issue with its number,
-   its title, the ids of the examples it carries, and its effort. Then tell
-   the owner that each new issue is refined on its own before its build
-   starts, and that any question it carries comes to them then.
+   A line that asks for nothing by itself, such as a heading, has no number. In
+   a spec, neither has its `## Request`, because the spec's own sections say
+   what is asked for.
 
-Leave this issue's body, labels and Project Status unchanged. The new issues
-name this issue in their supersedes records, so the build and refine queues
-skip this issue rather than build it, as route 3 of "Other open issues"
-describes. The gate step that runs after you only reads your comment and does
-not change this issue. The refine queue brings each new issue to this step
-later, like any other Backlog issue, and you move it to Todo then. Once all
-the new issues are closed, the refine queue sends this issue back to this step
-one last time, and you close it as the next paragraph describes. Read back
-each new issue's body, labels and Status, and your comment, then declare
-`advanced`.
+2. Write each slice's body to a file of its own in
+   `$ARTIFACTS_DIR/pbi/split/`, in the shape that "The body" below gives, but
+   without `## Request` and without `## Implementation notes`: the script adds
+   both. Every rule for a spec's body holds for a slice's. When the original
+   is already a spec, copy its examples and acceptance lines word for word,
+   with their ids, and carry over the design decisions, the open questions and
+   the out-of-scope lines that belong to the slice, cutting a decision that
+   covers several slices to the part this one needs. A question the owner
+   already answered, on the original or in a comment on it, becomes a design
+   decision, so the owner is not asked twice. Under `## Out of scope`, say
+   what the sibling slices deliver, by their titles.
+3. Write the plan beside them, as `$ARTIFACTS_DIR/pbi/split/plan.json`:
 
-When this issue already has that comment from an earlier pass, don't split it
-again. If every issue the comment lists is closed, the work is delivered, so
-close this issue as the "Close instead of refining" section says and declare
-`closed`. Otherwise, check that each open issue the comment lists still names
-this issue in its supersedes record, add the number to any record that lost
-it, and declare `advanced`.
+   ```json
+   {
+     "slices": [
+       {
+         "key": "boxes",
+         "title": "Each box shows what its contents would sell for",
+         "file": "boxes.md",
+         "labels": ["<one priority>", "<one effort below 13>", "<a standard label>"],
+         "gives": "The player reads on each box's sign what sorting has earned.",
+         "lines": "3, 8-10",
+         "needs": []
+       },
+       {
+         "key": "parts",
+         "title": "The tool panel shows a part's part value and scrap value",
+         "file": "parts.md",
+         "labels": ["<one priority>", "<one effort below 13>", "<a standard label>"],
+         "gives": "The player can weigh selling a part whole against breaking it for scrap.",
+         "lines": "4, 8-10",
+         "needs": ["boxes"]
+       }
+     ],
+     "context": "1-2",
+     "dropped": [],
+     "whole": { "none": "Each value is read in its own place, and no result needs both." }
+   }
+   ```
 
-Before you split, check whether someone has already begun to build this
-issue as one piece, by listing the branches whose names start with
-`codex/` and this issue's number:
-`gh api "repos/$INPUTS.repository/git/matching-refs/heads/codex/$INPUTS.issue" --jq '.[].ref'`.
-That list can also hold branches of a longer number, such as `codex/600-`
-for issue 60, so only a branch named `codex/`, this issue's number and then
-a hyphen is a build of this issue. When there is one, don't split the issue.
-Declare `blocked` and name the branch, so the owner can decide whether to
-finish that build or delete the branch.
+   - `slices` stand in the order they can be built, so `needs` names only
+     slices listed before.
+   - `lines` are the numbered lines whose request the slice delivers. A line
+     that asks for two things goes to both slices. `context` holds the lines
+     that ask for nothing, such as background. Every numbered line has to be in
+     one of them, so read each line before you call it context: a line that
+     states something that must hold is never context.
+   - `dropped` holds `{ "lines", "why" }` for a line that no slice delivers.
+     The only reasons are that the owner's own later words took it back, or
+     that another open issue owns it. Name the words or the issue in `why`.
+   - `whole` is `{ "slice": "<key>", "criterion": "<its acceptance line, without the checkbox>" }`
+     or `{ "none": "<why no result needs the parts together>" }`.
+   - `replaces` lists the older issues that route 3 of "Other open issues"
+     found this issue replaces, as numbers such as `[62]`. The script names
+     them in every slice's supersedes record. Leave it out when there are none.
+   - Choose each slice's `labels` as "Refine requests, labels, closing" says.
+   - `title` runs to at most 100 characters and `gives` to at most 200, and
+     both are read by the owner in the comment on the original issue.
+
+4. Run the script with `check`, which writes nothing and names every fault of
+   the plan. Correct the plan or a body until it finds none, then run the same
+   command with `file` in place of `check`:
+
+   ```
+   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" check --repository=$INPUTS.repository --issue=$INPUTS.issue --plan="$ARTIFACTS_DIR/pbi/split/plan.json"
+   ```
+
+   `file` creates the issues in Backlog, links each one behind the slices it
+   needs and behind whatever the original waits for, posts the comment that
+   lists them on the original, and marks each one as replacing the original.
+   When it stops with an error, run it again with the same plan: it keeps what
+   it already filed. When it then says the issue was split already, run
+   `finish`, as below.
+
+When you close the issue instead of refining it, whatever the reason, first run
+the command with `clear` in place of `check` and without `--plan`. It closes
+what an earlier split that never finished left behind, and does nothing when
+there is none.
+
+When the script says the issue cannot be split because its build has started,
+declare `blocked` and name the branch or the Status it names, so the owner can
+decide whether to finish that build. When the issue is not labelled
+`Effort 13 - Epic` and one pull request can deliver it, don't block: keep it
+whole and refine it.
+
+Leave the original's body, labels and Project Status unchanged. The new issues
+replace it, so the queues skip it, the refine queue brings each new issue to
+this step like any other Backlog issue, and the original closes once all of
+them are delivered. Issues that wait for the original wait until then too.
+Read the new issues and the comment back, then declare `advanced`.
+
+### When the issue was split before
+
+When this issue already has a comment headed `## Split into separate issues`,
+don't split it again and don't refine it. Run:
+
+```
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" finish --repository=$INPUTS.repository --issue=$INPUTS.issue
+```
+
+It marks each open issue the comment lists as replacing this one, where a
+split that stopped halfway had not, and prints each issue's state. While any
+is open, declare `advanced`. Once all are closed, compare what they delivered
+with this issue's request. An issue closed as `not_planned` delivered nothing
+itself, so read why it was closed. When every result was delivered, or its
+issue closed as a duplicate of one that delivers it, close this issue as the
+"Close instead of refining" section says and declare `closed`. When a result
+is missing, declare `blocked`, with a `question` that names it and asks
+whether the owner still wants it. When the direction already holds the owner's
+answer and it is yes, open one Backlog issue that asks for the missing result
+in the owner's words, as the "Created issues" paragraph of that skill says,
+and then close this issue. When it is no, close this issue.
 
 ## The body
 
@@ -695,7 +857,7 @@ issue stays where it is.
 
 Declare `advanced` once you have read the body and labels back and they
 match what you wrote, chore or not, or once you have split the issue and
-read the new issues and your comment back. Also declare `advanced` when you
+read the new issues and the comment on it back. Also declare `advanced` when you
 stopped after linking this issue behind an issue whose `nextToBuild` is
 false, once you have read the links back. Declare `closed` if you closed the
 issue. Declare `blocked` only in the cases the stage rules allow, or when

@@ -47,11 +47,12 @@ const spec = (questions = "") =>
 const chore = "<!-- archon:spec kind=chore -->\n\n## Goal\n\nx\n\n## Acceptance criteria\n\n- [ ] `npm run lint` exits 0\n";
 
 // Records every write, and reads back the issue it is given.
-function fake({ body = spec(), comments = [], labels = [], waits = [], todo = () => {}, asked = { asked: true, parked: true, problem: "" } } = {}) {
+function fake({ body = spec(), comments = [], labels = [], waits = [], todo = () => {}, leftovers = () => {}, asked = { asked: true, parked: true, problem: "" } } = {}) {
   const calls = [];
   const deps = {
     read: () => ({ title: "Totals", body, comments, labels }),
     waits: () => waits,
+    leftovers,
     todo: (repository, issue) => {
       calls.push(["todo", issue]);
       todo();
@@ -96,6 +97,24 @@ test("an epic refine-spec split stays where it is, and the owner is not asked ab
   assert.deepEqual(calls, []);
 });
 
+// Slices that a stopped split left are blocked by the issue, so they would come
+// free, and do its work again, once an issue kept whole is delivered.
+test("leftovers of a stopped split are cleared before a spec goes to Todo, and one that stays blocks it", () => {
+  const cleared = [];
+  const { calls, deps } = fake({ leftovers: ({ issue }) => cleared.push(issue) });
+  assert.equal(specGate(at, deps).state, "ready");
+  assert.deepEqual(cleared, [5]);
+  assert.deepEqual(calls, [["todo", 5]]);
+
+  const stuck = fake({
+    leftovers: () => {
+      throw new Error("HTTP 502");
+    },
+  });
+  assert.match(specGate(at, stuck.deps).blocked, /leftovers of an earlier split of #5 could not be closed: HTTP 502/u);
+  assert.deepEqual(stuck.calls, []);
+});
+
 // Write-off #94, #96 and #98 reached Todo on 2026-12-04 linked behind
 // milestones nobody had refined yet, and their questions went to the owner.
 // Whatever the body holds, a spec behind such work waits where it is.
@@ -107,12 +126,15 @@ test("a spec linked behind work that is not next to build waits, and nobody is a
   }
 });
 
-test("an epic that was not split is blocked, and neither goes to Todo nor to the owner", () => {
-  for (const body of [spec(), spec(QUESTIONS)]) {
-    const { calls, deps } = fake({ body, labels: ["enhancement", EPIC_LABEL] });
-    assert.match(specGate(at, deps).blocked, /#5 is labelled Effort 13 - Epic, but refine-spec did not split it/u);
-    assert.deepEqual(calls, []);
-  }
+test("an epic that was not split never goes to Todo, but may first ask what decides its split", () => {
+  const labels = ["enhancement", EPIC_LABEL];
+  const { calls, deps } = fake({ labels });
+  assert.match(specGate(at, deps).blocked, /#5 is labelled Effort 13 - Epic, but refine-spec did not split it/u);
+  assert.deepEqual(calls, []);
+
+  const asking = fake({ body: spec(QUESTIONS), labels });
+  assert.equal(specGate(at, asking.deps).state, "asked");
+  assert.deepEqual(asking.calls, [["ask", 5, specQuestion(5, 2)]]);
 });
 
 test("a spec with no marker, no criteria, no examples, a failed Todo or a failed ask is blocked", () => {

@@ -704,16 +704,46 @@ drops from the root's scope any part that another open issue already asks
 for, and leaves that part to that issue. A root that needs another issue's
 behavior first is linked as blocked by that issue.
 
-An issue labelled `Effort 13 - Epic` is more than one pull request can
-deliver, so every queue sends it to refinement (`archon-pbi/scripts/epic.mjs`),
-and refine-spec splits it into new issues that each fit one. Each new issue
-names the epic in its supersedes record, so the classifier holds the epic
-while they are built. dod-guard's closure plan closes no issue that several
-new issues name (TychoHenzen/dod-guard#1368), so once every new issue is
-closed, the queues send the epic back to refine-spec, which sees its own
-split comment and closes the epic. Before 2026-12-05 nothing closed it, so
-write-off's epics #60 to #63 would have stayed open and held for good, and so
-would every issue blocked by one of them.
+refine-spec splits a composite issue, one that asks for two or more things
+that could each be delivered alone, into two to five issues that each deliver
+one of them. The owner asked for this on 2026-12-23. Until then only an issue
+labelled `Effort 13 - Epic`, more than one pull request can deliver, was split.
+Such an epic is still always split: every queue sends it to refinement
+(`archon-pbi/scripts/epic.mjs`), and the gate never moves it to Todo. The
+session decides whether an issue is composite and where to cut it, by the
+rules in `refine-spec.md` under "Split a composite issue". One behavior with
+several examples stays whole, and so does a combined housekeeping issue.
+quick-pbi and the plan flow do not split a composite issue.
+
+The session writes the cut as a plan, and `archon-pbi/scripts/slices.mjs` does
+every GitHub write. It refuses a plan, before anything is filed, when:
+
+- a line of the original request goes to no slice, is not marked as context and
+  is not dropped with a reason,
+- an acceptance line or example of an existing spec is not in the slice that
+  takes it, word for word,
+- a slice needs one that is built after it, or
+- the plan neither names a last slice whose acceptance line shows the parts
+  working together nor says why none has to.
+
+It also refuses an issue whose build has started.
+
+A split is safe to stop at any point (`slices-file.mjs`). The slices are first
+filed blocked by the original and marked as unreleased, so no queue takes one
+early. The comment on the original, headed `## Split into separate issues`, is
+the moment the split stands. Only then are the slices unlinked from the
+original and given a supersedes record that names it, which makes dod-guard's
+classifier hold the original while they are built. A run that stops before the
+comment leaves the original to be refined again, which keeps or closes the
+leftovers. A run that stops after it leaves an original that epic.mjs sends
+back to refinement, where `slices.mjs finish` writes what is missing. Each
+slice also takes over the original's open blockers and the older issues it
+replaced. Issues that wait for the original wait for all of its slices.
+
+dod-guard's closure plan closes the original once every slice is delivered
+(TychoHenzen/dod-guard#1368). When a slice closed another way, such as a
+duplicate, the queues send the original back to refine-spec, which checks
+whether anything is missing before it closes it.
 
 Left out of the skill on purpose: peer-session checks, agent retirement,
 plugin reload between stages, and the friction log. Archon's run log and fresh

@@ -23,6 +23,7 @@ import { askOwner } from "./ask.mjs";
 import { listComments, processRunner, runProcess } from "./discoveries.mjs";
 import { EPIC_LABEL, wasSplit } from "./epic.mjs";
 import { oneLine } from "./route.mjs";
+import { clearLeftovers } from "./slices-file.mjs";
 import {
   CHORE,
   criteriaOf,
@@ -76,8 +77,16 @@ function unreadyBlockers({ repository, issue, dir }) {
   );
 }
 
+// A split that stopped before its comment leaves slices blocked by this issue
+// (slices-file.mjs). When this pass keeps the issue whole instead, they would
+// come free once it closes and do its work twice, so they go before the move to
+// Todo. The list is read from GitHub each time, because this very pass may have
+// started the split, after route took its snapshot.
+const dropLeftovers = ({ repository, issue }) => clearLeftovers(runProcess, { repository, issue });
+
 const DEPS = {
   read: readIssue,
+  leftovers: dropLeftovers,
   waits: unreadyBlockers,
   todo: toTodo,
   ask: askOwner,
@@ -98,7 +107,7 @@ export const answeredRounds = (comments) =>
 const ROUNDS = 1;
 
 // `state` says what the step node records: "ready" (in Todo), "asked" (the
-// issue is parked on its questions), "split" (an epic refine-spec split,
+// issue is parked on its questions), "split" (an issue refine-spec split,
 // left where it is for its new issues to hold), "waits" (an issue linked
 // behind work the build queue cannot take next, left where it is, with those
 // blockers in `waits_for`) or "blocked" (with why). A blocked gate goes to
@@ -118,9 +127,6 @@ export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   const waits = deps.waits({ repository, issue, dir });
   if (waits.length > 0) {
     return { state: "waits", blocked: "", problem: "", waits_for: waits.join(", ") };
-  }
-  if ((read.labels ?? []).includes(EPIC_LABEL)) {
-    return blocked(`#${issue} is labelled ${EPIC_LABEL}, but refine-spec did not split it, so it cannot go to Todo`);
   }
   const kind = specKind(read.body);
   if (kind === null) {
@@ -149,7 +155,16 @@ export function specGate({ repository, issue, cwd, dir }, deps = DEPS) {
   if (problems.length > 0) {
     return blocked(`#${issue}'s questions for the owner cannot be asked as written: ${problems.join("; ")}`);
   }
+  // An epic may ask first, when the answer decides how it is split.
+  if (questions.length === 0 && (read.labels ?? []).includes(EPIC_LABEL)) {
+    return blocked(`#${issue} is labelled ${EPIC_LABEL}, but refine-spec did not split it, so it cannot go to Todo`);
+  }
   if (questions.length === 0) {
+    try {
+      deps.leftovers({ repository, issue });
+    } catch (error) {
+      return blocked(`the leftovers of an earlier split of #${issue} could not be closed: ${problemOf(error)}`);
+    }
     try {
       retryingMove(() => deps.todo(repository, issue), { pause: deps.pause });
       return { state: "ready", blocked: "", problem: "" };
