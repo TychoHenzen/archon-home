@@ -54,28 +54,41 @@ function isStopped(seconds, age, { reach, now }) {
   return age === null ? reach <= now - bound : age > bound;
 }
 
+// The start of the oldest run read, or -Infinity when none was: with no run
+// at all, every binding has none.
+function reachOf(runs) {
+  const starts = runs.map(startedOf).filter(Number.isFinite);
+  return starts.length === 0 ? -Infinity : Math.min(...starts);
+}
+
+const taskOf = (tasks, id) => tasks?.find(({ name }) => name === taskNameOf(id)) ?? null;
+
+// A binding's newest run, its age (null for no run read) and whether it has
+// stopped.
+function quietness({ id, intervalSeconds }, { runs, out, reach, now }) {
+  const newest = newestOf(runs, id);
+  const age = newest ? now - startedOf(newest) : null;
+  const timed = Boolean(intervalSeconds) && !out.has(id);
+  return { newest, age, stopped: timed && isStopped(intervalSeconds, age, { reach, now }) };
+}
+
 // One state per binding that Archon can start: when it last started a run,
 // whether it has stopped, for how many hours, and its Windows task.
 // `runs` are every run read, from before the window too, and `tasks` the
 // Archon tasks as readTasks gives them, or null when they could not be read.
 export function bindingStates({ bindings, runs, now, tasks }) {
-  const out = leftOut(bindings);
-  const starts = runs.map(startedOf).filter(Number.isFinite);
-  const reach = starts.length === 0 ? -Infinity : Math.min(...starts);
+  const read = { runs, out: leftOut(bindings), reach: reachOf(runs), now };
   return bindings
     .filter(({ problem }) => !problem)
-    .map(({ id, workflow, intervalSeconds }) => {
-      const newest = newestOf(runs, id);
-      const age = newest ? now - startedOf(newest) : null;
-      const timed = Boolean(intervalSeconds) && !out.has(id);
-      const stopped = timed && isStopped(intervalSeconds, age, { reach, now });
+    .map((binding) => {
+      const { newest, age, stopped } = quietness(binding, read);
       return {
-        binding: id,
-        workflow,
+        binding: binding.id,
+        workflow: binding.workflow,
         lastStartedAt: newest?.started_at ?? null,
         stopped,
         stoppedHours: stopped && age !== null ? hoursOf(age) : null,
-        task: tasks?.find(({ name }) => name === taskNameOf(id)) ?? null,
+        task: taskOf(tasks, binding.id),
       };
     });
 }

@@ -157,6 +157,15 @@ function busiest(hours) {
   return top;
 }
 
+// How many of the runs gave up their tick, and for which reason.
+const skipsOf = (group) => ({
+  budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
+  memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
+  slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
+  setupSkips: group.filter(setupSkip).length,
+  offlineSkips: group.filter((run) => says(run, LOST_CONNECTION)).length,
+});
+
 // One row of the digest: how often a workflow fired from a binding, how often
 // it found nothing to do, where its time went, and the GitHub reads it made.
 function rowOf({ workflow, binding, runs: group }, read, digestHour) {
@@ -179,11 +188,7 @@ function rowOf({ workflow, binding, runs: group }, read, digestHour) {
     live: group.filter((run) => LIVE.has(run.status)).length,
     idle,
     worked: count("completed") - idle,
-    budgetSkips: group.filter((run) => says(run, SHORT_BUDGET)).length,
-    memorySkips: group.filter((run) => says(run, SHORT_MEMORY)).length,
-    slowSkips: group.filter((run) => says(run, SLOW_PICK)).length,
-    setupSkips: group.filter(setupSkip).length,
-    offlineSkips: group.filter((run) => says(run, LOST_CONNECTION)).length,
+    ...skipsOf(group),
     githubReads: githubReads(group, read, digestHour),
     medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,
     totalMinutes: minutes(durations.reduce((sum, ms) => sum + ms, 0)),
