@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { gitOut } from "./cleanup-git.mjs";
 import { failureSentence } from "./failures.mjs";
 
 const KIND = ["worktree", "worktrees"];
@@ -25,4 +26,20 @@ test("an error with no git line gives its first line, and an entry may be a plai
   assert.equal(failureSentence([{ branch: null, error: "boom\nmore" }], KIND), "1 worktree failed: boom");
   assert.equal(failureSentence(["3 entries are gone"], ["check", "checks"]), "1 check failed: 3 entries are gone");
   assert.equal(failureSentence([{ error: "" }], KIND), "1 worktree failed: no reason given");
+});
+
+test("one git failure in many folders is one reason, not one per folder", () => {
+  const noRepo = { status: 128, stdout: "", stderr: "fatal: not a git repository (or any of the parent directories): .git\n" };
+  const messages = ["C:\\a", "C:\\b", "C:\\c"].map((cwd) => {
+    try {
+      gitOut(() => noRepo, cwd, ["worktree", "list"]);
+    } catch (error) {
+      return { branch: null, error: error.message };
+    }
+    throw new Error("gitOut did not throw");
+  });
+  assert.equal(
+    failureSentence(messages, KIND),
+    "3 worktrees failed: fatal: not a git repository (or any of the parent directories): .git",
+  );
 });

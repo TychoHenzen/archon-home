@@ -61,7 +61,9 @@ export const runGit = (cwd, args, options) => runProcess("git", args, { cwd, att
 export function gitOut(git, cwd, args) {
   const result = git(cwd, args);
   if (result.status !== 0) {
-    throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.stderr.trim()}`);
+    // Git's own message goes on a line of its own, so the failed-run sentence
+    // finds its fatal: line and groups entries by cause, not by folder.
+    throw new Error(`git ${args.join(" ")} failed in ${cwd}:\n${result.stderr.trim()}`);
   }
   return result.stdout;
 }

@@ -63,15 +63,16 @@ export function removeLeftBehind({ archon = runArchon, git = runGit } = {}) {
   return report;
 }
 
+// The run command: exit 1 when a git failed in a real repository, 0 otherwise.
+export function runCleanup(args, deps = {}) {
+  const report = removeLeftBehind(deps);
+  if (args.dir) saveReport(args.dir, REPORTS.launchFailed, report);
+  const err = failureSentence(report.failed, ["locked worktree", "locked worktrees"]);
+  return { out: JSON.stringify(report, null, 2), code: err ? 1 : 0, err };
+}
+
 runCli({
   url: import.meta.url,
   name: "launchfailed.mjs",
-  commands: {
-    run: (args) => {
-      const report = removeLeftBehind();
-      if (args.dir) saveReport(args.dir, REPORTS.launchFailed, report);
-      const err = failureSentence(report.failed, ["locked worktree", "locked worktrees"]);
-      return { out: JSON.stringify(report, null, 2), code: err ? 1 : 0, err };
-    },
-  },
+  commands: { run: (args) => runCleanup(args) },
 });
