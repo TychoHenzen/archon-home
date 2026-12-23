@@ -10,25 +10,30 @@ import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 import { flagOption } from "../../archon-shared/scripts/cli.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
 import { installedOf, projectRepositories, readBindings, repositoryOf, runRepository, TRIGGERS } from "./bindings.mjs";
+import { collected, windowOf } from "./collect-report.mjs";
 import { parkedIn } from "./issues.mjs";
 import { failureGroups, gaveUpForWorktree, HOUR_MS, runEntry } from "./run-entries.mjs";
 import { files, writeJson } from "./run-files.mjs";
 import { bindingOf } from "./run-nodes.mjs";
 import { OPEN_UNTIL_MS, readOpen } from "./run-open.mjs";
-import { githubReads, readsOf, workflowStats } from "./run-stats.mjs";
+import { quietOf, withStates } from "./quiet-report.mjs";
+import { githubReads, quietStats, readsOf, workflowStats } from "./run-stats.mjs";
+import { liveRuns, runsListed } from "./run-reads.mjs";
 import { listingRun, runsOfWindow } from "./run-window.mjs";
+import { readTasks } from "./scheduled-tasks.mjs";
+
+export { collected };
 
 const WORKFLOW = "daily-review";
 
 const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
 
-// The newest `limit` runs Archon lists, narrowed by the options in `extra`.
-function runsListed(run, extra, limit) {
-  const args = ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)];
-  return archonJson(run, args).runs;
-}
-
-export function gather({ run, git, triggersDir, packDir, now, hours, self, read = readsOf, clock = Date.now }) {
+// `tasks()` reads the machine's Archon scheduled tasks (scheduled-tasks.mjs),
+// or null when they cannot be read. Its default reads none, so a test never
+// reads the machine it runs on; collectCommand passes the real reader.
+export function gather(options) {
+  const { run, git, triggersDir, packDir, now, hours, self } = options;
+  const { read = readsOf, clock = Date.now, tasks = () => null } = options;
   const openUntil = clock() + OPEN_UNTIL_MS;
   const since = now - hours * HOUR_MS;
   const { runs: newest, complete } = runsOfWindow((limit) => runsListed(run, [], limit), { now, since });
@@ -38,13 +43,17 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
   const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
   const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
-  const failed = recent.filter(
-    (r) => r.status === "failed" && !gaveUpForWorktree(r),
-  );
-  const failures = failed.map((r) => runEntry(r, now, repositoryOfRun));
+  const failures = recent
+    .filter((r) => r.status === "failed" && !gaveUpForWorktree(r))
+    .map((r) => runEntry(r, now, repositoryOfRun));
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
-  const workflows = workflowStats(recent, read, fired.hour);
+  const live = liveRuns(run, self);
+  const readSince = (from) =>
+    runsOfWindow((limit) => runsListed(run, [], limit), { now, since: from }).runs.filter(({ id }) => id !== self);
+  const timing = { now, since, readSince };
+  const quiet = quietOf({ bindings, runs: listed, recent, live, timing, tasks: tasks(), repositoryOfRun });
+  const rows = [...workflowStats(recent, read, fired.hour), ...quietStats(quiet.silent, read, fired.hour)];
   const parks = bound.flatMap((repository) => parkedIn(run, repository, listed));
   // Read last: it is the read that can run long, so it gets the time left.
   const open = readOpen(
@@ -55,16 +64,12 @@ export function gather({ run, git, triggersDir, packDir, now, hours, self, read 
   const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
   const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
   return {
-    window: {
-      from: new Date(since).toISOString(),
-      to: new Date(now).toISOString(),
-      hours,
-      complete,
-      runsRead: newest.length,
-    },
+    window: windowOf({ since, now, hours }, { runs: newest, complete }),
     writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
     bindings,
-    workflows,
+    workflows: withStates(rows, quiet.states),
+    stuck: quiet.stuck,
+    scheduledTasksRead: quiet.tasksRead,
     githubReads: fired,
     failures,
     failureGroups: failureGroups([...failures, ...stillOpen]),
@@ -82,32 +87,6 @@ function whole(value, name, { min, max }) {
   return number;
 }
 
-// What collect says of a window whose start the reads did not reach.
-const cutNote = ({ complete, runsRead }) =>
-  complete ? "" : `; only the newest ${runsRead} runs were read`;
-
-// What collect says of an open list it did not read whole.
-const openCutNote = ({ complete, runsRead }) =>
-  complete ? "" : `; only ${runsRead} of the failed runs nothing picked up were read`;
-
-// What collect tells the workflow about a digest: whether a session should go
-// on, and the counts its one-line reason reports.
-export function collected(digest, preview = false) {
-  const counts = {
-    runs: digest.workflows.reduce((sum, row) => sum + row.runs, 0),
-    failed: digest.failures.length,
-    open: digest.open.length,
-    parks: digest.parks.length,
-  };
-  const nothing = counts.runs === 0 && counts.open === 0 && counts.parks === 0;
-  const reason =
-    `${counts.runs} runs in the last ${digest.window.hours} hours ` +
-    `(${counts.failed} failed), ${counts.open} failed runs nothing ` +
-    `picked up, ${counts.parks} parked issues${cutNote(digest.window)}${openCutNote(digest.openRead)}`;
-  const state = nothing ? "quiet" : preview ? "preview" : "ready";
-  return { state, reason, ...counts };
-}
-
 export function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly = "false" }) {
   const span = whole(hours, "hours", { min: 1, max: 168 });
   const max = whole(limit, "limit", { min: 0, max: 50 });
@@ -120,9 +99,11 @@ export function collectCommand({ dir, hours = "24", limit = "10", "pick-only": p
   const busy = busyWith(archonJson(runProcess, ["workflow", "status", "--all", "--json"]).runs, WORKFLOW, self);
   let chosen;
   if (busy.length > 0) {
-    chosen = { state: "busy", reason: `${WORKFLOW} is already running (${busy.map(({ id }) => id).join(", ")})`, runs: 0, failed: 0, open: 0, parks: 0 };
+    const reason = `${WORKFLOW} is already running (${busy.map(({ id }) => id).join(", ")})`;
+    chosen = { state: "busy", reason, runs: 0, failed: 0, open: 0, parks: 0 };
   } else {
-    const digest = { ...gather({ run: listingRun, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now(), hours: span, self }), limit: max };
+    const read = { run: listingRun, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now() };
+    const digest = { ...gather({ ...read, hours: span, self, tasks: readTasks }), limit: max };
     writeJson(files.digest(dir), digest);
     chosen = collected(digest, preview);
   }
