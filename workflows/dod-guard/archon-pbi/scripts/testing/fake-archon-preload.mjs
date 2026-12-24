@@ -12,7 +12,8 @@ const real = childProcess.spawnSync;
 
 function answer(args) {
   if (args[1] === "status") {
-    return { status: Number(process.env.FAKE_ARCHON_STATUS_EXIT ?? 0), stdout: process.env.FAKE_ARCHON_STATUS ?? "", stderr: process.env.FAKE_ARCHON_STATUS_ERR ?? "" };
+    const { FAKE_ARCHON_STATUS: stdout, FAKE_ARCHON_STATUS_ERR: stderr, FAKE_ARCHON_STATUS_EXIT: exit } = process.env;
+    return { status: Number(exit ?? 0), stdout: stdout ?? "", stderr: stderr ?? "" };
   }
   const pending = args.includes("--status") && args[args.indexOf("--status") + 1] === "pending";
   return { status: 0, stdout: process.env[pending ? "FAKE_ARCHON_PENDING" : "FAKE_ARCHON_LATEST"] ?? "", stderr: "" };

@@ -23,7 +23,8 @@ const listing = (runs) => JSON.stringify({ runs });
 function work(t, archon) {
   const dir = join(scratch(t, "work-entry-"), "pbi");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "pick.json"), JSON.stringify({ state: "picked", issue: 3, reason: "Todo", queue: "merge", repository: "o/r" }));
+  const picked = { state: "picked", issue: 3, reason: "Todo", queue: "merge", repository: "o/r" };
+  writeFileSync(join(dir, "pick.json"), JSON.stringify(picked));
   const args = [PBI, "work", "--queue=merge", "--workflow=pbi-merge-queue", `--dir=${dir}`, `--source=${dir}`];
   const env = { ...process.env, ...archon, WORKFLOW_ID: TICK, NODE_OPTIONS: `--import=${PRELOAD}` };
   const result = spawnSync(process.execPath, args, { cwd: dir, env, encoding: "utf8" });
@@ -32,7 +33,8 @@ function work(t, archon) {
 
 test("E2: pbi.mjs work starts no worker while a resumed run waits to start, however many runs came after it", (t) => {
   // `workflow status` leaves out a pending run, and the latest 50 runs are all newer than it.
-  const newer = Array.from({ length: 50 }, (_, index) => ({ ...worker(`newer-${index}`, "completed"), metadata: { inputs: { issue: "9" } } }));
+  const other = (id) => ({ ...worker(id, "completed"), metadata: { inputs: { issue: "9" } } });
+  const newer = Array.from({ length: 50 }, (_, index) => other(`newer-${index}`));
   const archon = {
     FAKE_ARCHON_STATUS: listing([]),
     FAKE_ARCHON_LATEST: listing(newer),
@@ -63,7 +65,8 @@ test("a status listing that printed nothing ends the tick as gave-up, as the pic
 });
 
 test("a status listing that failed with a message fails the node and starts no worker", (t) => {
-  const { dir, result } = work(t, { FAKE_ARCHON_STATUS: "", FAKE_ARCHON_STATUS_EXIT: "1", FAKE_ARCHON_STATUS_ERR: "database is locked" });
+  const failing = { FAKE_ARCHON_STATUS: "", FAKE_ARCHON_STATUS_EXIT: "1", FAKE_ARCHON_STATUS_ERR: "database is locked" };
+  const { dir, result } = work(t, failing);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /database is locked/u);
   assert.equal(existsSync(join(dir, "work.json")), false);

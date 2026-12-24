@@ -47,7 +47,8 @@ export const recentRuns = (folder) => archonRuns(folder, ["runs", "--limit", "50
 // start time, so it can wait to start behind more than 50 newer runs, which
 // the latest runs above would not reach.
 const PENDING_LIMIT = 400;
-export const pendingRuns = (folder) => archonRuns(folder, ["runs", "--status", "pending", "--limit", String(PENDING_LIMIT)]);
+export const pendingRuns = (folder) =>
+  archonRuns(folder, ["runs", "--status", "pending", "--limit", String(PENDING_LIMIT)]);
 
 // Every live run: `workflow status` has no limit but leaves out pending runs,
 // which a detached launch starts as. A pending run is seconds old, so the

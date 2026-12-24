@@ -29,22 +29,30 @@ function stepAside(dir, issue, reason) {
   return workOutput(held, issue);
 }
 
+// The worker, issue and tick to look for a live run of, or null when the pick
+// took no root or the run has no id: there is nothing to check then.
+function checked({ workflow, dir }) {
+  const [worker, issue, self] = [workerOf(workflow), pickedIssue(dir), process.env.WORKFLOW_ID];
+  return worker && issue && self ? { worker, issue, self } : null;
+}
+
 // `live` reads the live runs and `start` is the work command, the tests' seams.
 // A status listing that printed nothing ends the tick busy, as the pick's own
 // read of it does (runs.mjs busyReason): the next tick asks again.
 // ASSUMPTION: any other failed read fails the node, because a tick that cannot
 // tell would otherwise start the second run blind.
 export function guardedWorkCommand(options, { live = liveRunsOf, start = workCommand } = {}) {
-  const { workflow, dir } = options;
-  const [worker, issue, self] = [workerOf(workflow), pickedIssue(dir), process.env.WORKFLOW_ID];
-  if (!worker || !issue || !self) {
+  const { dir } = options;
+  const target = checked(options);
+  if (!target) {
     return start(options);
   }
+  const { issue } = target;
   const { runs, silent } = listRuns(live);
   if (silent) {
     return stepAside(dir, issue, `#${issue} has no live-run listing to check, so no worker was started: ${silent}`);
   }
-  const running = liveWorker(runs, { worker, issue, self });
+  const running = liveWorker(runs, target);
   if (!running) {
     return start(options);
   }
