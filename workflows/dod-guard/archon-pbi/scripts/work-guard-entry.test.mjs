@@ -65,7 +65,8 @@ test("a status listing that printed nothing ends the tick as gave-up, as the pic
 });
 
 test("a status listing that failed with a message fails the node and starts no worker", (t) => {
-  const failing = { FAKE_ARCHON_STATUS: "", FAKE_ARCHON_STATUS_EXIT: "1", FAKE_ARCHON_STATUS_ERR: "database is locked" };
+  const locked = "database is locked";
+  const failing = { FAKE_ARCHON_STATUS: "", FAKE_ARCHON_STATUS_EXIT: "1", FAKE_ARCHON_STATUS_ERR: locked };
   const { dir, result } = work(t, failing);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /database is locked/u);
