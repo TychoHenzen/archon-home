@@ -21,6 +21,7 @@ import { liveHolder } from "./live-holder.mjs";
 import { issueOf } from "./pbi-io.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
+import { refusal } from "./switch-refusal.mjs";
 
 // Puts the local `branch` level with GitHub's copy of it, which is already
 // fetched and holds everything the local branch's commits can go to.
@@ -36,22 +37,6 @@ function levelWithGitHub(repo, branch, { sha, kept }) {
   return git(repo, ["merge", "-q", "--ff-only", remote]);
 }
 
-// The paths a refusal names. Archon shows a failed node's last 2,000
-// characters of stderr as its error, which is what the queue's hold reads, so
-// the refusal is one sentence that stays whole: a list of sixty paths printed
-// after it was cut in the middle of a file name (#206).
-const NAMED_PATHS = 5;
-
-export function refusal(branch, paths) {
-  const count = paths.length;
-  const held = `${count} changed file${count === 1 ? "" : "s"}`;
-  const more = count > NAMED_PATHS ? ` and ${count - NAMED_PATHS} more` : "";
-  const named = `${paths.slice(0, NAMED_PATHS).join(", ")}${more}`;
-  const left = `no step of this run left ${count === 1 ? "it" : "them"}`;
-  const why = `${left}, so the switch was refused and every file stays as it was`;
-  return `The checkout held ${held} before the switch to ${branch}, and ${why}: ${named}.`;
-}
-
 // An empty leftover index.lock goes first (index-lock.mjs), and any later
 // error names the removed file. The first submodule update puts back a
 // submodule an earlier root's branch left behind, which would otherwise fail
@@ -59,10 +44,8 @@ export function refusal(branch, paths) {
 // branch records. What an unfinished step of this run left in the checkout is
 // saved on a kept/ branch first (open-step.mjs), and any other path in it
 // refuses the switch. The step this switch begins is recorded once it is done.
-// Before any of that, a branch that another live run of the issue holds ends
-// the checkout as `aside`, the holder's run id, and touches nothing: not this
-// checkout, not the holder's worktree. Every other result has `aside` "".
-// `deps` are the tests' seams (liveHolder).
+// First, a branch another live run of the issue holds ends it as `aside`
+// (aside.mjs); every other result has `aside` "". `deps` are liveHolder's seams.
 export function checkoutBranch(repo, { branch, issue, owner, dir }, deps = {}) {
   const holder = liveHolder({ repo, branch, issue }, deps);
   if (holder) {

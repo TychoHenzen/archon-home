@@ -293,7 +293,7 @@ nodes:
     # `aside` is the id of another live run of the issue that holds the branch,
     # and "" for a switch that was made. A run that stepped aside switched
     # nothing, so the stage nodes below wait for it to be "". It ends without
-    # failing: settle records no step (pbi-settle.mjs steppedAside) and the
+    # failing: settle records no step (aside.mjs settleAside) and the
     # next route stops (aside.mjs), so no stop is counted on the issue (#267).
     output_format:
       type: object

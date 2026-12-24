@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import process from "node:process";
 import { samePath } from "../../archon-worktree-cleanup/scripts/cleanup-git.mjs";
 import { liveRunsOf, mainCheckout } from "./run-list.mjs";
+import { LIVE } from "./runs.mjs";
 import { worktreeBranches } from "./worktrees.mjs";
 
 // The issue a worker run was started for, which its `issue` input names.
@@ -20,12 +21,14 @@ function otherWorktree(repo, branch) {
   return worktreeBranches(porcelain, repo).get(branch) ?? null;
 }
 
+// Whether `run` is a live run of issue `issue` other than this one, `self`.
+const liveRunOf = (run, { issue, self }) => LIVE.has(run.status) && run.id !== self && issueOfRun(run) === issue;
+
 // The live run of issue `issue` that works in `worktree`, or null. `self` is
 // this run's own id, which is never the holder. `runs` are the live runs.
 export function runIn(runs, { worktree, issue, self }) {
-  const found = runs.find(
-    (run) => run.id !== self && issueOfRun(run) === issue && run.working_path && samePath(run.working_path, worktree),
-  );
+  const holds = (run) => run.working_path && samePath(run.working_path, worktree);
+  const found = runs.find((run) => liveRunOf(run, { issue, self }) && holds(run));
   return found ?? null;
 }
 
@@ -48,6 +51,6 @@ export function liveHolder({ repo, branch, issue }, deps = {}) {
 // paused, or resumed and waiting to start. The queue's work node asks right
 // before it starts a worker. `self` is the tick's own id.
 export function liveWorker(runs, { worker, issue, self }) {
-  const found = runs.find((run) => run.workflow_name === worker && run.id !== self && issueOfRun(run) === issue);
+  const found = runs.find((run) => run.workflow_name === worker && liveRunOf(run, { issue, self }));
   return found ?? null;
 }

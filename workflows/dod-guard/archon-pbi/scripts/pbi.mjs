@@ -16,7 +16,8 @@ import { busyReason } from "./runs.mjs";
 import { fitCommand, routeCommand } from "./pbi-route.mjs";
 import { actCommand, settleCommand } from "./pbi-settle.mjs";
 import { leftCommand, nextCommand, recordCommand, statusCommand, tasksCommand } from "./pbi-tasks.mjs";
-import { adoptCommand, tickCommand, workCommand } from "./pbi-work.mjs";
+import { adoptCommand, tickCommand } from "./pbi-work.mjs";
+import { guardedWorkCommand } from "./work-guard.mjs";
 
 runCli({
   url: import.meta.url,
@@ -29,7 +30,7 @@ runCli({
     fit: fitCommand,
     close: closeCommand,
     adopt: adoptCommand,
-    work: workCommand,
+    work: guardedWorkCommand,
     tick: tickCommand,
     settle: settleCommand,
     act: actCommand,

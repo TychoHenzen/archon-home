@@ -4,16 +4,14 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
-import { liveWorker } from "./live-holder.mjs";
 import { recordRoot } from "./roots.mjs";
 import { readJson, writeJson } from "./pbi-io.mjs";
 import { ownersOf } from "./route.mjs";
-import { liveRunsOf } from "./run-list.mjs";
 import { flowOf } from "./spec.mjs";
 import { startWorker } from "./work.mjs";
 import { workOutput } from "./work-output.mjs";
 
-const WORK_FILE = "work.json";
+export const WORK_FILE = "work.json";
 
 // The worker run's first node. The tick that started it chose the root and
 // read the Project, and left both in its own run folder: pick.json under pbi/,
@@ -46,16 +44,7 @@ export function adoptCommand({ source, dir }) {
 // two ways work.mjs names, this prints outcome "gave-up" and the tick ends
 // completed, with the root left as it was; any other failure fails the node.
 // `--source` is the tick's own run folder, which the worker copies (adopt).
-//
-// Right before it starts the worker it asks Archon once more for a live run of
-// that worker on the issue, one that is running, paused, or resumed and waiting
-// to start. The pick found none, but a failed worker someone resumed since then
-// would fight the new one over the issue's branch (#267). With one, it starts
-// nothing and ends as "gave-up", so the tick is busy and the root stays as it
-// was. `live` reads the live runs, the tests' seam.
-// ASSUMPTION: a list of runs that cannot be read fails the node, because a
-// tick that cannot tell would otherwise start the second run blind.
-export function workCommand({ queue, workflow, dir, source, flow = "plan" }, live = liveRunsOf) {
+export function workCommand({ queue, workflow, dir, source, flow = "plan" }) {
   ownersOf(queue);
   const worker = workerOf(workflow);
   if (!worker) {
@@ -68,14 +57,6 @@ export function workCommand({ queue, workflow, dir, source, flow = "plan" }, liv
   const chosen = readJson(join(dir, "pick.json"));
   if (chosen.state !== "picked") {
     throw new Error(`the pick chose no root (${chosen.state}), so there is no worker to start`);
-  }
-  const running = liveWorker(live(process.cwd()), { worker, issue: chosen.issue, self: tick });
-  if (running) {
-    const named = `${running.workflow_name} ${running.id}`;
-    const reason = `#${chosen.issue} already has a live run, ${named}, so no second worker was started`;
-    const held = { outcome: "gave-up", run: null, reason };
-    writeJson(join(dir, WORK_FILE), held);
-    return workOutput(held, chosen.issue);
   }
   const inputs = [`source=${resolve(source)}`, `issue=${chosen.issue}`, `flow=${flowOf(flow)}`];
   const started = startWorker({ worker, tick, issue: chosen.issue, inputs, folder: process.cwd() });
