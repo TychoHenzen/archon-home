@@ -88,12 +88,14 @@ export function tickCommand({ dir }) {
   }
   const worked = join(dir, WORK_FILE);
   if (!existsSync(worked)) {
-    return done({ state, issue, reason: `#${issue} was chosen, but its worker run did not start; the run's log says why` });
+    const reason = `#${issue} was chosen, but its worker run did not start; the run's log says why`;
+    return done({ state, issue, reason });
   }
   const work = readJson(worked);
   if (work.outcome === "gave-up") {
     return done({ state: "busy", issue: null, reason: `busy: ${work.reason}` });
   }
   const building = work.pending ? " (its worktree was still being built when this tick ended)" : "";
-  return done({ state, issue, reason: `#${issue} is built by worker run ${work.run} in a worktree of its own${building}` });
+  const reason = `#${issue} is built by worker run ${work.run} in a worktree of its own${building}`;
+  return done({ state, issue, reason });
 }
