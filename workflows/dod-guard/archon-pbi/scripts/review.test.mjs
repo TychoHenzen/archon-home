@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { test } from "node:test";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
-import { commitAll, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import {
   LENSES,
   lensBrief,
@@ -19,6 +20,7 @@ import { reviewGh } from "./review-io.mjs";
 import { scanArgs } from "./review.mjs";
 import { prepFile, review } from "./testing/review-cli.mjs";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = dodGuardPath("skills/review-pr/scripts/fixtures/pr-909/");
 const HEAD = "0909090909090909090909090909090909090909";
 
@@ -200,11 +202,51 @@ test("an answer the judge could not find stays unanswered in the plan", (t) => {
   assert.equal(saved.find((question) => question.id === id).status, "unanswered");
 });
 
-test("judged refuses a judge that wrote in the checkout", (t) => {
+// E1: one of the four parallel judges wrote `added_list.tmp` at the top of the
+// checkout. The file leaves the checkout, no judge runs again, and the review
+// goes on to its merge round.
+test("E1: a judge's untracked scratch file leaves the checkout and no judge runs again", (t) => {
   const { dir, repo } = judgeDir(t);
-  writeFileSync(join(repo, "stray.txt"), "x\n");
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  mkdirSync(join(repo, "notes"));
+  writeFileSync(join(repo, "notes", "more.txt"), "x\n");
+  const results = LENSES.map((lens) => readFileSync(join(dir, `judge-${lens}.json`), "utf8"));
   review(["judged", `--dir=${dir}`]);
-  assert.match(stageOf(dir, "judge").blocked, /a judge wrote in the checkout: \?\? stray\.txt/u);
+  assert.equal(stageOf(dir, "judge").state, "ready");
+  assert.equal(git(repo, ["status", "--porcelain", "--untracked-files=all"]), "");
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "added_list.tmp"), "utf8"), "a.mjs\n");
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "notes", "more.txt"), "utf8"), "x\n");
+  assert.deepEqual(
+    LENSES.map((lens) => readFileSync(join(dir, `judge-${lens}.json`), "utf8")),
+    results,
+  );
+  assert.ok(LENSES.every((lens) => !existsSync(join(dir, `redo-${lens}.txt`))));
+  assert.notEqual(review(["merge-plan", `--dir=${dir}`]).state, "halt");
+});
+
+test("Keeps: a judge that changes a tracked file in the checkout still stops the review", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, CITED), "changed\n");
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  review(["judged", `--dir=${dir}`]);
+  assert.match(stageOf(dir, "judge").blocked, /a judge changed a tracked file in the checkout: M cited\.txt/u);
+  assert.equal(review(["merge-plan", `--dir=${dir}`]).state, "halt");
+});
+
+test("Keeps: a judge that stages a new file in the checkout still stops the review", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, "staged.txt"), "x\n");
+  git(repo, ["add", "staged.txt"]);
+  review(["judged", `--dir=${dir}`]);
+  assert.match(stageOf(dir, "judge").blocked, /a judge changed a tracked file in the checkout: A staged\.txt/u);
+});
+
+// Archon's guard cannot tell which of four parallel nodes changed the tree, so
+// a judge that declared it failed all four when one wrote a scratch file.
+test("E1: no judge node declares the checkout guard that fails all four together", () => {
+  const text = readFileSync(join(HERE, "..", "..", "archon-pbi-review-judge", "pbi-review-judge.yaml"), "utf8");
+  assert.equal(text.match(/^ +- id: judge-(?!plan)/gmu).length, 4);
+  assert.doesNotMatch(text, /^\s+mutates_checkout:/mu);
 });
 
 test("judged accepts four valid judge files and records the candidate counts", (t) => {

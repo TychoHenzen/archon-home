@@ -9,9 +9,10 @@
 // themselves, and the two steps cost more than half of every review. So each
 // judge answers its own lens's questions from the repository, and
 // review-findings.mjs checks every citation as it checked an investigator's.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { citeFlags } from "./review-facts.mjs";
-import { at, findings, git, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
+import { at, exec, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
 import {
   LENSES,
   lensBrief,
@@ -139,14 +140,39 @@ function checkAnswers(dir, plan, problems) {
   return flags;
 }
 
-// The judges only read. A judge has Bash for read-only Git, so the checkout
-// is checked after they ran, as it was after the investigators.
-function requireCleanCheckout(dir) {
-  const { root } = readJson(at(dir, "brief.json"));
-  const dirty = git(root, ["status", "--porcelain"]);
-  if (dirty !== "") {
-    throw new Error(`a judge wrote in the checkout: ${oneLine(dirty)}`);
+// The judges only read, and the four of them share one checkout. A judge has
+// Bash for read-only Git, so the checkout is checked after they all ran, as it
+// was after the investigators. Archon's own guard (`mutates_checkout: false`)
+// cannot tell which of four parallel nodes changed the tree, so it failed all
+// four judges and the review with them when one judge wrote `added_list.tmp`
+// (pbi-merge-work run d7e6c267, 2026-12-23). The judges do not declare it any
+// more, and this check does its work:
+// - a tracked path that changed, or any staged change, stops the review, as a
+//   judge's edit must never reach the reviewed branch;
+// - a new untracked file is a judge's scratch, so it moves out of the
+//   checkout into `checkout-scratch` in the review folder, and every judge's
+//   answers and result are kept without a rerun.
+export const SCRATCH = "checkout-scratch";
+
+function moveScratch(dir, root, paths) {
+  for (const path of paths) {
+    const dest = join(at(dir, SCRATCH), path);
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(join(root, path), dest, { force: true, verbatimSymlinks: true });
+    rmSync(join(root, path), { force: true });
   }
+}
+
+function settleCheckout(dir) {
+  const { root } = readJson(at(dir, "brief.json"));
+  const entries = exec("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], root)
+    .split("\0")
+    .filter((entry) => entry !== "");
+  const changed = entries.filter((entry) => !entry.startsWith("?? "));
+  if (changed.length > 0) {
+    throw new Error(`a judge changed a tracked file in the checkout: ${oneLine(changed.join("; "))}`);
+  }
+  moveScratch(dir, root, entries.map((entry) => entry.slice(3)));
 }
 
 // Merges the checked answers into answers.json, saves each question's status
@@ -172,7 +198,7 @@ function candidates(dir, plan, flags, results) {
 export function judged({ dir }) {
   return step(dir, "judge", () => {
     const round = (readStage(dir, "judge")?.round ?? 0) + 1;
-    requireCleanCheckout(dir);
+    settleCheckout(dir);
     const problems = problemList();
     const results = judgeResults(dir, problems);
     const plan = readJson(at(dir, "plan.json"));
