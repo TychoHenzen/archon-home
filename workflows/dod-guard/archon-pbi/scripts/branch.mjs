@@ -6,13 +6,18 @@
 // kept/ branch. So a stage always starts from GitHub's commit, and the switch
 // no longer fails with "<branch> is not at origin/<branch>" (#111). A run that
 // Archon resumed after its process died has the edits of its own unfinished
-// step in the checkout, and those go to a kept/ branch first (#206).
+// step in the checkout, and those go to a kept/ branch first (#206). A branch
+// that another live run of the same issue has checked out is not switched to:
+// this run steps aside and ends without failing, which counts no stop on the
+// issue (#267).
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { recordAside } from "./aside.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
 import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
+import { liveHolder } from "./live-holder.mjs";
 import { issueOf } from "./pbi-io.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
@@ -54,7 +59,16 @@ export function refusal(branch, paths) {
 // branch records. What an unfinished step of this run left in the checkout is
 // saved on a kept/ branch first (open-step.mjs), and any other path in it
 // refuses the switch. The step this switch begins is recorded once it is done.
-export function checkoutBranch(repo, { branch, issue, owner, dir }) {
+// Before any of that, a branch that another live run of the issue holds ends
+// the checkout as `aside`, the holder's run id, and touches nothing: not this
+// checkout, not the holder's worktree. Every other result has `aside` "".
+// `deps` are the tests' seams (liveHolder).
+export function checkoutBranch(repo, { branch, issue, owner, dir }, deps = {}) {
+  const holder = liveHolder({ repo, branch, issue }, deps);
+  if (holder) {
+    const note = recordAside(dir, { issue, branch, ...holder });
+    return { aside: holder.run, note };
+  }
   const lock = clearLeftoverLock(repo);
   return withNote(lock, () => {
     syncSubmodules(repo);
@@ -85,7 +99,7 @@ function switchTo(repo, { branch, issue, owner, dir, interrupted, lock }) {
   const installed = withNote(sent, () => installAfterMove({ repo }));
   beginStep(dir, { issue, owner, branch });
   const note = [lock, interrupted && unsettledNote(interrupted), sent, installed];
-  return { ...published, head, interrupted, note: note.filter(Boolean).join(" ") };
+  return { ...published, head, interrupted, aside: "", note: note.filter(Boolean).join(" ") };
 }
 
 runCli({

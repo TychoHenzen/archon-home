@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { unlessDeferred } from "../../archon-shared/scripts/project-changed.mjs";
+import { asideOf } from "./aside.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
 import { STAGE_ACTIONS, noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
@@ -54,6 +55,12 @@ export function routeOf(options, seams = {}) {
   const number = issueOf(issue);
   const read = flowOf(flow);
   const stopped = (reason) => ({ action: "stop", issue: number, reason, at: queue });
+  // A run whose checkout stepped aside for another live run of the issue
+  // stops before it reads anything, and close leaves the issue as it is (#267).
+  const aside = asideOf(dir, number);
+  if (aside) {
+    return stopped(aside.reason);
+  }
   const queued = unlessDeferred(() => queueOf({ queue, repository, dir, only: number, flow: read }), stopped);
   if (queued.action === "stop") {
     return queued;

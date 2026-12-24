@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { asideOf } from "./aside.mjs";
 import { askOwner } from "./ask.mjs";
 import { issueOpen } from "./answers.mjs";
 import { changedPaths, run } from "./checkout.mjs";
@@ -57,6 +58,16 @@ function keepWork(repo, step) {
   return { kept, published };
 }
 
+// A step whose checkout stepped aside for another live run of the issue ran no
+// stage and changed nothing, so it is no stop: nothing is recorded in the
+// history, no stop is counted on the issue and nothing goes to the resolver
+// (#267). The run ends at its next route (aside.mjs).
+function steppedAside(dir, step) {
+  const out = JSON.stringify({ decision: "none", step: { ...step, outcome: "aside" }, parked: false, published: "" });
+  writeFileSync(join(dir, SETTLED_FILE), out);
+  return { out, code: 0 };
+}
+
 // A step a provider limit cut off did not finish, so it stays out of the
 // history, and Archon runs it again at the reset. Its leftovers are still
 // kept, so the resumed stages start from a clean checkout, and its commits
@@ -79,6 +90,9 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   rmSync(join(dir, SETTLED_FILE), { force: true });
   const joined = readJson(stepFile);
   const step = stepOf(joined);
+  if (asideOf(dir, step.issue)) {
+    return steppedAside(dir, step);
+  }
   const { kept, published } = keepWork(repo, step);
   endStep(dir);
   const limit = runLimitStop();

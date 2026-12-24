@@ -290,6 +290,16 @@ nodes:
       owner=$pick.output.owner
       node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch="$branch" \
         --issue="$issue" --owner="$owner" --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)"
+    # `aside` is the id of another live run of the issue that holds the branch,
+    # and "" for a switch that was made. A run that stepped aside switched
+    # nothing, so the stage nodes below wait for it to be "". It ends without
+    # failing: settle records no step (pbi-settle.mjs steppedAside) and the
+    # next route stops (aside.mjs), so no stop is counted on the issue (#267).
+    output_format:
+      type: object
+      properties:
+        aside: { type: string }
+      required: [aside]
 
   # The plan path's refinement. In a spec queue a root that already has step
   # plans keeps it too, since route gives that root the plan flow (spec.mjs).
@@ -854,7 +864,7 @@ nodes:
 
   - id: submit
     depends_on: [checkout]
-    when: "$pick.output.owner == 'submit-draft-pr'"
+    when: "$pick.output.owner == 'submit-draft-pr' && $checkout.output.aside == ''"
     command: submit
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Execution: scripted checks and one pull request write.
@@ -873,7 +883,7 @@ nodes:
 
   - id: fix
     depends_on: [checkout]
-    when: "$pick.output.owner == 'fix-pr-review'"
+    when: "$pick.output.owner == 'fix-pr-review' && $checkout.output.aside == ''"
     command: fix
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
@@ -907,7 +917,7 @@ nodes:
   # just verified against origin.
   - id: merge
     depends_on: [checkout]
-    when: "$pick.output.owner == 'complete-pr'"
+    when: "$pick.output.owner == 'complete-pr' && $checkout.output.aside == ''"
     timeout: 5400000
     bash: |
       set -euo pipefail
@@ -951,7 +961,7 @@ nodes:
 
   - id: triage
     depends_on: [checkout]
-    when: "$pick.output.owner == 'conflict-triage'"
+    when: "$pick.output.owner == 'conflict-triage' && $checkout.output.aside == ''"
     command: triage
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
@@ -968,7 +978,7 @@ nodes:
 
   - id: repair
     depends_on: [checkout]
-    when: "$pick.output.owner == 'repair-check'"
+    when: "$pick.output.owner == 'repair-check' && $checkout.output.aside == ''"
     command: repair
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
@@ -996,7 +1006,7 @@ nodes:
   # its own lens's questions (review-judge.mjs says why).
   - id: review-prep
     depends_on: [checkout]
-    when: "$pick.output.owner == 'review-pr'"
+    when: "$pick.output.owner == 'review-pr' && $checkout.output.aside == ''"
     bash: |
       pr=$pick.output.pull_request
       issue=$pick.output.issue
