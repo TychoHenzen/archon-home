@@ -42,6 +42,13 @@ export { statusRuns };
 // The project's latest runs, ended ones too, newest first.
 export const recentRuns = (folder) => archonRuns(folder, ["runs", "--limit", "50"]);
 
+// The project's pending runs, whenever they began, up to a limit no machine
+// reaches (a handful are live at once). A run someone resumed keeps its old
+// start time, so it can wait to start behind more than 50 newer runs, which
+// the latest runs above would not reach.
+const PENDING_LIMIT = 400;
+export const pendingRuns = (folder) => archonRuns(folder, ["runs", "--status", "pending", "--limit", String(PENDING_LIMIT)]);
+
 // Every live run: `workflow status` has no limit but leaves out pending runs,
 // which a detached launch starts as. A pending run is seconds old, so the
 // latest runs list it; a question paused for days may have dropped out of
@@ -56,5 +63,6 @@ export function liveRuns(listed, recent) {
   return [...live.values()];
 }
 
-// The live runs of the project that `folder` belongs to, read from Archon.
-export const liveRunsOf = (folder) => liveRuns(statusRuns(folder), recentRuns(folder));
+// The live runs of the project that `folder` belongs to, read from Archon: the
+// status listing, and the pending runs of any age, which it leaves out.
+export const liveRunsOf = (folder) => liveRuns(statusRuns(folder), pendingRuns(folder));

@@ -11,6 +11,7 @@ import { liveWorker } from "./live-holder.mjs";
 import { readJson, writeJson } from "./pbi-io.mjs";
 import { WORK_FILE, workCommand } from "./pbi-work.mjs";
 import { liveRunsOf } from "./run-list.mjs";
+import { listRuns } from "./runs.mjs";
 import { workOutput } from "./work-output.mjs";
 
 // The issue the pick chose, or null when there is no pick to look at: the
@@ -21,19 +22,32 @@ function pickedIssue(dir) {
   return chosen?.state === "picked" ? chosen.issue : null;
 }
 
+// The tick ends as "gave-up" with `reason`, and starts no worker.
+function stepAside(dir, issue, reason) {
+  const held = { outcome: "gave-up", run: null, reason };
+  writeJson(join(dir, WORK_FILE), held);
+  return workOutput(held, issue);
+}
+
 // `live` reads the live runs and `start` is the work command, the tests' seams.
-// ASSUMPTION: a list of runs that cannot be read fails the node, because a tick
-// that cannot tell would otherwise start the second run blind.
+// A status listing that printed nothing ends the tick busy, as the pick's own
+// read of it does (runs.mjs busyReason): the next tick asks again.
+// ASSUMPTION: any other failed read fails the node, because a tick that cannot
+// tell would otherwise start the second run blind.
 export function guardedWorkCommand(options, { live = liveRunsOf, start = workCommand } = {}) {
   const { workflow, dir } = options;
   const [worker, issue, self] = [workerOf(workflow), pickedIssue(dir), process.env.WORKFLOW_ID];
-  const running = worker && issue && self ? liveWorker(live(process.cwd()), { worker, issue, self }) : null;
+  if (!worker || !issue || !self) {
+    return start(options);
+  }
+  const { runs, silent } = listRuns(live);
+  if (silent) {
+    return stepAside(dir, issue, `#${issue} has no live-run listing to check, so no worker was started: ${silent}`);
+  }
+  const running = liveWorker(runs, { worker, issue, self });
   if (!running) {
     return start(options);
   }
   const named = `${running.workflow_name} ${running.id}`;
-  const reason = `#${issue} already has a live run, ${named}, so no second worker was started`;
-  const held = { outcome: "gave-up", run: null, reason };
-  writeJson(join(dir, WORK_FILE), held);
-  return workOutput(held, issue);
+  return stepAside(dir, issue, `#${issue} already has a live run, ${named}, so no second worker was started`);
 }

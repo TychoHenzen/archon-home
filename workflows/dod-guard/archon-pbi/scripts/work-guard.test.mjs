@@ -37,7 +37,7 @@ const started = () => assert.fail("no worker is started");
 test("E2: a resumed worker on the picked issue means no second worker, and the tick says which", (t) => {
   const { dir, options } = pickedTick(t);
   // The resumed run waits to start, which `workflow status` leaves out and the
-  // latest-runs list shows.
+  // pending-runs list shows.
   const live = () => liveRuns([], [worker("run-resumed", "pending")]);
   const out = JSON.parse(guardedWorkCommand(options, { live, start: started }));
   assert.equal(out.outcome, "gave-up");

@@ -31,7 +31,8 @@ export function runId() {
 }
 
 // The live runs, or what a silent status failure says. Any other failure throws.
-function listRuns(status) {
+// `status` reads the runs of the folder it is given, the current one here.
+export function listRuns(status) {
   try {
     return { runs: status(process.cwd()) };
   } catch (error) {
