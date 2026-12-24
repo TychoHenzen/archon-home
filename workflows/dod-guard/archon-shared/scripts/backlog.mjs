@@ -12,6 +12,7 @@ import process from "node:process";
 import { dodGuardPath } from "./dod-guard.mjs";
 import { outlastedRetries, retryingReads } from "./gh-read.mjs";
 import { isPassingFailure } from "./retry-move.mjs";
+import { firstLine, replyLine } from "./reply-line.mjs";
 import { shortageLine } from "./shortage.mjs";
 
 // GitHub refuses a longer issue title or body.
@@ -22,15 +23,8 @@ const SECTIONS = ["## Idea", "## Context", "## Open questions"];
 const FENCE = /^\s*(```|~~~)/u;
 const TOP_HEADING = /^#{1,2} /u;
 
-export const firstLine = (text) =>
-  String(text ?? "")
-    .split("\n")
-    .find((line) => line.trim() !== "")
-    ?.trim() ?? "";
-
-// A command that could not start says why only in `error`.
-export const replyLine = (reply) =>
-  firstLine(reply.stderr) || firstLine(reply.stdout) || reply.error?.message || `exit ${reply.status}`;
+// firstLine and replyLine live in reply-line.mjs, which loads nothing, and stay importable from here.
+export { firstLine, replyLine };
 
 // What a move's error names: the line that says memory ran out, or else the
 // reply's first line. The whole stderr goes on the error, because

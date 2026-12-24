@@ -6,16 +6,22 @@
 // kept/ branch. So a stage always starts from GitHub's commit, and the switch
 // no longer fails with "<branch> is not at origin/<branch>" (#111). A run that
 // Archon resumed after its process died has the edits of its own unfinished
-// step in the checkout, and those go to a kept/ branch first (#206).
+// step in the checkout, and those go to a kept/ branch first (#206). A branch
+// that another live run of the same issue has checked out is not switched to:
+// this run steps aside and ends without failing, which counts no stop on the
+// issue (#267).
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
+import { recordAside } from "./aside.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
 import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
+import { liveHolder } from "./live-holder.mjs";
 import { issueOf } from "./pbi-io.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
+import { refusal } from "./switch-refusal.mjs";
 
 // Puts the local `branch` level with GitHub's copy of it, which is already
 // fetched and holds everything the local branch's commits can go to.
@@ -31,22 +37,6 @@ function levelWithGitHub(repo, branch, { sha, kept }) {
   return git(repo, ["merge", "-q", "--ff-only", remote]);
 }
 
-// The paths a refusal names. Archon shows a failed node's last 2,000
-// characters of stderr as its error, which is what the queue's hold reads, so
-// the refusal is one sentence that stays whole: a list of sixty paths printed
-// after it was cut in the middle of a file name (#206).
-const NAMED_PATHS = 5;
-
-export function refusal(branch, paths) {
-  const count = paths.length;
-  const held = `${count} changed file${count === 1 ? "" : "s"}`;
-  const more = count > NAMED_PATHS ? ` and ${count - NAMED_PATHS} more` : "";
-  const named = `${paths.slice(0, NAMED_PATHS).join(", ")}${more}`;
-  const left = `no step of this run left ${count === 1 ? "it" : "them"}`;
-  const why = `${left}, so the switch was refused and every file stays as it was`;
-  return `The checkout held ${held} before the switch to ${branch}, and ${why}: ${named}.`;
-}
-
 // An empty leftover index.lock goes first (index-lock.mjs), and any later
 // error names the removed file. The first submodule update puts back a
 // submodule an earlier root's branch left behind, which would otherwise fail
@@ -54,7 +44,14 @@ export function refusal(branch, paths) {
 // branch records. What an unfinished step of this run left in the checkout is
 // saved on a kept/ branch first (open-step.mjs), and any other path in it
 // refuses the switch. The step this switch begins is recorded once it is done.
-export function checkoutBranch(repo, { branch, issue, owner, dir }) {
+// First, a branch another live run of the issue holds ends it as `aside`
+// (aside.mjs); every other result has `aside` "". `deps` are liveHolder's seams.
+export function checkoutBranch(repo, { branch, issue, owner, dir }, deps = {}) {
+  const holder = liveHolder({ repo, branch, issue }, deps);
+  if (holder) {
+    const note = recordAside(dir, { issue, branch, ...holder });
+    return { aside: holder.run, note };
+  }
   const lock = clearLeftoverLock(repo);
   return withNote(lock, () => {
     syncSubmodules(repo);
@@ -85,7 +82,7 @@ function switchTo(repo, { branch, issue, owner, dir, interrupted, lock }) {
   const installed = withNote(sent, () => installAfterMove({ repo }));
   beginStep(dir, { issue, owner, branch });
   const note = [lock, interrupted && unsettledNote(interrupted), sent, installed];
-  return { ...published, head, interrupted, note: note.filter(Boolean).join(" ") };
+  return { ...published, head, interrupted, aside: "", note: note.filter(Boolean).join(" ") };
 }
 
 runCli({

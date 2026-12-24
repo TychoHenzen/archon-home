@@ -7,7 +7,7 @@ root__assess-read: { by: script, owner: complete-pr, pull_request: 7, branch: co
 root__assess: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
 root__fit: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr }
 root__pick: { owner: complete-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
-root__checkout: abc123
+root__checkout: { aside: "" }
 root__merge: { route: session, outcome: advanced, blocked: "", unblocks_when: "", summary: "ordinary-proof sorted #7 structured (requirements)" }
 root__complete: { outcome: advanced, blocked: "", unblocks_when: "", summary: merged }
 root__step: ok

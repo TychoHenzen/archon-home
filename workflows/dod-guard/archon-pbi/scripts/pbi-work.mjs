@@ -11,7 +11,7 @@ import { flowOf } from "./spec.mjs";
 import { startWorker } from "./work.mjs";
 import { workOutput } from "./work-output.mjs";
 
-const WORK_FILE = "work.json";
+export const WORK_FILE = "work.json";
 
 // The worker run's first node. The tick that started it chose the root and
 // read the Project, and left both in its own run folder: pick.json under pbi/,
@@ -88,12 +88,13 @@ export function tickCommand({ dir }) {
   }
   const worked = join(dir, WORK_FILE);
   if (!existsSync(worked)) {
-    return done({ state, issue, reason: `#${issue} was chosen, but its worker run did not start; the run's log says why` });
+    const said = `#${issue} was chosen, but its worker run did not start; the run's log says why`;
+    return done({ state, issue, reason: said });
   }
   const work = readJson(worked);
   if (work.outcome === "gave-up") {
     return done({ state: "busy", issue: null, reason: `busy: ${work.reason}` });
   }
-  const building = work.pending ? " (its worktree was still being built when this tick ended)" : "";
-  return done({ state, issue, reason: `#${issue} is built by worker run ${work.run} in a worktree of its own${building}` });
+  const wait = work.pending ? " (its worktree was still being built when this tick ended)" : "";
+  return done({ state, issue, reason: `#${issue} is built by worker run ${work.run} in a worktree of its own${wait}` });
 }

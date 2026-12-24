@@ -1,6 +1,6 @@
 // Reading Archon's own --json replies, which every archon-* script that asks
 // Archon about runs, projects or workflows shares.
-import { replyLine } from "./backlog.mjs";
+import { replyLine } from "./reply-line.mjs";
 
 // Archon's --json mode reports a failed command as {"ok": false, "error"},
 // with exit 1 for an unknown run but exit 0 for a bad --limit, so the exit
