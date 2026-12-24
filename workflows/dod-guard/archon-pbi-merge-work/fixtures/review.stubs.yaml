@@ -7,7 +7,7 @@ root__assess-read: { by: script, owner: review-pr, pull_request: 7, branch: code
 root__assess: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr }
 root__fit: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr }
 root__pick: { owner: review-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
-root__checkout: abc123
+root__checkout: { aside: "" }
 root__review-prep: { state: ready, dir: /tmp/rv, head: abc123 }
 root__review-plan: { outcome: written, summary: planned }
 root__review-batches: ok

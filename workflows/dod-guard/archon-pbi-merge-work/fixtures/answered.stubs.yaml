@@ -9,7 +9,7 @@ root__assess-session: { owner: complete-pr, pull_request: 7, branch: codex/5-x, 
 root__assess: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: "the owner says GH-11 is a false alarm" }
 root__fit: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: "the owner says GH-11 is a false alarm" }
 root__pick: { owner: complete-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: "the owner says GH-11 is a false alarm", blocked: "", unblocks_when: "", note: "Merge it; GH-11 is a false alarm.", answer: 4242 }
-root__checkout: abc123
+root__checkout: { aside: "" }
 root__merge: { route: merged, outcome: advanced, blocked: "", unblocks_when: "", summary: "complete-pr merged #7 as abc1234." }
 root__step: ok
 root__settle: { decision: none, parked: false }
