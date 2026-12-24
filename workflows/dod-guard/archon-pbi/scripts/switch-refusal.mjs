@@ -1,11 +1,10 @@
-// The refusal of pbi-step's checkout node (branch.mjs) when the checkout holds
-// changed files that no step of the run left.
+// What the checkout node of pbi-step (branch.mjs) says when it refuses a switch.
+const NAMED_PATHS = 5;
+
 // The paths a refusal names. Archon shows a failed node's last 2,000
 // characters of stderr as its error, which is what the queue's hold reads, so
 // the refusal is one sentence that stays whole: a list of sixty paths printed
 // after it was cut in the middle of a file name (#206).
-const NAMED_PATHS = 5;
-
 export function refusal(branch, paths) {
   const count = paths.length;
   const held = `${count} changed file${count === 1 ? "" : "s"}`;

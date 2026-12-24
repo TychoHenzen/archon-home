@@ -5,7 +5,6 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { askOwner } from "./ask.mjs";
-import { settleAside } from "./aside.mjs";
 import { issueOpen } from "./answers.mjs";
 import { changedPaths, run } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
@@ -74,14 +73,7 @@ function keepWork(repo, step) {
 //
 // Once the stage's leftovers are kept the checkout holds nothing of the step,
 // so its record goes, and a resumed run finds no unfinished step (open-step.mjs).
-// A step whose checkout stepped aside for another live run of the issue ran no
-// stage and changed nothing, so it is no stop: it goes in no history, counts no
-// stop on the issue and reaches no resolver (#267; aside.mjs).
-export function settleCommand(options) {
-  return settleAside(options) ?? settleStep(options);
-}
-
-function settleStep({ step: stepFile, queue, history, repository, repo }) {
+export function settleCommand({ step: stepFile, queue, history, repository, repo }) {
   const dir = dirname(history);
   rmSync(join(dir, RESOLVED_FILE), { force: true });
   rmSync(join(dir, SETTLED_FILE), { force: true });

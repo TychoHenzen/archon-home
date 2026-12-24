@@ -35,7 +35,8 @@ test("E1: settle records no step for a run that stepped aside, so no stop is cou
   const stepFile = join(dir, "step.json");
   writeFileSync(stepFile, JSON.stringify({ pick: pick("complete-pr"), merge: null, complete: null }));
   const history = join(dir, "history.json");
-  const args = ["settle", "--queue=merge", `--step=${stepFile}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`];
+  const options = ["--queue=merge", `--step=${stepFile}`, `--history=${history}`, "--repository=o/r"];
+  const args = ["settle", ...options, `--repo=${repo}`];
   const { LOG_DIR: _logs, WORKFLOW_ID: _run, ...env } = process.env;
   const result = pbiIn(args, repo, env);
   assert.equal(result.status, 0, result.stderr);
