@@ -50,7 +50,12 @@ const assertBusy = (result, dir) => {
 
 test("E1: a memory setup timeout returns busy without choosing an issue", (t) => {
   const dir = scratch(t, "pbi-memory-timeout-");
-  const result = pickCommand(options(dir), { memory: (_dir, _at, deadline) => { assertRemaining(deadline); throw timedOut(); } });
+  const result = pickCommand(options(dir), {
+    memory: (_dir, _at, deadline) => {
+      assertRemaining(deadline);
+      throw timedOut();
+    },
+  });
   assertBusy(result, dir);
 });
 
