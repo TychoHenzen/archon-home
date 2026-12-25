@@ -32,9 +32,9 @@ export function runId() {
 
 // The live runs, or what a silent status failure says. Any other failure throws.
 // `status` reads the runs of the folder it is given, the current one here.
-export function listRuns(status) {
+export function listRuns(status, deadline = null) {
   try {
-    return { runs: status(process.cwd()) };
+    return { runs: status(process.cwd(), deadline) };
   } catch (error) {
     if (error instanceof SilentStatus) {
       return { silent: error.message };
@@ -43,13 +43,15 @@ export function listRuns(status) {
   }
 }
 
+const timedRuns = (cwd, deadline) => liveRuns(cwd, undefined, deadline);
+
 // Why another live run of `workflow` keeps this one from taking work, or ""
 // when none does. A status command that ended without printing anything
 // (SilentStatus) is busy too, so the tick takes nothing and the next one asks
 // again; any other failure of it fails the run. Every queue's tick asks through
 // this. `status` is the tests' seam.
-export function busyReason(workflow, status = liveRuns) {
-  const { runs, silent } = listRuns(status);
+export function busyReason(workflow, status = timedRuns, deadline = null) {
+  const { runs, silent } = listRuns(status, deadline);
   if (silent) {
     return `${silent}, so this tick cannot tell whether ${workflow} is running and waits for the next one`;
   }
