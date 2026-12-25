@@ -10,8 +10,9 @@
 // judge answers its own lens's questions from the repository, and
 // review-findings.mjs checks every citation as it checked an investigator's.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { settleCheckout } from "./review-checkout.mjs";
 import { citeFlags } from "./review-facts.mjs";
-import { at, findings, git, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
+import { at, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
 import {
   LENSES,
   lensBrief,
@@ -41,7 +42,8 @@ export function judgePlan({ dir }) {
   const plan = readJson(at(dir, "plan.json"));
   const gitFacts = readJson(at(dir, "brief.json")).gitFacts?.path ?? "";
   for (const lens of LENSES) {
-    writeJson(at(dir, `brief-${lens}.json`), { answers: answersFile(dir, lens), gitFacts, slots: lensBrief(plan, lens) });
+    const brief = { answers: answersFile(dir, lens), gitFacts, slots: lensBrief(plan, lens) };
+    writeJson(at(dir, `brief-${lens}.json`), brief);
   }
   return JSON.stringify({ ...Object.fromEntries(LENSES.map((lens) => [lens, "run"])), state: "run" });
 }
@@ -139,16 +141,6 @@ function checkAnswers(dir, plan, problems) {
   return flags;
 }
 
-// The judges only read. A judge has Bash for read-only Git, so the checkout
-// is checked after they ran, as it was after the investigators.
-function requireCleanCheckout(dir) {
-  const { root } = readJson(at(dir, "brief.json"));
-  const dirty = git(root, ["status", "--porcelain"]);
-  if (dirty !== "") {
-    throw new Error(`a judge wrote in the checkout: ${oneLine(dirty)}`);
-  }
-}
-
 // Merges the checked answers into answers.json, saves each question's status
 // in the plan, and builds the candidates from the four results.
 function candidates(dir, plan, flags, results) {
@@ -172,7 +164,7 @@ function candidates(dir, plan, flags, results) {
 export function judged({ dir }) {
   return step(dir, "judge", () => {
     const round = (readStage(dir, "judge")?.round ?? 0) + 1;
-    requireCleanCheckout(dir);
+    settleCheckout(dir);
     const problems = problemList();
     const results = judgeResults(dir, problems);
     const plan = readJson(at(dir, "plan.json"));

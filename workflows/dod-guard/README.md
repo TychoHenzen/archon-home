@@ -522,6 +522,15 @@ at least one batch of investigator answers in 118 of its 162 passes, the
 judges then settled those questions themselves, and the two steps cost more
 than half of every review.
 
+The four lens judges run at once in the review's checkout and read it only.
+They do not declare `mutates_checkout: false`, because Archon's guard cannot
+tell which of four parallel nodes changed the tree: on 2026-12-23 one judge
+wrote `added_list.tmp` and the guard failed all four. `review.mjs judged`
+does the guard's work after they finish. A changed or staged tracked path stops
+the review, so no judge's edit reaches the reviewed branch. A new untracked
+file is moved to `checkout-scratch` in the review folder, every judge's answers
+and result are kept, and no judge runs again.
+
 A queue run never waits for a person. When a step blocks, when the same stage
 advances a root twice in a row, or when the root still waits for refinement
 after its refinement pass, a resolver session (the strong model, reading only)

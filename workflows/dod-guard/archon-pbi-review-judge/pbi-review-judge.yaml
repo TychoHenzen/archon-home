@@ -45,9 +45,12 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    mutates_checkout: false
-    # Bash is for read-only Git: a judge answers its own questions, and
-    # review.mjs judged refuses a checkout a judge wrote in.
+    # Bash is for read-only Git: a judge answers its own questions. No judge
+    # declares `mutates_checkout: false`: Archon's guard cannot tell which of
+    # four parallel nodes changed the checkout, so one judge's stray scratch
+    # file failed all four (pbi-merge-work run d7e6c267, 2026-12-23). review.mjs
+    # judged does the guard's work instead: it fails a changed tracked file and
+    # moves an untracked file out of the checkout, keeping every judge's result.
     allowed_tools: &judge-tools [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
     mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
@@ -76,7 +79,6 @@ nodes:
     # lens's findings are minor, so a missed one costs little.
     model: small
     context: fresh
-    mutates_checkout: false
     allowed_tools: *judge-tools
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
     mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
@@ -98,7 +100,6 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    mutates_checkout: false
     allowed_tools: *judge-tools
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
     mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
@@ -122,7 +123,6 @@ nodes:
     # lens's findings are minor, so a missed one costs little.
     model: small
     context: fresh
-    mutates_checkout: false
     allowed_tools: *judge-tools
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
     mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }

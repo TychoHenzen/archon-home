@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { test } from "node:test";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
-import { commitAll, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { fakeGh } from "./testing/fake-gh.mjs";
 import {
   LENSES,
   lensBrief,
@@ -19,8 +21,10 @@ import { reviewGh } from "./review-io.mjs";
 import { scanArgs } from "./review.mjs";
 import { prepFile, review } from "./testing/review-cli.mjs";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = dodGuardPath("skills/review-pr/scripts/fixtures/pr-909/");
 const HEAD = "0909090909090909090909090909090909090909";
+const POSTED = "https://github.com/o/r/pull/7#pullrequestreview-55";
 
 const plan = [
   {
@@ -184,7 +188,8 @@ test("judged asks a lens again when it answered none of its questions or another
   writeFileSync(answersFile(dir, "design"), JSON.stringify(lensAnswers(dir).feature));
   review(["judged", `--dir=${dir}`]);
   assert.deepEqual(stageOf(dir, "judge").redo, ["design", "hygiene"]);
-  assert.match(readFileSync(join(dir, "redo-design.txt"), "utf8"), /answers "F1", which is not a question of this lens/u);
+  const redo = readFileSync(join(dir, "redo-design.txt"), "utf8");
+  assert.match(redo, /answers "F1", which is not a question of this lens/u);
   assert.match(readFileSync(join(dir, "redo-hygiene.txt"), "utf8"), /missing answer for H1/u);
 });
 
@@ -200,11 +205,91 @@ test("an answer the judge could not find stays unanswered in the plan", (t) => {
   assert.equal(saved.find((question) => question.id === id).status, "unanswered");
 });
 
-test("judged refuses a judge that wrote in the checkout", (t) => {
+// E1: one of the four parallel judges wrote `added_list.tmp` at the top of the
+// checkout. The file leaves the checkout, no judge runs again, and the review
+// goes on to its merge round.
+test("E1: a judge's untracked scratch file leaves the checkout and no judge runs again", (t) => {
   const { dir, repo } = judgeDir(t);
-  writeFileSync(join(repo, "stray.txt"), "x\n");
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  mkdirSync(join(repo, "notes"));
+  writeFileSync(join(repo, "notes", "more.txt"), "x\n");
+  const results = LENSES.map((lens) => readFileSync(join(dir, `judge-${lens}.json`), "utf8"));
   review(["judged", `--dir=${dir}`]);
-  assert.match(stageOf(dir, "judge").blocked, /a judge wrote in the checkout: \?\? stray\.txt/u);
+  assert.equal(stageOf(dir, "judge").state, "ready");
+  assert.equal(git(repo, ["status", "--porcelain", "--untracked-files=all"]), "");
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "added_list.tmp"), "utf8"), "a.mjs\n");
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "notes", "more.txt"), "utf8"), "x\n");
+  assert.deepEqual(
+    LENSES.map((lens) => readFileSync(join(dir, `judge-${lens}.json`), "utf8")),
+    results,
+  );
+  assert.ok(LENSES.every((lens) => !existsSync(join(dir, `redo-${lens}.txt`))));
+  assert.notEqual(review(["merge-plan", `--dir=${dir}`]).state, "halt");
+});
+
+// Git lists an untracked nested repository as one folder entry, not its files.
+test("E1: a judge's nested git folder beside a plain scratch file leaves the checkout whole", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  mkdirSync(join(repo, "nested"));
+  git(join(repo, "nested"), ["init", "-q"]);
+  writeFileSync(join(repo, "nested", "inner.txt"), "y\n");
+  review(["judged", `--dir=${dir}`]);
+  assert.equal(stageOf(dir, "judge").state, "ready");
+  assert.equal(git(repo, ["status", "--porcelain", "--untracked-files=all"]), "");
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "nested", "inner.txt"), "utf8"), "y\n");
+  assert.ok(existsSync(join(dir, "checkout-scratch", "nested", ".git")));
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "added_list.tmp"), "utf8"), "a.mjs\n");
+});
+
+test("Keeps: a judge that changes a tracked file in the checkout still stops the review", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, CITED), "changed\n");
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  review(["judged", `--dir=${dir}`]);
+  assert.match(stageOf(dir, "judge").blocked, /a judge changed a tracked file in the checkout: M cited\.txt/u);
+  assert.equal(review(["merge-plan", `--dir=${dir}`]).state, "halt");
+});
+
+test("Keeps: a judge that stages a new file in the checkout still stops the review", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, "staged.txt"), "x\n");
+  git(repo, ["add", "staged.txt"]);
+  review(["judged", `--dir=${dir}`]);
+  assert.match(stageOf(dir, "judge").blocked, /a judge changed a tracked file in the checkout: A staged\.txt/u);
+});
+
+// E1, through to the review on GitHub: with a judge's scratch file moved out of
+// the checkout, the merge round and the build go on and the review posts once.
+test("E1: the review posts once a judge's scratch file has left the checkout", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  review(["judged", `--dir=${dir}`]);
+  assert.notEqual(review(["merge-plan", `--dir=${dir}`]).state, "halt");
+  review(["build", `--dir=${dir}`, "--merged=run"]);
+  assert.equal(stageOf(dir, "build").state, "ready");
+  const gh = fakeGh(dir, [
+    ["pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["pulls/7/comments", "[[]]"],
+    ["pulls/7", JSON.stringify({ head: { sha: HEAD } })],
+  ]);
+  const prep = prepFile(dir, { state: "ready", dir, head: HEAD, summary: "" });
+  const post = review(["post", `--prep=${prep}`, "--repository=o/r", "--pr=7"], gh.env);
+  assert.equal(post.outcome, "advanced");
+  assert.match(post.summary, new RegExp(POSTED, "u"));
+  const writes = gh.calls().filter(({ args }) => args.includes("--method"));
+  assert.equal(writes.length, 1, "the review is posted once");
+  assert.equal(writes[0].args[3], "repos/o/r/pulls/7/reviews");
+  assert.equal(JSON.parse(writes[0].files["--input"]).commit_id, HEAD);
+  assert.equal(git(repo, ["status", "--porcelain", "--untracked-files=all"]), "");
+});
+
+// Archon's guard cannot tell which of four parallel nodes changed the tree, so
+// a judge that declared it failed all four when one wrote a scratch file.
+test("E1: no judge node declares the checkout guard that fails all four together", () => {
+  const text = readFileSync(join(HERE, "..", "..", "archon-pbi-review-judge", "pbi-review-judge.yaml"), "utf8");
+  assert.equal(text.match(/^ +- id: judge-(?!plan)/gmu).length, 4);
+  assert.doesNotMatch(text, /^\s+mutates_checkout:/mu);
 });
 
 test("judged accepts four valid judge files and records the candidate counts", (t) => {
@@ -302,6 +387,7 @@ test("the review's gh asks a read again after a 502, and posts the review once o
   assert.equal(read.calls.length, 2);
 
   const post = scripted(busy, { status: 0, stdout: "{}", stderr: "" });
-  assert.throws(() => post.gh(["api", "--method", "POST", "repos/o/r/pulls/7/reviews", "--input", "payload.json"]), /^Error: gh: Server Error \(HTTP 502\)$/u);
+  const args = ["api", "--method", "POST", "repos/o/r/pulls/7/reviews", "--input", "payload.json"];
+  assert.throws(() => post.gh(args), /^Error: gh: Server Error \(HTTP 502\)$/u);
   assert.equal(post.calls.length, 1);
 });
