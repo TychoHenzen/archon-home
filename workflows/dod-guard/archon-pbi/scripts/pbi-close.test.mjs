@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { setAside } from "./pbi-close.mjs";
@@ -12,8 +12,18 @@ const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", .
 test("close lets the delivery branch go and leaves a run that stopped on its own alone, without reading GitHub", (t) => {
   const repo = initRepo(t, "pbi-close-repo-");
   writeFileSync(join(repo, "a.txt"), "a\n");
+  writeFileSync(join(repo, "dirty.txt"), "clean\n");
   commitAll(repo);
+  const owned = `archon/${basename(repo)}`;
+  git(repo, ["switch", "-q", "-c", owned]);
   git(repo, ["switch", "-q", "-c", "codex/5-x"]);
+  writeFileSync(join(repo, "delivery.txt"), "committed delivery\n");
+  commitAll(repo, "delivery");
+  const deliveryHead = git(repo, ["rev-parse", "HEAD"]);
+  writeFileSync(join(repo, "a.txt"), "stashed edit\n");
+  git(repo, ["stash", "push", "-q", "--include-untracked", "-m", "retained work"]);
+  const stash = git(repo, ["stash", "list", "--format=%H"]);
+  writeFileSync(join(repo, "dirty.txt"), "uncommitted work\n");
   const dir = scratch(t, "pbi-close-");
   writeFileSync(join(dir, "pick.json"), picked({ state: "picked", issue: 5, reason: "Todo" }));
   writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: "#5 is complete" }));
@@ -28,8 +38,74 @@ test("close lets the delivery branch go and leaves a run that stopped on its own
     steps: [],
   };
   assert.deepEqual(JSON.parse(result.stdout), closed);
-  assert.equal(git(repo, ["branch", "--show-current"]), "");
+  assert.equal(git(repo, ["branch", "--show-current"]), owned);
+  assert.equal(git(repo, ["rev-parse", "codex/5-x"]), deliveryHead);
+  assert.equal(git(repo, ["stash", "list", "--format=%H"]), stash);
+  assert.equal(readFileSync(join(repo, "dirty.txt"), "utf8"), "uncommitted work\n");
+  const later = join(scratch(t, "pbi-close-later-"), "later");
+  git(repo, ["worktree", "add", "-q", later, "codex/5-x"]);
+  assert.equal(git(later, ["branch", "--show-current"]), "codex/5-x");
   assert.equal(JSON.parse(pbi(["close", `--dir=${dir}`, "--max-steps=20"], repo).stdout).released, "");
+});
+
+test("build and merge close preserve held reasons and failed steps while restoring the run branch", (t) => {
+  const cases = [
+    {
+      reason: "#5 is complete",
+      steps: [
+        {
+          issue: 5,
+          owner: "next-ticket",
+          outcome: "advanced",
+          blocked: "",
+          unblocks_when: "",
+          summary: "Completed the build.",
+        },
+      ],
+    },
+    { reason: "issue #5 is held: the client check needs attention", steps: [] },
+    {
+      reason: "client test failed",
+      steps: [
+        {
+          issue: 5,
+          owner: "next-ticket",
+          outcome: "blocked",
+          blocked: "client test failed",
+          unblocks_when: "The client test passes.",
+          summary: "The client test failed.",
+        },
+      ],
+    },
+  ];
+  for (const queue of ["build", "merge"]) {
+    for (const item of cases) {
+      const repo = initRepo(t, `pbi-close-${queue}-`);
+      writeFileSync(join(repo, "a.txt"), "a\n");
+      commitAll(repo);
+      const owned = `archon/${basename(repo)}`;
+      git(repo, ["switch", "-q", "-c", owned]);
+      git(repo, ["switch", "-q", "-c", "codex/5-x"]);
+      writeFileSync(join(repo, "delivery.txt"), "committed delivery\n");
+      commitAll(repo, "delivery");
+      const deliveryHead = git(repo, ["rev-parse", "HEAD"]);
+      const dir = scratch(t, `pbi-close-${queue}-run-`);
+      writeFileSync(join(dir, "pick.json"), picked({ queue, state: "picked", issue: 5, reason: "In Progress" }));
+      writeFileSync(join(dir, "route.json"), JSON.stringify({ action: "stop", issue: 5, reason: item.reason }));
+      writeFileSync(join(dir, "history.json"), JSON.stringify(item.steps));
+      const result = pbi(["close", `--dir=${dir}`, "--max-steps=20"], repo);
+      assert.equal(result.status, 0, result.stderr);
+      const closed = JSON.parse(result.stdout);
+      assert.equal(closed.reason, item.reason);
+      assert.deepEqual(closed.steps, item.steps);
+      assert.equal(closed.released, "codex/5-x");
+      assert.equal(git(repo, ["rev-parse", "codex/5-x"]), deliveryHead);
+      const later = join(scratch(t, `pbi-close-${queue}-later-`), "later");
+      git(repo, ["worktree", "add", "-q", later, "codex/5-x"]);
+      assert.equal(git(later, ["branch", "--show-current"]), "codex/5-x");
+      assert.equal(git(repo, ["branch", "--show-current"]), owned);
+    }
+  }
 });
 
 test("close still reports the run when its branch will not let go, and fails so a person sees it", (t) => {
@@ -48,7 +124,7 @@ test("close still reports the run when its branch will not let go, and fails so 
     released: "",
     steps: [],
   });
-  assert.match(report.problem, /^the delivery branch stayed checked out here: /u);
+  assert.match(report.problem, /^branch release or run branch restoration failed: /u);
 });
 
 test("close reports a run that took no root, from pick.json or its absence", (t) => {
