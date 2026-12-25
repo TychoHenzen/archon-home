@@ -224,6 +224,21 @@ test("E1: a judge's untracked scratch file leaves the checkout and no judge runs
   assert.notEqual(review(["merge-plan", `--dir=${dir}`]).state, "halt");
 });
 
+// Git lists an untracked nested repository as one folder entry, not its files.
+test("E1: a judge's nested git folder beside a plain scratch file leaves the checkout whole", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  mkdirSync(join(repo, "nested"));
+  git(join(repo, "nested"), ["init", "-q"]);
+  writeFileSync(join(repo, "nested", "inner.txt"), "y\n");
+  review(["judged", `--dir=${dir}`]);
+  assert.equal(stageOf(dir, "judge").state, "ready");
+  assert.equal(git(repo, ["status", "--porcelain", "--untracked-files=all"]), "");
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "nested", "inner.txt"), "utf8"), "y\n");
+  assert.ok(existsSync(join(dir, "checkout-scratch", "nested", ".git")));
+  assert.equal(readFileSync(join(dir, "checkout-scratch", "added_list.tmp"), "utf8"), "a.mjs\n");
+});
+
 test("Keeps: a judge that changes a tracked file in the checkout still stops the review", (t) => {
   const { dir, repo } = judgeDir(t);
   writeFileSync(join(repo, CITED), "changed\n");
