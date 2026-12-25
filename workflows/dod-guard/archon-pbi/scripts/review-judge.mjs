@@ -42,7 +42,8 @@ export function judgePlan({ dir }) {
   const plan = readJson(at(dir, "plan.json"));
   const gitFacts = readJson(at(dir, "brief.json")).gitFacts?.path ?? "";
   for (const lens of LENSES) {
-    writeJson(at(dir, `brief-${lens}.json`), { answers: answersFile(dir, lens), gitFacts, slots: lensBrief(plan, lens) });
+    const brief = { answers: answersFile(dir, lens), gitFacts, slots: lensBrief(plan, lens) };
+    writeJson(at(dir, `brief-${lens}.json`), brief);
   }
   return JSON.stringify({ ...Object.fromEntries(LENSES.map((lens) => [lens, "run"])), state: "run" });
 }

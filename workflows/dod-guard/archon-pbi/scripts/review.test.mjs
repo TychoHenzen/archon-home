@@ -186,7 +186,8 @@ test("judged asks a lens again when it answered none of its questions or another
   writeFileSync(answersFile(dir, "design"), JSON.stringify(lensAnswers(dir).feature));
   review(["judged", `--dir=${dir}`]);
   assert.deepEqual(stageOf(dir, "judge").redo, ["design", "hygiene"]);
-  assert.match(readFileSync(join(dir, "redo-design.txt"), "utf8"), /answers "F1", which is not a question of this lens/u);
+  const redo = readFileSync(join(dir, "redo-design.txt"), "utf8");
+  assert.match(redo, /answers "F1", which is not a question of this lens/u);
   assert.match(readFileSync(join(dir, "redo-hygiene.txt"), "utf8"), /missing answer for H1/u);
 });
 
@@ -359,6 +360,7 @@ test("the review's gh asks a read again after a 502, and posts the review once o
   assert.equal(read.calls.length, 2);
 
   const post = scripted(busy, { status: 0, stdout: "{}", stderr: "" });
-  assert.throws(() => post.gh(["api", "--method", "POST", "repos/o/r/pulls/7/reviews", "--input", "payload.json"]), /^Error: gh: Server Error \(HTTP 502\)$/u);
+  const args = ["api", "--method", "POST", "repos/o/r/pulls/7/reviews", "--input", "payload.json"];
+  assert.throws(() => post.gh(args), /^Error: gh: Server Error \(HTTP 502\)$/u);
   assert.equal(post.calls.length, 1);
 });
