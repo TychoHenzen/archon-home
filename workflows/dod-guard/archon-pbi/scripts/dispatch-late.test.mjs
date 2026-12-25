@@ -27,8 +27,8 @@ test("readLateAnswer reads the receipt, the stderr of a fire that printed none, 
 test("withFire adds a fire only when Archon has not answered, with the start before it", () => {
   const state = { stages: { review: OLD } };
   assert.deepEqual(withFire(state, { stage: "review", at: T1 }), []);
-  const fires = withFire(state, { stage: "review", at: T1, pending: { dir: "d1", pid: 7 } });
-  assert.deepEqual(fires, [{ stage: "review", at: T1, dir: "d1", pid: 7, before: OLD }]);
+  const fires = withFire(state, { stage: "review", id: "review-binding", at: T1, pending: { dir: "d1", pid: 7 } });
+  assert.deepEqual(fires, [{ stage: "review", id: "review-binding", at: T1, dir: "d1", pid: 7, before: OLD }]);
   const second = { stages: { review: { at: T1, run: null } }, fires };
   assert.deepEqual(startBefore(second, "review"), OLD);
   assert.deepEqual(startBefore(second, "other"), undefined);
