@@ -18,7 +18,7 @@ const A_MINUTE = ["-e", "setTimeout(() => {}, 60_000)"];
 // The reason a pick gives when it ran out of time at `deadline`.
 export const lateReason = (deadline) =>
   "The pick ran out of time: it reached its 8-minute limit at " +
-  `${clock(deadline)} UTC before it finished reading the Project, so this ` +
+  `${clock(deadline)} UTC before it finished this pick, so this ` +
   "tick picks nothing and the next tick picks again";
 
 export const never = (what) => () => {

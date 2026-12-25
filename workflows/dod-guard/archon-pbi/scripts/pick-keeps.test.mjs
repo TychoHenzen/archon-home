@@ -8,7 +8,7 @@ import { LOW_BUDGET } from "../../archon-shared/scripts/gh-budget.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { PICK_MS } from "./deadline.mjs";
 import { project } from "./testing/fake-project.mjs";
-import { github, pickOf } from "./testing/slow-github.mjs";
+import { github, lateReason, pickOf } from "./testing/slow-github.mjs";
 
 const inTime = () => Date.now() + PICK_MS;
 
@@ -22,6 +22,18 @@ test("Keeps: a pick in time takes its root from what it just read", (t) => {
   const next = pickOf("refine", dir, { reads: after.reads, deadline });
   assert.deepEqual(next, { state: "picked", issue: 2, reason: "Backlog" });
   assert.deepEqual(after.ran, ["snapshot", "annotate"]);
+});
+
+test("Keeps: the next tick can choose after a slow Project read", (t) => {
+  const dir = scratch(t, "pbi-next-after-late-");
+  const deadline = Date.now() + 300;
+  const slow = github({ state: project([1, "Backlog"]), slow: ["snapshot"] });
+  const late = pickOf("refine", dir, { reads: slow.reads, deadline });
+  assert.deepEqual([late.state, late.issue, late.reason], ["busy", null, lateReason(deadline)]);
+
+  const next = github({ state: project([1, "Backlog"]) });
+  const picked = pickOf("refine", dir, { reads: next.reads, deadline: inTime() });
+  assert.deepEqual(picked, { state: "picked", issue: 1, reason: "Backlog" });
 });
 
 // The commands a merge queue pick ran, with `closes` to apply.

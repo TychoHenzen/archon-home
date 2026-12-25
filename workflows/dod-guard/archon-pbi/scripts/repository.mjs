@@ -6,13 +6,14 @@ import {
   outlastedRetries,
   retryingReads,
 } from "../../archon-shared/scripts/gh-read.mjs";
+import { timeoutFor } from "./deadline.mjs";
 
 const firstLineOf = (result) =>
   result.stderr?.trim().split("\n")[0] ||
   result.error?.message ||
   `exit ${result.status}`;
-const remotesOf = (repo) =>
-  execFileSync("git", ["remote"], { cwd: repo, encoding: "utf8" })
+const remotesOf = (repo, deadline) =>
+  execFileSync("git", ["remote"], { cwd: repo, encoding: "utf8", timeout: timeoutFor(deadline) || undefined })
     .trim()
     .split("\n")
     .filter(Boolean);
@@ -102,8 +103,9 @@ export function pushFailure(remote, probe) {
 // A token that can read but not push lets a run interview, file and implement,
 // and then fail at its first push. A dry-run push asks the remote for write
 // access and changes nothing there. `env` is the tests' seam.
-export function pushProblem(repo, { env = process.env } = {}) {
-  const remotes = remotesOf(repo);
+export function pushProblem(repo, { env = process.env, deadline = null } = {}) {
+  const remotes = remotesOf(repo, deadline);
+  timeoutFor(deadline);
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
   const target = "HEAD:refs/heads/archon-preflight-probe";
   const probe = spawnSync(
@@ -113,7 +115,11 @@ export function pushProblem(repo, { env = process.env } = {}) {
       cwd: repo,
       encoding: "utf8",
       env: { ...env, GIT_TERMINAL_PROMPT: "0" },
+      timeout: timeoutFor(deadline) || undefined,
     },
   );
-  return probe.status === 0 ? "" : pushFailure(remote, probe);
+  if (probe.error?.code === "ETIMEDOUT") throw probe.error;
+  if (probe.status !== 0) return pushFailure(remote, probe);
+  timeoutFor(deadline);
+  return "";
 }
