@@ -132,8 +132,8 @@ function recorded(state, { remember, fired }, at) {
     stages[name] = { at };
   }
   let fires = state.fires ?? [];
-  for (const { stage, run, pending } of fired.filter(hasStarted)) {
-    fires = withFire({ stages: state.stages, fires }, { stage, at, pending });
+  for (const { stage, id, run, pending } of fired.filter(hasStarted)) {
+    fires = withFire({ stages: state.stages, fires }, { stage, id, at, pending });
     stages[stage] = { at, run };
   }
   return { stages, ...(fires.length > 0 ? { fires } : {}) };

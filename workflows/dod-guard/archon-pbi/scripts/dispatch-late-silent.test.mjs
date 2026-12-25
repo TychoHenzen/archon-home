@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readState } from "./dispatch-state.mjs";
+import { readState, writeState } from "./dispatch-state.mjs";
 import * as late from "./dispatch-late.test-support.mjs";
 
 const { answers, admitted, dispatch, fireThatIsStillPreparing, iso, layout } = late;
@@ -43,23 +43,33 @@ test("E2: the run after a kept silent start skips the stage and starts no second
   assert.deepEqual(JSON.parse(next.fired).fired, []);
 });
 
-test("Keeps: a silent fire with no run after it is refused, fails the run and its stage fires again", (t) => {
+test("E1: a silent fire with no matching worker stays unresolved and does not fire twice", (t) => {
   const made = layout(t);
   const fire = fireThatIsStillPreparing(made);
+  const cleanup = join(made.triggers, "o-cleanup.json");
+  writeFileSync(cleanup, JSON.stringify({
+    version: 1,
+    binding: { bindingId: "o-cleanup", launch: { cwd: process.cwd(), workflowName: "worktree-cleanup", inputs: {} } },
+    schedule: { intervalSeconds: 86400 },
+  }));
+  const existing = readState(made.state, REPO);
+  writeState(made.state, REPO, { ...existing, stages: { ...existing.stages, cleanup: { at: iso(YESTERDAY), run: "cleanup-old" } } });
   const found = dispatch(made, { now: TEN + 30 * MIN, run: answers(admitted), started: () => null });
-  assert.deepEqual(found.plan.fire, ["metrics"]);
-  assert.equal(found.fired.code, 1);
-  assert.match(found.fired.err, /^metrics: Archon refused the start the run of 2026-12-15T10:00:00.000Z fired/u);
-  assert.match(found.fired.err, /archon trigger fire failed: Archon printed no receipt and no error line/u);
-  assert.equal(existsSync(fire), false);
-  assert.equal(readState(made.state, REPO).stages.metrics.run, "run-new");
+  assert.deepEqual(found.plan.fire, ["cleanup"]);
+  assert.equal(typeof found.fired, "string");
+  assert.deepEqual(JSON.parse(found.fired).fired, [{ stage: "cleanup", status: "admitted", run: "run-new" }]);
+  assert.equal(existsSync(fire), true);
+  assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(TEN), run: null });
+  assert.equal(readState(made.state, REPO).fires.length, 1);
+  assert.equal(readState(made.state, REPO).fires[0].id, "o-review");
 });
 
-test("Keeps: a silent refused fire puts its stage back to the start before it", (t) => {
+test("Keeps: a confirmed overlap skip puts its stage back to the start before it", (t) => {
   const made = layout(t);
-  fireThatIsStillPreparing(made);
+  const fire = fireThatIsStillPreparing(made);
+  writeFileSync(join(fire, "stdout.txt"), late.skipped);
   const found = dispatch(made, { now: TEN + 30 * MIN, run: answers(late.skipped), started: () => null });
-  assert.equal(found.fired.code, 1);
+  assert.equal(typeof found.fired, "string");
   assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(YESTERDAY), run: "run-old" });
 });
 

@@ -1,61 +1,66 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { listRuns, readLateAnswer, startedAfter } from "./dispatch-started.mjs";
+import { readLateAnswer, startedAfter } from "./dispatch-started.mjs";
 
 const FIRE = { stage: "review", at: "2026-12-20T09:33:11.577Z" };
 const NOW = Date.parse("2026-12-20T10:03:00Z");
-const run = (id, workflow_name, started_at) => ({ id, workflow_name, started_at });
-const listing = (...runs) => () => runs;
+const binding = "review-binding";
 
-test("startedAfter names the first run of the stage's workflow that began after the fire", () => {
-  const list = listing(
-    run("late", "daily-review", "2026-12-20T10:02:50Z"),
-    run("first", "daily-review", "2026-12-20T10:02:16Z"),
-    run("before", "daily-review", "2026-12-20T09:00:00Z"),
+function receiptsDb(t, runs = []) {
+  const path = join(scratch(t), "archon.db");
+  const db = new DatabaseSync(path);
+  db.exec(
+    "CREATE TABLE remote_agent_start_receipts (id TEXT, received_at TEXT); " +
+      "CREATE TABLE remote_agent_start_receipt_bindings (receipt_id TEXT, binding_id TEXT); " +
+      "CREATE TABLE remote_agent_workflow_runs (id TEXT, started_at TEXT, metadata TEXT)",
   );
-  assert.equal(startedAfter(FIRE, NOW, { list }), "first");
+  const addReceipt = db.prepare("INSERT INTO remote_agent_start_receipts VALUES (?, ?)");
+  const addBinding = db.prepare("INSERT INTO remote_agent_start_receipt_bindings VALUES (?, ?)");
+  const addRun = db.prepare("INSERT INTO remote_agent_workflow_runs VALUES (?, ?, ?)");
+  for (const [id, startedAt, metadata] of runs) {
+    const receipt = metadata.resource_start?.receiptId;
+    if (receipt) {
+      addReceipt.run(receipt, FIRE.at);
+      addBinding.run(receipt, metadata.resource_start.bindingId);
+    }
+    addRun.run(id, startedAt, JSON.stringify(metadata));
+  }
+  db.close();
+  return path;
+}
+
+test("startedAfter uses the exact receipt and binding instead of another run of the workflow", (t) => {
+  const path = receiptsDb(t, [
+    ["manual-run", "2026-12-20 09:50:00", { inputs: { issue: "272" } }],
+    ["confirmed-run", "2026-12-20 10:02:16", { resource_start: { receiptId: "receipt-1", bindingId: binding } }],
+    ["other-binding", "2026-12-20 10:02:20", { resource_start: { receiptId: "receipt-2", bindingId: "other" } }],
+  ]);
+  assert.equal(startedAfter({ ...FIRE, id: binding }, NOW, { path }), "confirmed-run");
 });
 
-test("startedAfter ignores other workflows, runs before the fire and runs after the answer was read", () => {
-  const list = listing(
-    run("other", "pbi-metrics", "2026-12-20T10:02:16Z"),
-    run("before", "daily-review", "2026-12-20T09:33:00Z"),
-    run("after", "daily-review", "2026-12-20T10:04:00Z"),
-  );
-  assert.equal(startedAfter(FIRE, NOW, { list }), null);
+test("E2: a manually started run of the workflow is not an answer to the silent launch", (t) => {
+  const path = receiptsDb(t, [["manual-run", "2026-12-20 09:50:00", { inputs: { issue: "272" } }]]);
+  assert.equal(startedAfter({ ...FIRE, id: binding }, NOW, { path }), null);
 });
 
-test("startedAfter lets a listing that fails reach the caller, and finds none for a stage that is not one", () => {
-  const broken = () => {
-    throw new Error("archon is down");
-  };
-  assert.throws(() => startedAfter(FIRE, NOW, { list: broken }), /archon is down/u);
-  const list = listing(run("x", "daily-review", "2026-12-20T10:02:16Z"));
-  assert.equal(startedAfter({ ...FIRE, stage: "nothing" }, NOW, { list }), null);
+test("startedAfter finds a confirmed run beyond 100 newer runs", (t) => {
+  const runs = [["old-confirmed", "2026-12-20 10:02:16", { resource_start: { receiptId: "receipt-1", bindingId: binding } }]];
+  for (let index = 0; index < 100; index += 1) {
+    runs.push([`newer-${index}`, "2026-12-20 10:02:17", { inputs: { issue: String(index) } }]);
+  }
+  const path = receiptsDb(t, runs);
+  assert.equal(startedAfter({ ...FIRE, id: binding }, NOW, { path }), "old-confirmed");
 });
 
-test("listRuns reads the runs archon prints, and throws when archon fails", () => {
-  const said = (result) => () => result;
-  const out = JSON.stringify({ runs: [run("a", "daily-review", "2026-12-20T10:02:16Z")] });
-  assert.equal(listRuns("x", said({ status: 0, stdout: out })).length, 1);
-  const failed = said({ status: 0, stdout: '{"ok":false,"error":"not a project"}' });
-  assert.throws(() => listRuns("x", failed), /not a project/u);
-  assert.throws(() => listRuns("x", said({ status: 0, stdout: "{not json" })), /runs failed: its output was not JSON/u);
-  assert.throws(() => listRuns("x", said({ status: 1, stdout: "", stderr: "down" })), /down/u);
-  assert.throws(() => listRuns("x", said({ status: null, stdout: "", error: new Error("ETIMEDOUT") })), /ETIMEDOUT/u);
-});
-
-test("listRuns gives the archon spawn a timeout", () => {
-  let options;
-  const run = (_file, _args, given) => {
-    options = given;
-    return { status: 0, stdout: '{"runs":[]}' };
-  };
-  listRuns("x", run);
-  assert.ok(options.timeout > 0);
+test("startedAfter leaves a silent launch unmatched and reports database lookup failures", (t) => {
+  const path = receiptsDb(t);
+  assert.equal(startedAfter({ ...FIRE, id: binding }, NOW, { path }), null);
+  assert.equal(startedAfter(FIRE, NOW, { path }), null);
+  assert.throws(() => startedAfter({ ...FIRE, id: binding }, NOW, { path: join(path, "missing") }));
 });
 
 test("readLateAnswer marks a fire with no receipt and no error line as silent, and no other", (t) => {

@@ -24,12 +24,12 @@ export function startBefore(state, stage) {
 }
 
 // The record's fires with the one just fired, when Archon has not answered it.
-export function withFire(state, { stage, at, pending }) {
+export function withFire(state, { stage, id, at, pending }) {
   if (!pending) {
     return state.fires ?? [];
   }
   const before = startBefore(state, stage);
-  return [...(state.fires ?? []), { stage, at, dir: pending.dir, pid: pending.pid, before }];
+  return [...(state.fires ?? []), { stage, id, at, dir: pending.dir, pid: pending.pid, before }];
 }
 
 const isStart = ({ status }) => ["admitted", "queued", "preparing"].includes(status);
