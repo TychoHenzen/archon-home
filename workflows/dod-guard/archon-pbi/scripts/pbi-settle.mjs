@@ -11,7 +11,7 @@ import { runProcess } from "./discoveries.mjs";
 import { holdWithFollowUp } from "./follow-up.mjs";
 import { holdIssue } from "./hold.mjs";
 import { keepLeftovers } from "./kept.mjs";
-import { runLimitStop, waitReason } from "./limit.mjs";
+import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { moveIssue, takesIssues } from "./move.mjs";
 import { endStep } from "./open-step.mjs";
 import { historyOf, readJson, writeJson } from "./pbi-io.mjs";
@@ -78,7 +78,7 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   rmSync(join(dir, RESOLVED_FILE), { force: true });
   rmSync(join(dir, SETTLED_FILE), { force: true });
   const joined = readJson(stepFile);
-  const step = stepOf(joined);
+  const step = stepOf(joined, runFailedStep());
   const { kept, published } = keepWork(repo, step);
   endStep(dir);
   const limit = runLimitStop();

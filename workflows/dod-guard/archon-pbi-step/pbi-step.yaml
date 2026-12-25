@@ -342,7 +342,7 @@ nodes:
     command: refine-spec
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # The one stage that decides what gets built, run once per issue.
-    model: large
+    model: medium
     context: fresh
     allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
     plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
@@ -363,6 +363,15 @@ nodes:
         question: { type: string }
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, summary]
+
+  # A separate node carries the spec output only when refinement succeeded.
+  # Its skipped result lets the step report read the run log after a failure.
+  - id: keep-spec
+    depends_on: [refine-spec]
+    bash: |
+      set -euo pipefail
+      spec=$refine-spec.output
+      printf '%s' "$spec"
 
   # A spec with no open question goes to Todo; a spec with questions under
   # "Questions for the owner" puts them to the owner through pbi-ask and
@@ -1106,7 +1115,7 @@ nodes:
   # tdd-state's guard: once pick has finished it runs whatever the stage
   # did, and it is skipped when pick was.
   - id: step
-    depends_on: [pick, refine, refine-spec, gate, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
+    depends_on: [pick, refine, keep-spec, gate, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: one_success
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -1141,7 +1150,7 @@ nodes:
     with:
       pick: "$pick.output"
       refine: { from: "$refine.output", if_skipped: null }
-      spec: { from: "$refine-spec.output", if_skipped: null }
+      spec: { from: "$keep-spec.output", if_skipped: null }
       gate: { from: "$gate.output", if_skipped: null }
       start: { from: "$start.output", if_skipped: null }
       tasks: { from: "$task-state.output", if_skipped: null }

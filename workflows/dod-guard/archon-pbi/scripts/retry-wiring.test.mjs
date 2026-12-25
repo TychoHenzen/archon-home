@@ -63,3 +63,9 @@ test("every stage a retried root can run follows the route's direction", () => {
   }
   assert.match(yamlNode(TDD, "tester"), /note: "\$INPUTS\.note"/u);
 });
+
+test("spec refinement uses the accessible tier and its failure-safe report binding", () => {
+  assert.match(yamlNode(STEP, "refine-spec"), /\n\s+model: medium\n/u);
+  assert.match(yamlNode(STEP, "keep-spec"), /depends_on: \[refine-spec\]/u);
+  assert.match(yamlNode(STEP, "step"), /spec: \{ from: "\$keep-spec\.output", if_skipped: null \}/u);
+});

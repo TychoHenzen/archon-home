@@ -8,6 +8,7 @@ pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
 root__pick: { owner: refine, issue: 5, flow: spec, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "linked behind #4, which is not refined yet, and stopped" }
+root__keep-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "linked behind #4, which is not refined yet, and stopped" }
 root__gate: { state: waits, blocked: "", problem: "", waits_for: "#4" }
 root__step: ok
 root__settle: { decision: none, parked: false }

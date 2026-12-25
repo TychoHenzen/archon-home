@@ -166,9 +166,13 @@ function resultOf(raw) {
   return raw[node];
 }
 
-export function stepOf(raw) {
+export function stepOf(raw, failed = null) {
   const { owner, issue } = raw.pick;
-  const result = resultOf(raw);
+  const failedRefine =
+    owner === "refine" && raw.spec === null && failed?.node === "root__refine-spec"
+      ? blocked(`refine-spec failed: ${failed.error}`, "Someone fixes the refinement failure and retries the issue.")
+      : null;
+  const result = failedRefine ?? resultOf(raw);
   const outcome =
     result ??
     blocked(

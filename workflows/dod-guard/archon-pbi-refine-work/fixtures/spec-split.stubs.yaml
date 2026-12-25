@@ -8,6 +8,7 @@ pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog, flow: spec }
 root__pick: { owner: refine, issue: 5, flow: spec, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__refine-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "split into #6 and #7, which replace it" }
+root__keep-spec: { outcome: advanced, blocked: "", unblocks_when: "", summary: "split into #6 and #7, which replace it" }
 root__gate: { state: split, blocked: "", problem: "" }
 root__step: ok
 root__settle: { decision: none, parked: false }
