@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { unlessDeferred } from "../../archon-shared/scripts/project-changed.mjs";
+import { asideRoute } from "./aside.mjs";
 import { readHandoff } from "./handoff.mjs";
 import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
 import { STAGE_ACTIONS, noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
@@ -114,8 +115,9 @@ export function markFollowed(dir, rerouted) {
 // again once a lost connection is back, and the worker loses no work to it.
 // ASSUMPTION: the next read of the Project shows whatever the cut-off try
 // already applied, so no repair is made twice.
+// A run whose checkout stepped aside stops before it reads anything (#267).
 export function routeCommand(options) {
-  const out = waitOutOutage(() => routeOf(options));
+  const out = asideRoute(options) ?? waitOutOutage(() => routeOf(options));
   writeJson(join(options.dir, "route.json"), out);
   return JSON.stringify(out);
 }
