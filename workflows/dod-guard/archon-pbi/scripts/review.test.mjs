@@ -7,6 +7,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { fakeGh } from "./testing/fake-gh.mjs";
 import {
   LENSES,
   lensBrief,
@@ -23,6 +24,7 @@ import { prepFile, review } from "./testing/review-cli.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = dodGuardPath("skills/review-pr/scripts/fixtures/pr-909/");
 const HEAD = "0909090909090909090909090909090909090909";
+const POSTED = "https://github.com/o/r/pull/7#pullrequestreview-55";
 
 const plan = [
   {
@@ -255,6 +257,31 @@ test("Keeps: a judge that stages a new file in the checkout still stops the revi
   git(repo, ["add", "staged.txt"]);
   review(["judged", `--dir=${dir}`]);
   assert.match(stageOf(dir, "judge").blocked, /a judge changed a tracked file in the checkout: A staged\.txt/u);
+});
+
+// E1, through to the review on GitHub: with a judge's scratch file moved out of
+// the checkout, the merge round and the build go on and the review posts once.
+test("E1: the review posts once a judge's scratch file has left the checkout", (t) => {
+  const { dir, repo } = judgeDir(t);
+  writeFileSync(join(repo, "added_list.tmp"), "a.mjs\n");
+  review(["judged", `--dir=${dir}`]);
+  assert.notEqual(review(["merge-plan", `--dir=${dir}`]).state, "halt");
+  review(["build", `--dir=${dir}`, "--merged=run"]);
+  assert.equal(stageOf(dir, "build").state, "ready");
+  const gh = fakeGh(dir, [
+    ["pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["pulls/7/comments", "[[]]"],
+    ["pulls/7", JSON.stringify({ head: { sha: HEAD } })],
+  ]);
+  const prep = prepFile(dir, { state: "ready", dir, head: HEAD, summary: "" });
+  const post = review(["post", `--prep=${prep}`, "--repository=o/r", "--pr=7"], gh.env);
+  assert.equal(post.outcome, "advanced");
+  assert.match(post.summary, new RegExp(POSTED, "u"));
+  const writes = gh.calls().filter(({ args }) => args.includes("--method"));
+  assert.equal(writes.length, 1, "the review is posted once");
+  assert.equal(writes[0].args[3], "repos/o/r/pulls/7/reviews");
+  assert.equal(JSON.parse(writes[0].files["--input"]).commit_id, HEAD);
+  assert.equal(git(repo, ["status", "--porcelain", "--untracked-files=all"]), "");
 });
 
 // Archon's guard cannot tell which of four parallel nodes changed the tree, so
