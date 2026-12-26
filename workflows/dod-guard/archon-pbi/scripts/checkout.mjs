@@ -2,7 +2,7 @@
 // paths git reports changed, whether the checkout is one a run may work in,
 // and the delivery branch a run lets go of when it ends.
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { timeLeft } from "../../archon-shared/scripts/time-box.mjs";
 import { repositoryOf } from "./repository.mjs";
@@ -53,16 +53,21 @@ export function repositoryReady() {
   return waitOutOutage(() => repositoryOf(process.cwd()));
 }
 
-// Archon keeps a run's worktree after the run, and git lets no other worktree
-// switch to a branch this one has checked out, so a delivery branch left here
-// would stop the next queue's step on that root. Detaching keeps every file
-// and commit where it is. Returns the branch let go, or "".
+// Archon keeps the run's worktree after the run, and another worker cannot
+// switch to a delivery branch this one still has checked out. Returning to
+// Archon's worktree branch releases it without detaching the run. The
+// worktree branch uses its folder's name. Returns the branch let go, or "".
 export function releaseBranch(repo) {
   const branch = run("git", ["branch", "--show-current"], repo);
   if (!branch.startsWith("codex/")) {
     return "";
   }
-  run("git", ["switch", "--detach", "-q"], repo);
+  const owned = `archon/${basename(resolve(repo))}`;
+  if (run("git", ["branch", "--list", "--format=%(refname:short)", "--", owned], repo) === owned) {
+    run("git", ["switch", "--no-guess", "--no-overwrite-ignore", "-q", owned], repo);
+  } else {
+    run("git", ["switch", "--detach", "-q"], repo);
+  }
   return branch;
 }
 
@@ -72,7 +77,8 @@ export function letGo(repo) {
   try {
     return { released: releaseBranch(repo), problem: "" };
   } catch (error) {
-    return { released: "", problem: `the delivery branch stayed checked out here: ${error.message.trim()}` };
+    const reason = "branch release or run branch restoration failed";
+    return { released: "", problem: `${reason}: ${error.message.trim()}` };
   }
 }
 
