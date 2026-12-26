@@ -54,19 +54,19 @@ export function repositoryReady() {
 }
 
 // Archon keeps the run's worktree after the run, and another worker cannot
-// switch to a delivery branch this one still has checked out. Detaching
-// releases that branch; switching back to Archon's worktree branch keeps the
-// run attached for terminal handling. The worktree branch uses its folder's
-// name. Returns the delivery branch let go, or "".
+// switch to a delivery branch this one still has checked out. Returning to
+// Archon's worktree branch releases it without detaching the run. The
+// worktree branch uses its folder's name. Returns the branch let go, or "".
 export function releaseBranch(repo) {
   const branch = run("git", ["branch", "--show-current"], repo);
   if (!branch.startsWith("codex/")) {
     return "";
   }
-  run("git", ["switch", "--detach", "-q"], repo);
   const owned = `archon/${basename(resolve(repo))}`;
   if (run("git", ["branch", "--list", "--format=%(refname:short)", "--", owned], repo) === owned) {
-    run("git", ["switch", "-q", owned], repo);
+    run("git", ["switch", "--no-guess", "--no-overwrite-ignore", "-q", owned], repo);
+  } else {
+    run("git", ["switch", "--detach", "-q"], repo);
   }
   return branch;
 }

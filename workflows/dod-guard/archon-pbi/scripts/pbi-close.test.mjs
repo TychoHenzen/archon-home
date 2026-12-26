@@ -1,13 +1,34 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { releaseBranch } from "./checkout.mjs";
 import { setAside } from "./pbi-close.mjs";
 import { pbi, pbiReport } from "./testing/pbi-cli.mjs";
 import { limitedRun, pbiIn } from "./testing/pbi-run.mjs";
 
 const picked = (fields) => JSON.stringify({ queue: "build", repository: "o/r", ...fields });
+
+test("release keeps the delivery branch and its ignored file when the worker branch tracks that path", (t) => {
+  const repo = initRepo(t, "pbi-close-preserve-");
+  const file = join(repo, "cache.txt");
+  writeFileSync(file, "worker branch contents\n");
+  commitAll(repo);
+  git(repo, ["branch", `archon/${basename(repo)}`]);
+  git(repo, ["switch", "-q", "-c", "codex/5-x"]);
+  git(repo, ["rm", "-q", "cache.txt"]);
+  writeFileSync(join(repo, ".gitignore"), "cache.txt\n");
+  commitAll(repo);
+  writeFileSync(file, "retained ignored contents\n");
+
+  assert.throws(() => releaseBranch(repo), /overwritten by checkout/u);
+  assert.equal(git(repo, ["branch", "--show-current"]), "codex/5-x");
+  assert.equal(readFileSync(file, "utf8"), "retained ignored contents\n");
+  rmSync(file);
+  assert.equal(releaseBranch(repo), "codex/5-x");
+  assert.equal(git(repo, ["branch", "--show-current"]), `archon/${basename(repo)}`);
+});
 
 test("close lets the delivery branch go and leaves a run that stopped on its own alone, without reading GitHub", (t) => {
   const repo = initRepo(t, "pbi-close-repo-");
