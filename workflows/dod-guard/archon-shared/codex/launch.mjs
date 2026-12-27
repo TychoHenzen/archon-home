@@ -17,18 +17,27 @@ function catalogModels(file, patch = null, agents = null) {
   if (!Array.isArray(models) || !models.length || models.some((model) =>
     typeof model.slug !== "string" || !model.slug || model.shell_type !== "unified_exec"
     || model.experimental_supported_tools?.length !== 0
-    || (model.apply_patch_tool_type ?? null) !== patch || model.tool_mode != null || (model.multi_agent_version ?? null) !== agents
+    || (model.apply_patch_tool_type ?? null) !== patch || model.tool_mode != null
+    || (model.multi_agent_version ?? null) !== agents
   )) throw new Error("Invalid Archon Codex catalog");
   return models.map((model) => model.slug);
 }
 
-export function invocation({ binary, home, catalog = join(home, "catalog.json"), editCatalog, researchCatalog, contextModeRoot, defaultShell = false, openai = false }, args, env = process.env, archonBin = dirname(process.execPath)) {
+export function invocation(
+  {
+    binary, home, catalog = join(home, "catalog.json"), editCatalog, researchCatalog, contextModeRoot,
+    defaultShell = false, openai = false,
+  },
+  args,
+  env = process.env,
+  archonBin = dirname(process.execPath),
+) {
   if (!isAbsolute(binary) || !isAbsolute(home) || !isAbsolute(catalog)
       || (contextModeRoot !== undefined && !isAbsolute(contextModeRoot))) {
     throw new Error("Codex launcher paths must be absolute");
   }
   if (args[0] !== "app-server" && !(args.length === 1 && args[0] === "--version")) {
-    throw new Error("This launcher only serves Archon’s Codex app-server");
+    throw new Error("This launcher only serves Archon's Codex app-server");
   }
   const profile = realpathSync(home);
   const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "CODEX_HOME"));
@@ -74,7 +83,10 @@ export function invocation({ binary, home, catalog = join(home, "catalog.json"),
   };
 }
 
-export function checkRequest(request, { models, catalog, editCatalog, researchCatalog, launcher, env, defaultShell, openai, contextModeRoot }) {
+export function checkRequest(
+  request,
+  { models, catalog, editCatalog, researchCatalog, launcher, env, defaultShell, openai, contextModeRoot },
+) {
   if (request.method === "review/start") throw new Error("Review RPCs are not supported by this launcher");
   if (THREAD_CREATION.has(request.method)) {
     request.params ??= {};
@@ -114,7 +126,9 @@ export function checkRequest(request, { models, catalog, editCatalog, researchCa
     config.web_search = research ? "live" : "disabled";
   }
   const model = request.params?.model;
-  if (model != null && !models.includes(model)) throw new Error(`Model is not in Archon’s restricted catalog: ${model}`);
+  if (model != null && !models.includes(model)) {
+    throw new Error(`Model is not in Archon's restricted catalog: ${model}`);
+  }
   return request;
 }
 

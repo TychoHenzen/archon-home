@@ -57,7 +57,8 @@ export function startRun(workflow, inputs, folder, extra = [], run = spawnSync) 
   const args = ["workflow", "run", ...target, "--json", ...extra];
   const result = invoke("archon", [...args, ...inputs.flatMap((input) => ["--input", input])]);
   if (result.status !== 0) {
-    throw new Error(`archon would not start ${workflow}: ${String(result.stderr || result.stdout || result.error?.message).trim()}`);
+    const said = String(result.stderr || result.stdout || result.error?.message).trim();
+    throw new Error(`archon would not start ${workflow}: ${said}`);
   }
   return startedRun(result.stdout, modern ? (id) => waitForRun(invoke, workflow, id) : undefined);
 }

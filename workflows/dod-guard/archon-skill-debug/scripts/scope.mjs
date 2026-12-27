@@ -31,12 +31,19 @@ export function prepareScope({ dir, repo, phase }) {
     const { path } = readJson(file("target.json"));
     if (!tracked.includes(path)) throw new Error("The skill is no longer tracked");
     writeManifest(artifacts, "debug-files.json", {
-      read: { skill, target: join(root, path), checkout: { root, tracked }, ...files(["target.json", "runs.txt", "traces.json", ...traceNames(traces)]) },
+      read: {
+        skill,
+        target: join(root, path),
+        checkout: { root, tracked },
+        ...files(["target.json", "runs.txt", "traces.json", ...traceNames(traces)]),
+      },
       write: files(["report.md", "findings.json"]),
     });
   } else if (phase === "finding") {
     const { file: approved } = readJson(file("current.json"));
-    if (!tracked.includes(approved) || !approved.endsWith(".md")) throw new Error("The approved edit is not a tracked Markdown file");
+    if (!tracked.includes(approved) || !approved.endsWith(".md")) {
+      throw new Error("The approved edit is not a tracked Markdown file");
+    }
     const target = join(root, approved);
     writeManifest(artifacts, "debug-files.json", {
       read: { skill, target, ...files(["current.json", "report.md"]) },

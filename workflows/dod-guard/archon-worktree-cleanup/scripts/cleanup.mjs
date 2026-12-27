@@ -36,7 +36,9 @@ export const STALE_DAYS = 14;
 // Archon's two cleanups: each command and the reader for what it prints.
 export const PASSES = {
   merged: {
-    args: ({ includeClosed }) => ["isolation", "cleanup", "--merged", ...(includeClosed ? ["--include-closed"] : []), "--json"],
+    args: ({ includeClosed }) => [
+      "isolation", "cleanup", "--merged", ...(includeClosed ? ["--include-closed"] : []), "--json",
+    ],
     read: readMergedPass,
   },
   stale: {

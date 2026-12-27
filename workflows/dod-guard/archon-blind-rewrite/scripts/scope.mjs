@@ -11,7 +11,8 @@ export function prepareScope({ dir, repo, target, phase }, leaks) {
   const artifacts = realpathSync(dir);
   const selected = join(checkout, ...pathParts(target));
   const type = lstatSync(selected);
-  if (realpathSync(selected) !== selected || !(type.isFile() || type.isDirectory()) || type.isFile() && type.nlink !== 1) {
+  const plain = type.isDirectory() || (type.isFile() && type.nlink === 1);
+  if (realpathSync(selected) !== selected || !plain) {
     throw new Error("The rewrite target must be an unlinked file or directory");
   }
   const tracked = execFileSync("git", ["ls-files", "-z", "--cached"], {
@@ -56,6 +57,7 @@ runCli({
   name: "blind-rewrite scope",
   required: ["dir", "repo", "target", "phase"],
   commands: {
-    prepare: (args) => prepareScope(args, args.phase === "writer" ? JSON.parse(readFileSync(0, "utf8")).leak_paths : []),
+    prepare: (args) =>
+      prepareScope(args, args.phase === "writer" ? JSON.parse(readFileSync(0, "utf8")).leak_paths : []),
   },
 });

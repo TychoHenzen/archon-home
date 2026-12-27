@@ -1,4 +1,6 @@
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, normalize } from "node:path";
 import { readManifest, scopedTools } from "./scoped-files.mjs";
 import { serveTools } from "./stdio.mjs";
@@ -40,7 +42,9 @@ export function writeText(outputs, { scope, text }) {
 }
 
 export function replaceText(outputs, { scope, before, after }) {
-  if (typeof before !== "string" || !before || typeof after !== "string") throw new Error("Expected exact replacement text");
+  if (typeof before !== "string" || !before || typeof after !== "string") {
+    throw new Error("Expected exact replacement text");
+  }
   const output = outputFile(outputs, scope);
   if (!output.existing || output.existing.size > LIMIT) throw new Error("Expected an existing text file");
   const original = decoder.decode(readFileSync(output.file));
@@ -53,11 +57,15 @@ export function replaceText(outputs, { scope, before, after }) {
   return save(output, original.slice(0, start) + after + original.slice(start + before.length));
 }
 
+// The device names Windows reserves, with the superscript digits it also
+// takes after COM and LPT.
+const DEVICE = /^(?:con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/iu;
+
 export function pathParts(path) {
   if (typeof path !== "string" || path.split("/").some((part) =>
     !part || part === "." || part === ".." || part.toLowerCase() === ".git"
     || /[<>:"\\|?*\x00-\x1f]|[. ]$/u.test(part)
-    || /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/iu.test(part.split(".")[0].trimEnd())
+    || DEVICE.test(part.split(".")[0].trimEnd())
   )) throw new Error("Expected a safe relative path");
   return path.split("/");
 }
@@ -101,7 +109,8 @@ export function editTools({ read, write = {}, replace = {}, replacement }) {
     "Output file is outside the available scope, linked, or exceeds its size limit.",
   ));
   if (Object.keys(replace).length) tools.push(tool(
-    "replace_text", "Replace one exact occurrence in a declared existing file.", replace, ["before", "after"], replaceText,
+    "replace_text", "Replace one exact occurrence in a declared existing file.", replace, ["before", "after"],
+    replaceText,
     "Replacement needs exactly one match in a permitted, unlinked text file.",
   ));
   if (replacement) {

@@ -53,9 +53,9 @@ function changesProblem(git) {
     : "";
 }
 
-// Where the checkout stands, or why it cannot be fast-forwarded.
+// The branch check runs before fetching; tracked edits only matter before a merge.
 export function readCheckout(git) {
-  const problem = branchProblem(git) || changesProblem(git);
+  const problem = branchProblem(git);
   return problem ? { problem } : {};
 }
 
@@ -96,5 +96,7 @@ export function fastForward(git, run) {
   if (problem) {
     return stuck(problem);
   }
-  return behind === 0 ? { outcome: "current" } : recordedMerge(git, run, behind);
+  if (behind === 0) return { outcome: "current" };
+  const edits = changesProblem(git);
+  return edits ? stuck(edits) : recordedMerge(git, run, behind);
 }

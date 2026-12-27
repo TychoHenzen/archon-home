@@ -114,6 +114,20 @@ test("uncommitted changes to a tracked file stop the update, and the file is unt
   assert.equal(readFileSync(join(home, "workflows", "workflow.yaml"), "utf8"), "edited by hand\n");
 });
 
+test("local edits are not a sync block when the live pack already has upstream's tip", async () => {
+  const { home, merge } = setup();
+  const now = clock();
+  const file = join(home, "workflows", "workflow.yaml");
+  writeFileSync(file, "edited by hand\n");
+  const before = git(home, "rev-parse", "HEAD");
+  assert.equal((await sync({ home }, { ...quiet, now })).outcome, "current");
+  merge();
+  now.advance(FETCH_EVERY_MS);
+  assert.equal((await sync({ home }, { ...quiet, now })).outcome, "problem");
+  assert.equal(git(home, "rev-parse", "HEAD"), before);
+  assert.equal(readFileSync(file, "utf8"), "edited by hand\n");
+});
+
 test("a home with a commit origin lacks, or on another branch, is left alone", async () => {
   const { home, merge } = setup();
   merge();

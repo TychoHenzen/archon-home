@@ -7,7 +7,7 @@ const MAX_FILE_BYTES = 16 * 1024 * 1024;
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const TOOL = {
   name: "read_render_evidence",
-  description: "Read this issue’s examples.md, frames.md, or one before/ or after/ PNG from frames.md.",
+  description: "Read this issue's examples.md, frames.md, or one before/ or after/ PNG from frames.md.",
   inputSchema: {
     type: "object",
     properties: { path: { type: "string", description: "Relative evidence path, e.g. after/00-wide.png" } },

@@ -27,7 +27,9 @@ function measurement(command, repository, dir) {
   if (!/^[\w][\w.-]*\/[\w][\w.-]*$/u.test(repository)) return null;
   const read = /^gh (pr|issue) view ([1-9]\d*) --json (state|closedAt|mergedAt)$/u.exec(command);
   const gh = process.platform === "win32" ? "C:/Program Files/GitHub CLI/gh.exe" : "gh";
-  if (read && !(read[1] === "issue" && read[3] === "mergedAt")) return [gh, [read[1], "view", read[2], "--json", read[3], "--repo", repository]];
+  if (read && !(read[1] === "issue" && read[3] === "mergedAt")) {
+    return [gh, [read[1], "view", read[2], "--json", read[3], "--repo", repository]];
+  }
   if (command === "gh run list --json conclusion,status,workflowName") {
     return [gh, ["run", "list", "--json", "conclusion,status,workflowName", "--repo", repository]];
   }
@@ -37,7 +39,8 @@ function measurement(command, repository, dir) {
 export function runCommand(command, { cwd, repository, dir, timeoutMs = COMMAND_MS, spawn = spawnSync } = {}) {
   const request = measurement(command, repository, dir);
   if (!request) {
-    return { output: "", ran: { exit: null, timedOut: false, error: "Unapproved follow-up measurement", truncated: false, bytes: 0 } };
+    const ran = { exit: null, timedOut: false, error: "Unapproved follow-up measurement", truncated: false, bytes: 0 };
+    return { output: "", ran };
   }
   const [file, args] = request;
   const result = spawn(file, args, {
@@ -72,7 +75,8 @@ export function executeCommand({ dir, cwd = process.cwd(), spawn = spawnSync, ti
   const queue = readJson(queuePath(dir));
   const ran = {};
   for (const { issue, command } of queue.followUps) {
-    const done = runCommand(command, { cwd, timeoutMs, spawn, repository: queue.repository, dir: join(dir, `daily-${issue}`) });
+    const daily = join(dir, `daily-${issue}`);
+    const done = runCommand(command, { cwd, timeoutMs, spawn, repository: queue.repository, dir: daily });
     writeFileSync(outputPath(dir, issue), done.output);
     ran[issue] = done.ran;
   }

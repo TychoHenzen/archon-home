@@ -22,12 +22,21 @@ export function prepareScope({ dir, repo, target, pack, phase, leaks }) {
       const tracked = execFileSync("git", ["ls-files", "-z", "--cached"], {
         cwd: checkout, encoding: "utf8", windowsHide: true, maxBuffer: 4 * 1024 * 1024,
       }).split("\0").filter(Boolean);
-      read = { skill, checkout: { root: checkout, tracked }, target: join(checkout, target), ...files(["baseline.json", "baseline.txt"]) };
+      read = {
+        skill,
+        checkout: { root: checkout, tracked },
+        target: join(checkout, target),
+        ...files(["baseline.json", "baseline.txt"]),
+      };
       write = files(["inventory.md"]);
       break;
     }
     case "extract":
-      read = { role: role("blind-prose-contract-extractor"), target: join(realpathSync(repo), target), ...files(["baseline.json", "inventory.md"]) };
+      read = {
+        role: role("blind-prose-contract-extractor"),
+        target: join(realpathSync(repo), target),
+        ...files(["baseline.json", "inventory.md"]),
+      };
       write = files(["contract.md"]);
       break;
     case "classify":
@@ -46,7 +55,12 @@ export function prepareScope({ dir, repo, target, pack, phase, leaks }) {
       write = files(["body.md"]);
       break;
     case "audit":
-      read = { role: role("blind-gap-auditor"), ...writerInputs, ...files(["migrated.md"]), original: join(artifacts, "original", target) };
+      read = {
+        role: role("blind-gap-auditor"),
+        ...writerInputs,
+        ...files(["migrated.md"]),
+        original: join(artifacts, "original", target),
+      };
       write = files(["audit.md"]);
       break;
     case "repair":

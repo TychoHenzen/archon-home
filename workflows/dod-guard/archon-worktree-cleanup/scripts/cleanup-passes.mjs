@@ -159,7 +159,9 @@ function readJsonPass(output, stale) {
         else throw noSummary(output);
       }
       project.unknownPlatform.forEach(skip);
-      project.containers.errors.forEach(({ id, error }) => others.push({ branch: `container ${id.slice(0, 8)}`, error }));
+      for (const { id, error } of project.containers.errors) {
+        others.push({ branch: `container ${id.slice(0, 8)}`, error });
+      }
       if (project.error !== undefined) others.push({ branch: null, error: project.error });
     } else if (project.kind === "swept") {
       outcomes.cleaned.push(...project.result.removed);
@@ -172,7 +174,8 @@ function readJsonPass(output, stale) {
     }
   }
   if (failures.length + others.length !== totals.failed) {
-    throw formatChanged(`archon reported ${totals.failed} failed but returned ${failures.length + others.length} errors`, output.stderr);
+    const returned = failures.length + others.length;
+    throw formatChanged(`archon reported ${totals.failed} failed but returned ${returned} errors`, output.stderr);
   }
   return passReport(outcomes, sortFailures(failures), others);
 }

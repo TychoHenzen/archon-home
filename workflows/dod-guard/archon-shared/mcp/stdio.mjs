@@ -30,10 +30,8 @@ export async function serveTools(name, tools) {
         try {
           send({ result: { content: [tool.run(params.arguments ?? {})] } });
         } catch {
-          send({ result: {
-            isError: true,
-            content: [{ type: "text", text: tool.failure ?? "The request is outside the available file scope or exceeds its limits." }],
-          } });
+          const text = tool.failure ?? "The request is outside the available file scope or exceeds its limits.";
+          send({ result: { isError: true, content: [{ type: "text", text }] } });
         }
         break;
       }
