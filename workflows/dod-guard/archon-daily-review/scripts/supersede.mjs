@@ -7,7 +7,7 @@ import {
 // ASSUMPTION: a queue run that picked a root and stopped because it was held
 // (parked or blocked) reports "#<n> is held" as its reason. Such a run did no
 // work on the root, so it supersedes no earlier run.
-const HELD = /"reason":"#\d+ is held/u;
+const HELD = /"state":\s*"held"|"reason":\s*"#\d+ is held/u;
 
 // A line of work is a workflow on an issue of a project, or the binding (or
 // workflow and project) of a run with no root. codebase_id is the Archon

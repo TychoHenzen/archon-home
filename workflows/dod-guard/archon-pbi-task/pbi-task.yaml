@@ -67,10 +67,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
-    allowed_tools: &task-tools [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
     with: &task-with
       dod_guard: "$INPUTS.dod_guard"
       plan: "$next.output.plan"
@@ -92,10 +89,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: *task-tools
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
     with: *task-with
     output_format: *task-result
 
@@ -106,10 +100,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: large
     context: fresh
-    allowed_tools: *task-tools
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
     with: *task-with
     output_format: *task-result
 

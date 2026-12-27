@@ -1,5 +1,8 @@
 Audit the migrated draft of `$INPUTS.target` for what it lost.
 
+Use the migrate-files tools. Read the audit brief as `role`, the old version
+as `original`, and other artifacts by filename. Save with `write_text`.
+
 Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/blind-gap-auditor.md` and follow it in full; you are
 that agent for this one dispatch. Difference is the goal; only loss is a
 finding.

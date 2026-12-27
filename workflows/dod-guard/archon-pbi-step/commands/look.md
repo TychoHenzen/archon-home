@@ -10,14 +10,14 @@ player could see, which is why strictness matters.
 
 ## What you read
 
-- `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/examples.md` holds the examples.
+- Use `read_render_evidence` to open `examples.md`. It holds the examples.
   Each example, under a heading `### E<n>`, describes what a player should
   see.
-- `$ARTIFACTS_DIR/pbi/render/$INPUTS.issue/frames.md` lists each shot by
+- `frames.md` lists each shot by
   name, the examples it was meant to show, and the paths of its before and
   after frames.
-- Open every before frame and every after frame with the Read tool, and
-  compare each pair.
+- Open every before and after frame with the same tool. Use its relative path,
+  such as `before/00-wide.png`, and compare each pair.
 
 Read nothing else. You do not see the code or what the session that set up
 the shots said about them. This is deliberate, so that you judge from the

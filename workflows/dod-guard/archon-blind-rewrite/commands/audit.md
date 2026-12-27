@@ -1,14 +1,17 @@
 Audit a blind rewrite of `$INPUTS.target` for what it lost.
 
-Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/blind-gap-auditor.md` and follow it in full. Its one
-question is what the old version could do or say that the new one cannot.
+Follow the rubric below. Its one question is what the old version could do
+or say that the new one cannot.
+
+$reveal.output
 Difference is the goal; only loss is a finding.
 
-- The contract: `$ARTIFACTS_DIR/contract.md`
-- The approvals file: `$ARTIFACTS_DIR/answer.md` if it exists. A cut it
+- Use `read_text` with scope `contract` for the contract.
+- Read scope `approvals` if it exists. A cut it
   approves is not a gap. When it does not exist, no cut is approved.
-- The old version: `$ARTIFACTS_DIR/original/$INPUTS.target`
-- The new version: `$INPUTS.target` in the checkout
+- Use scopes `original` and `rewrite` for the two versions.
+- If a scope is a directory, use `list_files` and then read or search individual
+  paths relative to that scope. If it is one file, omit the path.
 
 Change nothing.
 

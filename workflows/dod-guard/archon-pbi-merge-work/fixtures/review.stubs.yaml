@@ -9,16 +9,23 @@ root__fit: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: 
 root__pick: { owner: review-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__checkout: { aside: "" }
 root__review-prep: { state: ready, dir: /tmp/rv, head: abc123 }
-root__review-plan: { outcome: written, summary: planned }
+root__review-files: ok
+root__review-plan: { outcome: written, summary: planned, payload: "[]" }
 root__review-batches: ok
 judge-round__judge-plan: { state: run, feature: run, design: run, reliability: run, hygiene: run }
-judge-round__judge-feature: { outcome: written, summary: judged }
-judge-round__judge-design: { outcome: written, summary: judged }
-judge-round__judge-reliability: { outcome: written, summary: judged }
-judge-round__judge-hygiene: { outcome: written, summary: judged }
+judge-round__judge-feature: { outcome: written, summary: judged, answers: [], result: '{"reviewer":"review-pr-feature","rulings":[],"findings":[]}' }
+judge-round__save-feature: ok
+judge-round__judge-design: { outcome: written, summary: judged, answers: [], result: '{"reviewer":"review-pr-design","rulings":[],"findings":[]}' }
+judge-round__save-design: ok
+judge-round__judge-reliability: { outcome: written, summary: judged, answers: [], result: '{"reviewer":"review-pr-reliability","rulings":[],"findings":[]}' }
+judge-round__save-reliability: ok
+judge-round__judge-hygiene: { outcome: written, summary: judged, answers: [], result: '{"reviewer":"review-pr-hygiene","rulings":[],"findings":[]}' }
+judge-round__save-hygiene: ok
 judge-round__judged: ok
 merge-round__merge-plan: { state: run, failures: "" }
-merge-round__merge: { outcome: written, summary: merged }
+merge-round__merge-files: ok
+merge-round__merge: { outcome: written, summary: merged, payload: '{"groups":[],"scanner":[]}' }
+merge-round__save-merge: ok
 merge-round__review-build: ok
 root__review: { outcome: advanced, blocked: "", unblocks_when: "", summary: posted }
 root__step: ok

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // The deterministic steps of the doc-reconcile workflow. AI sessions judge
-// pairs and make the edits; this script decides everything that needs no
-// judgement and checks what the sessions did.
+// pairs and propose links; this script restricts edits to the approved plan.
 //
 //   prep    --dir=<artifacts> --candidates=<file>     queue the pairs; print the count
 //   advance --dir=<artifacts>                         record the judge's reply and queue the
@@ -9,12 +8,15 @@
 //   plan    --dir=<artifacts> --repo=<root> --claim-age=<script>
 //           [--generated=<globs>] [--min-gap=<days>]
 //                                                     date CONFLICT and DUPLICATE pairs; print the action count
+//   apply   --dir=<artifacts> --repo=<root> --reply=<JSON>
+//                                                     apply approved edits; print the changed file count
 //   verify  --dir=<artifacts> --repo=<root>           keep only edits inside the planned ranges;
 //                                                     print the changed file count
 //   report  --dir=<artifacts>                         write and print report.md
 //
 // Exit 2 on any error.
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
+import { apply } from "./applying.mjs";
 import { advance, prep } from "./judging.mjs";
 import { plan } from "./planning.mjs";
 import { report } from "./reporting.mjs";
@@ -49,6 +51,7 @@ runCli({
     prep: (args) => String(prep(camelKeys(args))),
     advance: (args) => ({ out: "", code: advance(camelKeys(args)) ? 0 : 1 }),
     plan: planCommand,
+    apply: (args) => String(apply(camelKeys(args))),
     verify: (args) => String(verify(camelKeys(args))),
     report: (args) => report(camelKeys(args)).trimEnd(),
   },

@@ -73,7 +73,7 @@ function labelComments(dir, repository, pr, reviewId) {
 }
 
 const RELEASE =
-  "Someone reviews the pull request by hand or reruns the review.";
+  "Correct the failed review step and rerun review-pr at the verified head before merging.";
 
 function result(outcome, summary, blocked = "") {
   return JSON.stringify({ outcome, blocked, unblocks_when: blocked ? RELEASE : "", summary });

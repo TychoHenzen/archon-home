@@ -75,3 +75,15 @@ test("a queue's report of a pick the API budget refused counts as a budget skip"
   });
   assert.deepEqual([workflowStats([skipped])[0].budgetSkips, workflowStats([skipped])[0].idle], [1, 1]);
 });
+
+test("daily review separates repeated holds, recovery and measured tokens for each project", () => {
+  const worker = (project, reason) => run({
+    workflow: "pbi-merge-work", project, inputs: { issue: "7" },
+    nodes: [node("report", { outputPreview: JSON.stringify({ issue: 7, reason }) }),
+      node("steps", { execution: { spend: { tokens: { value: { input: 110, output: 10 } } } } })],
+  });
+  const [row] = workflowStats([worker("a", "#7 is held"), worker("a", "#7 is held"),
+    worker("b", "#7 is held"), worker("a", "#7 is complete")], () => []);
+  assert.deepEqual(row.delivery, { holds: 3, repeatHolds: 1, recovered: 1, completedRoots: 1,
+    reportedTokens: 480, reportedTokensPerCompletion: 480 });
+});

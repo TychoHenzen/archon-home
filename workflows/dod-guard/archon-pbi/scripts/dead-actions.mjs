@@ -1,6 +1,7 @@
 // What the sweep of dead runs (dead-runs.mjs) does to a run it gives up on or
 // gives another chance: Archon's own commands, run as the owner's environment.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { workflowRunAction } from "../../archon-shared/scripts/archon.mjs";
 import { ownEnvironment } from "./ask.mjs";
 
 const ABANDON_MS = 2 * 60_000;
@@ -9,9 +10,11 @@ const ABANDON_MS = 2 * 60_000;
 // that outlives this one. One that never starts leaves the run dead, and a
 // later sweep abandons it.
 export function startResume({ id, cwd }) {
-  const child = spawn("archon", ["workflow", "resume", id, "--detach"], {
+  const env = ownEnvironment();
+  const run = (command, args) => spawnSync(command, args, { cwd, env, encoding: "utf8" });
+  const child = spawn("archon", workflowRunAction(run, "resume", id), {
     cwd,
-    env: ownEnvironment(),
+    env,
     detached: true,
     stdio: "ignore",
     windowsHide: true,
@@ -21,8 +24,9 @@ export function startResume({ id, cwd }) {
 }
 
 export function abandon({ id, cwd }, run) {
-  const options = { cwd, env: ownEnvironment(), encoding: "utf8", timeout: ABANDON_MS };
-  const result = run("archon", ["workflow", "abandon", id], options);
+  const options = { cwd, env: ownEnvironment(), encoding: "utf8" };
+  const args = workflowRunAction((command, argv) => run(command, argv, options), "abandon", id);
+  const result = run("archon", args, { ...options, timeout: ABANDON_MS });
   if (result.status === 0) {
     return "was abandoned";
   }

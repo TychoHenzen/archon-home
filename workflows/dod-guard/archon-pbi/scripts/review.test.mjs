@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
@@ -17,8 +17,10 @@ import {
   refusedLenses,
   stoppedAt,
 } from "./review-steps.mjs";
+import { saveJudge } from "./review-judge.mjs";
+import { findings, inputs } from "./review-io.mjs";
 import { reviewGh } from "./review-io.mjs";
-import { scanArgs } from "./review.mjs";
+import { reviewScope, saveReviewReply, scanArgs } from "./review.mjs";
 import { prepFile, review } from "./testing/review-cli.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -36,6 +38,38 @@ const plan = [
   },
   { slot: "criterion:1", excluded: { lens: "review-pr-design", reason: "no design surface" } },
 ];
+
+test("review file scopes replace planner evidence with only merge evidence", (t) => {
+  const dir = realpathSync(scratch(t));
+  const manifest = join(dir, "review-files.json");
+  const options = { dir, artifacts: dir, pack: dir, plugin: dir };
+  writeFileSync(join(dir, "brief.json"), JSON.stringify({ root: dir, diff: "not-an-authority" }));
+  writeFileSync(join(dir, "unified0.diff"), "evidence");
+  writeFileSync(join(dir, "AGENTS.md"), "instructions");
+  review(["scope", "--phase=plan", ...Object.entries(options).map(([name, value]) => `--${name}=${value}`)]);
+  let scopes = JSON.parse(readFileSync(manifest, "utf8"));
+  assert.equal(scopes.diff, join(dir, "unified0.diff"));
+  assert.equal(scopes.agents, join(dir, "AGENTS.md"));
+  assert.equal(scopes.facts, undefined);
+  const stale = join(dir, "merge.json");
+  writeFileSync(stale, "{}");
+  reviewScope({ ...options, phase: "merge" });
+  assert.equal(existsSync(stale), false);
+  scopes = JSON.parse(readFileSync(manifest, "utf8"));
+  assert.deepEqual(Object.keys(scopes).sort(), ["candidates", "plan", "role", "skill", "stage_rules"]);
+});
+
+test("review replies can write only their designated artifact, without replacing an earlier save", (t) => {
+  const dir = scratch(t);
+  const file = join(dir, "merge.json");
+  saveReviewReply({ dir, phase: "merge" }, { outcome: "blocked", payload: "anything" });
+  assert.equal(existsSync(file), false);
+  const payload = JSON.stringify({ groups: [], scanner: [] });
+  saveReviewReply({ dir, phase: "merge" }, { outcome: "written", payload });
+  assert.equal(readFileSync(file, "utf8"), payload);
+  assert.throws(() => saveReviewReply({ dir, phase: "merge" }, { outcome: "written", payload }), /EEXIST/u);
+  assert.throws(() => saveReviewReply({ dir, phase: "../other" }, { outcome: "written", payload }), /phase/u);
+});
 
 test("planStatuses marks answered questions verified and unanswered questions unanswered", () => {
   const answers = [
@@ -124,6 +158,9 @@ function judgeDir(t) {
   rmSync(join(dir, "answers.json"));
   writeFileSync(join(dir, "brief.json"), JSON.stringify({ head: HEAD, root: repo }));
   writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready" }));
+  const files = inputs(dir);
+  findings(["slots", files.diff, files.pbi, files.subIssues, `--out=${join(dir, "slots.json")}`]);
+  findings(["violations", files.scan, files.diff, `--out=${join(dir, "violations.json")}`]);
   review(["plan-check", `--dir=${dir}`]);
   assert.equal(stageOf(dir, "plan").state, "ready");
   for (const [lens, answers] of Object.entries(lensAnswers(dir))) {
@@ -365,6 +402,7 @@ test("prep's scan hands review-pr the merge base in flags its scan accepts", (t)
   writeFileSync(registry, "[]");
   const base = "b".repeat(40);
   const args = scanArgs({ registry, repo: dir, dir, base });
+  assert.ok(args.includes("--client=codex"));
   assert.ok(args.includes(`--base=${base}`), args.join(" "));
   const findings = dodGuardPath("skills/review-pr/scripts/review-findings.mjs");
   const scan = spawnSync(process.execPath, [findings, ...args], { encoding: "utf8" });
@@ -390,4 +428,34 @@ test("the review's gh asks a read again after a 502, and posts the review once o
   const args = ["api", "--method", "POST", "repos/o/r/pulls/7/reviews", "--input", "payload.json"];
   assert.throws(() => post.gh(args), /^Error: gh: Server Error \(HTTP 502\)$/u);
   assert.equal(post.calls.length, 1);
+});
+
+test("typed replies derive slots from the plan and keep validated peers on a bad reply", (t) => {
+  const { dir } = judgeDir(t);
+  review(["judge-plan", `--dir=${dir}`]);
+  const answers = lensAnswers(dir);
+  for (const lens of LENSES) {
+    const result = readFileSync(join(dir, `judge-${lens}.json`), "utf8");
+    const reply = { outcome: "written", result, answers: answers[lens].map(answer => ({ ...answer, slot: "wrong" })) };
+    const saved = spawnSync(process.execPath, [join(HERE, "review.mjs"), "save-judge", `--dir=${dir}`, `--lens=${lens}`],
+      { input: JSON.stringify(reply), encoding: "utf8" });
+    assert.equal(saved.status, 0, saved.stderr);
+    assert.deepEqual(readJson(answersFile(dir, lens)), answers[lens]);
+  }
+  assert.throws(() => saveJudge({ dir, lens: "../escape" }, {}), /Unknown review lens/);
+  const design = readFileSync(join(dir, "judge-design.json"), "utf8");
+  saveJudge({ dir, lens: "design" }, { outcome: "written", result: design, answers: [] });
+  assert.deepEqual(review(["judged", `--dir=${dir}`]).redo, ["design"]);
+  saveJudge({ dir, lens: "design" }, { outcome: "written", result: design, answers: answers.design });
+  assert.equal(review(["judged", `--dir=${dir}`]).state, "ready");
+});
+
+test("legacy PowerShell answer envelopes preserve citations and cannot hide duplicate ids", (t) => {
+  const { dir } = judgeDir(t);
+  const file = answersFile(dir, "reliability");
+  const value = readJson(file);
+  writeFileSync(file, JSON.stringify({ value, Count: value.length }));
+  assert.equal(review(["judged", `--dir=${dir}`]).state, "ready");
+  writeFileSync(file, JSON.stringify([...value, value[0]]));
+  assert.match(review(["judged", `--dir=${dir}`]).blocked, /duplicate answer/);
 });

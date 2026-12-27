@@ -1,0 +1,9 @@
+{
+  "archon-native-shell": {
+    "command": "archon-native-shell"
+  },
+  "context-mode": {
+    "command": "node",
+    "args": ["C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode-launch.mjs", "codex"]
+  }
+}

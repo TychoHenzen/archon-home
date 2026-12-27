@@ -27,9 +27,17 @@ nodes:
         failures: { type: string }
       required: [state, failures]
 
-  - id: merge
+  - id: merge-files
     depends_on: [merge-plan]
     when: "$merge-plan.output.state == 'run'"
+    bash: |
+      dir=$INPUTS.dir
+      plugin=$INPUTS.dod_guard
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" scope --phase=merge --dir="$dir" \
+        --plugin="$plugin" --pack="$PACK_DIR" --artifacts="$ARTIFACTS_DIR"
+
+  - id: merge
+    depends_on: [merge-files]
     command: merge
     # Every AI node here waits out a provider outage of about half an hour:
     # Archon's own default retries twice, 3 and 6 seconds apart, and in
@@ -44,8 +52,7 @@ nodes:
     model: small
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-pbi/review-files.json
     with:
       dod_guard: "$INPUTS.dod_guard"
       dir: "$INPUTS.dir"
@@ -55,10 +62,19 @@ nodes:
       properties:
         outcome: { type: string, enum: [written, blocked] }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, summary]
+        payload: { type: string }
+      required: [outcome, summary, payload]
+      additionalProperties: false
+
+  - id: save-merge
+    depends_on: [merge]
+    bash: |
+      dir=$INPUTS.dir
+      reply=$merge.output
+      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-reply --phase=merge --dir="$dir"
 
   - id: review-build
-    depends_on: [merge-plan, merge]
+    depends_on: [merge-plan, merge, save-merge]
     trigger_rule: all_done
     when: "$merge-plan.output.state != 'halt'"
     bash: |

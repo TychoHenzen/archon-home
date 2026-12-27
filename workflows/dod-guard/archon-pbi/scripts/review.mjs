@@ -3,12 +3,12 @@
 // review stands in a stage file in the review directory, and prints JSON for
 // its node. A refusal is a "blocked" stage, never a failed node, so one bad
 // review parks its root instead of ending the run.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { tryGitFacts } from "./review-facts.mjs";
-import { at, exec, findings, gh, git, headOf, inputs, stage, step, writeJson } from "./review-io.mjs";
-import { build, judged, judgePlan, mergePlan, settledLoop } from "./review-judge.mjs";
+import { at, exec, findings, gh, git, headOf, inputs, readJson, stage, step, writeJson } from "./review-io.mjs";
+import { build, judged, judgePlan, saveJudge, mergePlan, settledLoop } from "./review-judge.mjs";
 import { post } from "./review-post.mjs";
 
 // review-pr step 4's scan. `base` is the merge base the diff uses, so the scan
@@ -17,7 +17,7 @@ import { post } from "./review-post.mjs";
 export function scanArgs({ registry, repo, dir, base }) {
   return [
     "scan",
-    "--client=claude",
+    "--client=codex",
     `--registry=${registry}`,
     `--root=${repo}`,
     `--out=${at(dir, "scan.json")}`,
@@ -89,6 +89,47 @@ function prep({ repository, pr, issue, repo, registry, root }) {
   }
 }
 
+export function reviewScope({ phase, dir, artifacts, pack, plugin }) {
+  const pinned = realpathSync(plugin);
+  const review = realpathSync(dir);
+  const scopes = {
+    stage_rules: join(realpathSync(pack), "archon-pbi", "stage-rules.md"),
+    role: join(pinned, "agents", "read-standard.md"),
+    skill: join(pinned, "skills", "review-pr", "SKILL.md"),
+  };
+  if (phase === "plan") {
+    const root = realpathSync(readJson(at(review, "brief.json")).root);
+    for (const [name, file] of Object.entries({
+      brief: "brief.json", slots: "slots.json", diff: "unified0.diff", violations: "violations.json",
+      pbi: "pbi.json", sub_issues: "sub-issues.json", facts: "git-facts.txt",
+    })) {
+      if (existsSync(at(review, file))) scopes[name] = at(review, file);
+    }
+    for (const [name, file] of Object.entries({ agents: "AGENTS.md", claude: "CLAUDE.md" })) {
+      const location = join(root, file);
+      if (existsSync(location)) scopes[name] = location;
+    }
+  } else if (phase === "merge") {
+    rmSync(at(review, "merge.json"), { force: true });
+    scopes.candidates = at(review, "candidates.json");
+    scopes.plan = at(review, "plan.json");
+  } else {
+    throw new Error("Expected review phase plan or merge");
+  }
+  const manifest = join(realpathSync(artifacts), "review-files.json");
+  rmSync(manifest, { force: true });
+  writeFileSync(manifest, JSON.stringify(scopes), { flag: "wx" });
+  return "";
+}
+
+export function saveReviewReply({ phase, dir }, reply) {
+  if (phase !== "plan" && phase !== "merge") throw new Error("Expected review phase plan or merge");
+  if (reply.outcome === "written" && typeof reply.payload === "string" && reply.payload.trim()) {
+    writeFileSync(at(dir, `${phase}.json`), reply.payload, { flag: "wx" });
+  }
+  return "";
+}
+
 // `batches` checks the plan's shape and the largest body and inline comment
 // the review can post before any judge runs. It also cuts the plan into the
 // batch files that review-findings.mjs checks answers by (review-judge.mjs
@@ -98,6 +139,7 @@ function planCheck({ dir }) {
     if (!existsSync(at(dir, "plan.json"))) {
       throw new Error("the planner wrote no plan.json");
     }
+    findings(["check-plan", inputs(dir).plan, `--slots=${at(dir, "slots.json")}`, `--violations=${at(dir, "violations.json")}`]);
     const cut = findings(["batches", inputs(dir).plan, `--head=${headOf(dir)}`, `--out-dir=${at(dir, "batches")}`]);
     return stage(dir, "plan", {
       state: "ready",
@@ -113,8 +155,11 @@ runCli({
   name: "review.mjs",
   commands: {
     prep,
+    scope: reviewScope,
+    "save-reply": (options) => saveReviewReply(options, JSON.parse(readFileSync(0, "utf8"))),
     "plan-check": planCheck,
     "judge-plan": judgePlan,
+    "save-judge": (options) => saveJudge(options, JSON.parse(readFileSync(0, "utf8"))),
     judged,
     "judge-left": ({ dir }) => settledLoop(dir, "judge"),
     "merge-plan": mergePlan,

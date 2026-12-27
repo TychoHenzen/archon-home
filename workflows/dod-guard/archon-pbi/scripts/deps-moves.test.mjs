@@ -2,15 +2,18 @@
 // branch's dependencies after the move. The branch the checkout leaves pins
 // dep 1.0.0 and has it installed, and the branch it goes to pins 2.0.0.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
+import { commitAll, git, scratch } from "../../archon-shared/scripts/testing.mjs";
+import { releaseBranch, rememberWorkerBranch } from "./checkout.mjs";
 import { installDependencies } from "./deps.mjs";
-import { detachAtBase } from "./detach.mjs";
+import { prepareAtBase } from "./detach.mjs";
 import { branchFor, resumeBranch } from "./issue-branch.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
 import { installedVersion, pinDep } from "./testing/deps-lockfiles.mjs";
-import { behind, defaultBranch } from "./testing/moves.mjs";
+import { behind, defaultBranch, startWorkerAtCommonBase, WORKER } from "./testing/moves.mjs";
 
 const BRANCH = "codex/3-new-lockfile";
 
@@ -52,6 +55,25 @@ test("undoing a kept commit installs what the branch pins again", (t) => {
 
 test("the discovery and follow-up workers install the default branch's", (t) => {
   const { repo } = behind(t, BRANCH);
-  detachAtBase(repo, defaultBranch(BRANCH));
+  startWorkerAtCommonBase(repo, BRANCH);
+  const base = prepareAtBase(repo, defaultBranch(BRANCH));
   assert.equal(installedVersion(repo), "2.0.0");
+  assert.equal(git(repo, ["branch", "--show-current"]), WORKER);
+  assert.equal(base.sha, git(repo, ["rev-parse", BRANCH]));
+});
+
+test("delivery frees the issue branch and returns to the worker branch without moving edits", (t) => {
+  const { repo } = behind(t, BRANCH);
+  const dir = scratch(t, "worker-branch-");
+  startWorkerAtCommonBase(repo, BRANCH);
+  rememberWorkerBranch(repo, dir);
+  git(repo, ["switch", "-q", BRANCH]);
+  const delivered = git(repo, ["rev-parse", "HEAD"]);
+  writeFileSync(join(repo, "unsettled.txt"), "keep on delivery branch\n");
+  assert.throws(() => releaseBranch(repo, dir), /checkout is not clean/u);
+  assert.equal(git(repo, ["branch", "--show-current"]), BRANCH);
+  commitAll(repo, "Settle changes");
+  assert.equal(releaseBranch(repo, dir), BRANCH);
+  assert.equal(git(repo, ["branch", "--show-current"]), WORKER);
+  assert.equal(git(repo, ["rev-parse", `${BRANCH}^`]), delivered);
 });

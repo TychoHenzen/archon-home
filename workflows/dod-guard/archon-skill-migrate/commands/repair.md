@@ -1,6 +1,9 @@
 Repair the gaps a blind audit found in the migrated body of `$INPUTS.target`.
 You have not seen the original and must not look for it.
 
+Use the migrate-files tools. Read the writer brief as `role` and artifacts
+by filename. Save only `body.md` with `write_text`.
+
 Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/blind-prose-writer.md` and follow it. Then:
 
 - The gaps: `$ARTIFACTS_DIR/audit.md`. Repair every one. An approved cut it

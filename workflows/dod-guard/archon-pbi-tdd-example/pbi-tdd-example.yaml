@@ -62,10 +62,7 @@ nodes:
     # example is fully pinned.
     model: large
     context: same
-    allowed_tools: &tools [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
     with: &turn
       dod_guard: "$INPUTS.dod_guard"
       brief: "$next.output.brief"
@@ -94,10 +91,7 @@ nodes:
     # Execution: the least code for one failing case.
     model: medium
     context: same
-    allowed_tools: *tools
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
     with: *turn
     output_format:
       type: object
@@ -114,10 +108,7 @@ nodes:
     # Judgement: which smell the code shows, and which refactoring removes it.
     model: large
     context: same
-    allowed_tools: *tools
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
     with: *turn
     output_format:
       type: object

@@ -19,7 +19,7 @@ follow. A brief that names no such folder means `C:/Users/siriu/mcp-servers/dod-
 `<plugin-root>` stands for that folder. Where a skill names `<plugin-root>`,
 `${CLAUDE_PLUGIN_ROOT}`, or "the plugin root", use it. A skill's
 `<skill-dir>` is `<plugin-root>/skills/<skill>`, and its standards are under
-`<plugin-root>/standards/`. Use the Claude Code variant of a step wherever a
+`<plugin-root>/standards/`. Use the Codex variant of a step wherever a
 skill has one for each client.
 
 In a pbi queue run, leave the owner's own dod-guard checkout at
@@ -38,7 +38,13 @@ repo". A stage that may write no files still writes none.
 
 ## No subagents
 
-This session has no Agent tool and no `dod-guard:*` agents. Where the skill
+Only a research session whose instructions explicitly request independent
+investigation may use the available native agents for read-only evidence.
+For current external facts in a research session, use primary sources.
+If hosted search is absent, use Context Mode to fetch the specific official
+documentation you need. Do not send private repository or issue text.
+Keep decisions, writes and verification with the owning stage. Do not start
+an agent merely because an interactive skill assumes a team. Where the skill
 dispatches a subagent, an agent from the Delegation table, or a step of
 `dod-guard:step-by-step`, do that step yourself, unless your brief names
 another node of the workflow as its owner. Skip every rule about peers and

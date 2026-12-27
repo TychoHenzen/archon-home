@@ -142,6 +142,41 @@ function mergedOutcomes(stdout) {
   return { cleaned, skipped };
 }
 
+function readJsonPass(output, stale) {
+  const { ok, projects, totals } = JSON.parse(output.stdout);
+  if (ok !== true || !Array.isArray(projects) || !Number.isInteger(totals?.failed)) throw noSummary(output);
+  const outcomes = { cleaned: [], skipped: [] };
+  const failures = [];
+  const others = [];
+  const skip = ({ branchName: branch, reason }) => outcomes.skipped.push({ branch, reason });
+  const fail = ({ branchName: branch, error }) => failures.push({ branch, error });
+  for (const project of projects) {
+    if (stale) {
+      for (const env of project.worktrees) {
+        if (env.outcome === "cleaned") outcomes.cleaned.push(env.branchName);
+        else if (env.outcome === "skipped") skip(env);
+        else if (env.outcome === "failed") fail({ ...env, error: env.reason });
+        else throw noSummary(output);
+      }
+      project.unknownPlatform.forEach(skip);
+      project.containers.errors.forEach(({ id, error }) => others.push({ branch: `container ${id.slice(0, 8)}`, error }));
+      if (project.error !== undefined) others.push({ branch: null, error: project.error });
+    } else if (project.kind === "swept") {
+      outcomes.cleaned.push(...project.result.removed);
+      project.result.skipped.forEach(skip);
+      project.result.errors.forEach(fail);
+    } else if (project.kind === "failed") {
+      others.push({ branch: null, error: project.error });
+    } else if (project.kind !== "repository-gone" || project.released !== false) {
+      throw noSummary(output);
+    }
+  }
+  if (failures.length + others.length !== totals.failed) {
+    throw formatChanged(`archon reported ${totals.failed} failed but returned ${failures.length + others.length} errors`, output.stderr);
+  }
+  return passReport(outcomes, sortFailures(failures), others);
+}
+
 // One merged pass, read from what it prints. A project whose whole cleanup
 // threw is one `Error processing codebase: <error>` line instead of a "Failed:"
 // line, and no branch to name, so it is a failed entry with branch null; the
@@ -149,6 +184,7 @@ function mergedOutcomes(stdout) {
 // that disagrees with Archon's own summary means the format changed, so
 // nothing is trusted and the run stops.
 export function readMergedPass(output) {
+  if (output.stdout.trimStart().startsWith("{")) return readJsonPass(output, false);
   const summary = summaryOf(MERGED_SUMMARY, output);
   const { stdout, stderr } = output;
   const failures = readEntries(stderr, mergedFailure).map(unwrapped);
@@ -220,6 +256,7 @@ function checkStaleCounts({ summary, outcomes, failures }, stderr) {
 // in the same order. So the blocks left without a status are the failures, one
 // for each "Status: Failed" entry.
 export function readStalePass(output) {
+  if (output.stdout.trimStart().startsWith("{")) return readJsonPass(output, true);
   const summary = summaryOf(STALE_SUMMARY, output);
   const { stdout, stderr } = output;
   const outcomes = staleOutcomes(stdout.slice(0, summary.index));

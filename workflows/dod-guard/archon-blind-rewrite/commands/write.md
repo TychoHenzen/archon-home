@@ -1,6 +1,12 @@
 You write a replacement for `$INPUTS.target` from a behavior contract. The
 original is deleted. You will not see it, and you must not look for it.
 
+Use the rewrite-files tools. Read `contract`, optional `answer`, and the
+prose brief `role` by scope. Read surrounding tracked files under
+`checkout`. Save with `write_replacement`: omit the path for a single-file
+target, or supply a relative path inside a directory target. Read your own
+replacement under `draft` once written.
+
 ## Your inputs
 
 - The contract: `$ARTIFACTS_DIR/contract.md`. Read it in full.
@@ -22,9 +28,9 @@ original is deleted. You will not see it, and you must not look for it.
 - Index or cache folders that code tools keep inside the checkout (for example
   `.code-review-graph`), which hold copies of the old code.
 
-Nothing but this list stops you from opening those copies. If you open one by
-accident, set `exposed` to true and say which in your report. That costs one rewrite. A
-copy you keep quiet about costs the whole run.
+The reader excludes these paths. If a copy appears in the supplied evidence,
+set `exposed` to true and say which in your report. That costs one rewrite.
+A copy you keep quiet about costs the whole run.
 
 ## How to write
 

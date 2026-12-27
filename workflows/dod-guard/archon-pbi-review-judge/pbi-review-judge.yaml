@@ -1,9 +1,9 @@
 name: pbi-review-judge
 description: |
   One judging round of pbi-step's review-pr: review.mjs says which of the four
-  lenses still need a result, each of those lens judges runs as its own fresh
-  session, answers its own lens's questions from the repository and judges
-  from them, and review.mjs checks the answers and the results they wrote. A building block of
+  lenses still need a result. Each judge answers its own lens's questions and
+  judges from them in a separate session that continues on correction.
+  review.mjs saves and checks each reply. A building block of
   pbi-step, not a workflow to run on its own.
 
 inputs:
@@ -44,31 +44,41 @@ nodes:
     # changes only when the next attempt starts.
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
-    context: fresh
+    context: same
     # Bash is for read-only Git: a judge answers its own questions. No judge
     # declares `mutates_checkout: false`: Archon's guard cannot tell which of
     # four parallel nodes changed the checkout, so one judge's stray scratch
     # file failed all four (pbi-merge-work run d7e6c267, 2026-12-23). review.mjs
     # judged does the guard's work instead: it fails a changed tracked file and
     # moves an untracked file out of the checkout, keeping every judge's result.
-    allowed_tools: &judge-tools [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: feature
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-feature.json"
-      answers: "$INPUTS.dir/answers-feature.json"
-      result: "$INPUTS.dir/judge-feature.json"
       correction: "$INPUTS.dir/redo-feature.txt"
     output_format: &written
       type: object
       properties:
         outcome: { type: string, enum: [written, blocked] }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, summary]
+        answers:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              status: { type: string, enum: [answered, unanswered] }
+              path: { type: string }
+              line: { type: integer }
+              fact: { type: string }
+              searched: { type: string }
+            required: [id, status, path, line, fact, searched]
+            additionalProperties: false
+        result: { type: string }
+      required: [outcome, summary, answers, result]
+      additionalProperties: false
 
   - id: judge-design
     depends_on: [judge-plan]
@@ -78,18 +88,13 @@ nodes:
     # Small, unlike the feature and reliability judges: nearly all of this
     # lens's findings are minor, so a missed one costs little.
     model: small
-    context: fresh
-    allowed_tools: *judge-tools
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    context: same
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: design
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-design.json"
-      answers: "$INPUTS.dir/answers-design.json"
-      result: "$INPUTS.dir/judge-design.json"
       correction: "$INPUTS.dir/redo-design.txt"
     output_format: *written
 
@@ -99,18 +104,13 @@ nodes:
     command: judge
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
-    context: fresh
-    allowed_tools: *judge-tools
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    context: same
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: reliability
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-reliability.json"
-      answers: "$INPUTS.dir/answers-reliability.json"
-      result: "$INPUTS.dir/judge-reliability.json"
       correction: "$INPUTS.dir/redo-reliability.txt"
     output_format: *written
 
@@ -122,23 +122,46 @@ nodes:
     # Small, unlike the feature and reliability judges: nearly all of this
     # lens's findings are minor, so a missed one costs little.
     model: small
-    context: fresh
-    allowed_tools: *judge-tools
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    context: same
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: hygiene
       brief: "$INPUTS.dir/brief.json"
       lens_brief: "$INPUTS.dir/brief-hygiene.json"
-      answers: "$INPUTS.dir/answers-hygiene.json"
-      result: "$INPUTS.dir/judge-hygiene.json"
       correction: "$INPUTS.dir/redo-hygiene.txt"
     output_format: *written
 
+  - id: save-feature
+    depends_on: [judge-feature]
+    bash: |
+      dir=$INPUTS.dir
+      reply=$judge-feature.output
+      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-judge --lens=feature --dir="$dir"
+
+  - id: save-design
+    depends_on: [judge-design]
+    bash: |
+      dir=$INPUTS.dir
+      reply=$judge-design.output
+      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-judge --lens=design --dir="$dir"
+
+  - id: save-reliability
+    depends_on: [judge-reliability]
+    bash: |
+      dir=$INPUTS.dir
+      reply=$judge-reliability.output
+      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-judge --lens=reliability --dir="$dir"
+
+  - id: save-hygiene
+    depends_on: [judge-hygiene]
+    bash: |
+      dir=$INPUTS.dir
+      reply=$judge-hygiene.output
+      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-judge --lens=hygiene --dir="$dir"
+
   - id: judged
-    depends_on: [judge-plan, judge-feature, judge-design, judge-reliability, judge-hygiene]
+    depends_on: [judge-plan, save-feature, save-design, save-reliability, save-hygiene]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/review.mjs" judged --dir=$INPUTS.dir

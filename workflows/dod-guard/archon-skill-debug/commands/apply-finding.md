@@ -3,6 +3,10 @@ Apply one accepted skill-debug finding. It is in
 in, and the `fix`. The full report with evidence is in
 `$ARTIFACTS_DIR/report.md`.
 
+Use the debug-files tools. Read those artifacts by filename, the debugging
+skill as `skill` and the approved checkout file as `target`. Use
+`replace_text` for one exact replacement in `target`.
+
 Follow "After acceptance" in `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/skill-debug/SKILL.md` for this
 one finding. The maintainer already accepted it, so:
 

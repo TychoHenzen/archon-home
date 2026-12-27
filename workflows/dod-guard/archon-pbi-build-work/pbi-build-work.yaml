@@ -122,7 +122,7 @@ nodes:
     output_format:
       type: object
       properties:
-        state: { type: string, enum: [busy, idle, picked, preview, none] }
+        state: { type: string, enum: [busy, idle, picked, held, failed, preview, none] }
         issue: { type: [integer, 'null'] }
         reason: { type: string }
         roots: { type: array, items: { type: integer } }

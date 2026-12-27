@@ -480,8 +480,9 @@ keeps each passing observation that still meets the issue and reruns the
 proof of every other row. If the rebuilt handoff still fails, the root
 parks.
 
-Every session names its model tier (config.yaml maps small to Haiku, medium
-to Sonnet, large to Opus), by the kind of work it does:
+The installed Codex profile uses Luna medium for small, Luna high for
+medium and Sol high for large. Explicit model aliases and node effort
+override those defaults. See archon-shared/codex/README.md for tool access.
 
 | Tier | Sessions |
 | --- | --- |
@@ -1284,7 +1285,11 @@ closed. One that the queue already asked the owner about, or that waits on a
 question to the owner, is not. Output that can show nothing yet leaves a
 follow-up for the next day, so a run with nothing due ends there and costs no
 worktree. `pbi-follow-up-work` then moves a worktree to the default branch and
-runs each due command there in bash, five minutes at most each. One fresh
+runs approved measurements with fixed arguments. Supported reads are
+`gh pr view N --json state`, `gh issue view N --json closedAt` (one field
+from state, closedAt or mergedAt), `gh run list --json conclusion,status,workflowName`
+and archon-home's daily review collect command. The worker takes the repository
+from the queue. An unsupported measurement stays unverified. One fresh
 session reads each line and its output and writes a verdict for each
 follow-up, judged by the line's own words and never loosening its bound
 (`archon-pbi-follow-up-work/commands/judge.md`):
@@ -1396,7 +1401,7 @@ pull request merged since its `since` input:
 archon workflow run pbi-metrics-test-value --input since=1d
 ```
 
-It starts Archon's own `archon-metrics-test-value-judge` once per pull
+It starts the Codex-compatible copy of Archon's `archon-metrics-test-value-judge` once per pull
 request, on the `large` tier, so the window sets the cost. The judge reads
 the pull request through the forge plugin and has no tools. Both counts name
 the judge as `test-value-judge:archon-<version>`. A pull request whose judge

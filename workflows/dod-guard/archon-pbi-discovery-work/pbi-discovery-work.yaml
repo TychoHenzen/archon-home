@@ -53,7 +53,7 @@ nodes:
         dod_guard: { type: string }
       required: [repository, dod_guard]
 
-  # The worker's worktree is detached at the default branch, so the session
+  # The worker's branch is at the default branch's commit, so the session
   # reads the code the records are checked against, and its commit goes into
   # queue.json beside the records.
   - id: base
@@ -86,10 +86,7 @@ nodes:
     model: medium
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/research-codex.json, optional: true }
     with:
       dod_guard: "$preflight.output.dod_guard"
     output_format:

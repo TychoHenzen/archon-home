@@ -1,5 +1,8 @@
 Classify the OBSERVED items in the contract for migrating `$INPUTS.target`.
 
+Use the migrate-files tools. Read the analyst brief as `role` and artifacts
+by filename. Save each result with `write_text`.
+
 Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/migration-analyst.md` and follow it in full; you are
 that agent for this one dispatch. Your inputs are `$ARTIFACTS_DIR/contract.md`,
 `$ARTIFACTS_DIR/inventory.md`, and the kind in `$ARTIFACTS_DIR/baseline.json`.

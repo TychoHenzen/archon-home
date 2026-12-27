@@ -7,8 +7,8 @@ description: |
   the original; a separate session audits what the replacement lost. While a
   writer runs, the original is in neither the run's checkout nor its artifacts
   folder: scripts bring it out of git at the start commit only for the gate and
-  the audit. Other copies remain (the source checkout, Archon run logs, Claude
-  Code transcripts). The writer is told not to open them; nothing enforces it.
+  the audit. The writer's tools exclude the original, identified copies, other
+  checkouts, run logs, and version control.
 
   Use when: a complete rewrite, replacement or algorithm change of one file or
   directory is wanted, or an earlier rewrite was only cosmetic. Code needs an
@@ -52,6 +52,8 @@ nodes:
       ignored=$(git status --porcelain --ignored -- "$target")
       [ -z "$ignored" ] \
         || { printf 'the target holds ignored files that deleting it would destroy; move them out first:\n%s\n' "$ignored" >&2; exit 1; }
+      node "$PACK_DIR/archon-blind-rewrite/scripts/scope.mjs" prepare --phase=contract \
+        --dir="$ARTIFACTS_DIR" --repo="$(pwd)" --target="$target"
       git rev-parse HEAD
 
   # The only session that reads the original before the audit.
@@ -60,8 +62,7 @@ nodes:
     command: contract
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: &rewrite-files C:/Users/siriu/.archon/workflows/dod-guard/archon-blind-rewrite/rewrite-files.json
     output_format:
       type: object
       properties:
@@ -126,6 +127,9 @@ nodes:
     trigger_rule: none_failed_min_one_success
     bash: |
       set -euo pipefail
+      reply=$contract.output
+      printf '%s' "$reply" | node "$PACK_DIR/archon-blind-rewrite/scripts/scope.mjs" prepare --phase=writer \
+        --dir="$ARTIFACTS_DIR" --repo="$(pwd)" --target="$INPUTS_TARGET"
       git rm -r -q -- "$INPUTS_TARGET"
       [ ! -e "$INPUTS_TARGET" ] \
         || { echo "files remain at $INPUTS_TARGET after git rm; leaving them alone" >&2; exit 1; }
@@ -141,8 +145,7 @@ nodes:
         - id: writer
           command: write
           context: fresh
-          allowed_tools: [Read, Grep, Glob, Write, Edit]
-          settingSources: [project]
+          mcp: *rewrite-files
           output_format:
             type: object
             properties:
@@ -217,8 +220,7 @@ nodes:
         - id: fixer
           command: fix
           context: fresh
-          allowed_tools: [Read, Grep, Glob, Write, Edit, Bash]
-          settingSources: [project]
+          mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-codex.json
 
   # The auditor is the one later session that may read the original. It is
   # brought out for the audit and removed again whatever the audit does.
@@ -232,14 +234,26 @@ nodes:
       rm -rf -- "$orig"; mkdir -p "$orig"
       node "$PACK_DIR/archon-blind-rewrite/scripts/original.mjs" \
         --commit="$base" --target="$INPUTS_TARGET" --dir="$orig" > /dev/null
+      node -e '
+        const { realpathSync, writeFileSync } = require("node:fs");
+        const { join } = require("node:path");
+        const [dir, target] = process.argv.slice(1);
+        const artifacts = realpathSync(dir);
+        writeFileSync(join(artifacts, "audit-files.json"), JSON.stringify({
+          contract: join(artifacts, "contract.md"),
+          approvals: join(artifacts, "answer.md"),
+          original: join(artifacts, "original", target),
+          rewrite: join(realpathSync("."), target),
+        }), { flag: "wx" });
+      ' "$ARTIFACTS_DIR" "$INPUTS_TARGET"
+      cat 'C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/blind-gap-auditor.md'
 
   - id: audit
     depends_on: [reveal]
     command: audit
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob]
-    settingSources: [project]
+    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-blind-rewrite/audit-files.json
     output_format:
       type: object
       properties:
@@ -262,8 +276,7 @@ nodes:
     when: "$audit.output.verdict == 'gaps'"
     command: repair
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Write, Edit, Bash]
-    settingSources: [project]
+    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-codex.json
 
   # The last word belongs to scripts: the checks pass and the rewrite is still
   # far enough from the original after every repair.

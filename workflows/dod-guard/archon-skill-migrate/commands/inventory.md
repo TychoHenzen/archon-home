@@ -1,5 +1,9 @@
 Write the inventory for migrating `$INPUTS.target` to post-4.6 Claude models.
 
+Use the migrate-files tools. Read the migration skill as `skill`, the target
+as `target`, and related tracked files under `checkout` by relative path.
+Use artifact filenames as scopes. Save the report with `write_text`.
+
 Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/skill-migrate/SKILL.md` and follow phase 0 from "It
 prints the kind" onward. The kind is in `$ARTIFACTS_DIR/baseline.json`, and the
 baseline scores are in `$ARTIFACTS_DIR/baseline.txt`. The scripts already ran,
