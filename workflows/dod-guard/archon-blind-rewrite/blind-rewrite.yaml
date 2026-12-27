@@ -62,7 +62,7 @@ nodes:
     command: contract
     context: fresh
     mutates_checkout: false
-    mcp: &rewrite-files C:/Users/siriu/.archon/workflows/dod-guard/archon-blind-rewrite/rewrite-files.json
+    mcp: &rewrite-files ../archon-blind-rewrite/rewrite-files.json
     output_format:
       type: object
       properties:
@@ -220,7 +220,7 @@ nodes:
         - id: fixer
           command: fix
           context: fresh
-          mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-codex.json
+          mcp: ../archon-shared/mcp/native-shell-codex.json
 
   # The auditor is the one later session that may read the original. It is
   # brought out for the audit and removed again whatever the audit does.
@@ -253,7 +253,7 @@ nodes:
     command: audit
     context: fresh
     mutates_checkout: false
-    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-blind-rewrite/audit-files.json
+    mcp: ../archon-blind-rewrite/audit-files.json
     output_format:
       type: object
       properties:
@@ -276,7 +276,7 @@ nodes:
     when: "$audit.output.verdict == 'gaps'"
     command: repair
     context: fresh
-    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-codex.json
+    mcp: ../archon-shared/mcp/native-shell-codex.json
 
   # The last word belongs to scripts: the checks pass and the rewrite is still
   # far enough from the original after every repair.

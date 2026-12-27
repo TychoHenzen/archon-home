@@ -51,7 +51,7 @@ nodes:
     # file failed all four (pbi-merge-work run d7e6c267, 2026-12-23). review.mjs
     # judged does the guard's work instead: it fails a changed tracked file and
     # moves an untracked file out of the checkout, keeping every judge's result.
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: feature
@@ -89,7 +89,7 @@ nodes:
     # lens's findings are minor, so a missed one costs little.
     model: small
     context: same
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: design
@@ -105,7 +105,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: same
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: reliability
@@ -123,7 +123,7 @@ nodes:
     # lens's findings are minor, so a missed one costs little.
     model: small
     context: same
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       lens: hygiene

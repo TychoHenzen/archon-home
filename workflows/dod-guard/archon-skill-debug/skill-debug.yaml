@@ -89,7 +89,7 @@ nodes:
     context: fresh
     model: large
     mutates_checkout: false
-    mcp: &debug-files C:/Users/siriu/.archon/workflows/dod-guard/archon-skill-debug/debug-files.json
+    mcp: &debug-files ../archon-skill-debug/debug-files.json
 
   - id: list
     depends_on: [diagnose]

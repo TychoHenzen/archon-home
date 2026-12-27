@@ -125,10 +125,14 @@ node archon-shared/scripts/pack-check.mjs all
 ```
 
 `fixtures` runs every fixture of this folder, or the ones of the workflow
-`--only` names. `validate` runs `archon validate workflows --workflow-source`
-on this folder, which checks each workflow, its includes' inputs and its node
-references. `all` runs both and reports both. Each command exits 1 when its
-check fails.
+`--only` names. `validate` runs `archon validate workflows` on that home's
+copy of this folder, which checks each workflow, its includes' inputs, its
+node references and its `mcp:` config files, and reports on this pack's
+workflows only. It checks the home's copy because every `mcp:` path here is
+relative to its own workflow file (`../archon-shared/mcp/edit-codex.json`),
+which Archon resolves for a workflow of the home and not for a folder given
+as `--workflow-source`. `all` runs both and reports both. Each command exits 1
+when its check fails.
 
 The script copies this folder, uncommitted files included, into a temporary
 Archon home as that home's only pack, adds the claude provider there with
@@ -1596,7 +1600,11 @@ commit on a pushed `kept/<issue>-<commit>` branch, as a stopped stage's edits
 are kept, and its log line names the branch and the commit. If the save fails,
 or the worktree is not on an issue's branch, the run is abandoned all the same
 and the log line gives the reason and names the files that are lost, the first
-10 of them when there are more. Neither sweep runs
+10 of them when there are more. The same sweep abandons a start that is still
+pending after twelve hours and that no process ever took: it ran no node and
+holds no worktree, and its queue's next tick starts it again. Archon keeps such
+a run pending for good, and two of them stopped the write-off refine queue from
+2026-12-22 until someone abandoned them by hand on 2026-12-27. Neither sweep runs
 in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:

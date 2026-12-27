@@ -67,7 +67,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with: &task-with
       dod_guard: "$INPUTS.dod_guard"
       plan: "$next.output.plan"
@@ -89,7 +89,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with: *task-with
     output_format: *task-result
 
@@ -100,7 +100,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: large
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with: *task-with
     output_format: *task-result
 

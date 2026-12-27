@@ -46,7 +46,7 @@ nodes:
     command: refine
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/research-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/research-codex.json, optional: true }
     with:
       issue: "$INPUTS.issue"
       final: "$round.output.final"

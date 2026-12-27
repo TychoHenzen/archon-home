@@ -52,7 +52,7 @@ nodes:
     model: small
     context: fresh
     mutates_checkout: false
-    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-pbi/review-files.json
+    mcp: ../archon-pbi/review-files.json
     with:
       dod_guard: "$INPUTS.dod_guard"
       dir: "$INPUTS.dir"

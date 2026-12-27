@@ -62,7 +62,7 @@ nodes:
     # example is fully pinned.
     model: large
     context: same
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with: &turn
       dod_guard: "$INPUTS.dod_guard"
       brief: "$next.output.brief"
@@ -91,7 +91,7 @@ nodes:
     # Execution: the least code for one failing case.
     model: medium
     context: same
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with: *turn
     output_format:
       type: object
@@ -108,7 +108,7 @@ nodes:
     # Judgement: which smell the code shows, and which refactoring removes it.
     model: large
     context: same
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with: *turn
     output_format:
       type: object

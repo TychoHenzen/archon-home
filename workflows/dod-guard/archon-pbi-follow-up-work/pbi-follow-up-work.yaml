@@ -104,7 +104,7 @@ nodes:
     model: medium
     context: fresh
     mutates_checkout: false
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$preflight.output.dod_guard"
     output_format:

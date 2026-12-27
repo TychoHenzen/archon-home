@@ -28,7 +28,7 @@ nodes:
   - id: judge
     depends_on: [read]
     model: ['@test-value-judge', large]
-    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/restricted-codex.json
+    mcp: ../archon-shared/mcp/restricted-codex.json
     prompt: |
       You are judging the tests one pull request adds or changes. Judge each test on
       its own merits, as a test in the suite: does it protect behavior that matters,

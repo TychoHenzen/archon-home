@@ -82,7 +82,7 @@ nodes:
     command: inventory
     context: fresh
     mutates_checkout: false
-    mcp: &migrate-files C:/Users/siriu/.archon/workflows/dod-guard/archon-skill-migrate/migrate-files.json
+    mcp: &migrate-files ../archon-skill-migrate/migrate-files.json
 
   - id: extract-files
     depends_on: [inventory]

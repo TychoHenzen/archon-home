@@ -91,7 +91,7 @@ nodes:
           context: fresh
           model: small
           mutates_checkout: false
-          mcp: &restricted C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/restricted-codex.json
+          mcp: &restricted ../archon-shared/mcp/restricted-codex.json
           output_format:
             type: object
             properties:

@@ -162,7 +162,7 @@ nodes:
     model: medium
     context: fresh
     mutates_checkout: false
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     # build is route's word on the path (spec.mjs): a root with step plans
     # keeps the plan build even with a spec marker, so assess must not read
     # the marker.
@@ -310,7 +310,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/research-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/research-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -341,7 +341,7 @@ nodes:
     # The one stage that decides what gets built, run once per issue.
     model: ['@sol-judgment', small]
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/research-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/research-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -405,7 +405,7 @@ nodes:
     # and which tasks its commits already deliver.
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -492,7 +492,7 @@ nodes:
     # stops go to the resolver, which runs on the large model.
     model: small
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -643,7 +643,7 @@ nodes:
     # the most, and the review still checks what it pushes.
     effort: high
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -717,7 +717,7 @@ nodes:
     # Judgement: where in the game each example shows, and how to get there.
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/capture-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/capture-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -749,7 +749,7 @@ nodes:
     model: ['@sol-judgment', small]
     context: fresh
     mutates_checkout: false
-    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-pbi-step/render-evidence.json
+    mcp: ../archon-pbi-step/render-evidence.json
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -839,7 +839,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       repository: "$INPUTS.repository"
@@ -855,7 +855,7 @@ nodes:
     # Execution: scripted checks and one pull request write.
     model: small
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       repository: "$INPUTS.repository"
@@ -873,7 +873,7 @@ nodes:
     # the most, and the review still checks what it pushes.
     effort: high
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
@@ -928,7 +928,7 @@ nodes:
     # hold at the head, and rebinding the handoff when the base moved.
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
@@ -942,7 +942,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
@@ -956,7 +956,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/edit-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -1187,7 +1187,7 @@ nodes:
     model: ['@sol-judgment', small]
     context: fresh
     mutates_checkout: false
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$settle.output.issue"

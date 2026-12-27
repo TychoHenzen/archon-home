@@ -46,7 +46,7 @@ nodes:
     model: large
     context: fresh
     mutates_checkout: false
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/research-codex.json, optional: true }
+    mcp: { path: ../archon-shared/mcp/research-codex.json, optional: true }
     with:
       final: "$round.output.final"
       transcript: "$round.output.transcript"
