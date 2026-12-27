@@ -75,7 +75,11 @@ export function judge(report, owned) {
         continue;
       }
       const match = spare.find(
-        ({ entry, used }) => !used && entry.workflow === warning.workflow && entry.node === warning.node && entry.kind === warning.kind,
+        ({ entry, used }) =>
+          !used &&
+          entry.workflow === warning.workflow &&
+          entry.node === warning.node &&
+          entry.kind === warning.kind,
       );
       if (match) {
         match.used = true;
@@ -85,7 +89,8 @@ export function judge(report, owned) {
       }
     }
     if (result.valid === false && !(result.issues ?? []).some((issue) => issue.level === "error")) {
-      verdict.errors.push({ workflow: result.workflowName, node: "", kind: "invalid", message: "the workflow is not valid", hint: "" });
+      const invalid = { node: "", kind: "invalid", message: "the workflow is not valid", hint: "" };
+      verdict.errors.push({ workflow: result.workflowName, ...invalid });
     }
   }
   verdict.cleared = spare.filter(({ used }) => !used).map(({ entry }) => entry);
@@ -110,7 +115,8 @@ export function describe(verdict, ownedFile = "archon-shared/scripts/validator-o
   };
   note(`The validator reports ${verdict.errors.length} error(s):`, verdict.errors);
   note(
-    `The validator prints ${verdict.unowned.length} warning(s) that no issue owns. Fix each one, or list it in ${ownedFile} with the issue that owns it:`,
+    `The validator prints ${verdict.unowned.length} warning(s) that no issue owns. ` +
+      `Fix each one, or list it in ${ownedFile} with the issue that owns it:`,
     verdict.unowned,
   );
   if (verdict.cleared.length > 0) {
@@ -160,7 +166,8 @@ function addProvider(home, run, env, pause) {
       return;
     }
     if (attempt === attempts) {
-      throw new Error(`archon provider add claude failed after ${attempts} tries: ${String(added.stderr || added.stdout).trim()}`);
+      const said = String(added.stderr || added.stdout).trim();
+      throw new Error(`archon provider add claude failed after ${attempts} tries: ${said}`);
     }
     pause(attempt * 5000);
   }
@@ -185,7 +192,8 @@ function claimWorkflows(home) {
   }
   rmSync(workflows, { recursive: true, force: true });
   mkdirSync(workflows, { recursive: true });
-  writeFileSync(join(home, HOME_MARKER), "Made by archon-shared/scripts/pack-check.mjs, which empties workflows/ here on every run.\n");
+  const note = "Made by archon-shared/scripts/pack-check.mjs, which empties workflows/ here on every run.\n";
+  writeFileSync(join(home, HOME_MARKER), note);
 }
 
 // A home that holds a copy of `pack` as its only workflows, and the provider.
@@ -269,7 +277,8 @@ export function checkValidator(options = {}) {
     try {
       report = ownResults(readReport(String(result.stdout ?? "")), pack);
     } catch (error) {
-      return { out: `The validator's reply could not be read: ${error.message}\n${String(result.stderr ?? "").trim()}`, code: 1 };
+      const said = String(result.stderr ?? "").trim();
+      return { out: `The validator's reply could not be read: ${error.message}\n${said}`, code: 1 };
     }
     const verdict = describe(judge(report, owned));
     return { out: verdict.text, code: verdict.ok ? 0 : 1 };
