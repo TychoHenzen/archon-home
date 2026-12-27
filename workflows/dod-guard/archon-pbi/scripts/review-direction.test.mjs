@@ -13,7 +13,7 @@ import { FOLLOW_UP } from "./testing/follow-up-run.mjs";
 import { route } from "./testing/retry-route.mjs";
 import {
   act,
-  DIRECTION,
+  REASON,
   release,
   repository,
   retried,
@@ -63,7 +63,10 @@ test("E2: a review leaves the answer waiting, follows the reason", (t) => {
   post(hub, answerBody("Review it now?", "Yes, then merge."));
   const first = route(hub, scratch(t), "merge");
   assert.ok(first.answer > 0 && first.retry_note > 0);
-  assert.equal(first.review_note, DIRECTION, "the planner reads the reason");
+  assert.ok(first.review_note.includes(REASON));
+  assert.match(first.review_note, /Review prep checked the GitHub head/u);
+  assert.doesNotMatch(first.review_note, /Check each part against GitHub|Yes, then merge/u);
+  assert.match(first.note, /Check each part against GitHub/u);
 
   const review = { ...first, owner: "review-pr", pull_request: 8 };
   assert.equal(followed(repository, review, hub.gh), "");
