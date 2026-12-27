@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { archonJson } from "./archon.mjs";
+import { archonJson, workflowRunAction } from "./archon.mjs";
 
 const ok = (stdout) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: "" });
 const nope = (stderr) => ({ status: 1, stdout: "", stderr });
@@ -19,4 +19,22 @@ test("archonJson keeps Archon's own error text apart from a reply it could not r
   assert.throws(() => archonJson(() => unknown, ["workflow", "get", "r-1"]), (error) => error.archonError === "not_found");
   assert.throws(() => archonJson(() => nope("boom"), ["workflow", "get", "r-1"]), (error) => error.archonError === null);
   assert.throws(() => archonJson(() => ({ status: 0, stdout: "not json", stderr: "" }), ["workflow", "get"]), (error) => error.archonError === null);
+});
+
+test("run control names the exact run in either Archon release", () => {
+  const archon = (version) => (command, args) => {
+    assert.deepEqual([command, ...args], ["archon", "version"]);
+    return { status: 0, stdout: `Archon CLI v${version}\n` };
+  };
+  assert.deepEqual(workflowRunAction(archon("0.19.0"), "resume", "run-id"), ["workflow", "resume", "run-id", "--detach"]);
+  assert.deepEqual(workflowRunAction(archon("0.20.2"), "resume", "run-id"), ["workflow", "resume", "--run", "run-id"]);
+  assert.deepEqual(workflowRunAction(archon("0.20.2"), "abandon", "run-id", "--json"), ["workflow", "abandon", "--run", "run-id", "--json"]);
+});
+
+test("archonJson keeps the newer refusal code and explanation", () => {
+  const refused = { ok: false, refusal: { code: "not_stopped", message: "the owner still has the run" } };
+  assert.throws(() => archonJson(() => ({ ...ok(refused), status: 2 }), ["workflow", "abandon"]), {
+    archonError: "not_stopped",
+    message: "archon workflow abandon failed: the owner still has the run",
+  });
 });

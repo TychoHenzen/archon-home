@@ -26,6 +26,7 @@ import { options } from "./findings.mjs";
 import { gather, target } from "./gather.mjs";
 import { pair } from "./pair.mjs";
 import { report } from "./report.mjs";
+import { prepareScope } from "./scope.mjs";
 
 export { bareName, NONE } from "./common.mjs";
 export { CONFIDENCES, contrast, VERDICTS } from "./contrast.mjs";
@@ -41,6 +42,7 @@ runCli({
   name: "debug",
   required: ["dir"],
   commands: {
+    scope: prepareScope,
     target: (args) => target(args),
     gather: (args) => gather(args),
     options: (args) => JSON.stringify(options(args)),

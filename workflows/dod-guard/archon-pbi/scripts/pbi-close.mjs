@@ -200,7 +200,7 @@ function closePicked({ queue, repository, state, dir, past, number, max }, done)
     limit = runLimitStop();
     settled = settleAfterOutage({ queue, repository, dir, past, number, limit, max });
   } finally {
-    freed = letGo(process.cwd());
+    freed = letGo(process.cwd(), dir);
     shared = share({ queue, repository, dir, number, limit });
   }
   const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");

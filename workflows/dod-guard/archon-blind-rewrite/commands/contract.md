@@ -9,6 +9,10 @@ replacement will lose. Hold the line between the two.
 Change nothing in the repository. You write exactly two files, both in
 `$ARTIFACTS_DIR`.
 
+Use the rewrite-files tools. Read the selected path as `target`,
+surrounding tracked files under `checkout`, and the prose brief as `role`.
+Save the two artifacts using `write_text` with scopes `contract` and `verbatim`.
+
 ## 1. Classify the target
 
 Read the target, its callers, its tests, and the repository's AGENTS.md or
@@ -69,7 +73,9 @@ exactly these lines from scoring, so put nothing there that may differ.
 
 List every other tracked path that holds a copy or close excerpt of the
 target: generated copies, bundles, rendered docs, duplicated sections, quoted
-excerpts, changelog entries. The writer is told never to open them.
+excerpts, changelog entries. Return their exact repository-relative paths
+with forward slashes and no leading `./` or trailing slash. The writer's
+reader excludes them.
 
 ## 6. Return
 

@@ -3,6 +3,9 @@ their behavior diverged. One run went through cleanly and the other had to be
 redone. Nothing is rerun: the two runs as they happened are the whole
 evidence, so a difference you cannot tie to a step in them is not a finding.
 
+Use the debug-files tools. Read the pair and traces by artifact filename.
+Read large traces in line windows. Save `contrast.json` with `write_text`.
+
 Scripts already picked and pulled the pair:
 
 - `$ARTIFACTS_DIR/pair.json` lists both runs. Run 1 is the clean run: it

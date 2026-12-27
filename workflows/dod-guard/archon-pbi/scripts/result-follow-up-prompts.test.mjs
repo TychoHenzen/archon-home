@@ -7,6 +7,9 @@ import * as text from "./testing/prompt-text.mjs";
 
 const { folded, mentions, read, section } = text;
 const CALL = 'result-follow-up-file.mjs" %s --repository=$INPUTS.repository --issue=$INPUTS.issue --spec=';
+// A guidance file is not a command, so Archon fills in no $INPUTS there. It
+// writes the two as placeholders, and the command says what each stands for.
+const GUIDED = CALL.replace("$INPUTS.repository", "<repository>").replace("$INPUTS.issue", "<issue>");
 
 test("E3: the refine command says the build runs each Measured line's command and the merge check refuses", () => {
   const refine = folded(text.REFINE);
@@ -22,11 +25,14 @@ test("E1: refinement files a result only the merged code can show as a follow-up
   mentions(section(text.REFINE, text.REFINE_SECTION), [
     '"Done when the next daily review over an evening with several working runs shows no pick timeouts"',
     "must never become an acceptance line",
-    CALL.replace("%s", "file"),
+    GUIDED.replace("%s", "file"),
     "Write the spec with no example and no acceptance line for that result",
     "put the printed `outOfScope` line, as printed, in `## Out of scope`.",
     "on the Project in Backlog as an issue that changes no code and that no queue refines or builds",
     "When the body already holds a `Measured:` line for such a result, run the same command with `move`",
+  ]);
+  mentions(folded(text.REFINE), [
+    "Replace `<repository>` with `$INPUTS.repository`, `<issue>` with `$INPUTS.issue`",
   ]);
 });
 

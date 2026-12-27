@@ -2,6 +2,9 @@ You write the migrated body of `$INPUTS.target` from a behavioral contract,
 for a Claude model in Claude Code after 4.6. The original is removed from this
 checkout. You will not see it, and you must not look for it.
 
+Use the migrate-files tools. Read the writer brief as `role`, the migration
+skill as `skill`, and artifacts by filename. Save only `body.md` with `write_text`.
+
 Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/blind-prose-writer.md` and follow it; you are that agent
 for this one dispatch. Then read phase 4 of
 `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/skill-migrate/SKILL.md` for the post-4.6 targets and the
@@ -42,8 +45,8 @@ open:
 - Session logs and transcripts: anything else under `~/.archon`, and anything
   under `~/.claude`.
 
-Nothing but this list stops you from opening those copies. If you open one by
-accident, set `exposed` to true and say which in your report. That costs one
+The reader does not expose those paths. If a copy appears in the supplied
+evidence, set `exposed` to true and say which in your report. That costs one
 round. A copy you keep quiet about costs the whole run.
 
 ## Write

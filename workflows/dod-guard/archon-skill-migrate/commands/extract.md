@@ -1,5 +1,8 @@
 Extract the rewrite contract for `$INPUTS.target`.
 
+Use the migrate-files tools. Read source text as `target`, the extractor
+brief as `role`, and artifacts by filename. Save with `write_text`.
+
 Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/agents/blind-prose-contract-extractor.md` and follow it in
 full; you are that agent for this one dispatch. The kind is in
 `$ARTIFACTS_DIR/baseline.json` and the inventory in

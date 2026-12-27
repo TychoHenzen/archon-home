@@ -99,7 +99,7 @@ description says when to use it and how to answer its form.
 Run the script tests from this folder:
 
 ```bash
-node --test archon-*/scripts/*.test.mjs
+node --test "archon-*/scripts/*.test.mjs" "archon-shared/codex/*.test.mjs" "archon-shared/mcp/*.test.mjs"
 ```
 
 ## Checking a branch
@@ -125,10 +125,14 @@ node archon-shared/scripts/pack-check.mjs all
 ```
 
 `fixtures` runs every fixture of this folder, or the ones of the workflow
-`--only` names. `validate` runs `archon validate workflows --workflow-source`
-on this folder, which checks each workflow, its includes' inputs and its node
-references. `all` runs both and reports both. Each command exits 1 when its
-check fails.
+`--only` names. `validate` runs `archon validate workflows` on that home's
+copy of this folder, which checks each workflow, its includes' inputs, its
+node references and its `mcp:` config files, and reports on this pack's
+workflows only. It checks the home's copy because every `mcp:` path here is
+relative to its own workflow file (`../archon-shared/mcp/edit-codex.json`),
+which Archon resolves for a workflow of the home and not for a folder given
+as `--workflow-source`. `all` runs both and reports both. Each command exits 1
+when its check fails.
 
 The script copies this folder, uncommitted files included, into a temporary
 Archon home as that home's only pack, adds the claude provider there with
@@ -480,8 +484,9 @@ keeps each passing observation that still meets the issue and reruns the
 proof of every other row. If the rebuilt handoff still fails, the root
 parks.
 
-Every session names its model tier (config.yaml maps small to Haiku, medium
-to Sonnet, large to Opus), by the kind of work it does:
+The installed Codex profile uses Luna medium for small, Luna high for
+medium and Sol high for large. Explicit model aliases and node effort
+override those defaults. See archon-shared/codex/README.md for tool access.
 
 | Tier | Sessions |
 | --- | --- |
@@ -521,6 +526,19 @@ script checks every citation. In the week to 2026-12-09 the verifier rejected
 at least one batch of investigator answers in 118 of its 162 passes, the
 judges then settled those questions themselves, and the two steps cost more
 than half of every review.
+
+The planner returns its plan and `review.mjs save-plan` checks it before any
+judge runs. A plan the check refuses goes back to a fresh planner with the
+refusal and the refused plan, twice at most, so the review stops only on a
+third refusal. Until 2026-12-27 the first refusal stopped it, and three Odd
+Assembly roots were parked over a missing risk text, a question 12
+characters too long and one scanner id left out of a list. The script also
+does the bookkeeping no planner should be asked to count
+(`review-scanner.mjs`): a scanner check whose ids all belong to one file is
+put on that file's slot and given the rest of the file's violations with
+their evidence, and the last round cuts a scanner list that is still wrong
+down to what the check accepts. That can only keep a scanner finding in the
+review, never drop one.
 
 The four lens judges run at once in the review's checkout and read it only.
 They do not declare `mutates_checkout: false`, because Archon's guard cannot
@@ -1284,7 +1302,11 @@ closed. One that the queue already asked the owner about, or that waits on a
 question to the owner, is not. Output that can show nothing yet leaves a
 follow-up for the next day, so a run with nothing due ends there and costs no
 worktree. `pbi-follow-up-work` then moves a worktree to the default branch and
-runs each due command there in bash, five minutes at most each. One fresh
+runs approved measurements with fixed arguments. Supported reads are
+`gh pr view N --json state`, `gh issue view N --json closedAt` (one field
+from state, closedAt or mergedAt), `gh run list --json conclusion,status,workflowName`
+and archon-home's daily review collect command. The worker takes the repository
+from the queue. An unsupported measurement stays unverified. One fresh
 session reads each line and its output and writes a verdict for each
 follow-up, judged by the line's own words and never loosening its bound
 (`archon-pbi-follow-up-work/commands/judge.md`):
@@ -1396,7 +1418,7 @@ pull request merged since its `since` input:
 archon workflow run pbi-metrics-test-value --input since=1d
 ```
 
-It starts Archon's own `archon-metrics-test-value-judge` once per pull
+It starts the Codex-compatible copy of Archon's `archon-metrics-test-value-judge` once per pull
 request, on the `large` tier, so the window sets the cost. The judge reads
 the pull request through the forge plugin and has no tools. Both counts name
 the judge as `test-value-judge:archon-<version>`. A pull request whose judge
@@ -1578,7 +1600,11 @@ commit on a pushed `kept/<issue>-<commit>` branch, as a stopped stage's edits
 are kept, and its log line names the branch and the commit. If the save fails,
 or the worktree is not on an issue's branch, the run is abandoned all the same
 and the log line gives the reason and names the files that are lost, the first
-10 of them when there are more. Neither sweep runs
+10 of them when there are more. The same sweep abandons a start that is still
+pending after twelve hours and that no process ever took: it ran no node and
+holds no worktree, and its queue's next tick starts it again. Archon keeps such
+a run pending for good, and two of them stopped the write-off refine queue from
+2026-12-22 until someone abandoned them by hand on 2026-12-27. Neither sweep runs
 in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:
@@ -1718,6 +1744,7 @@ what one run of it does:
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task: the project's npm dependencies installed first, then the task on its ladder's tier |
+| `pbi-review-plan` | one planning round: a fresh planner writes the review questions or corrects the plan the check refused, and the script saves and checks its reply |
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |

@@ -7,11 +7,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { git } from "../../archon-shared/scripts/testing.mjs";
-import { detachAtBase } from "./detach.mjs";
+import { prepareAtBase } from "./detach.mjs";
 import { branchFor, resumeBranch } from "./issue-branch.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
-import { behind, defaultBranch } from "./testing/moves.mjs";
+import { behind, defaultBranch, startWorkerAtCommonBase } from "./testing/moves.mjs";
 import { commitFile } from "./testing/origin.mjs";
 
 const BRANCH = "codex/3-does-not-install";
@@ -50,7 +50,8 @@ test("a build resumes and makes branches that do not install", (t) => {
 
 test("the workers read a default branch that does not install", (t) => {
   const { repo } = behind(t, BRANCH, addPostinstall(FAILS));
-  assert.match(detachAtBase(repo, defaultBranch(BRANCH)).note, NOTE);
+  startWorkerAtCommonBase(repo, BRANCH);
+  assert.match(prepareAtBase(repo, defaultBranch(BRANCH)).note, NOTE);
   assert.equal(hasModules(repo), false);
 });
 

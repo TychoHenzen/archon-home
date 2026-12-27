@@ -1,0 +1,10 @@
+{
+  "archon-restricted": {
+    "command": "archon-restricted"
+  },
+  "render-evidence": {
+    "command": "node",
+    "args": ["C:/Users/siriu/.archon/workflows/dod-guard/archon-pbi-step/scripts/render-evidence.mjs"],
+    "env": { "ARTIFACTS_DIR": "$ARTIFACTS_DIR" }
+  }
+}

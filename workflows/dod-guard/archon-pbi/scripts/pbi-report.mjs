@@ -52,7 +52,9 @@ export function reportCommand({ dir }) {
   const taken = closed.filter(({ state }) => state === "picked");
   const last = taken.at(-1) ?? closed.at(-1) ?? { state: "none", issue: null, reason: "the run took no root; its log says why" };
   const roots = taken.map(({ issue }) => issue);
-  return JSON.stringify({ state: last.state, issue: last.issue, reason: last.reason, roots }, null, 2);
+  const held = last.parked || /^#\d+ is held\b/u.test(last.reason);
+  const state = last.problem ? "failed" : held ? "held" : last.state;
+  return JSON.stringify({ state, issue: last.issue, reason: last.reason, roots }, null, 2);
 }
 
 runCli({ url: import.meta.url, name: "pbi-report.mjs", commands: { report: reportCommand } });

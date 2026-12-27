@@ -81,6 +81,7 @@ nodes:
       set -euo pipefail
       node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" gather --dir="$ARTIFACTS_DIR" --skill="$INPUTS_SKILL" \
         --days="$INPUTS_DAYS" --runs="$INPUTS_RUNS" --scripts="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/skill-debug/scripts"
+      node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" scope --phase=diagnose --dir="$ARTIFACTS_DIR" --repo="$(pwd)"
 
   - id: diagnose
     depends_on: [gather]
@@ -88,8 +89,7 @@ nodes:
     context: fresh
     model: large
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: &debug-files ../archon-skill-debug/debug-files.json
 
   - id: list
     depends_on: [diagnose]
@@ -137,7 +137,6 @@ nodes:
       required: [count]
 
   # One accepted finding per fresh session, one edit each.
-  # A loop_group, not a loop node: a loop node ignores settingSources.
   - id: apply
     depends_on: [approve]
     when: "$approve.output.count != '0'"
@@ -146,11 +145,15 @@ nodes:
       fresh_context: true
       until_bash: 'node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" advance --dir="$ARTIFACTS_DIR" --repo="$(pwd)"'
       nodes:
+        - id: finding-files
+          bash: |
+            node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" scope --phase=finding --dir="$ARTIFACTS_DIR" --repo="$(pwd)"
+
         - id: finding
+          depends_on: [finding-files]
           command: apply-finding
           context: fresh
-          allowed_tools: [Read, Grep, Glob, Edit]
-          settingSources: [project]
+          mcp: *debug-files
 
   - id: report
     depends_on: [list, approve, apply]
@@ -193,15 +196,15 @@ nodes:
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" pair --dir="$ARTIFACTS_DIR" --stage="$INPUTS_STAGE"
+      node "$PACK_DIR/archon-skill-debug/scripts/debug.mjs" scope --phase=compare --dir="$ARTIFACTS_DIR"
 
   - id: compare
     depends_on: [pair]
     command: compare
     context: fresh
-    model: large
+    model: ['@astra-diagnostics', small]
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: *debug-files
 
   # Report only: no form, no edit and no pull request. The maintainer reads
   # the lesson here and makes any change by hand.

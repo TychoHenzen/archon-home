@@ -81,6 +81,7 @@ const CANCELLED = ok({ ok: true, status: "cancelled" });
 export const cancellable = (ids) =>
   fakeRun([
     ["archon workflow list --json", WORKFLOWS],
+    ["archon version", ok("Archon CLI v0.19.0\n")],
     ...ids.flatMap((id) => [
       [`archon workflow get ${id} --json`, FAILED],
       [`archon workflow abandon ${id} --json`, CANCELLED],

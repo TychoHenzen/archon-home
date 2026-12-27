@@ -6,7 +6,7 @@ import { positive } from "./decisions.mjs";
 // busy in a top-level node's output, as every pbi queue's pick, collect or
 // report does in Archon 0.14. A workflow that reports it another way counts
 // as worked.
-const IDLE = /"state":"(?:idle|busy)"/u;
+const IDLE = /"state":\s*"(?:idle|busy)"/u;
 // The issue of every root a queue run took, as its report lists them.
 // report prints indented, so whitespace may sit around each number.
 const ROOTS = /"roots":\s*\[([\d,\s]*)\]/u;
@@ -57,7 +57,7 @@ export function issueOf(run) {
   const picked = lastPickOf(run);
   if (picked) return picked;
   for (const node of topNodes(run)) {
-    const found = Number(/"issue":(\d+)/u.exec(shown(node))?.[1]);
+    const found = Number(/"issue":\s*(\d+)/u.exec(shown(node))?.[1]);
     if (positive(found)) return found;
   }
   return null;

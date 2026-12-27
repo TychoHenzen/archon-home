@@ -9,13 +9,20 @@ they apply. Stop before "Implement". Later nodes run each task in its own
 session and then finish the ticket.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
+
+Before requiring step plans, check for a spec issue misclassified by a
+verification-only comment. If the run's direction identifies the authenticated
+account's own comment and it contains no structured handoff records, correct
+only that heading to "## Build verification", preserve all evidence, and
+re-read the issue before routing. Never alter another author's comment or
+discard real handoff data.
 
 Declare one outcome:
 

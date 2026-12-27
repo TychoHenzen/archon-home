@@ -91,3 +91,21 @@ export function stoppedAt(states) {
 export function oneLine(text) {
   return String(text).replace(/\s+/gu, " ").trim();
 }
+
+const THROWN = /^(?:\w+)?Error(?: \[\w+\])?: /u;
+
+// What a failed Node script said. An uncaught error prints the source line
+// that threw, the error and its stack, and only the error's message is for a
+// reader: a planner or judge is given it as its correction, and the stack of
+// run 6114bc9b's refusal was six times as long as the message. Text with no
+// uncaught error is returned whole, on one line.
+export function thrownMessage(text) {
+  const lines = String(text).split(/\r?\n/u);
+  const start = lines.findIndex((line) => THROWN.test(line));
+  if (start === -1) {
+    return oneLine(text);
+  }
+  const said = lines.slice(start);
+  const stack = said.findIndex((line) => /^\s+at /u.test(line));
+  return oneLine((stack === -1 ? said : said.slice(0, stack)).join(" ").replace(THROWN, ""));
+}

@@ -1,5 +1,5 @@
 // Queueing pairs for the judge sessions and recording their replies.
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { claimOf, readJson, statePath, writeJson } from "./claims.mjs";
 
@@ -73,12 +73,9 @@ export function prep({ dir, candidates }) {
   return pairs.length;
 }
 
-function readReply(path) {
-  if (!existsSync(path)) {
-    return null;
-  }
+function readReply(path, reply) {
   try {
-    return readJson(path);
+    return reply === undefined ? readJson(path) : JSON.parse(reply);
   } catch {
     return null;
   }
@@ -102,13 +99,13 @@ function recordReply(state, pair, reply) {
 }
 
 // Returns true once every pair is settled.
-export function advance({ dir }) {
+export function advance({ dir, reply }) {
   const state = readJson(statePath(dir));
   const pair = state.pairs.find((candidate) => candidate.id === state.current);
   const replyPath = join(dir, "verdict.json");
   if (pair) {
     state.dispatches += 1;
-    recordReply(state, pair, readReply(replyPath));
+    recordReply(state, pair, readReply(replyPath, reply));
   }
   rmSync(replyPath, { force: true });
   queueNext(dir, state);

@@ -4,8 +4,8 @@ Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. You write
 nothing: you read GitHub and the checkout and declare which owner runs next.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
@@ -50,6 +50,11 @@ an issue on the ordinary path, read rules 1 and 3 below as follows.
 - 3. `submit-draft-pr`: no pull request from the branch, or its
   `## Convergence` lacks the line `- Handoff: none, ordinary path`.
 
+Never send an existing non-draft PR to submit-draft-pr. On an ordinary
+branch, review an unreviewed ready PR after checking its head and conflicts.
+If already reviewed but missing convergence evidence, keep the merge blocked
+and name the missing evidence. Never convert it to draft or waive proof.
+
 Choose the first owner whose condition holds:
 
 1. `next-ticket`: no pushed handoff names the branch's head, or no branch exists.
@@ -72,3 +77,5 @@ Choose the first owner whose condition holds:
 Declare `pull_request` as the number (0 when none), `branch` as the issue's
 `codex/` branch name (empty when none), `finding_ids` (empty unless
 `fix-pr-review`), and in `reason` the facts the choice rests on.
+Return `blocked` and `unblocks_when` as empty strings unless the owner is
+`blocked`.

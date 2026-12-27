@@ -54,6 +54,7 @@ export function sweeper(t, runs, { status = 0, during = () => {} } = {}) {
   const abandoned = [];
   const logged = [];
   const run = (file, args, options) => {
+    if (args[0] === "version") return { status: 0, stdout: "Archon CLI v0.19.0\n" };
     during(args[2]);
     abandoned.push([file, ...args, options.cwd]);
     return { status, stderr: "refused" };

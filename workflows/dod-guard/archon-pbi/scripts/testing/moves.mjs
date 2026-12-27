@@ -32,3 +32,10 @@ export const defaultBranch = (name) => () => ({
   stdout: JSON.stringify({ defaultBranchRef: { name } }),
   stderr: "",
 });
+
+export const WORKER = "archon/task-pbi-discovery-work-12345678";
+
+export function startWorkerAtCommonBase(repo, branch) {
+  const base = git(repo, ["merge-base", "HEAD", branch]);
+  git(repo, ["switch", "-q", "-c", WORKER, base]);
+}

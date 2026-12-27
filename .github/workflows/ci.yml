@@ -32,17 +32,19 @@ jobs:
       # check waits on a machine only the owner has. To move to another
       # release, change both values. The hash is the line for
       # archon-windows-x64.exe in that release's checksums.txt.
-      ARCHON_VERSION: "0.18.0"
-      ARCHON_SHA256: 5847ee23d0d7fcbf91ca7166fbed503b7e48e2787a24f4a9de3f9c6c0a54ffcd
+      ARCHON_VERSION: "0.20.2"
+      ARCHON_SHA256: 8c07691db765d6306c47d96aa20651b2c6dd210e2a70e729775ff806a71dfac1
     defaults:
       run:
         shell: bash
         working-directory: workflows/dod-guard
     steps:
       - uses: actions/checkout@v7
+      # The queue machine runs Node 24, and the pack's file servers start
+      # through import.meta.main, which Node 22 does not have.
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       # Outside a pinned queue run, the scripts read dod-guard's code from the
       # owner's checkout that archon-shared/scripts/dod-guard.mjs names, so CI
       # puts dod-guard there.
@@ -51,7 +53,10 @@ jobs:
         run: >-
           git clone --depth 1 https://github.com/TychoHenzen/dod-guard.git
           C:/Users/siriu/mcp-servers/dod-guard
-      # The glob is quoted so that node expands it, the form the README gives.
+      # The globs are quoted so that node expands them, the form the README
+      # gives. The second and third hold the tests of the Codex launcher and
+      # of the file servers a session reads through, which sit beside their
+      # code and not in a scripts folder.
       # The runner's own temp folder is spelled C:\Users\RUNNER~1\..., and git
       # answers with the long spelling, so the worktree tests could not match
       # the two. runner.temp has only one spelling.
@@ -59,7 +64,9 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: node --test "archon-*/scripts/*.test.mjs"
+        run: >-
+          node --test "archon-*/scripts/*.test.mjs"
+          "archon-shared/codex/*.test.mjs" "archon-shared/mcp/*.test.mjs"
       - name: Install the Archon CLI
         run: |
           bin="$RUNNER_TEMP/archon-bin"

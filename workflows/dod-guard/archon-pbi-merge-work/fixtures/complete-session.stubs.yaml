@@ -9,7 +9,7 @@ root__fit: { owner: complete-pr, pull_request: 7, branch: codex/5-x, finding_ids
 root__pick: { owner: complete-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs complete-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__checkout: { aside: "" }
 root__merge: { route: session, outcome: advanced, blocked: "", unblocks_when: "", summary: "ordinary-proof sorted #7 structured (requirements)" }
-root__complete: { outcome: advanced, blocked: "", unblocks_when: "", summary: merged }
+root__complete: { outcome: advanced, blocked: "", unblocks_when: "", question: "", summary: merged }
 root__step: ok
 root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 5, reason: "#5 is complete", problem: "", steps: [] }

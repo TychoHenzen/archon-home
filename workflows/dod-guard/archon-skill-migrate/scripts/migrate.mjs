@@ -20,6 +20,7 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { approve, options, verbatim } from "./form.mjs";
 import { final, GateFailure, gate, leak } from "./gates.mjs";
 import { report } from "./report.mjs";
+import { prepareScope } from "./scope.mjs";
 
 export { approve, NONE, options, verbatim } from "./form.mjs";
 export { final, GateFailure, gate, leak, merge, WRITER_INPUTS } from "./gates.mjs";
@@ -42,6 +43,7 @@ function gated(command) {
 }
 
 const COMMANDS = {
+  scope: prepareScope,
   verbatim: (args) => verbatim(args),
   options: (args) => JSON.stringify(options(args)),
   approve: (args) => JSON.stringify(approve(args)),

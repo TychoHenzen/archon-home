@@ -10,7 +10,7 @@ import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { OFFLINE } from "../../archon-shared/scripts/network.mjs";
 import { NO_WORKTREE } from "../../archon-shared/scripts/worker.mjs";
 import { gaveUpForWorktree } from "./run-entries.mjs";
-import { bindingOf, depth, idleOf, says, topNodes } from "./run-nodes.mjs";
+import { bindingOf, depth, idleOf, issueOf, says, topNodes } from "./run-nodes.mjs";
 
 // A tick a queue skipped for a low GitHub API budget reads as idle, or, when
 // the budget ran low mid-run, as a run that stopped. A binding that skips
@@ -166,6 +166,38 @@ const skipsOf = (group) => ({
   offlineSkips: group.filter((run) => says(run, LOST_CONNECTION)).length,
 });
 
+export function deliveryStats(runs) {
+  const held = new Set();
+  const completed = new Set();
+  let holds = 0;
+  let tokens = 0;
+  let measured = 0;
+  for (const run of [...runs].sort((a, b) => a.started_at.localeCompare(b.started_at))) {
+    const issue = issueOf(run);
+    if (!issue || !run.codebase_id) continue;
+    const key = `${run.codebase_id}/${issue}`;
+    for (const node of topNodes(run)) {
+      const usage = node.execution?.spend?.tokens?.value;
+      if (Number.isFinite(usage?.input) && Number.isFinite(usage.output)) {
+        tokens += usage.input + usage.output;
+        measured++;
+      }
+    }
+    const report = topNodes(run).find(node => node.nodeId === "report")?.outputPreview ?? "";
+    if (/"state":\s*"held"|"reason":\s*"#\d+ is held/u.test(report)) {
+      held.add(key);
+      holds++;
+    }
+    if (run.status === "completed" && /"reason":\s*"#\d+ is complete"/u.test(report)) completed.add(key);
+  }
+  return {
+    holds, repeatHolds: holds - held.size, completedRoots: completed.size,
+    recovered: [...held].filter(key => completed.has(key)).length,
+    reportedTokens: measured ? tokens : null,
+    reportedTokensPerCompletion: measured && completed.size ? Math.round(tokens / completed.size) : null,
+  };
+}
+
 // One row of the digest: how often a workflow fired from a binding, how often
 // it found nothing to do, where its time went, and the GitHub reads it made.
 function rowOf({ workflow, binding, runs: group }, read, digestHour) {
@@ -188,6 +220,7 @@ function rowOf({ workflow, binding, runs: group }, read, digestHour) {
     live: group.filter((run) => LIVE.has(run.status)).length,
     idle,
     worked: count("completed") - idle,
+    ...(/^pbi-(build|refine|merge)-work$/u.test(workflow) ? { delivery: deliveryStats(group) } : {}),
     ...skipsOf(group),
     githubReads: githubReads(group, read, digestHour),
     medianMinutes: durations.length > 0 ? minutes(median(durations)) : null,

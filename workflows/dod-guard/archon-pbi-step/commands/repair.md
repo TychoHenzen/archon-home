@@ -8,8 +8,8 @@ issue #$INPUTS.issue. The workflow has checked out the pull request's head
 branch.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
@@ -21,10 +21,22 @@ push. Never weaken, skip or delete a test just to make the job pass. If a
 test expects behavior that the issue changes or removes, the test is out of
 date. Rewrite it to match what the issue asks for, or delete it if the issue
 removes the behavior. In your summary, name the test and quote the part of
-the issue that justifies the change. Then rebind the handoff and
-Preflight checkpoint to the new head by following
-`$INPUTS.dod_guard/skills/submit-draft-pr/SKILL.md` in Update mode. Run no review.
+the issue that justifies the change. Then follow "Update mode" of
+`$INPUTS.dod_guard/skills/submit-draft-pr/SKILL.md` for the new head. Run no
+review.
 
-Declare `advanced` once the new head is pushed and its checkpoint is read
-back; the next iteration waits for its checks through complete-pr. Declare
-`blocked` when the cause is not fixable on this branch, naming the failing job.
+That section has two paths, and the pull request's Convergence block says
+which one this is. A structured pull request names an implementation
+handoff: rebind the handoff and the Preflight checkpoint to the new head, and
+read the checkpoint back. An ordinary-path pull request says
+`Handoff: none, ordinary path`. It has no handoff and no checkpoint, so
+create, rebind and read back neither: recheck its criteria at the new head and
+update the body, as the section's last paragraph says. Until 2026-12-27 this
+command asked every repair for a checkpoint, which an ordinary pull request
+never has (archon-home #279).
+
+Declare `advanced` once the new head is pushed and the pull request is
+updated, and for a structured pull request once its checkpoint is read back
+too. The next iteration waits for the head's checks through complete-pr.
+Declare `blocked` when the cause is not fixable on this branch, naming the
+failing job.
