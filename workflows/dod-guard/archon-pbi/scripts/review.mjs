@@ -10,6 +10,7 @@ import { tryGitFacts } from "./review-facts.mjs";
 import { at, exec, findings, gh, git, headOf, inputs, stage, step, writeJson } from "./review-io.mjs";
 import { build, judged, judgePlan, mergePlan, settledLoop } from "./review-judge.mjs";
 import { post } from "./review-post.mjs";
+import { prepareScannerQuestions } from "./review-scanner.mjs";
 
 // review-pr step 4's scan. `base` is the merge base the diff uses, so the scan
 // marks each finding the code already had before the pull request, and those
@@ -98,6 +99,7 @@ function planCheck({ dir }) {
     if (!existsSync(at(dir, "plan.json"))) {
       throw new Error("the planner wrote no plan.json");
     }
+    prepareScannerQuestions(dir);
     const cut = findings(["batches", inputs(dir).plan, `--head=${headOf(dir)}`, `--out-dir=${at(dir, "batches")}`]);
     return stage(dir, "plan", {
       state: "ready",

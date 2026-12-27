@@ -14,7 +14,7 @@ import { stepOf } from "./step.mjs";
 import { fakeIssue, post } from "./testing/fake-issue.mjs";
 import { bashOf } from "./testing/nodes.mjs";
 import { route } from "./testing/retry-route.mjs";
-import { DIRECTION, retried, scratch } from "./testing/retry-run.mjs";
+import { REASON, retried, scratch } from "./testing/retry-run.mjs";
 
 const STEP = "archon-pbi-step/pbi-step.yaml";
 
@@ -49,10 +49,11 @@ test("E2: a review is recorded as following the reason it read", (t) => {
   assert.ok(routed.note.includes("Yes, then merge."), routed.note);
 
   const pick = picked(t, routed, choice("review-pr"));
-  assert.equal(pick.note, DIRECTION, "the planner and the record read the reason");
+  assert.ok(pick.note.includes(REASON));
+  assert.equal(pick.note, routed.review_note);
   assert.equal(pick.review_note, undefined, "one note, not two");
   assert.deepEqual([pick.answer, pick.retry_note], [routed.answer, routed.retry_note]);
-  assert.equal(stepOf({ pick, review: REVIEWED }).note, DIRECTION);
+  assert.equal(stepOf({ pick, review: REVIEWED }).note, pick.note);
 });
 
 test("E2: a review with only the answer waiting is recorded without a note", (t) => {
