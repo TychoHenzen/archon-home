@@ -16,9 +16,9 @@ Direction for this step (empty means none; follow it as the stage rules'
 
 Why the queue sent it here: $INPUTS.reason
 
-In the linked guidance use these exact values in command templates.
-Replace `<repository>` with `$INPUTS.repository`, `<issue>` with `$INPUTS.issue`,
-the pack root with `$PACK_DIR` and the run's artifact root with `$ARTIFACTS_DIR`.
+The guidance files this command names are plain files, so their commands
+hold placeholders. Replace `<repository>` with `$INPUTS.repository`, `<issue>` with `$INPUTS.issue`,
+`<pack>` with `$PACK_DIR` and `<artifacts>` with `$ARTIFACTS_DIR`.
 
 ## What this stage decides
 

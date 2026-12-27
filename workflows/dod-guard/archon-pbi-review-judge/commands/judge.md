@@ -13,7 +13,8 @@ The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
 master on GitHub as it was when the run started. Read only the dod-guard
 sections and scripts needed for this stage, from that copy.
 
-Do not create scratch files. The orchestrator saves the response outside the checkout.
+Your scratch folder is `$ARTIFACTS_DIR/scratch`. Never write a file into the
+checkout: the workflow saves your reply itself, outside it.
 
 The shared brief is `$INPUTS.brief`. Your lens brief is `$INPUTS.lens_brief`.
 It lists the slots assigned to your lens, with each question's id, its text

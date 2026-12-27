@@ -29,7 +29,7 @@ For a result that belongs in a follow-up:
    root on the default branch, as the request names it or as #121 names the
    daily review's collect command. The follow-up queue runs that command
    once this issue has closed.
-2. Write a JSON file, `$ARTIFACTS_DIR/pbi/follow-up.json`, with three
+2. Write a JSON file, `<artifacts>/pbi/follow-up.json`, with three
    strings: `what` (what is measured, in a few words), `command` (the one
    command, with no backtick in it) and `words` (the owner's bound on one
    line, word for word, with no backtick in it).
@@ -38,7 +38,7 @@ For a result that belongs in a follow-up:
    comment on this issue that names it:
 
    ```
-   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/result-follow-up-file.mjs" file --repository=<repository> --issue=<issue> --spec="$ARTIFACTS_DIR/pbi/follow-up.json"
+   ARTIFACTS_DIR="<artifacts>" node "<pack>/archon-pbi/scripts/result-follow-up-file.mjs" file --repository=<repository> --issue=<issue> --spec="<artifacts>/pbi/follow-up.json"
    ```
 
    It prints JSON. When it stops with an error after it filed the

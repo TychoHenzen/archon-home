@@ -21,7 +21,11 @@ test("file tools stick to explicitly declared paths and do not provide shell or 
   assert.deepEqual(listFiles(scopes, { scope: "rewrite" }), ["hardlink.md", "target.md"]);
   const tools = scopedTools(scopes);
   assert.deepEqual(tools.map(({ definition }) => definition.name), ["read_text", "list_files", "search_text"]);
-  assert.match(tools[2].run({ scope: "contract", pattern: "^The allowed" }).text, /^2:The allowed evidence\.$/m);
+  const found = (pattern) => tools[2].run({ scope: "contract", pattern }).text;
+  assert.equal(found("^The allowed"), "2:The allowed evidence.");
+  assert.equal(found("line\\.$"), "1:First line.\n3:Last line.");
+  assert.equal(found("absent"), "");
+  assert.throws(() => found("("), /Invalid search pattern: /);
   assert.throws(() => readText(scopes, { scope: "rewrite", path: "../other/secret.md" }), /relative path/);
   assert.throws(() => readText(scopes, { scope: "rewrite", path: "junction/secret.md" }), /Links and aliases/);
   assert.throws(() => readText(scopes, { scope: "rewrite", path: "hardlink.md" }), /reader limits/);

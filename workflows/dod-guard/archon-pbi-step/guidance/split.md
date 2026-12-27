@@ -38,7 +38,7 @@ filed. Don't create a slice, link it, or post the split comment yourself.
 1. Print the issue's body with line numbers:
 
    ```
-   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" lines --repository=<repository> --issue=<issue>
+   ARTIFACTS_DIR="<artifacts>" node "<pack>/archon-pbi/scripts/slices.mjs" lines --repository=<repository> --issue=<issue>
    ```
 
    A line that asks for nothing by itself, such as a heading, has no number. In
@@ -46,7 +46,7 @@ filed. Don't create a slice, link it, or post the split comment yourself.
    what is asked for.
 
 2. Write each slice's body to a file of its own in
-   `$ARTIFACTS_DIR/pbi/split/`, in the shape that "The body" below gives, but
+   `<artifacts>/pbi/split/`, in the shape that "The body" below gives, but
    without `## Request` and without `## Implementation notes`: the script adds
    both. Every rule for a spec's body holds for a slice's. When the original
    is already a spec, copy its examples and acceptance lines word for word,
@@ -56,7 +56,7 @@ filed. Don't create a slice, link it, or post the split comment yourself.
    already answered, on the original or in a comment on it, becomes a design
    decision, so the owner is not asked twice. Under `## Out of scope`, say
    what the sibling slices deliver, by their titles.
-3. Write the plan beside them, as `$ARTIFACTS_DIR/pbi/split/plan.json`:
+3. Write the plan beside them, as `<artifacts>/pbi/split/plan.json`:
 
    ```json
    {
@@ -110,7 +110,7 @@ filed. Don't create a slice, link it, or post the split comment yourself.
    command with `file` in place of `check`:
 
    ```
-   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" check --repository=<repository> --issue=<issue> --plan="$ARTIFACTS_DIR/pbi/split/plan.json"
+   ARTIFACTS_DIR="<artifacts>" node "<pack>/archon-pbi/scripts/slices.mjs" check --repository=<repository> --issue=<issue> --plan="<artifacts>/pbi/split/plan.json"
    ```
 
    `file` creates the issues in Backlog, links each one behind the slices it
@@ -143,7 +143,7 @@ When this issue already has a comment headed `## Split into separate issues`,
 don't split it again and don't refine it. Run:
 
 ```
-ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" finish --repository=<repository> --issue=<issue>
+ARTIFACTS_DIR="<artifacts>" node "<pack>/archon-pbi/scripts/slices.mjs" finish --repository=<repository> --issue=<issue>
 ```
 
 It marks each open issue the comment lists as replacing this one, where a
