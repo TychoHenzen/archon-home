@@ -13,8 +13,7 @@ import { fileURLToPath } from "node:url";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { findings, inputs } from "./review-io.mjs";
-import { completeScanner, planOf, settleScanner } from "./review-plan-repair.mjs";
-import { PLAN_ROUNDS, planRound, REFUSED_PLAN, savePlan } from "./review-plan.mjs";
+import { PLAN_ROUNDS, planOf, planRound, REFUSED_PLAN, savePlan } from "./review-plan.mjs";
 import { thrownMessage } from "./review-steps.mjs";
 import { yamlNode } from "./testing/nodes.mjs";
 import { folded } from "./testing/prompt-text.mjs";
@@ -70,51 +69,6 @@ test("planOf reads the plan array out of the wrappers a model puts around it", (
   const two = { plan, other: [] };
   assert.deepEqual(planOf(JSON.stringify(two)), two, "two arrays are left for check-plan to refuse");
   assert.throws(() => planOf("not json"), SyntaxError);
-});
-
-test("completeScanner gives a file's scanner check the rest of that file's violations", () => {
-  const violations = [violation("S1", "a.mjs", 1), violation("S2", "a.mjs", 2), violation("S3", "b.mjs", 3)];
-  const plan = [
-    {
-      slot: "file:a.mjs",
-      questions: [
-        { id: "D1", scanner: ["S1"] },
-        { id: "F1" },
-      ],
-    },
-    { slot: "file:b.mjs", questions: [{ id: "D2", scanner: ["S1"] }] },
-    { slot: "criterion:1", excluded: { lens: "review-pr-design", reason: "none" } },
-  ];
-  const { plan: completed, repairs } = completeScanner(plan, violations);
-  assert.deepEqual(completed[0].questions[0].scanner, ["S1", "S2"]);
-  assert.deepEqual(completed[0].questions[1], { id: "F1" });
-  assert.deepEqual(completed[1].questions[0].scanner, ["S1"], "another file's id stays for the check to refuse");
-  assert.deepEqual(completed[2], plan[2]);
-  assert.deepEqual(repairs, ["question D1 now lists S2, the rest of its file's violations"]);
-  assert.deepEqual(completeScanner(completed, violations).repairs, [], "a complete list is left alone");
-  assert.deepEqual(completeScanner({ plan: 1 }, violations).plan, { plan: 1 }, "a plan of the wrong shape passes");
-});
-
-test("settleScanner cuts a scanner list down to what the check accepts and drops no violation", () => {
-  const violations = [violation("S1", "a.mjs", 1), violation("S2", "a.mjs", 2), violation("S3", "b.mjs", 3)];
-  const plan = [
-    {
-      slot: "file:a.mjs",
-      questions: [
-        { id: "D1", scanner: ["S3", "S1"] },
-        { id: "D2", scanner: ["S2"] },
-        { id: "F1" },
-      ],
-    },
-    { slot: "criterion:1", questions: [{ id: "R1", scanner: ["S3"] }] },
-    { slot: "file:b.mjs", questions: [{ id: "H1", scanner: "S3" }] },
-  ];
-  const { plan: settled, repairs } = settleScanner(plan, violations);
-  assert.deepEqual(settled[0].questions, [{ id: "D1", scanner: ["S1", "S2"] }, { id: "D2" }, { id: "F1" }]);
-  assert.deepEqual(settled[1].questions, [{ id: "R1" }]);
-  assert.deepEqual(settled[2].questions, [{ id: "H1" }]);
-  assert.equal(repairs.length, 4);
-  assert.match(repairs[0], /question D1 lost the scanner ids of other files/u);
 });
 
 test("thrownMessage keeps the message of an uncaught error and drops its stack", () => {
@@ -190,9 +144,10 @@ test("a scanner id the planner left out of its file's check is added, not refuse
   const { dir, good } = planDir(t, [violation("S2", FILE, 90)]);
   const saved = save(dir, written(good));
   assert.deepEqual([saved.state, saved.round], ["ready", 1]);
-  assert.deepEqual(saved.repairs, ["question D1 now lists S2, the rest of its file's violations"]);
+  assert.deepEqual(saved.repairs, [`question D1 now lists every violation of ${FILE}`]);
   const [check] = readJson(join(dir, "plan.json")).flatMap((entry) => entry.questions.filter(({ id }) => id === "D1"));
   assert.deepEqual(check.scanner, ["S1", "S2"]);
+  assert.match(check.question, /S2 L90 line-length: long/u, "the check carries the added violation's evidence");
 });
 
 test("the last round settles a scanner list the planner still has wrong", (t) => {

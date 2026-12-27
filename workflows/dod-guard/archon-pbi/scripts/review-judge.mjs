@@ -11,6 +11,7 @@
 // review-findings.mjs checks every citation as it checked an investigator's.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { settleCheckout } from "./review-checkout.mjs";
+import { answerList, batchAnswers, normalizeRulingPaths } from "./review-answers.mjs";
 import { citeFlags } from "./review-facts.mjs";
 import { at, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
 import {
@@ -92,6 +93,7 @@ function judgeResults(dir, problems) {
       if (result?.reviewer !== reviewer(lens)) {
         throw new Error(`reviewer is ${JSON.stringify(result?.reviewer ?? null)}, not ${reviewer(lens)}`);
       }
+      normalizeRulingPaths(result);
       results.push(result);
     } catch (error) {
       problems.add(lens, `${reviewer(lens)}: ${file}: ${oneLine(error.message)}`);
@@ -108,13 +110,7 @@ function lensAnswers(dir, lensOfId, problems) {
   for (const lens of new Set(lensOfId.values())) {
     const file = answersFile(dir, lens);
     try {
-      const raw = readJson(file);
-      const wrapped = Array.isArray(raw?.value) && raw.Count === raw.value.length &&
-        Object.keys(raw).length === 2;
-      const list = wrapped ? raw.value : raw;
-      if (!Array.isArray(list)) {
-        throw new Error("is not a JSON array of answers");
-      }
+      const list = answerList(readJson(file));
       for (const answer of list) {
         if (lensOfId.get(answer?.id) !== lens) {
           throw new Error(`answers ${JSON.stringify(answer?.id ?? null)}, which is not a question of this lens`);
@@ -150,7 +146,7 @@ function checkAnswers(dir, plan, problems) {
       planHash: doc.planHash,
       headSha: doc.headSha,
       batch: doc.batch,
-      answers: ids.filter((id) => byId.has(id)).map((id) => byId.get(id)),
+      answers: batchAnswers(doc.questions, byId),
     });
   }
   const flags = [inputs(dir).plan, `--head=${headOf(dir)}`, `--answers-dir=${answersDir}`, ...citeFlags(dir)];

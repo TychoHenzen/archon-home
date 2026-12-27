@@ -529,10 +529,12 @@ refusal and the refused plan, twice at most, so the review stops only on a
 third refusal. Until 2026-12-27 the first refusal stopped it, and three Odd
 Assembly roots were parked over a missing risk text, a question 12
 characters too long and one scanner id left out of a list. The script also
-does the bookkeeping no planner should be asked to count: a scanner check
-that names one of its file's violations is given the rest of them, and the
-last round cuts a scanner list that is still wrong down to what the check
-accepts. That can only keep a scanner finding in the review, never drop one.
+does the bookkeeping no planner should be asked to count
+(`review-scanner.mjs`): a scanner check whose ids all belong to one file is
+put on that file's slot and given the rest of the file's violations with
+their evidence, and the last round cuts a scanner list that is still wrong
+down to what the check accepts. That can only keep a scanner finding in the
+review, never drop one.
 
 The four lens judges run at once in the review's checkout and read it only.
 They do not declare `mutates_checkout: false`, because Archon's guard cannot

@@ -45,5 +45,5 @@ export function pendingRetry(comments, login, issue) {
     return null;
   }
   const reason = oneLine(body.slice(from + BECAUSE.length, Math.min(...ends)));
-  return reason ? { id: last.id, note: retryDirection(issue, reason) } : null;
+  return reason ? { id: last.id, reason, note: retryDirection(issue, reason) } : null;
 }

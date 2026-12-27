@@ -40,7 +40,8 @@ A file with scanner violations gets one scanner check: a question on that
 file's exact slot in `violations` whose `scanner` list names the file's
 violations. A generated file and its source occupy different slots. Name at
 least one of the file's ids in the list. The workflow adds the file's other
-ids, so you need not count them.
+ids and writes each violation's line, rule and message into the question, so
+you need not count or copy them.
 
 The check's refusal of the plan the last planner returned (empty on the
 first try): $INPUTS.correction

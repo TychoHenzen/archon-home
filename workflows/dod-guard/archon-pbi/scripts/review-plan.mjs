@@ -1,6 +1,6 @@
 // review-pr "Plan" as pbi-step nodes, one planner round per turn of the
 // review-plan loop. The planner returns its plan, and this script saves it,
-// completes its scanner lists (review-plan-repair.mjs) and checks it with
+// settles its scanner checks (review-scanner.mjs) and checks it with
 // review-findings.mjs before any judge runs. A refused plan goes back to a
 // fresh planner with the refusal and the plan it refused.
 //
@@ -11,7 +11,7 @@
 // long and one omitted scanner id.
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { at, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
-import { completeScanner, planOf, settleScanner } from "./review-plan-repair.mjs";
+import { alignScannerQuestions, settleScanner } from "./review-scanner.mjs";
 import { oneLine, stagesBefore } from "./review-steps.mjs";
 
 // The planner's rounds: the first plan and two corrections.
@@ -34,6 +34,21 @@ export function planRound({ dir }) {
   return JSON.stringify({ state: run ? "run" : "halt", correction: run ? (planned?.problem ?? "") : "" });
 }
 
+// The plan array of a planner's reply. A model sometimes wraps the array in
+// an object, such as {"plan": [...]} or PowerShell's {"value": [...], "Count": 2}.
+// An object with exactly one array is read as that array, and a payload that
+// is a JSON string holds the plan encoded twice. Anything else is returned as
+// it is, for check-plan to refuse by name.
+export function planOf(text) {
+  const parsed = JSON.parse(text);
+  const value = typeof parsed === "string" ? JSON.parse(parsed) : parsed;
+  if (Array.isArray(value) || value === null || typeof value !== "object") {
+    return value;
+  }
+  const lists = Object.values(value).filter(Array.isArray);
+  return lists.length === 1 ? lists[0] : value;
+}
+
 function planIn(reply) {
   const written = reply?.outcome === "written" && typeof reply.payload === "string" && reply.payload.trim() !== "";
   if (!written) {
@@ -46,16 +61,21 @@ function planIn(reply) {
   }
 }
 
-// The reply's plan with its scanner lists completed, and on the last round
-// cut down to what check-plan accepts. Saved as plan.json, then checked.
+// The reply's plan with each scanner check on its file's slot and listing
+// all of that file's violations, and on the last round with every scanner
+// list cut down to what check-plan accepts. Saved as plan.json, then checked.
+// Returns what the script changed in the plan.
 function checked(dir, reply, last) {
   const violations = readJson(at(dir, "violations.json"));
-  const completed = completeScanner(planIn(reply), violations);
-  const settled = last ? settleScanner(completed.plan, violations) : { plan: completed.plan, repairs: [] };
-  writeJson(at(dir, "plan.json"), settled.plan);
+  const plan = planIn(reply);
+  const repairs = alignScannerQuestions(plan, violations);
+  if (last) {
+    repairs.push(...settleScanner(plan, violations));
+  }
+  writeJson(at(dir, "plan.json"), plan);
   const lists = [`--slots=${at(dir, "slots.json")}`, `--violations=${at(dir, "violations.json")}`];
   findings(["check-plan", inputs(dir).plan, ...lists]);
-  return [...completed.repairs, ...settled.repairs];
+  return repairs;
 }
 
 // Saves and checks one planner reply. A refusal is a "redo" stage while a
