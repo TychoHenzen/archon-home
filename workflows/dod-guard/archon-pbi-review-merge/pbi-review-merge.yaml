@@ -71,7 +71,7 @@ nodes:
     bash: |
       dir=$INPUTS.dir
       reply=$merge.output
-      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-reply --phase=merge --dir="$dir"
+      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-merge --dir="$dir"
 
   - id: review-build
     depends_on: [merge-plan, merge, save-merge]

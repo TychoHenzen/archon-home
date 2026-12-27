@@ -1,5 +1,5 @@
-# review-pr path: an In Progress root with its draft pull request through review-pr's judge and
-# merge rounds.
+# review-pr path: an In Progress root with its draft pull request through review-pr's plan, judge
+# and merge rounds.
 preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "#7 has no review-pr review" }
 root__route: { action: assess, issue: 5, reason: '#7 has no review-pr review' }
@@ -9,9 +9,10 @@ root__fit: { owner: review-pr, pull_request: 7, branch: codex/5-x, finding_ids: 
 root__pick: { owner: review-pr, issue: 5, pull_request: 7, branch: codex/5-x, finding_ids: "", reason: needs review-pr, blocked: "", unblocks_when: "", note: "", answer: 0 }
 root__checkout: { aside: "" }
 root__review-prep: { state: ready, dir: /tmp/rv, head: abc123 }
-root__review-files: ok
-root__review-plan: { outcome: written, summary: planned, payload: "[]" }
-root__review-batches: ok
+plan-round__plan-state: { state: run, correction: "" }
+plan-round__plan-files: ok
+plan-round__plan: { outcome: written, summary: planned, payload: "[]" }
+plan-round__save-plan: ok
 judge-round__judge-plan: { state: run, feature: run, design: run, reliability: run, hygiene: run }
 judge-round__judge-feature: { outcome: written, summary: judged, answers: [], result: '{"reviewer":"review-pr-feature","rulings":[],"findings":[]}' }
 judge-round__save-feature: ok

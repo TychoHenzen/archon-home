@@ -6,8 +6,8 @@ description: |
   not a workflow to run on its own.
 
   The owners are refine-backlog-item, next-ticket (start, one pbi-task
-  per step-plan task, finish), submit-draft-pr, review-pr (pbi-review-judge
-  and pbi-review-merge with one correction round each),
+  per step-plan task, finish), submit-draft-pr, review-pr (pbi-review-plan
+  with two correction rounds, pbi-review-judge and pbi-review-merge with one each),
   fix-pr-review, complete-pr, conflict triage and a required-check repair.
   Each queue runs only its own owners (route.mjs). When a stage stops, a
   resolver session reads why, and answers the stage's own question if it
@@ -751,6 +751,7 @@ nodes:
     mutates_checkout: false
     mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-pbi-step/render-evidence.json
     with:
+      dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
     output_format:
       type: object
@@ -993,49 +994,31 @@ nodes:
         summary: { type: string }
       required: [state, dir, head]
 
-  - id: review-files
+  # Plan, one pbi-review-plan per round: the first plan and two corrections
+  # of a plan the check refused (review-plan.mjs PLAN_ROUNDS says why two).
+  # Until 2026-12-27 a refused plan had no correction at all and stopped the
+  # review, which parked odd-assembly #36, #37 and #42 over a missing risk
+  # text, a question 12 characters too long and one omitted scanner id.
+  - id: review-plan
     depends_on: [review-prep]
     when: "$review-prep.output.state == 'ready'"
-    bash: |
-      dir=$review-prep.output.dir
-      plugin=$INPUTS.dod_guard
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" scope --phase=plan --dir="$dir" \
-        --plugin="$plugin" --pack="$PACK_DIR" --artifacts="$ARTIFACTS_DIR"
-
-  - id: review-plan
-    depends_on: [review-files]
-    command: review-plan
-    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
-    model: medium
-    context: fresh
-    mutates_checkout: false
-    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-pbi/review-files.json
-    with:
-      dod_guard: "$INPUTS.dod_guard"
-      dir: "$review-prep.output.dir"
-      note: "$pick.output.note"
-    output_format:
-      type: object
-      properties:
-        outcome: { type: string, enum: [written, blocked] }
-        summary: { type: string, pattern: '\S' }
-        payload: { type: string }
-      required: [outcome, summary, payload]
-      additionalProperties: false
-
-  - id: review-batches
-    depends_on: [review-plan]
-    bash: |
-      set -euo pipefail
-      dir=$review-prep.output.dir
-      reply=$review-plan.output
-      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-reply --phase=plan --dir="$dir"
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir="$dir"
+    loop_group:
+      max_iterations: 3
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'dir=$review-prep.output.dir; node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-left --dir="$dir"'
+      nodes:
+        - id: plan-round
+          include: pbi-review-plan
+          with:
+            dod_guard: "$INPUTS.dod_guard"
+            dir: "$review-prep.output.dir"
+            note: "$pick.output.note"
 
   # Answer and judge, one pbi-review-judge per round: one correction round,
   # for the lenses whose answers or result were refused.
   - id: review-judging
-    depends_on: [review-batches]
+    depends_on: [review-plan]
     loop_group:
       max_iterations: 2
       on_exhausted: complete
@@ -1067,7 +1050,7 @@ nodes:
   # Runs however the rounds ended, with tdd-state's guard: it is skipped
   # when pick was.
   - id: review
-    depends_on: [pick, review-prep, review-plan, review-batches, review-judging, review-merging]
+    depends_on: [pick, review-prep, review-plan, review-judging, review-merging]
     trigger_rule: one_success
     # checkout's own gate: without a branch, review-prep never ran, the
     # join reads null, and the root parks.

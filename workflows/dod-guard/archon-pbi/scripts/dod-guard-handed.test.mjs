@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const pbi = (name) => `archon-pbi-${name}/pbi-${name}.yaml`;
-const INCLUDED = ["step", "task", "review-judge", "review-merge"]
+const INCLUDED = ["step", "task", "review-plan", "review-judge", "review-merge"]
   .concat("tdd-example")
   .map(pbi);
 const QUEUES = ["refine", "build", "merge", "discovery", "follow-up", "upkeep"]

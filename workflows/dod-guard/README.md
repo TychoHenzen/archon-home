@@ -99,7 +99,7 @@ description says when to use it and how to answer its form.
 Run the script tests from this folder:
 
 ```bash
-node --test archon-*/scripts/*.test.mjs
+node --test "archon-*/scripts/*.test.mjs" "archon-shared/codex/*.test.mjs" "archon-shared/mcp/*.test.mjs"
 ```
 
 ## Checking a branch
@@ -522,6 +522,17 @@ script checks every citation. In the week to 2026-12-09 the verifier rejected
 at least one batch of investigator answers in 118 of its 162 passes, the
 judges then settled those questions themselves, and the two steps cost more
 than half of every review.
+
+The planner returns its plan and `review.mjs save-plan` checks it before any
+judge runs. A plan the check refuses goes back to a fresh planner with the
+refusal and the refused plan, twice at most, so the review stops only on a
+third refusal. Until 2026-12-27 the first refusal stopped it, and three Odd
+Assembly roots were parked over a missing risk text, a question 12
+characters too long and one scanner id left out of a list. The script also
+does the bookkeeping no planner should be asked to count: a scanner check
+that names one of its file's violations is given the rest of them, and the
+last round cuts a scanner list that is still wrong down to what the check
+accepts. That can only keep a scanner finding in the review, never drop one.
 
 The four lens judges run at once in the review's checkout and read it only.
 They do not declare `mutates_checkout: false`, because Archon's guard cannot
@@ -1723,6 +1734,7 @@ what one run of it does:
 | `pbi-build-queue` | preflight, then one root picked, swept for parked issues, stepped and closed, then report |
 | `pbi-step` | one step: route, owner, the owner's stages, settle |
 | `pbi-task` | one next-ticket task: the project's npm dependencies installed first, then the task on its ladder's tier |
+| `pbi-review-plan` | one planning round: a fresh planner writes the review questions or corrects the plan the check refused, and the script saves and checks its reply |
 | `pbi-review-judge` | one round of the four lens judges, each answering its own questions and judging from them |
 | `pbi-review-merge` | one merge-and-build round |
 | `pbi-ask` | one question the workflow asks the owner about a held root, then posts the owner's answer back on the root's issue |

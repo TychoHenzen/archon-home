@@ -1,7 +1,8 @@
 // Runs review.mjs for the tests that drive its commands. Its post command
 // reads prep's output from a file in the run's folder (archon-home #123), so
 // `prepFile` writes that file where the review node puts it. `env` adds to
-// the command's environment, as fake-gh.mjs does to catch what it posts.
+// the command's environment, as fake-gh.mjs does to catch what it posts, and
+// `input` is what the command reads on stdin, such as a session's reply.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -13,10 +14,11 @@ import { STAGES } from "../review-steps.mjs";
 
 const REVIEW = fileURLToPath(new URL("../review.mjs", import.meta.url));
 
-export function review(args, env = {}) {
+export function review(args, env = {}, input = "") {
   const run = spawnSync(process.execPath, [REVIEW, ...args], {
     encoding: "utf8",
     env: { ...process.env, ...env },
+    input,
   });
   assert.equal(run.status, 0, run.stderr);
   return run.stdout ? JSON.parse(run.stdout) : null;

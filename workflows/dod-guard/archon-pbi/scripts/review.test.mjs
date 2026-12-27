@@ -20,7 +20,7 @@ import {
 import { saveJudge } from "./review-judge.mjs";
 import { findings, inputs } from "./review-io.mjs";
 import { reviewGh } from "./review-io.mjs";
-import { reviewScope, saveReviewReply, scanArgs } from "./review.mjs";
+import { reviewScope, saveMerge, scanArgs } from "./review.mjs";
 import { prepFile, review } from "./testing/review-cli.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -59,16 +59,15 @@ test("review file scopes replace planner evidence with only merge evidence", (t)
   assert.deepEqual(Object.keys(scopes).sort(), ["candidates", "plan", "role", "skill", "stage_rules"]);
 });
 
-test("review replies can write only their designated artifact, without replacing an earlier save", (t) => {
+test("a merge reply writes only merge.json, without replacing an earlier save", (t) => {
   const dir = scratch(t);
   const file = join(dir, "merge.json");
-  saveReviewReply({ dir, phase: "merge" }, { outcome: "blocked", payload: "anything" });
+  saveMerge({ dir }, { outcome: "blocked", payload: "anything" });
   assert.equal(existsSync(file), false);
   const payload = JSON.stringify({ groups: [], scanner: [] });
-  saveReviewReply({ dir, phase: "merge" }, { outcome: "written", payload });
+  saveMerge({ dir }, { outcome: "written", payload });
   assert.equal(readFileSync(file, "utf8"), payload);
-  assert.throws(() => saveReviewReply({ dir, phase: "merge" }, { outcome: "written", payload }), /EEXIST/u);
-  assert.throws(() => saveReviewReply({ dir, phase: "../other" }, { outcome: "written", payload }), /phase/u);
+  assert.throws(() => saveMerge({ dir }, { outcome: "written", payload }), /EEXIST/u);
 });
 
 test("planStatuses marks answered questions verified and unanswered questions unanswered", () => {
@@ -161,7 +160,8 @@ function judgeDir(t) {
   const files = inputs(dir);
   findings(["slots", files.diff, files.pbi, files.subIssues, `--out=${join(dir, "slots.json")}`]);
   findings(["violations", files.scan, files.diff, `--out=${join(dir, "violations.json")}`]);
-  review(["plan-check", `--dir=${dir}`]);
+  const reply = { outcome: "written", summary: "planned", payload: readFileSync(join(dir, "plan.json"), "utf8") };
+  review(["save-plan", `--dir=${dir}`], {}, JSON.stringify(reply));
   assert.equal(stageOf(dir, "plan").state, "ready");
   for (const [lens, answers] of Object.entries(lensAnswers(dir))) {
     writeFileSync(answersFile(dir, lens), JSON.stringify(answers));
@@ -188,7 +188,7 @@ test("judge-plan briefs each lens on its own questions and where to write its an
 });
 
 // The planned bounds on the review's size are known before any judge runs.
-test("plan-check reports the largest body and inline comment the review can post", (t) => {
+test("save-plan reports the largest body and inline comment the review can post", (t) => {
   const { dir } = judgeDir(t);
   const planned = stageOf(dir, "plan");
   assert.ok(planned.bodyBound > 0 && planned.bodyBound <= 8000, JSON.stringify(planned));

@@ -44,7 +44,7 @@ const STAGES = {
   triage: "triage",
   repair: "repair",
   examples: "",
-  "review-plan": "review-plan",
+  "review-plan": "",
 };
 
 // Every stage takes the pick's note. For a review's planner the pick holds only

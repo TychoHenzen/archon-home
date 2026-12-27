@@ -1,0 +1,82 @@
+name: pbi-review-plan
+description: |
+  One planning round of pbi-step's review-pr: review.mjs says whether a planner
+  must run and what the last plan was refused for, one fresh session plans the
+  review questions or corrects the refused plan, and review.mjs saves the
+  reply, completes its scanner lists and checks it. A building block of
+  pbi-step, not a workflow to run on its own.
+
+inputs:
+  dod_guard:
+    description: >-
+      The dod-guard plugin root this queue run reads, the export of GitHub's
+      master that its preflight pinned (archon-shared/scripts/dod-guard-copy.mjs).
+      Every session takes it as the plugin root its stage rules name.
+  dir:
+    description: The review folder review.mjs prep made for this pull request.
+  note:
+    description: >-
+      The reason in the root's retry note, empty when it has none. It tells
+      the planner why an earlier review of this pull request stopped.
+    default: ""
+
+model: medium
+
+nodes:
+  - id: plan-state
+    bash: |
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-round --dir=$INPUTS.dir
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [run, halt] }
+        correction: { type: string }
+      required: [state, correction]
+
+  - id: plan-files
+    depends_on: [plan-state]
+    when: "$plan-state.output.state == 'run'"
+    bash: |
+      dir=$INPUTS.dir
+      plugin=$INPUTS.dod_guard
+      node "$PACK_DIR/archon-pbi/scripts/review.mjs" scope --phase=plan --dir="$dir" \
+        --plugin="$plugin" --pack="$PACK_DIR" --artifacts="$ARTIFACTS_DIR"
+
+  - id: plan
+    depends_on: [plan-files]
+    command: plan
+    # Every AI node here waits out a provider outage of about half an hour:
+    # Archon's own default retries twice, 3 and 6 seconds apart, and in
+    # December 2026 a dropped network (ENOTFOUND) and a laptop too short of
+    # memory to start claude both outlasted that and failed whole runs. Five
+    # retries, Archon's most, wait 1, 2, 4, 8 and 16 minutes. Archon already re-runs an AI
+    # node, a writer too, after a transient failure, so a longer wait
+    # changes only when the next attempt starts.
+    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
+    # One question per slot and lens over the whole diff, and the judges only
+    # see what it asks.
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    mcp: C:/Users/siriu/.archon/workflows/dod-guard/archon-pbi/review-files.json
+    with:
+      dod_guard: "$INPUTS.dod_guard"
+      dir: "$INPUTS.dir"
+      note: "$INPUTS.note"
+      correction: "$plan-state.output.correction"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+        payload: { type: string }
+      required: [outcome, summary, payload]
+      additionalProperties: false
+
+  - id: save-plan
+    depends_on: [plan]
+    bash: |
+      set -euo pipefail
+      dir=$INPUTS.dir
+      reply=$plan.output
+      printf '%s' "$reply" | node "$PACK_DIR/archon-pbi/scripts/review.mjs" save-plan --dir="$dir"

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
-import { oneLine, STAGES } from "./review-steps.mjs";
+import { oneLine, STAGES, thrownMessage } from "./review-steps.mjs";
 
 const FINDINGS = dodGuardPath("skills/review-pr/scripts/review-findings.mjs");
 
@@ -16,13 +16,19 @@ export const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(
 export const at = (dir, name) => join(dir, name);
 const readOr = (path, fallback) => (existsSync(path) ? readJson(path) : fallback);
 
-export function exec(cmd, args, cwd) {
+// What the command wrote to stderr is kept for the failure and not passed on
+// to this process's own: a refused plan would otherwise print its whole stack
+// into the node's log beside the one line the stage records.
+function run(cmd, args, cwd, failure) {
+  const stdio = ["ignore", "pipe", "pipe"];
   try {
-    return execFileSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    return execFileSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio });
   } catch (error) {
-    throw new Error(oneLine(error.stderr || error.message));
+    throw new Error(failure(error.stderr || error.message));
   }
 }
+
+export const exec = (cmd, args, cwd) => run(cmd, args, cwd, oneLine);
 
 export const git = (repo, args) => exec("git", args, repo).trim();
 // gh for the review nodes' reads and writes. A read is asked again after a
@@ -31,7 +37,9 @@ export const git = (repo, args) => exec("git", args, repo).trim();
 export const reviewGh = (seams = {}) =>
   ghCalls({ ...seams, options: { maxBuffer: 256 * 1024 * 1024 }, failure: (args, said) => oneLine(said) });
 export const gh = reviewGh();
-export const findings = (args) => JSON.parse(exec(process.execPath, [FINDINGS, ...args]));
+// review-findings.mjs refuses by throwing, so its failure is the thrown
+// message alone, without the stack Node prints after it.
+export const findings = (args) => JSON.parse(run(process.execPath, [FINDINGS, ...args], undefined, thrownMessage));
 
 export const stageFile = (dir, name) => at(dir, `stage-${name}.json`);
 export const readStage = (dir, name) => readOr(stageFile(dir, name), null);

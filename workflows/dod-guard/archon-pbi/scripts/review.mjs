@@ -7,8 +7,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { tryGitFacts } from "./review-facts.mjs";
-import { at, exec, findings, gh, git, headOf, inputs, readJson, stage, step, writeJson } from "./review-io.mjs";
+import { at, exec, findings, gh, git, inputs, readJson, stage, writeJson } from "./review-io.mjs";
 import { build, judged, judgePlan, saveJudge, mergePlan, settledLoop } from "./review-judge.mjs";
+import { planRound, REFUSED_PLAN, savePlan } from "./review-plan.mjs";
 import { post } from "./review-post.mjs";
 
 // review-pr step 4's scan. `base` is the merge base the diff uses, so the scan
@@ -101,7 +102,7 @@ export function reviewScope({ phase, dir, artifacts, pack, plugin }) {
     const root = realpathSync(readJson(at(review, "brief.json")).root);
     for (const [name, file] of Object.entries({
       brief: "brief.json", slots: "slots.json", diff: "unified0.diff", violations: "violations.json",
-      pbi: "pbi.json", sub_issues: "sub-issues.json", facts: "git-facts.txt",
+      pbi: "pbi.json", sub_issues: "sub-issues.json", facts: "git-facts.txt", previous_plan: REFUSED_PLAN,
     })) {
       if (existsSync(at(review, file))) scopes[name] = at(review, file);
     }
@@ -122,32 +123,14 @@ export function reviewScope({ phase, dir, artifacts, pack, plugin }) {
   return "";
 }
 
-export function saveReviewReply({ phase, dir }, reply) {
-  if (phase !== "plan" && phase !== "merge") throw new Error("Expected review phase plan or merge");
+// The merge pass's reply, saved as merge.json for the build. The file is
+// written once: a second save in the same round fails, so a reply cannot
+// replace the one the build was given.
+export function saveMerge({ dir }, reply) {
   if (reply.outcome === "written" && typeof reply.payload === "string" && reply.payload.trim()) {
-    writeFileSync(at(dir, `${phase}.json`), reply.payload, { flag: "wx" });
+    writeFileSync(at(dir, "merge.json"), reply.payload, { flag: "wx" });
   }
   return "";
-}
-
-// `batches` checks the plan's shape and the largest body and inline comment
-// the review can post before any judge runs. It also cuts the plan into the
-// batch files that review-findings.mjs checks answers by (review-judge.mjs
-// checkAnswers).
-function planCheck({ dir }) {
-  return step(dir, "plan", () => {
-    if (!existsSync(at(dir, "plan.json"))) {
-      throw new Error("the planner wrote no plan.json");
-    }
-    findings(["check-plan", inputs(dir).plan, `--slots=${at(dir, "slots.json")}`, `--violations=${at(dir, "violations.json")}`]);
-    const cut = findings(["batches", inputs(dir).plan, `--head=${headOf(dir)}`, `--out-dir=${at(dir, "batches")}`]);
-    return stage(dir, "plan", {
-      state: "ready",
-      batches: cut.batches.length,
-      bodyBound: cut.body.bound,
-      commentBound: cut.comment.bound,
-    });
-  });
 }
 
 runCli({
@@ -156,8 +139,10 @@ runCli({
   commands: {
     prep,
     scope: reviewScope,
-    "save-reply": (options) => saveReviewReply(options, JSON.parse(readFileSync(0, "utf8"))),
-    "plan-check": planCheck,
+    "plan-round": planRound,
+    "save-plan": (options) => savePlan(options, JSON.parse(readFileSync(0, "utf8"))),
+    "plan-left": ({ dir }) => settledLoop(dir, "plan"),
+    "save-merge": (options) => saveMerge(options, JSON.parse(readFileSync(0, "utf8"))),
     "judge-plan": judgePlan,
     "save-judge": (options) => saveJudge(options, JSON.parse(readFileSync(0, "utf8"))),
     judged,
