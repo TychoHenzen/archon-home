@@ -18,6 +18,20 @@ test("verdicts that cover every follow-up and quote the output pass, even across
   assert.deepEqual(check([shown, waiting]), []);
 });
 
+test("explicit omissions allow literal pieces only in their original order", () => {
+  const excerpts = (evidence) => check([{ ...shown, evidence }, waiting]);
+  assert.deepEqual(excerpts("Daily review 2026-12-17\n[...]\npick timeouts: 0"), []);
+  for (const evidence of [
+    "Daily review 2026-12-17\npick timeouts: 0",
+    "Daily review 2026-12-17\n[...]\npick timeouts: 9",
+    "pick timeouts: 0\n[...]\nDaily review 2026-12-17",
+    "pick timeouts: 0\n[...]\npick timeouts: 0",
+    "Daily review 2026-12-17\n[...]\n",
+  ]) {
+    assert.match(excerpts(evidence)[0], /not in its command's output word for word/u);
+  }
+});
+
 test("every follow-up needs exactly one verdict, and no verdict names another issue", () => {
   assert.deepEqual(check([shown]), ["#130 has no verdict"]);
   assert.deepEqual(check([shown, shown, waiting]), ["#121 has two verdicts"]);

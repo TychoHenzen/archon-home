@@ -19,6 +19,22 @@ export const VERDICTS = Object.freeze(["shown", "missed", "not-yet"]);
 // report) never decides whether an excerpt is the output's own.
 const squeezed = (text) => String(text ?? "").replace(/\s+/gu, " ").trim();
 
+// An explicit omission joins distant literal excerpts without allowing them
+// to appear out of order or be quoted again from the same position.
+function quotesOutput(output, evidence) {
+  const full = squeezed(output);
+  if (full.includes(squeezed(evidence))) return true;
+  const fragments = evidence.split(/\r?\n[ \t]*\[\.\.\.\][ \t]*\r?\n/u).map(squeezed);
+  let end = 0;
+  return fragments.length > 1 && fragments.every((fragment) => {
+    if (!fragment) return false;
+    const start = full.indexOf(fragment, end);
+    if (start < 0) return false;
+    end = start + fragment.length;
+    return true;
+  });
+}
+
 // Whether the command printed something a verdict of shown or missed can rest
 // on: it ran to its end, so a run Windows killed at its time limit never does.
 export const printed = (ran, output) => ran.timedOut !== true && ran.error === "" && squeezed(output) !== "";
@@ -76,7 +92,7 @@ function entryProblems({ issue, verdict, evidence, reason }, { ran, output }) {
   } else if (excerpt.length > EXCERPT_LIMIT) {
     const size = `${excerpt.length} characters, over ${EXCERPT_LIMIT}`;
     problems.push(`#${issue}'s excerpt is ${size}; quote only the lines that show it`);
-  } else if (!squeezed(output).includes(squeezed(excerpt))) {
+  } else if (!quotesOutput(output, excerpt)) {
     problems.push(`#${issue}'s excerpt is not in its command's output word for word`);
   }
   return problems;
