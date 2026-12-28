@@ -3,6 +3,8 @@
 // reads and writes on them as the scripts' seams take them.
 
 import { importDodGuard } from "../../../archon-shared/scripts/dod-guard.mjs";
+import { markUsed } from "../answers.mjs";
+import { spentNote } from "../parks.mjs";
 
 const RECORDS = ["lib", "parked-record.mjs"];
 const { parkedRecords, renderParkedRecord } = await importDodGuard(...RECORDS);
@@ -71,6 +73,7 @@ export function fakeIssue() {
     park: (args) => park(hub, args),
     note: (repository, issue, body) => post(hub, body),
     drop: (repository, id) => remove(hub, id),
+    spend: (repository, id) => markUsed(repository, id, spentNote, hub.gh),
     put: (question) => hub.asked.push(question),
     answer: () => null,
     isOpen: () => true,

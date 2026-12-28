@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { adviceBody, adviceOn } from "./advice.mjs";
-import { STUCK_TIMEOUT, TIMEOUT_RETRIES, holdOf, retryNote } from "./parks.mjs";
+import { SPENT, STUCK_TIMEOUT, TIMEOUT_RETRIES, countsAsRetry, holdOf, retryNote, spentNote } from "./parks.mjs";
 import { holdIssue } from "./hold.mjs";
+import { pendingRetry } from "./retry.mjs";
 import { fakeIssue, parksOn, post } from "./testing/fake-issue.mjs";
 
 const SHORT = "review-pr stopped: 502";
@@ -40,6 +41,49 @@ test("holdIssue holds quietly once, then leaves the issue stuck", () => {
   );
   const unasked = ({ unblocksWhen }) => unblocksWhen.includes("No question");
   assert.ok(parks.every(unasked));
+});
+
+// write-off #94 and #98 were retried on 2026-12-25 and 2026-12-26, released by
+// hand on 2026-12-28 and left stuck again at their first stop that day.
+test("a stuck hold uses up the retry notes, so a root someone releases is held quietly once more", () => {
+  const stuckAfter = (hub, reason) => {
+    const { ok, problem } = hold(hub, reason);
+    assert.deepEqual([ok, problem], [true, null]);
+    return holdOf(parksOn(hub).at(-1).blocked).stuck;
+  };
+  const release = (hub) => hub.deps.park({ action: "unpark" });
+  const hub = fakeIssue();
+  post(hub, retryNote("it stopped"));
+  assert.equal(stuckAfter(hub, SHORT), true);
+  const notes = hub.comments.filter(({ body }) => body.includes("## Trying again"));
+  assert.deepEqual(notes.map(({ body }) => [countsAsRetry(body), body.includes(SPENT)]), [[false, true]]);
+
+  release(hub);
+  assert.equal(stuckAfter(hub, SHORT), false, "the first stop after a release is a quiet hold");
+  release(hub);
+  post(hub, retryNote(SHORT));
+  assert.equal(stuckAfter(hub, SHORT), true, "and the stop after its retry is stuck again");
+
+  const TIMEOUT = "Bash node 'check' timed out after 1200000ms.";
+  const hanging = fakeIssue();
+  for (let retry = 0; retry < TIMEOUT_RETRIES; retry += 1) {
+    post(hanging, retryNote(TIMEOUT));
+  }
+  assert.equal(stuckAfter(hanging, TIMEOUT), true);
+  release(hanging);
+  assert.equal(stuckAfter(hanging, TIMEOUT), false, "a released root has its timeout retries back too");
+});
+
+test("a used-up retry note still hands its reason on, and one that could not be marked is reported", () => {
+  const spent = { id: 7, login: "pbi-bot", body: spentNote(retryNote("try the other fix")) };
+  assert.equal(pendingRetry([spent], "pbi-bot", 5).reason, "try the other fix");
+
+  const hub = fakeIssue();
+  post(hub, retryNote("it stopped"));
+  const held = holdIssue({ repository: "o/r", issue: 5, reason: SHORT }, { ...hub.deps, spend: fails });
+  assert.equal(held.ok, true);
+  assert.equal(held.problem, "held, but a retry note still counts against it: gh api failed: HTTP 502");
+  assert.equal(holdOf(parksOn(hub).at(-1).blocked).stuck, true);
 });
 
 test("holdIssue posts beside it a reason its hold comment cuts short", () => {

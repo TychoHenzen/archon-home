@@ -2,11 +2,12 @@
 // first time, a STUCK park once reask has released one before (ask.mjs
 // words both). A stop on a timeout gets a HELD park each time, until its
 // own retries run out (ask.mjs holdKind). The hold's whole reason goes beside it (advice.mjs).
+// A STUCK park uses up those retries, so a root someone releases starts over.
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { adviceBody, adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
-import { holdKind, clipped, heldPark, stuckPark } from "./parks.mjs";
-import { issueComments, postComment } from "./answers.mjs";
+import { countsAsRetry, holdKind, clipped, heldPark, spentNote, stuckPark } from "./parks.mjs";
+import { issueComments, markUsed, postComment } from "./answers.mjs";
 import { oneLine } from "./route.mjs";
 
 const PARK = ["skills", "goal-sdlc", "scripts", "park.mjs"];
@@ -17,6 +18,7 @@ const DEPS = {
   comments: issueComments,
   note: postComment,
   drop: deleteComment,
+  spend: (repository, id) => markUsed(repository, id, spentNote),
 };
 
 // ASSUMPTION: a failed read of the issue's comments counts as no retry yet,
@@ -59,6 +61,23 @@ function renewAdvice(deps, target, { comments, whole }) {
     .join("; ");
 }
 
+// A STUCK park uses up the retry notes that led to it (parks.mjs SPENT), so
+// the root someone releases is held quietly once more before it is stuck
+// again. A note that could not be marked still counts, and the root is then
+// stuck at its first stop after the release, as every root was before.
+// Returns what failed, or "".
+function spendRetries(deps, repository, comments) {
+  const failed = [];
+  for (const { id } of comments.filter(({ body }) => countsAsRetry(body))) {
+    try {
+      deps.spend(repository, id);
+    } catch (error) {
+      failed.push(oneLine(error.message));
+    }
+  }
+  return failed.length > 0 ? `a retry note still counts against it: ${failed.join("; ")}` : "";
+}
+
 // Holds the issue, asking no one. When the hold comment cuts the reason
 // short, the whole of it goes in a comment beside the hold. A failed write
 // of that comment leaves the issue held, with the failure as the problem.
@@ -74,6 +93,11 @@ export function holdIssue({ repository, issue, reason }, deps = DEPS) {
   }
   const whole = oneLine(reason, "the stop gave no reason");
   const kept = { comments, whole: clipped(whole) === whole ? "" : whole };
-  const problem = renewAdvice(deps, { repository, issue }, kept);
+  const problem = [
+    renewAdvice(deps, { repository, issue }, kept),
+    kind.stuck && spendRetries(deps, repository, comments),
+  ]
+    .filter(Boolean)
+    .join("; ");
   return problem ? { ...held, problem: `held, but ${problem}` } : held;
 }

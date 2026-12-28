@@ -155,6 +155,9 @@ test("close leaves a root unparked when its step lost the connection", (t) => {
   const errors = [
     "read tcp: wsarecv: An existing connection was forcibly closed by the remote host.",
     "Node 'task' failed: provider reported transient: API Error: Can't reach the API server",
+    // write-off #94 on 2026-12-28, when Windows ran out of virtual memory.
+    "Node 'root__step' binding 'implement' reads '$root__implement.output', but node 'root__implement' failed " +
+      "(Provider plugin codex exited (9) before completing: ), so its output cannot be trusted.",
   ];
   for (const error of errors) {
     const issue = fakeIssue();

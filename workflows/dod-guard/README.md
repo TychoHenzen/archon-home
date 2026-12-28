@@ -25,7 +25,9 @@ GitHub answers (`archon-shared/scripts/network.mjs`). The waiting run holds its
 queue, so later fires skip. A connection lost during a pick ends that tick busy,
 and the next tick waits. A worker's route waits too, and its AI nodes retry for
 about half an hour. If a worker still fails for its connection, its issue is not
-held and loses no retry, and the next tick carries it on. An answer you gave in
+held and loses no retry, and the next tick carries it on. The same holds when
+the model provider's own process dies in the middle of a step, as Codex did on
+2026-12-28 when Windows ran out of virtual memory. An answer you gave in
 Archon waits until it can be posted on the issue. On 2026-12-15 an outage had
 failed some 60 runs, each with a card that asked for nothing you could do.
 
@@ -631,7 +633,15 @@ which makes the next hold a stuck one. A note from before the `pbi-retry`
 marker was added, or one a person wrote, is never handed on. If it stops
 again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
-hold comment; the Pipeline page lists it as stuck.
+hold comment; the Pipeline page lists it as stuck. A stuck hold uses up the
+retries that led to it: the workflow turns the `pbi-hold retried` and
+`pbi-hold timed out` markers of the issue's "Trying again" comments into
+`pbi-hold spent`, which no later hold counts. So a root someone releases is
+tried as a root is tried the first time, with one quiet retry before it is
+stuck again. Before 2026-12-28 a retry counted for the life of the issue.
+Write-off issues #94 and #98 had been retried on 2026-12-25 and 2026-12-26,
+were released by hand on 2026-12-28, and were left stuck again that day at
+their first stop.
 
 A stop caused by a timeout does not use up the root's one retry, because a
 timeout usually says nothing about the issue. On 2026-12-12 write-off issue
