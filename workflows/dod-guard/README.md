@@ -168,7 +168,8 @@ only the owner has. A pull request that breaks a fixture, an include's inputs
 or a node reference, or adds a warning no issue owns, fails the required check.
 
 To run the build's live branch probe while a project build holds its slot,
-first commit the branch pack, then run this from the repository root:
+first commit the branch pack and create the scratch directory, then run this
+from the repository root:
 
 ```bash
 node workflows/dod-guard/archon-pbi-build-work/scripts/live-probe.mjs run --pack=workflows/dod-guard --scratch=<scratch-folder>
