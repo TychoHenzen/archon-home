@@ -53,7 +53,10 @@ test("E1: a silent fire with no matching worker stays unresolved and does not fi
     schedule: { intervalSeconds: 86400 },
   }));
   const existing = readState(made.state, REPO);
-  writeState(made.state, REPO, { ...existing, stages: { ...existing.stages, cleanup: { at: iso(YESTERDAY), run: "cleanup-old" } } });
+  writeState(made.state, REPO, {
+    ...existing,
+    stages: { ...existing.stages, cleanup: { at: iso(YESTERDAY), run: "cleanup-old" } },
+  });
   const found = dispatch(made, { now: TEN + 30 * MIN, run: answers(admitted), started: () => null });
   assert.deepEqual(found.plan.fire, ["cleanup"]);
   assert.equal(typeof found.fired, "string");

@@ -49,6 +49,12 @@ export function answerFor(fire, now, { read = readLateAnswer, started = startedA
   }
 }
 
+function pendingAnswer(answer, kept) {
+  return kept
+    ? { ...answer, status: "preparing", reason: "", pending: kept }
+    : { ...answer, status: "preparing", reason: "" };
+}
+
 // What a fire that answered within the wait is, once it has been read
 // (fireBinding): a silent one is a start when Archon began a run of the stage
 // after the fire (`at`) and no later than `now()`, and then the run is the
@@ -65,7 +71,7 @@ export function lookForRun(fired, { at, now, started = startedAfter }) {
   try {
     const run = started({ stage: fired.stage, id: fired.id, at }, now());
     if (!run) {
-      return kept ? { ...answer, status: "preparing", reason: "", pending: kept } : { ...answer, status: "preparing", reason: "" };
+      return pendingAnswer(answer, kept);
     }
     forget();
     return { ...answer, status: "admitted", run, reason: "" };

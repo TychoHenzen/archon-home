@@ -48,7 +48,9 @@ test("E2: a manually started run of the workflow is not an answer to the silent 
 });
 
 test("startedAfter finds a confirmed run beyond 100 newer runs", (t) => {
-  const runs = [["old-confirmed", "2026-12-20 10:02:16", { resource_start: { receiptId: "receipt-1", bindingId: binding } }]];
+  const runs = [
+    ["old-confirmed", "2026-12-20 10:02:16", { resource_start: { receiptId: "receipt-1", bindingId: binding } }],
+  ];
   for (let index = 0; index < 100; index += 1) {
     runs.push([`newer-${index}`, "2026-12-20 10:02:17", { inputs: { issue: String(index) } }]);
   }
