@@ -43,9 +43,16 @@ function preflightReason(failed, number) {
 
 // A step that lost its connection, or the model's provider, says nothing about
 // the root, so the root stays unparked and the next tick carries it on. Parking
-// it would spend its one retry (parks.mjs holdKind) on an outage.
+// it would spend its one retry (parks.mjs holdKind) on an outage. A provider
+// process that died is such a loss too: on 2026-12-28 Windows ran out of
+// virtual memory, Codex "exited (9) before completing" in the same second
+// that two other programs crashed, and write-off #94 was parked for it.
+// ASSUMPTION: Archon words every provider process that ends mid-step as
+// "Provider plugin <name> exited (<code>) before completing".
+const PROVIDER_LOST = /provider reported transient|provider plugin \S+ exited \(\S+\) before completing/iu;
+
 function outageReason(failed, number) {
-  const dropped = failed && (isNetworkFailure(failed.error) || /provider reported transient/iu.test(failed.error));
+  const dropped = failed && (isNetworkFailure(failed.error) || PROVIDER_LOST.test(failed.error));
   return dropped ? `${failed.node} lost its connection; #${number} stays as it was, and the next tick carries it on` : null;
 }
 

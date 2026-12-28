@@ -98,9 +98,26 @@ export const BECAUSE = "It was held because:";
 // listing of Claude's plugins ran past its limit, and neither had to do
 // with #142. Its retry note carries TIMED_OUT in place of RETRIED.
 export const TIMED_OUT = "<!-- pbi-hold timed out -->";
+// A STUCK park uses up the retries that led to it, so hold.mjs turns the
+// closing mark of each retry note into this one, which no hold counts. The
+// root someone then releases gets its retry back. Before 2026-12-28 a retry
+// note counted for the life of the issue: write-off #94 and #98 were retried
+// on 2026-12-25 and 2026-12-26, released by hand on 2026-12-28, and left
+// stuck again that day at their first stop, one of them a provider crash.
+// ASSUMPTION: the owner who deletes a STUCK park wants the root tried as a
+// root is tried the first time, with one quiet retry, since the park's own
+// words say its queue picks it up again.
+export const SPENT = "<!-- pbi-hold spent -->";
 // The marks that close a retry note, whichever kind of hold it released.
 // retry.mjs ends the note's reason at the first one it finds.
-export const CLOSING_MARKS = [RETRIED, TIMED_OUT];
+export const CLOSING_MARKS = [RETRIED, TIMED_OUT, SPENT];
+const COUNTED = [RETRIED, TIMED_OUT];
+
+// Whether a comment is a retry note the next hold still counts.
+export const countsAsRetry = (body) => COUNTED.some((mark) => String(body).includes(mark));
+
+// The same note once a STUCK park has used it up.
+export const spentNote = (body) => COUNTED.reduce((text, mark) => text.replaceAll(mark, SPENT), String(body));
 // ASSUMPTION: three retries outlast a passing fault, and a root that still
 // times out after them does so because of its own work, such as a test it
 // added that hangs. Without a limit such a root would be retried on every
