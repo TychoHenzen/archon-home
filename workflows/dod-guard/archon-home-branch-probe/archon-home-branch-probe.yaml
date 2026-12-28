@@ -1,0 +1,17 @@
+name: archon-home-branch-probe
+description: Run a controlled live probe of this branch's Archon pack.
+inputs:
+  mode:
+    description: success or reject
+  revision:
+    description: Branch commit used by the probe
+nodes:
+  - id: probe
+    bash: |
+      node .archon/workflows/live-probe.mjs target --mode="$INPUTS.mode" --revision="$INPUTS.revision"
+    output_format:
+      type: object
+      properties:
+        revision: { type: string }
+        result: { type: string }
+      required: [revision, result]
