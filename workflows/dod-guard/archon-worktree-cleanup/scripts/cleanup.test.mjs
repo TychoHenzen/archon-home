@@ -61,7 +61,7 @@ function fakeStaleArchon(repo, worktrees) {
   const archon = (args) => {
     calls.push(args.join(" "));
     const live = worktrees.filter((entry) => existsSync(entry.path));
-    const out = [`Finding eligible worktrees inactive for ${args[2]}+ days and eligible containers created ${args[2]}+ days ago...`];
+    const out = [`Finding eligible worktrees inactive for ${args[3]}+ days and eligible containers created ${args[3]}+ days ago...`];
     out.push(live.length === 0 ? "No stale worktree environments found." : `Found ${live.length} stale worktree environment(s):`);
     const err = [];
     const counts = { cleaned: 0, skipped: 0, failed: 0 };
@@ -140,6 +140,18 @@ test("a merged pass whose lines disagree with Archon's summary, or have none, st
     /format changed/u,
   );
   assert.throws(() => readMergedPass({ status: 1, stdout: "boom", stderr: "" }), /no summary/u);
+});
+
+test("Archon 0.20 reads cleanup errors from structured results", () => {
+  const worktree = { branchName: "archon/task-a" };
+  const error = "Worktree at C:/work has uncommitted changes.";
+  const output = (projects) => ({ status: 0, stdout: JSON.stringify({ ok: true, totals: { failed: 1 }, projects }), stderr: "" });
+  const merged = readMergedPass(output([{ kind: "swept", result: { removed: [], skipped: [], errors: [{ ...worktree, error }] } }]));
+  const stale = readStalePass(output([{
+    worktrees: [{ ...worktree, outcome: "failed", reason: error }], unknownPlatform: [], containers: { errors: [] },
+  }]));
+  assert.deepEqual(merged.skipped, [{ branch: worktree.branchName, reason: "has uncommitted changes" }]);
+  assert.deepEqual(stale, merged);
 });
 
 test("an age pass pairs each stderr failure with its block and sorts Archon's own refusals as skips", () => {
@@ -230,7 +242,7 @@ test("a merged sweep removes what is safe, keeps what is not, and says why", (t)
 
   const report = sweep(PASSES.merged, { includeClosed: true }, { archon, git: runGit });
 
-  assert.deepEqual(calls, ["isolation cleanup --merged --include-closed", "isolation cleanup --merged --include-closed"]);
+  assert.deepEqual(calls, ["isolation cleanup --merged --include-closed --json", "isolation cleanup --merged --include-closed --json"]);
   assert.deepEqual(report.cleaned, ["archon/task-done"]);
   assert.deepEqual(report.deinitialized, [{ branch: "archon/task-done", path: done.path }]);
   assert.equal(report.kept.length, 1);
@@ -268,7 +280,7 @@ test("an age sweep removes an idle worktree git refused for its submodules and s
 
   const report = sweep(PASSES.stale, { staleDays: 14 }, { archon, git: runGit });
 
-  assert.deepEqual(calls, ["isolation cleanup 14", "isolation cleanup 14"]);
+  assert.deepEqual(calls, ["isolation cleanup --days 14 --json", "isolation cleanup --days 14 --json"]);
   assert.deepEqual(report.cleaned, ["archon/task-idle"]);
   assert.deepEqual(report.deinitialized, [{ branch: "archon/task-idle", path: idle.path }]);
   assert.deepEqual(report.kept, []);
@@ -308,7 +320,7 @@ test("cleanup runs the merged pass and then the age pass, and one that cannot be
       : { status: 0, stdout: "No stale worktree environments found.\n\nCleanup complete: 0 cleaned, 0 skipped, 0 failed\n", stderr: "" };
   };
   const report = cleanup({ includeClosed: false, staleDays: 21, archon, git: runGit });
-  assert.deepEqual(calls, ["isolation cleanup --merged", "isolation cleanup 21"]);
+  assert.deepEqual(calls, ["isolation cleanup --merged --json", "isolation cleanup --days 21 --json"]);
   assert.equal(report.merged.failed.length, 1);
   assert.match(report.merged.failed[0].error, /no summary/u);
   assert.deepEqual(report.stale, {
@@ -386,7 +398,7 @@ test("with nothing to deinitialize, Archon runs once and its own failures stay f
     };
   };
   const report = sweep(PASSES.merged, { includeClosed: false }, { archon, git: runGit });
-  assert.deepEqual(calls, ["isolation cleanup --merged"]);
+  assert.deepEqual(calls, ["isolation cleanup --merged --json"]);
   // The last ")" closes Archon's `Failed: <branch> (<error>)`, so it is not kept.
   assert.deepEqual(report.failed, [{ branch: "archon/x", error: "Command failed: gh pr view\nnetwork down" }]);
 });

@@ -1,5 +1,10 @@
 Debug the skill `$INPUTS.skill` from the runs that used it.
 
+Use the debug-files tools. Read the debugging skill as `skill`, the target
+skill as `target`, related tracked files under `checkout`, and the evidence
+by artifact filename. Read large traces in line windows. Save the two
+reports by filename with `write_text`.
+
 Read `C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard/skills/skill-debug/SKILL.md`. Follow its opening rules, "Words
 used here", "Procedure" steps 1, 3, 5, 6 and 7, "Causes" and "Report". Scripts
 already did the rest:

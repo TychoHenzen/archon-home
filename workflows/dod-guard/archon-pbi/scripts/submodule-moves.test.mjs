@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { addAssets, commitAll, git, moveAssets } from "../../archon-shared/scripts/testing.mjs";
-import { detachAtBase } from "./detach.mjs";
+import { prepareAtBase } from "./detach.mjs";
 import { branchFor, resumeBranch } from "./issue-branch.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { keptSubject } from "./kept.mjs";
@@ -79,6 +79,7 @@ test("undoing a kept commit moves the submodules back", (t) => {
 
 test("the discovery and follow-up workers move the default branch's submodules", (t) => {
   const run = behind(t);
-  detachAtBase(run.repo, defaultBranch(BRANCH));
+  git(run.repo, ["switch", "-q", "-c", "archon/task-pbi-follow-up-work-12345678"]);
+  prepareAtBase(run.repo, defaultBranch(BRANCH));
   assert.equal(assetsAt(run.repo), run.moved);
 });

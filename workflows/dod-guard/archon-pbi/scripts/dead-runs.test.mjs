@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { RESUMES } from "./dead-marks.mjs";
-import { deadRuns } from "./dead-query.mjs";
+import { deadRuns, STRANDED_HOURS } from "./dead-query.mjs";
 import { database, gaveUp, HOST, look, row, sweeper, ALIVE, DEAD } from "./testing/dead-runs.mjs";
 
 test("only a quiet running run of ours, on this machine, whose process is gone is dead", (t) => {
@@ -75,4 +75,22 @@ test("a dry run and a machine short of room touch nothing", (t) => {
   writeFileSync(join(dir, "dispatch", "room.json"), JSON.stringify({ short: "low on memory" }));
   sweep();
   assert.deepEqual([resumed, abandoned], [[], []]);
+});
+
+// Two starts from 2026-12-22 and 2026-12-24 that no process took stopped the
+// write-off refine queue for five days.
+test("a start no process took in twelve hours is abandoned, and a younger or taken one is left", (t) => {
+  const lost = { status: "pending", owner: null, quiet: STRANDED_HOURS * 60 + 1 };
+  const { resumed, abandoned, logged, sweep } = sweeper(t, [
+    row("lost-tick", { ...lost, workflow: "pbi-refine-queue" }),
+    row("lost-worker", { ...lost, workflow: "pbi-refine-work" }),
+    row("waiting", { ...lost, quiet: 60 }),
+    row("taken", { ...lost, owner: { host: HOST, pid: ALIVE } }),
+    row("by-hand", { ...lost, workflow: "quick-pbi" }),
+  ]);
+  sweep();
+  assert.deepEqual(resumed, []);
+  assert.deepEqual(abandoned, [gaveUp("lost-tick"), gaveUp("lost-worker")]);
+  const said = `pbi-refine-work run lost-worker, which no process took in ${STRANDED_HOURS} hours, was abandoned`;
+  assert.ok(logged.join("").includes(said), logged.join(""));
 });

@@ -1,5 +1,4 @@
-// What apply's tests share: a follow-up that is due, its command run for real
-// in bash as the worker's execute node does, the question seam, and one call
+// What apply's tests share: a follow-up that is due, its recorded command output, the question seam, and one call
 // that applies verdicts to a fake GitHub.
 import { readFileSync, writeFileSync } from "node:fs";
 import { followUpOf } from "../../../archon-pbi/scripts/result-follow-up.mjs";
@@ -33,8 +32,14 @@ export const dueFollowUp = (command, days = 1, issue = 121) => ({
 // Runs each follow-up's command and returns what apply reads.
 export function prepare(t, ...followUps) {
   const dir = scratch(t, "follow-up-apply-");
-  writeFileSync(queuePath(dir), `${JSON.stringify({ followUps })}\n`);
-  executeCommand({ dir, cwd: dir });
+  const reads = followUps.map(({ issue }) => ({ issue, command: `gh issue view ${issue} --json state` }));
+  writeFileSync(queuePath(dir), JSON.stringify({ repository: "o/r", followUps: reads }));
+  const spawn = (file, args) => {
+    const { command } = followUps.find(row => row.issue === Number(args[2]));
+    const lines = [...command.matchAll(/echo '([^']*)'/gu)].map(match => match[1]);
+    return { status: 0, stdout: lines.join("\n") + "\n" };
+  };
+  executeCommand({ dir, cwd: dir, spawn });
   const ran = new Map(Object.entries(readJson(ranPath(dir))).map(([issue, one]) => [Number(issue), one]));
   const outputs = new Map(followUps.map(({ issue }) => [issue, readFileSync(outputPath(dir, issue), "utf8")]));
   return { dir, followUps, ran, outputs };

@@ -8,8 +8,8 @@ out the pull request's head branch. Carry out its plan, investigate, judge and
 apply roles yourself, in its order.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 

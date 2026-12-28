@@ -2,6 +2,20 @@
 // Archon about runs, projects or workflows shares.
 import { replyLine } from "./reply-line.mjs";
 
+export function namedWorkflowCommands(run) {
+  const reply = run("archon", ["version"]);
+  const version = /^Archon CLI v(\d+)\.(\d+)\./mu.exec(reply.stdout ?? "");
+  if (reply.status !== 0 || !version) throw new Error("could not read the Archon CLI version");
+  return Number(version[1]) > 0 || Number(version[2]) >= 20;
+}
+
+export function workflowRunAction(run, action, id, ...options) {
+  const modern = namedWorkflowCommands(run);
+  const target = modern ? ["--run", id] : [id];
+  if (!modern && action === "resume") target.push("--detach");
+  return ["workflow", action, ...target, ...options];
+}
+
 // Archon's --json mode reports a failed command as {"ok": false, "error"},
 // with exit 1 for an unknown run but exit 0 for a bad --limit, so the exit
 // code alone does not say whether the call worked. Its run listing also
@@ -25,8 +39,8 @@ export function archonJson(run, args) {
     return fail(reply.status === 0 ? "its output was not JSON" : replyLine(reply));
   }
   if (parsed?.ok === false) {
-    const problem = String(parsed.error ?? "ok: false");
-    return fail(problem, problem);
+    const problem = String(parsed.refusal?.message ?? parsed.error ?? "ok: false");
+    return fail(problem, parsed.refusal?.code ?? problem);
   }
   return reply.status === 0 ? parsed : fail(replyLine(reply));
 }

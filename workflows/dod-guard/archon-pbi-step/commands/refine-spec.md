@@ -4,8 +4,8 @@ Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
@@ -16,7 +16,17 @@ Direction for this step (empty means none; follow it as the stage rules'
 
 Why the queue sent it here: $INPUTS.reason
 
+The guidance files this command names are plain files, so their commands
+hold placeholders. Replace `<repository>` with `$INPUTS.repository`, `<issue>` with `$INPUTS.issue`,
+`<pack>` with `$PACK_DIR` and `<artifacts>` with `$ARTIFACTS_DIR`.
+
 ## What this stage decides
+
+Start with the owner's requested outcome. Preserve its full scope even when an
+example is much narrower. Resolve routine choices from project evidence.
+Ask only if plausible alternatives change what the owner will experience,
+the scope, an external commitment or a permission. For a dependency or tool
+whose current behavior matters, use primary documentation and cite the source.
 
 Refinement on this repository settles design only: what a player or user
 will observe once the issue is done, and why. Whoever implements the issue
@@ -236,166 +246,8 @@ When a question for the owner decides what the slices are, don't split yet.
 Refine the issue whole with that question in it, and split it on the pass that
 brings the answer.
 
-### Cut it so that nothing breaks
-
-- Cut by outcome, never by layer. Each slice is something a player or user can
-  see working, or for a chore, something a maintainer can check, and it is
-  small enough for one pull request. Two to five slices; group the closest
-  outcomes when there are more. When five slices are still too few for each to
-  fit one pull request, give the ones that do not fit the `Effort 13 - Epic`
-  label, and refinement splits each of them again when its turn comes.
-- Each slice leaves the default branch working once it is merged, with the
-  later slices not built yet. A slice adds no button, setting or file that does
-  nothing until a later slice lands, and it removes nothing that a later slice
-  still has to replace. When something old is replaced, one slice adds the new
-  thing, moves everything over and removes the old one.
-- Work that several slices need goes in the first slice that uses it, together
-  with the outcome that uses it. The others name that slice in `needs`. Never
-  make a slice of groundwork alone.
-- A slice names in `needs` only the slices whose result it uses, so
-  the rest can be built in any order.
-- Behavior that must keep working goes, as a `Keeps:` line, in every slice
-  that could break it. When a later slice changes what an earlier one builds,
-  the later one keeps the earlier one's result as a `Keeps:` line.
-- Every other result goes to exactly one slice, as the request states it.
-  Splitting never loosens a number, a bound or a behavior.
-- Decide who shows that the parts work together. When the original asks for
-  something that only the parts together give, the last slice needs all the
-  others, directly or through one another, and one of its own examples goes
-  through the whole of it, so a build has to prove it. When the original is a
-  spec with no such example, write one for that slice. Name that slice and its
-  acceptance line as `whole` in the plan. When no result needs the parts
-  together, say why instead.
-
-### File the slices
-
-A script files the issues, because an earlier split done by hand could stop
-halfway and leave the original held for good with some of its work never
-filed. Don't create a slice, link it, or post the split comment yourself.
-
-1. Print the issue's body with line numbers:
-
-   ```
-   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" lines --repository=$INPUTS.repository --issue=$INPUTS.issue
-   ```
-
-   A line that asks for nothing by itself, such as a heading, has no number. In
-   a spec, neither has its `## Request`, because the spec's own sections say
-   what is asked for.
-
-2. Write each slice's body to a file of its own in
-   `$ARTIFACTS_DIR/pbi/split/`, in the shape that "The body" below gives, but
-   without `## Request` and without `## Implementation notes`: the script adds
-   both. Every rule for a spec's body holds for a slice's. When the original
-   is already a spec, copy its examples and acceptance lines word for word,
-   with their ids, and carry over the design decisions, the open questions and
-   the out-of-scope lines that belong to the slice, cutting a decision that
-   covers several slices to the part this one needs. A question the owner
-   already answered, on the original or in a comment on it, becomes a design
-   decision, so the owner is not asked twice. Under `## Out of scope`, say
-   what the sibling slices deliver, by their titles.
-3. Write the plan beside them, as `$ARTIFACTS_DIR/pbi/split/plan.json`:
-
-   ```json
-   {
-     "slices": [
-       {
-         "key": "boxes",
-         "title": "Each box shows what its contents would sell for",
-         "file": "boxes.md",
-         "labels": ["<one priority>", "<one effort below 13>", "<a standard label>"],
-         "gives": "The player reads on each box's sign what sorting has earned.",
-         "lines": "3, 8-10",
-         "needs": []
-       },
-       {
-         "key": "parts",
-         "title": "The tool panel shows a part's part value and scrap value",
-         "file": "parts.md",
-         "labels": ["<one priority>", "<one effort below 13>", "<a standard label>"],
-         "gives": "The player can weigh selling a part whole against breaking it for scrap.",
-         "lines": "4, 8-10",
-         "needs": ["boxes"]
-       }
-     ],
-     "context": "1-2",
-     "dropped": [],
-     "whole": { "none": "Each value is read in its own place, and no result needs both." }
-   }
-   ```
-
-   - `slices` stand in the order they can be built, so `needs` names only
-     slices listed before.
-   - `lines` are the numbered lines whose request the slice delivers. A line
-     that asks for two things goes to both slices. `context` holds the lines
-     that ask for nothing, such as background. Every numbered line has to be in
-     one of them, so read each line before you call it context: a line that
-     states something that must hold is never context.
-   - `dropped` holds `{ "lines", "why" }` for a line that no slice delivers.
-     The only reasons are that the owner's own later words took it back, or
-     that another open issue owns it. Name the words or the issue in `why`.
-   - `whole` is `{ "slice": "<key>", "criterion": "<its acceptance line, without the checkbox>" }`
-     or `{ "none": "<why no result needs the parts together>" }`.
-   - `replaces` lists the older issues that route 3 of "Other open issues"
-     found this issue replaces, as numbers such as `[62]`. The script names
-     them in every slice's supersedes record. Leave it out when there are none.
-   - Choose each slice's `labels` as "Refine requests, labels, closing" says.
-   - `title` runs to at most 100 characters and `gives` to at most 200, and
-     both are read by the owner in the comment on the original issue.
-
-4. Run the script with `check`, which writes nothing and names every fault of
-   the plan. Correct the plan or a body until it finds none, then run the same
-   command with `file` in place of `check`:
-
-   ```
-   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" check --repository=$INPUTS.repository --issue=$INPUTS.issue --plan="$ARTIFACTS_DIR/pbi/split/plan.json"
-   ```
-
-   `file` creates the issues in Backlog, links each one behind the slices it
-   needs and behind whatever the original waits for, posts the comment that
-   lists them on the original, and marks each one as replacing the original.
-   When it stops with an error, run it again with the same plan: it keeps what
-   it already filed. When it then says the issue was split already, run
-   `finish`, as below.
-
-When you close the issue instead of refining it, whatever the reason, first run
-the command with `clear` in place of `check` and without `--plan`. It closes
-what an earlier split that never finished left behind, and does nothing when
-there is none.
-
-When the script says the issue cannot be split because its build has started,
-declare `blocked` and name the branch or the Status it names, so the owner can
-decide whether to finish that build. When the issue is not labelled
-`Effort 13 - Epic` and one pull request can deliver it, don't block: keep it
-whole and refine it.
-
-Leave the original's body, labels and Project Status unchanged. The new issues
-replace it, so the queues skip it, the refine queue brings each new issue to
-this step like any other Backlog issue, and the original closes once all of
-them are delivered. Issues that wait for the original wait until then too.
-Read the new issues and the comment back, then declare `advanced`.
-
-### When the issue was split before
-
-When this issue already has a comment headed `## Split into separate issues`,
-don't split it again and don't refine it. Run:
-
-```
-ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/slices.mjs" finish --repository=$INPUTS.repository --issue=$INPUTS.issue
-```
-
-It marks each open issue the comment lists as replacing this one, where a
-split that stopped halfway had not, and prints each issue's state. While any
-is open, declare `advanced`. Once all are closed, compare what they delivered
-with this issue's request. An issue closed as `not_planned` delivered nothing
-itself, so read why it was closed. When every result was delivered, or its
-issue closed as a duplicate of one that delivers it, close this issue as the
-"Close instead of refining" section says and declare `closed`. When a result
-is missing, declare `blocked`, with a `question` that names it and asks
-whether the owner still wants it. When the direction already holds the owner's
-answer and it is yes, open one Backlog issue that asks for the missing result
-in the owner's words, as the "Created issues" paragraph of that skill says,
-and then close this issue. When it is no, close this issue.
+If the issue is composite or has already been split, read the split rules before acting.
+Read `$PACK_DIR/archon-pbi-step/guidance/split.md`.
 
 ## The body
 
@@ -538,61 +390,8 @@ Recommended: `<option-id>` (<low, medium or high> confidence), <why, in a senten
   apply it with `gh issue edit $INPUTS.issue --repo $INPUTS.repository --body-file <path>`,
   and read the body back.
 
-## A result only the merged code can show
-
-The merge check refuses a pull request while any line of its checklist is
-unticked, and the build ticks a `Measured:` line only with its command's
-output at the pull request's newest commit. So a request such as "Done when
-the next daily review over an evening with several working runs shows no
-pick timeouts" must never become an acceptance line. Only the merged fix,
-running in the queues, can produce that result, and a line like it stopped
-issue #89's pull request #108 at the merge check on every tick, until the
-owner moved the line to follow-up #121 by hand.
-
-A result belongs in a follow-up when no command run at the pull request's
-newest commit can print it, because it needs the merged code running in
-normal use over time: a later daily review, a later queue run, a busy
-evening. It stays a `Measured:` line when a command prints it at that
-commit, such as a count, a build time or a frame time, and it stays an
-example when a test of the change can show it. A look is neither: it is
-never a `Measured:` line and never moves to a follow-up, so a look stays an
-example, as above. When you cannot tell which a result is, treat it as one a
-command prints at the commit, so the line stays.
-
-For a result that belongs in a follow-up:
-
-1. Find the command that prints the result when run from the repository's
-   root on the default branch, as the request names it or as #121 names the
-   daily review's collect command. The follow-up queue runs that command
-   once this issue has closed.
-2. Write a JSON file, `$ARTIFACTS_DIR/pbi/follow-up.json`, with three
-   strings: `what` (what is measured, in a few words), `command` (the one
-   command, with no backtick in it) and `words` (the owner's bound on one
-   line, word for word, with no backtick in it).
-3. Run this, which files the follow-up on the Project in Backlog as an issue
-   that changes no code and that no queue refines or builds, and posts a
-   comment on this issue that names it:
-
-   ```
-   ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/result-follow-up-file.mjs" file --repository=$INPUTS.repository --issue=$INPUTS.issue --spec="$ARTIFACTS_DIR/pbi/follow-up.json"
-   ```
-
-   It prints JSON. When it stops with an error after it filed the
-   follow-up, run it again with the same arguments: it finds the follow-up it
-   filed and finishes, and files no second one.
-4. Write the spec with no example and no acceptance line for that result,
-   and put the printed `outOfScope` line, as printed, in `## Out of scope`.
-5. When the body already holds a `Measured:` line for such a result, run the
-   same command with `move` in place of `file`: it also takes that line off
-   the checklist and adds the follow-up to `## Out of scope` itself. It takes
-   the line only when `words` is all of the line's bound, which is the text
-   after `Measured:` or after the command's closing backtick and colon.
-
-The owner's bound goes to the follow-up unchanged. Never shorten, loosen or
-drop it, as the rule above says. When the script refuses the words, as it
-does for a backtick, for more than one line, or for words that are only part
-of a line's bound, declare `blocked` and put the question for the owner in
-`question`. Name the follow-up and the moved result in `summary`.
+For a result that requires real use after merge, read the measurement rules before setting criteria or filing a follow-up.
+Read `$PACK_DIR/archon-pbi-step/guidance/measurement.md`.
 
 ## Questions for the owner
 
@@ -630,121 +429,8 @@ the examples, acceptance lines and design decisions all follow the
 recommended option. A spec the owner answers with every recommendation then
 needs no further change.
 
-Write each question in this shape, under `## Questions for the owner`, as
-"The body" shows:
-
-- The heading is `### Q<n>: <question>`, numbered from Q1. The question is
-  one sentence that ends with a question mark and runs to at most 300
-  characters. Ask it in terms of what the owner, a player or a user gets,
-  never in terms of how the code decides something.
-- An explanation follows, as one or two paragraphs of whole sentences,
-  between 150 and 1,500 characters. Most need three to six sentences. Say
-  what the issue is for, the way the owner would notice the problem, then
-  what is still open, and then what the choice changes for the owner. The
-  step after this one shows it under the question, and without it the
-  owner cannot tell what they are being asked.
-- Two or three option lines follow, each
-  `` - `<option-id>` <Label>: <what the owner, player or user then gets> ``.
-  The id is lowercase words joined by hyphens, such as `locked-for-run`,
-  and is never `other`, because the owner always gets an Other choice with
-  a box for their own words. The label is the text of a button, so it runs
-  to at most 40 characters. The text after the colon is a sentence or two
-  of at most 300 characters, and it says what the owner ends up with and
-  what they give up.
-- One line `` Recommended: `<option-id>` (<confidence> confidence), <why> ``
-  names the option you would pick, with the reason in at most 300
-  characters. The confidence is `low`, `medium` or `high`, and the owner
-  sees it beside the recommendation. Say `high` when the sources lean
-  clearly one way and only the final say is the owner's, and `low` when
-  every option fits about as well.
-- Nothing else goes in the section.
-
-The step after this one checks that shape. A question with a fault is never
-put to the owner: the issue stops with every fault named, and this stage
-runs again to fix them. So read the section back before you declare
-`advanced`.
-
-### Write each question for someone who has forgotten the issue
-
-The owner reads each question alone in a list of things that wait for them,
-often on a phone, and often weeks after they last thought about the issue.
-Above it they see only the repository, the issue's number and title, and a
-link. They do not remember how the issue is worded. You have spent the
-whole run inside the issue, so its words feel ordinary to you, but the
-owner has to work each one out. Until 2026-12-12 a question was one
-sentence of at most 200 characters with no explanation, and the owner
-called the result illegible, because it was packed with the issue's own
-shorthand and never said what the issue was for.
-
-Write the question, its explanation, its options and its reason the way you
-would explain the choice out loud to a colleague who has just walked in:
-
-- Use full sentences, and keep the words that connect them, such as
-  "because", "so" and "which means".
-- A word that comes from the issue, the code or the workflow needs either
-  a description in its place or an explanation the first time you use it.
-  Ask whether someone who has never opened this repository would know what
-  the word means. In the first example below, "queue run", "pick", "the
-  digest" and "counts as replacing it" all fail that test.
-- Say what each option means for the owner: what they will see, what stays
-  on their plate, and what they could miss. An option that only describes
-  what the code does tells the owner nothing.
-- Leave out file names, function names, run ids, commit hashes and the
-  names of stages, skills and scripts. Say what each thing is instead.
-- When you notice that you recommend an option with `high` confidence and
-  the other option costs the owner nothing they would notice, the choice is
-  not theirs to make. Decide it under `## Design decisions` and ask nothing.
-
-Here is a question the old rules produced. Every fact in it is right, and
-the owner could not tell what was being asked:
-
-```markdown
-### Q1: When a queue run finishes an issue and then fails while picking its next one, which later run of that queue counts as replacing it?
-
-- `next-run` The queue's next finished run: the digest names the queue's next completed run, even one that found nothing to do, as it already does for a run that failed before its first pick.
-- `next-taken` The next run that takes an issue: the digest names the queue's next completed run that took an issue, and keeps listing the failed run until then.
-
-Recommended: `next-run` (high confidence), because resuming the failed run only repeats a pick, and any completed run of the queue has already repeated it.
-```
-
-Here is the same question written for the owner:
-
-```markdown
-### Q1: When a queue fails only while choosing its next issue, how long should that failure stay on your daily list of failed runs?
-
-Every day the daily review sends you a list of the workflow runs that failed and that nobody has dealt with, so that you can restart the ones that left work unfinished. It takes a failed run off that list once a later run has redone the same work. This issue fixes two cases where it gets that wrong. One of them is still open: a queue that works through your issues finishes one issue, and then fails while it chooses the next issue to work on. That failure left nothing unfinished, because the next time the queue starts, it simply chooses again. Today such a failure stays on your list until the finished issue is closed, which can take days.
-
-- `next-run` Until the queue next finishes: the failure leaves your list as soon as that queue runs to the end again, even when that run found no issue to work on. You stop seeing failures that need nothing from you.
-- `next-taken` Until the queue works on an issue: the failure stays on your list until a later run of that queue takes an issue and finishes. You see it for longer, often for several days when the queue has nothing to do.
-
-Recommended: `next-run` (high confidence), because nothing is left to restart after such a failure, and the queue has chosen again by the time it next finishes, so the entry only adds noise to your list.
-```
-
-The second question is not a template. Its facts belong to one issue, so
-take from it only how it explains things, and before you declare, reread
-each question as someone who has never seen this repository.
-
-When the owner has answered, the next pass of this stage gets the answers as
-its direction, run together in one paragraph where each answer starts with
-`- Q<n>,` and its question. Each answer gives the option the owner picked
-and what it means, the owner's own words when they picked Other, or "not
-answered". The same answers stay on the issue in the comment that quotes
-them. On that pass:
-
-1. Write each answer under `## Design decisions` as the owner's choice,
-   with the question's id, for example
-   `3. Ironman (Q1, the owner's choice): locked for the run.`
-2. Where the owner picked an option other than the one you recommended,
-   change the examples, acceptance lines and design decisions that rest on
-   that question to follow the owner's option, and nothing else. Follow the
-   owner's own words the same way, as the stage rules' "Direction" says.
-   Decide a question the owner left unanswered yourself, as the recommended
-   option.
-3. Replace each example's citation of a question id with the design decision
-   that now holds the answer.
-4. Remove the whole `## Questions for the owner` section, and ask nothing
-   more. The owner answers one round of questions per issue, and the step
-   after this one stops an issue that asks a second round.
+If you need to ask a design question or apply a prior answer, read the owner question rules.
+Read `$PACK_DIR/archon-pbi-step/guidance/questions.md`.
 
 ## Write the examples for the owner
 
@@ -790,49 +476,8 @@ Before you apply the body, reread every example as someone who has never
 seen the game or the product, and rewrite any sentence that reader could
 not follow.
 
-## On a body that is already a spec
-
-A build may already have started on the examples, so keep them stable.
-When the direction is empty and no refine request is open, change nothing
-in `## Examples` unless an example contradicts its source, or breaks the
-rule above because the default branch already passes it or only a
-measurement shows it. Fix only that example: correct it, or move it to a
-`Keeps:` or `Measured:` line. A look that only a rendered frame shows is
-not a measurement, so it stays an example, even when a direction says that
-no test can fail first on it. When the direction carries the owner's answers
-to their questions, change the examples as "Questions for the owner" says
-and nothing else.
-
-When the direction says the owner replied on the issue after its latest
-refinement, it carries each reply in the owner's own words. Follow them as
-the stage rules' "Direction" says. Change the design decisions, examples
-and acceptance lines that a reply overrules to follow it, and nothing else.
-A reply that overrules nothing changes nothing: leave the body as it is and
-say so in `summary`. Change a `Keeps:` or `Measured:` line only when a reply
-says so, except that a `Measured:` line whose result only the merged code
-can show moves to a follow-up, as "A result only the merged code can show"
-says.
-
-When you move an example to a `Keeps:` or `Measured:` line, delete its
-whole `### E<n>:` block and its `E<n>:` acceptance line, and leave every
-other example, its id and its acceptance line exactly as they are. Never
-renumber the examples that stay, because the test-first build marks each
-example it finished by its id in a commit trailer, and a resumed build skips
-the ids it finds there. Then post one comment on the issue, whether or not
-the direction asked for one, headed `## Example moved to Keeps` or
-`## Example moved to Measured`, that names the example, says why no test of it
-can fail first on the default branch, and quotes the `Keeps:` or
-`Measured:` line that now holds it, so the owner can see what moved without
-being asked. An example whose result only the merged code can show leaves
-the spec for a follow-up instead, as "A result only the merged code can
-show" says, and the comment then quotes the follow-up's line.
-
-The build runs each `Measured:` line's command at the pull request's newest
-commit, and the merge check refuses a pull request with any unticked line.
-No step compares a `Keeps:` or `Measured:` line's words with the owner's
-request, so nothing would catch one that a later pass loosened. Change those
-lines only as the owner's direction says, and move a result only the merged
-code can show to a follow-up with its words unchanged.
+If the issue already has a spec, read the existing spec rules before changing it.
+Read `$PACK_DIR/archon-pbi-step/guidance/existing-spec.md`.
 
 ## Refine requests, labels, closing
 

@@ -13,7 +13,7 @@ query($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, headRefName: $branch, first: 5) {
       nodes {
-        number isCrossRepository mergeable headRefOid body
+        number isDraft isCrossRepository mergeable headRefOid body
         reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId body } }
         reviewThreads(first: 100) {
           pageInfo { hasNextPage }

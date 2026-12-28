@@ -1,7 +1,7 @@
 // Archon's worktree cleanups, with the one removal git refuses made safe.
 //
 // Archon has two cleanups. `archon isolation cleanup --merged` picks the
-// worktrees whose branch merged; `archon isolation cleanup <days>`, its age
+// worktrees whose branch merged; `archon isolation cleanup --days <days>`, its age
 // sweep, picks the ones idle that long. Both skip a worktree a run can still
 // claim, then run a plain `git worktree remove` on each. Git refuses a
 // worktree with initialized submodules unless forced twice, and Archon
@@ -36,11 +36,13 @@ export const STALE_DAYS = 14;
 // Archon's two cleanups: each command and the reader for what it prints.
 export const PASSES = {
   merged: {
-    args: ({ includeClosed }) => ["isolation", "cleanup", "--merged", ...(includeClosed ? ["--include-closed"] : [])],
+    args: ({ includeClosed }) => [
+      "isolation", "cleanup", "--merged", ...(includeClosed ? ["--include-closed"] : []), "--json",
+    ],
     read: readMergedPass,
   },
   stale: {
-    args: ({ staleDays }) => ["isolation", "cleanup", String(staleDays)],
+    args: ({ staleDays }) => ["isolation", "cleanup", "--days", String(staleDays), "--json"],
     read: readStalePass,
   },
 };

@@ -2,7 +2,8 @@
 // rework run of one stage, from archon.db, each pulled from its session
 // transcript as one complete numbered trace. Run 1 is the clean run and run 2
 // the rework run. The runs are read as they happened; none is started again.
-import { writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 // Read only: skill-debug's transcript lookup and trace rendering, so a stage's
 // trace reads like a skill's.
@@ -19,8 +20,16 @@ const { renderTrace } = await lib("render.mjs");
 const ALL = Number.MAX_SAFE_INTEGER;
 
 // The newest run of a kind whose transcript is still on disk.
-// ASSUMPTION: an agent node's transcript is the file named after its session
-// id, as Claude Code writes it; a run whose transcript is gone is passed over.
+export function codexSessions(root) {
+  const found = new Map();
+  if (!existsSync(root)) return found;
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    const match = /^rollout-.+-(\w{8}-\w{4}-\w{4}-\w{4}-\w{12})\.jsonl$/u.exec(entry.name);
+    if (entry.isFile() && match) found.set(match[1], join(entry.parentPath, entry.name));
+  }
+  return found;
+}
+
 function withTranscript(transcripts, { stage, kind, runs }) {
   const run = runs.find((entry) => transcripts.has(entry.session));
   if (run) {
@@ -83,6 +92,10 @@ export function pair({ dir, stage, db = ARCHON_DB }) {
   const transcripts = new Map(
     listed.map((entry) => [entry.session, entry.path]),
   );
+  if (!process.env.SKILL_DEBUG_TRANSCRIPTS && [...kinds.clean, ...kinds.rework].some(run => run.provider === "codex")) {
+    const root = join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "sessions");
+    for (const [id, file] of codexSessions(root)) transcripts.set(id, file);
+  }
   // Both transcripts are found before either trace is written.
   const found = ["clean", "rework"].map((kind) =>
     withTranscript(transcripts, { stage, kind, runs: kinds[kind] }),

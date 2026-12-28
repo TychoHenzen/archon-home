@@ -32,11 +32,11 @@ export function availableMb(read = freemem) {
 // Windows keeps the commit headroom in Win32_OperatingSystem.FreeVirtualMemory, in kilobytes, and Node
 // has no call that reads it. `exec` is the tests' seam. No test starts a live
 // PowerShell, since a late answer fails the run at random (#142).
-export function askWindows(exec = execFileSync) {
+export function askWindows(exec = execFileSync, timeout = 30_000) {
   return exec(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory"],
-    { encoding: "utf8", timeout: 30_000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+    { encoding: "utf8", timeout, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
   );
 }
 
@@ -44,14 +44,15 @@ export function askWindows(exec = execFileSync) {
 // kilobytes Windows prints.
 // ASSUMPTION: the queues run on Windows alone, so any other system answers with its available RAM,
 // which is the nearest figure Node has there.
-export function headroomMb({ system = process.platform, ask = askWindows, read = freemem } = {}) {
+export function headroomMb({ system = process.platform, ask = askWindows, read = freemem, timeout } = {}) {
   if (system !== "win32") {
     return availableMb(read);
   }
   let printed;
   try {
-    printed = String(ask()).trim();
-  } catch {
+    printed = String(ask(undefined, timeout)).trim();
+  } catch (error) {
+    if (error?.code === "ETIMEDOUT") throw error;
     return null;
   }
   return /^\d+$/u.test(printed) ? Math.floor(Number(printed) / 1024) : null;

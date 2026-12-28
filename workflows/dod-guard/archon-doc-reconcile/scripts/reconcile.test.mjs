@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
+import { apply } from "./applying.mjs";
 import {
   advance,
   BUDGET,
@@ -28,6 +29,30 @@ const PAIR = {
   a: { file: "a.md", startLine: 1, endLine: 1, heading: "", text: "The pool runs 4 workers." },
   b: { file: "b.md", startLine: 3, endLine: 3, heading: "", text: "The pool runs  8 workers by default." },
 };
+
+test("apply edits only matching planned claims, preserving surrounding lines and JSON", (t) => {
+  const dir = scratch(t);
+  const repo = initRepo(t);
+  writeFileSync(join(repo, "a.md"), "Leave this.\r\nOld claim.\r\nUpdated independently.\r\n- Copy.\r\n");
+  writeFileSync(join(repo, "plugin.json"), '{"description":"Copy.","name":"demo"}\n');
+  const action = (id, kind, file, line, text) => ({
+    id, kind, target: { file, startLine: line, endLine: line, text },
+  });
+  writeFileSync(join(dir, "plan.json"), JSON.stringify({ actions: [
+    action("conflict", "delete", "a.md", 2, "Old claim."),
+    action("stale", "delete", "a.md", 3, "Expected old claim."),
+    action("link", "point", "a.md", 4, "- Copy."),
+    action("manifest", "point", "plugin.json", 1, "Copy."),
+    action("missing", "delete", "missing.md", 1, "Gone."),
+  ] }));
+  const reply = JSON.stringify({ links: [
+    { id: "link", replacement: "- [Source](b.md)" },
+    { id: "manifest", replacement: "See b.md." },
+  ] });
+  assert.equal(apply({ dir, repo, reply }), 2);
+  assert.equal(readFileSync(join(repo, "a.md"), "utf8"), "Leave this.\r\nUpdated independently.\r\n- [Source](b.md)\r\n");
+  assert.deepEqual(JSON.parse(readFileSync(join(repo, "plugin.json"), "utf8")), { description: "See b.md.", name: "demo" });
+});
 
 function writeCandidates(dir, pairs) {
   const path = join(dir, "candidates.json");
@@ -69,6 +94,22 @@ test("a malformed reply is re-dispatched once, then the pair is undecided", (t) 
   const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
   assert.equal(state.undecided.p1.reason, "malformed verdict");
   assert.equal(state.verdicts.p2.verdict, "UNRELATED");
+});
+
+test("advance consumes the judge's JSON argument and still checks its quotes", (t) => {
+  const dir = scratch(t, "reconcile-");
+  prep({ dir, candidates: writeCandidates(dir, [PAIR]) });
+  const verdict = { verdict: "CONFLICT", evidenceA: "4 workers", evidenceB: "8 workers", why: "counts differ" };
+  reply(dir, verdict);
+  assert.equal(advance({ dir, reply: "not JSON" }), false);
+  const result = spawnSync(process.execPath, [join(here, "reconcile.mjs"), "advance", `--dir=${dir}`, `--reply=${JSON.stringify(verdict)}`], {
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+  assert.equal(state.attempts.p1, 1);
+  assert.deepEqual(state.verdicts.p1, verdict);
+  assert.equal(existsSync(join(dir, "verdict.json")), false);
 });
 
 test("pairs past the dispatch budget are undecided", (t) => {

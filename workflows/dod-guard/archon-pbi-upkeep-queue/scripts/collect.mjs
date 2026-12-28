@@ -2,7 +2,7 @@
 // for them, and says what the file node would write.
 import { mkdirSync } from "node:fs";
 import { runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
-import { busyReason, liveRuns } from "../../archon-pbi/scripts/runs.mjs";
+import { busyReason } from "../../archon-pbi/scripts/runs.mjs";
 import { linkedProject } from "../../archon-shared/scripts/backlog.mjs";
 import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
 import { planUpkeep, readAlerts, readFiled } from "./alerts.mjs";
@@ -49,7 +49,7 @@ function choose({ repository, dir, workflow, preview, max }, live) {
 // `live` is the tests' seam: the runs that are live.
 export function collectCommand(
   { repository, dir, workflow, "pick-only": pickOnly = "false", limit = "10" },
-  live = liveRuns,
+  live,
 ) {
   const max = Number(limit);
   if (!Number.isInteger(max) || max < 1) {

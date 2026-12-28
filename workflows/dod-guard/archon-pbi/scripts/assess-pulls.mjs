@@ -33,11 +33,20 @@ function checkpointRule(state) {
   if (typeof converged === "string") {
     return undecided(`#${facts.issue}'s handoff could not be read: ${converged}`);
   }
+  if (!converged && pull.isDraft === false) {
+    return undecided(`Ready PR #${pull.number} needs a checkpoint at ${short(pull.headRefOid)} before completion`);
+  }
   const reason = `the handoff has no preflight checkpoint at ${short(pull.headRefOid)}`;
   return converged ? null : decided("submit-draft-pr", state, reason);
 }
 
 function declarationRule(state) {
+  if (state.pull.isDraft === false && !declaresOrdinary(state.pull)) {
+    const incomplete = wholeReadRule(state);
+    if (incomplete) return incomplete;
+    const reason = `Ready PR #${state.pull.number} needs ordinary convergence evidence before completion`;
+    return reviewRule(state) ?? threadRule(state) ?? checkRule(state) ?? undecided(reason);
+  }
   const reason = `#${state.pull.number}'s Convergence lacks "${ORDINARY_DECLARATION}"`;
   return declaresOrdinary(state.pull) ? null : decided("submit-draft-pr", state, reason);
 }

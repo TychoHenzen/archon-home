@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedIssues, askOwner, liveRuns, runsOf, startedRun, statusOf } from "./ask.mjs";
+import { askedIssues, askOwner, liveRuns, runsOf, startRun, startedRun, statusOf } from "./ask.mjs";
 
 const askRun = (issue, status, id = `ask-${issue}`) => ({
   id,
@@ -162,6 +162,39 @@ test("a detached launch names its run, and a launch that names none fails", () =
   assert.equal(startedRun('{"ok":true,"action":"run","detached":true,"runId":"3d1d66ef"}'), "3d1d66ef");
   assert.throws(() => startedRun('{"ok":false,"error":"workflow not found"}'), /workflow not found/u);
   assert.throws(() => startedRun('{"ok":true,"action":"run"}'), /without naming it/u);
+});
+
+test("worker launches keep their inputs and branch on Archon 0.19 and 0.20", () => {
+  const folder = process.cwd();
+  const runOn = (version, steps) => {
+    const calls = [];
+    const invoke = (command, args, options) => {
+      assert.equal(command, "archon");
+      assert.equal(options.cwd, folder);
+      calls.push(args);
+      if (args[0] === "version") return { status: 0, stdout: `Archon CLI v${version}\n` };
+      return { status: 0, stdout: JSON.stringify(steps.shift()) };
+    };
+    const id = startRun("pbi-build-work", ["issue=5"], folder, ["--branch", "codex/5-x"], invoke);
+    return { id, calls };
+  };
+  const tail = ["--json", "--branch", "codex/5-x", "--input", "issue=5"];
+  assert.deepEqual(runOn("0.19.0", [{ runId: "old-run" }]), {
+    id: "old-run",
+    calls: [["version"], ["workflow", "run", "pbi-build-work", "--detach", ...tail]],
+  });
+  assert.deepEqual(runOn("0.20.2", [
+    { projects: [{ id: "another-project", path: `${folder}/another` }, { id: "project-id", path: folder }] },
+    { status: "pending", receiptId: "receipt-id" },
+    { bindings: [{ disposition: { status: "admitted", runId: "new-run" } }] },
+  ]), {
+    id: "new-run",
+    calls: [
+      ["version"], ["project", "list", "--json"],
+      ["workflow", "run", "--workflow", "pbi-build-work", "--project", "project-id", "--no-follow", ...tail],
+      ["trigger", "inspect", "receipt-id"],
+    ],
+  });
 });
 
 test("a run's status comes from workflow get, and an unknown run fails", () => {

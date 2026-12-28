@@ -1,0 +1,10 @@
+{
+  "archon-restricted": {
+    "command": "archon-restricted"
+  },
+  "migrate-files": {
+    "command": "node",
+    "args": ["C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/scoped-edit.mjs", "migrate-files.json"],
+    "env": { "ARTIFACTS_DIR": "$ARTIFACTS_DIR" }
+  }
+}

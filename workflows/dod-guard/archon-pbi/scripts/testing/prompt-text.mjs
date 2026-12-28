@@ -14,8 +14,19 @@ export const SUBMIT_SECTION = "A `Measured:` line only the merged code can show"
 // A path under the pack, with LF line endings.
 export const read = (path) => readFileSync(`${PACK}${path}`, "utf8").replaceAll("\r\n", "\n");
 
-// A path under the pack with its line breaks folded to single spaces.
-export const folded = (path) => read(path).replace(/\s+/gu, " ");
+const GUIDANCE = /\$PACK_DIR\/(archon-pbi-step\/guidance\/[\w-]+\.md)/gu;
+
+// The guidance files a command tells its session to read, as paths under the
+// pack. A long command keeps the parts only some issues need in files of
+// their own, which the session reads when such a part applies.
+export const guidanceOf = (path) => [...new Set([...read(path).matchAll(GUIDANCE)].map((match) => match[1]))];
+
+// Everything a session of the command at `path` reads: the command, then
+// each guidance file it names.
+export const stageText = (path) => [path, ...guidanceOf(path)].map(read).join("\n");
+
+// A command and its guidance with the line breaks folded to single spaces.
+export const folded = (path) => stageText(path).replace(/\s+/gu, " ");
 
 // Throws naming the first phrase that `text` (a folded command or section)
 // does not hold.
@@ -26,10 +37,10 @@ export function mentions(text, phrases) {
   }
 }
 
-// The section of a command from its `## <heading>` line to the next one,
-// folded. A command with no such section throws.
+// The section of a command or of its guidance from its `## <heading>` line
+// to the next one, folded. A command with no such section throws.
 export function section(path, heading) {
-  const text = read(path);
+  const text = `\n${stageText(path)}`;
   const start = text.indexOf(`\n## ${heading}\n`);
   if (start === -1) {
     throw new Error(`${path} has no section "${heading}"`);

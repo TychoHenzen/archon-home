@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkFixtures, checkValidator, describe, HOME_MARKER, judge, kindOf, prepareHome, readOwned, readReport } from "./pack-check.mjs";
+import {
+  checkFixtures, checkValidator, describe, HOME_MARKER, judge, kindOf, ownWorkflows, prepareHome, readOwned,
+  readReport,
+} from "./pack-check.mjs";
 import { scratch } from "./testing.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -237,15 +240,24 @@ test("a home made for one run is removed afterwards, and a home the caller gave 
   assert.equal(existsSync(join(home, "workflows", "dod-guard")), true);
 });
 
-test("the validator runs on this checkout's pack through archon's --workflow-source and is judged against the owned list", (t) => {
+test("the validator runs on the home's copy of this checkout's pack and is judged against the owned list", (t) => {
   const { pack, root } = checkout(t);
   const ownedFile = join(root, "owned.json");
   writeFileSync(ownedFile, JSON.stringify({ owned: [owns("one", "pick", "bare")] }));
-  const clean = fakeArchon({ validate: JSON.stringify(report(["one", bare])) });
+  const bundled = ["archon-build", { ...bare, nodeId: "theirs" }];
+  const clean = fakeArchon({ validate: JSON.stringify(report(["one", bare], bundled)) });
   const ok = checkValidator({ pack, home: join(root, "home"), ownedFile, run: clean.run, env: {} });
   assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /^ok: 1 workflows/u, "a bundled workflow's warning is not this pack's");
   const call = clean.calls.find((entry) => entry.args[0] === "validate");
-  assert.deepEqual(call.args, ["validate", "workflows", "--json", "--workflow-source", pack]);
+  assert.deepEqual(call.args, ["validate", "workflows", "--json"], "no --workflow-source: the home's pack is checked");
+  assert.deepEqual(call.workflows, ["dod-guard"]);
+  assert.deepEqual(ownWorkflows(pack), ["one"]);
+
+  const silent = fakeArchon({ validate: JSON.stringify(report(bundled)) });
+  const unloaded = checkValidator({ pack, home: join(root, "home"), ownedFile, run: silent.run, env: {} });
+  assert.equal(unloaded.code, 1);
+  assert.match(unloaded.out, /the validator reported nothing on one/u);
 
   const dirty = fakeArchon({ validate: JSON.stringify(report(["one", bare, { ...bare, nodeId: "plans" }])) });
   const failed = checkValidator({ pack, home: join(root, "home"), ownedFile, run: dirty.run, env: {} });
