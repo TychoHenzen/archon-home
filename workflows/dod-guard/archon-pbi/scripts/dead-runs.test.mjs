@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { RESUMES } from "./dead-marks.mjs";
-import { deadRuns, STRANDED_HOURS } from "./dead-query.mjs";
+import { deadRuns, STRANDED_HOURS, STRANDED_TICK_HOURS } from "./dead-query.mjs";
 import { database, gaveUp, HOST, look, row, sweeper, ALIVE, DEAD } from "./testing/dead-runs.mjs";
 
 test("only a quiet running run of ours, on this machine, whose process is gone is dead", (t) => {
@@ -92,5 +92,23 @@ test("a start no process took in twelve hours is abandoned, and a younger or tak
   assert.deepEqual(resumed, []);
   assert.deepEqual(abandoned, [gaveUp("lost-tick"), gaveUp("lost-worker")]);
   const said = `pbi-refine-work run lost-worker, which no process took in ${STRANDED_HOURS} hours, was abandoned`;
+  assert.ok(logged.join("").includes(said), logged.join(""));
+});
+
+// A pbi-dispatch start from 2026-12-28 02:42 UTC that no process took had every
+// later fire of Odd Assembly's dispatch binding skipped for eight hours.
+test("a tick no process took is abandoned after an hour, and a worker of that age is left", (t) => {
+  const lost = { status: "pending", owner: null, quiet: STRANDED_TICK_HOURS * 60 + 1 };
+  const { resumed, abandoned, logged, sweep } = sweeper(t, [
+    row("lost-dispatch", { ...lost, workflow: "pbi-dispatch" }),
+    row("lost-tick", { ...lost, workflow: "pbi-build-queue" }),
+    row("young-tick", { ...lost, workflow: "pbi-dispatch", quiet: STRANDED_TICK_HOURS * 60 - 1 }),
+    row("taken-tick", { ...lost, workflow: "pbi-dispatch", owner: { host: HOST, pid: ALIVE } }),
+    row("worker", { ...lost, workflow: "pbi-build-work" }),
+  ]);
+  sweep();
+  assert.deepEqual(resumed, []);
+  assert.deepEqual(abandoned, [gaveUp("lost-dispatch"), gaveUp("lost-tick")]);
+  const said = "pbi-dispatch run lost-dispatch, which no process took in 1 hour, was abandoned";
   assert.ok(logged.join("").includes(said), logged.join(""));
 });

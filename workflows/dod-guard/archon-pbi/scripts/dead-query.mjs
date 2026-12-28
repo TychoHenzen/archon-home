@@ -54,6 +54,22 @@ export function deadRuns(path, { gone = isGone, host = hostname() } = {}) {
 // tick starts it again.
 export const STRANDED_HOURS = 12;
 
+// A tick waits behind nothing: every binding starts its tick with overlap
+// "skip", so a fire that finds the resource busy is skipped, not left
+// pending. A tick left pending is also the start that stops a whole
+// repository, because every later fire of its binding is skipped with that
+// run as its blocker. On 2026-12-28 one pbi-dispatch start that no process
+// took stopped every Odd Assembly queue for eight hours that way.
+// ASSUMPTION: an hour is far longer than a live tick takes to name its
+// process. On 2026-12-27, with the database locked for hours, a start still
+// named its process within five minutes.
+export const STRANDED_TICK_HOURS = 1;
+
+// The hours after which a start of `workflow` that no process took is stranded.
+export function strandedAfter(workflow) {
+  return TICKS.has(workflow) ? STRANDED_TICK_HOURS : STRANDED_HOURS;
+}
+
 // The runs still "pending" that no process ever took: ours, naming no
 // process, and with nothing written since Archon made them. Archon keeps such
 // a run pending for good, and a queue's pick counts it as live work (runs.mjs
@@ -64,15 +80,17 @@ export function strandedRuns(path) {
   try {
     const rows = db
       .prepare(
-        "SELECT r.id, r.workflow_name, r.metadata, c.default_cwd " +
+        "SELECT r.id, r.workflow_name, r.metadata, c.default_cwd, " +
+          "(julianday('now') - julianday(r.last_activity_at)) * 24 AS quiet " +
           "FROM remote_agent_workflow_runs r " +
           "JOIN remote_agent_codebases c ON c.id = r.codebase_id " +
           "WHERE r.status = 'pending' AND r.last_activity_at < datetime('now', ?) ORDER BY r.started_at",
       )
-      .all(`-${STRANDED_HOURS} hours`);
-    return rows.flatMap(({ id, workflow_name: workflow, metadata, default_cwd: cwd }) => {
+      .all(`-${Math.min(STRANDED_TICK_HOURS, STRANDED_HOURS)} hours`);
+    return rows.flatMap(({ id, workflow_name: workflow, metadata, default_cwd: cwd, quiet }) => {
       const taken = objectIn(metadata).execution_owner != null;
-      return OURS.has(workflow) && !taken ? [{ id, workflow, cwd }] : [];
+      const hours = strandedAfter(workflow);
+      return OURS.has(workflow) && !taken && quiet >= hours ? [{ id, workflow, cwd, hours }] : [];
     });
   } finally {
     db.close();

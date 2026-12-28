@@ -1601,11 +1601,16 @@ are kept, and its log line names the branch and the commit. If the save fails,
 or the worktree is not on an issue's branch, the run is abandoned all the same
 and the log line gives the reason and names the files that are lost, the first
 10 of them when there are more. The same sweep abandons a start that is still
-pending after twelve hours and that no process ever took: it ran no node and
-holds no worktree, and its queue's next tick starts it again. Archon keeps such
-a run pending for good, and two of them stopped the write-off refine queue from
-2026-12-22 until someone abandoned them by hand on 2026-12-27. Neither sweep runs
-in a dry run or while the machine is short of memory or disk space.
+pending and that no process ever took: it ran no node and holds no worktree, and
+its queue's next tick starts it again. Archon keeps such a run pending for good,
+and two of them stopped the write-off refine queue from 2026-12-22 until someone
+abandoned them by hand on 2026-12-27. A worker's start is abandoned after twelve
+hours, since it may be waiting behind live work. A tick's start, which is a
+queue's or the dispatch run's, is abandoned after one hour. A tick waits behind
+nothing, because every binding skips a fire that finds its resource busy, and a
+tick left pending has every later fire of its binding skipped: one dispatch
+start stopped every Odd Assembly queue for eight hours on 2026-12-28. Neither
+sweep runs in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:
 
