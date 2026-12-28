@@ -8,7 +8,7 @@ inputs:
 nodes:
   - id: probe
     bash: |
-      node .archon/workflows/live-probe.mjs target --mode="$INPUTS.mode" --revision="$INPUTS.revision"
+      node .archon/workflows/live-probe.mjs target --mode="$INPUTS_MODE" --revision="$INPUTS_REVISION"
     output_format:
       type: object
       properties:
