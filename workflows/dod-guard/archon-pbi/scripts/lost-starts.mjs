@@ -15,6 +15,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
+import { recoverPreparationAction } from "../../archon-shared/scripts/archon.mjs";
 import { flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
 import { shortOfRoom } from "./dispatch-room.mjs";
 
@@ -45,7 +46,7 @@ export function objectIn(text) {
 
 // The starts under way whose process ran on this machine and is gone.
 // ASSUMPTION: Archon has no command that names that process, so this reads the
-// columns of its 0.18 and 0.19 database. A release that renames them makes the
+// columns of its 0.18 to 0.20 database. A release that renames them makes the
 // query throw, which the fire node's log shows.
 export function lostStarts(path, { gone = isGone, host = hostname() } = {}) {
   const db = new DatabaseSync(path, { readOnly: true });
@@ -111,13 +112,13 @@ export function recoverCommand({ dir, "dry-run": dry = "false" }, seams = {}) {
     return "";
   }
   const hosts = new Set(waitingHosts(path));
-  for (const { receipt, binding, owner, host } of lostStarts(path, look)) {
-    const args = ["trigger", "recover-preparation", receipt, binding, "--owner", owner, "--yes"];
-    const result = run("archon", args, { encoding: "utf8", timeout: RECOVER_MS });
+  const archon = (file, args) => run(file, args, { encoding: "utf8", timeout: RECOVER_MS });
+  for (const start of lostStarts(path, look)) {
+    const result = archon("archon", recoverPreparationAction(archon, start));
     const said = result.status === 0 ? "was reset" : `was not reset: ${String(result.stderr || result.error?.message).trim()}`;
-    process.stderr.write(`the start of ${binding} whose process died ${said}\n`);
+    process.stderr.write(`the start of ${start.binding} whose process died ${said}\n`);
     if (result.status === 0) {
-      hosts.add(host);
+      hosts.add(start.host);
     }
   }
   hosts.forEach((host) => drain(host));

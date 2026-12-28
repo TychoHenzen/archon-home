@@ -48,11 +48,13 @@ test("a live process is not gone", () => {
   assert.equal(isGone(process.pid), false);
 });
 
-function recovery(t, starts, { status = 0 } = {}) {
+// `calls` holds the resets asked of Archon, without the reads of its version.
+function recovery(t, starts, { status = 0, version = "0.20.2" } = {}) {
   const dir = scratch(t);
   const calls = [];
   const drained = [];
   const run = (file, args) => {
+    if (args[0] === "version") return { status: 0, stdout: `Archon CLI v${version}\n` };
     calls.push([file, ...args]);
     return { status, stderr: "someone else reset it" };
   };
@@ -69,10 +71,18 @@ test("recover resets each lost start with its own owner and drains them once", (
   const { dir, calls, drained, seams } = recovery(t, TWO);
   assert.equal(recoverCommand({ dir }, seams), "");
   assert.deepEqual(calls, [
-    ["archon", "trigger", "recover-preparation", "r-a", "a", "--owner", "o-a", "--yes"],
-    ["archon", "trigger", "recover-preparation", "r-b", "b", "--owner", "o-b", "--yes"],
+    ["archon", "trigger", "recover-preparation", "--receipt", "r-a", "--binding", "a", "--owner", "o-a", "--yes"],
+    ["archon", "trigger", "recover-preparation", "--receipt", "r-b", "--binding", "b", "--owner", "o-b", "--yes"],
   ]);
   assert.deepEqual(drained, ["local"]);
+});
+
+// Archon 0.20.2 answered the bare words of 0.19 with "does not apply to this
+// command", and four lost starts stayed under way on 2026-12-28.
+test("an Archon older than 0.20 is given the receipt and the binding as bare words", (t) => {
+  const { dir, calls, seams } = recovery(t, TWO.slice(0, 1), { version: "0.19.0" });
+  recoverCommand({ dir }, seams);
+  assert.deepEqual(calls, [["archon", "trigger", "recover-preparation", "r-a", "a", "--owner", "o-a", "--yes"]]);
 });
 
 test("a start Archon would not reset does not fail the run, and nothing is drained", (t) => {
