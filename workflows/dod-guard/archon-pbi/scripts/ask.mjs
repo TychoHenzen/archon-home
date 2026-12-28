@@ -5,8 +5,9 @@
 // busyWith), and every other issue would wait behind it. parks.mjs holds the
 // park comments, and answers.mjs the answers that come back.
 import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import process from "node:process";
-import { archonJson } from "../../archon-shared/scripts/archon.mjs";
+import { archonJson, namedWorkflowCommands } from "../../archon-shared/scripts/archon.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { unaskedPark, waitingPark, waitPark } from "./parks.mjs";
 import { oneLine } from "./route.mjs";
@@ -27,9 +28,11 @@ export const ownEnvironment = () => Object.fromEntries(Object.entries(process.en
 
 const answerOf = (stdout, command) => archonJson(printedReply(stdout), ["workflow", command]);
 
-// The id of the run `archon workflow run --detach --json` started.
-export function startedRun(stdout) {
-  const runId = answerOf(stdout, "run")?.runId;
+// The id of the run `archon workflow run` started.
+export function startedRun(stdout, pending) {
+  const receipt = answerOf(stdout, "run");
+  if (pending && receipt?.status === "pending" && receipt.receiptId) return pending(receipt.receiptId);
+  const runId = receipt?.runId;
   if (typeof runId !== "string" || runId === "") {
     throw new Error(`archon started a run without naming it: ${stdout.trim()}`);
   }
@@ -44,18 +47,45 @@ export function statusOf(stdout) {
 // Starts a detached run of `workflow` in `folder` with `inputs`, each a
 // `name=value` string, and returns its id. `extra` is more command-line
 // options, such as the `--branch` a worker's worktree is built on.
-export function startRun(workflow, inputs, folder, extra = []) {
-  const args = ["workflow", "run", workflow, "--detach", "--json", ...extra];
-  const env = ownEnvironment();
-  const result = spawnSync("archon", [...args, ...inputs.flatMap((input) => ["--input", input])], {
-    cwd: folder,
-    env,
-    encoding: "utf8",
-  });
+export function startRun(workflow, inputs, folder, extra = [], run = spawnSync) {
+  const options = { cwd: folder, env: ownEnvironment(), encoding: "utf8" };
+  const invoke = (command, args) => run(command, args, options);
+  const modern = namedWorkflowCommands(invoke);
+  const target = modern
+    ? ["--workflow", workflow, "--project", projectAt(invoke, folder), "--no-follow"]
+    : [workflow, "--detach"];
+  const args = ["workflow", "run", ...target, "--json", ...extra];
+  const result = invoke("archon", [...args, ...inputs.flatMap((input) => ["--input", input])]);
   if (result.status !== 0) {
-    throw new Error(`archon would not start ${workflow}: ${(result.stderr || result.stdout).trim()}`);
+    const said = String(result.stderr || result.stdout || result.error?.message).trim();
+    throw new Error(`archon would not start ${workflow}: ${said}`);
   }
-  return startedRun(result.stdout);
+  return startedRun(result.stdout, modern ? (id) => waitForRun(invoke, workflow, id) : undefined);
+}
+
+function projectAt(invoke, folder) {
+  const key = (path) => process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
+  const { projects } = archonJson(invoke, ["project", "list", "--json"]);
+  const matches = projects.filter(({ path }) => typeof path === "string" && key(path) === key(folder));
+  if (matches.length !== 1 || !matches[0].id) {
+    throw new Error(`expected one registered Archon project for ${folder}, found ${matches.length}`);
+  }
+  return matches[0].id;
+}
+
+function waitForRun(invoke, workflow, receiptId) {
+  for (;;) {
+    const receipt = archonJson(invoke, ["trigger", "inspect", receiptId]);
+    const binding = receipt.bindings?.[0];
+    const disposition = binding?.disposition;
+    if (disposition?.status === "admitted" && disposition.runId) return disposition.runId;
+    if (disposition?.status === "queued" && disposition.requestId) return disposition.requestId;
+    if (!binding || !["pending", "preparing"].includes(binding.status)) {
+      const problem = binding?.refusal?.message ?? binding?.error ?? `receipt ${receiptId} named no run`;
+      throw new Error(`archon would not start ${workflow}: ${problem}`);
+    }
+    sleep(POLL_MS);
+  }
 }
 
 // Starts the question run and returns its id.

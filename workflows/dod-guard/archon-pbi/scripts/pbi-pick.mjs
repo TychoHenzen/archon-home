@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { countOption } from "../../archon-shared/scripts/cli.mjs";
 import { availableMb, headroomMb } from "../../archon-shared/scripts/memory.mjs";
 import { unlessOffline } from "../../archon-shared/scripts/network.mjs";
-import { PICK_MS } from "./deadline.mjs";
+import { PICK_MS, stoppedLate, timeoutFor } from "./deadline.mjs";
 import { idleAlert } from "./idle.mjs";
 import { writeJson } from "./pbi-io.mjs";
 import { choose } from "./pick-choice.mjs";
@@ -29,9 +29,10 @@ function queueLimit(options, name, owner) {
 
 // Asks the machine how much memory is left and saves the answer to
 // memory.json. Outside a run it fails first, so no PowerShell starts (#142).
-function saveMemory(dir, at) {
+function saveMemory(dir, at, deadline) {
   runId();
-  const headroom = headroomMb();
+  const headroom = headroomMb({ timeout: timeoutFor(deadline) });
+  timeoutFor(deadline);
   mkdirSync(dir, { recursive: true });
   const saved = { at, headroomMb: headroom, availableMb: availableMb() };
   writeJson(join(dir, "memory.json"), saved);
@@ -51,24 +52,31 @@ function saveMemory(dir, at) {
 // short the machine was.
 // The pick's own limit (deadline.mjs) counts from the start of this process,
 // as close as it can get to the start of the node, whose timeout Archon counts.
-export function pickCommand(options) {
+export function pickCommand(options, seams = {}) {
   const { queue, workflow, repository, dir, registry, "pick-only": pickOnly = "false", flow = "plan" } = options;
   ownersOf(queue);
   const todoLimit = queueLimit(options, "todo-limit", "refine");
   const mergeLimit = queueLimit(options, "merge-limit", "build");
   const at = new Date().toISOString();
-  const memoryMb = saveMemory(dir, at);
-  const deadline = performance.timeOrigin + PICK_MS;
-  const tick = { queue, workflow, repository, dir, pickOnly, memoryMb };
+  const deadline = Date.now() + PICK_MS;
+  const tick = { queue, workflow, repository, dir, pickOnly };
   const rules = { todoLimit, mergeLimit, flow: flowOf(flow), deadline };
   // A connection lost during the pick ends the tick busy, and reask then skips
   // the tick too (`offline`). The next tick waits for it in its preflight.
-  const take = () => {
-    const chosen = choose({ ...tick, ...rules });
-    provePicked(chosen, { queue, registry });
-    return chosen;
-  };
-  const picked = unlessOffline(take, (reason) => ({ state: "busy", issue: null, reason, offline: true }));
+  let picked;
+  try {
+    tick.memoryMb = (seams.memory ?? saveMemory)(dir, at, deadline);
+    const take = () => {
+      const chosen = (seams.choose ?? choose)({ ...tick, ...rules }, { status: seams.status });
+      (seams.provePicked ?? provePicked)(chosen, { queue, registry, deadline }, seams);
+      return chosen;
+    };
+    picked = unlessOffline(take, (reason) => ({ state: "busy", issue: null, reason, offline: true }));
+  } catch (error) {
+    const late = stoppedLate(error, deadline);
+    if (!late) throw error;
+    picked = { state: "busy", issue: null, reason: late.message };
+  }
   writeJson(join(dir, "pick.json"), { queue, repository, ...picked, at });
   if (pickOnly !== "true") {
     warnIdle({ queue, workflow, repository, picked, cwd: process.cwd() });

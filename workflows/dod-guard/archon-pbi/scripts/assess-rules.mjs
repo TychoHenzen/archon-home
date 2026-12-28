@@ -141,6 +141,9 @@ export function decide(facts) {
     return undecided(problem);
   }
   const branch = branches[0] ?? null;
+  if (facts.chose === "submit-draft-pr" && pull?.isDraft === false) {
+    return undecided("A ready pull request cannot be sent back to draft submission");
+  }
   if (facts.chose) {
     return followReroute(facts, pull, branch);
   }

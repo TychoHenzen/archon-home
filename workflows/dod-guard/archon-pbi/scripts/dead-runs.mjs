@@ -1,4 +1,5 @@
-// Frees the queues held by runs whose process died.
+// Frees the queues held by runs whose process died, and by starts no process
+// ever took.
 //
 // A crash, a restart or a full disk ends a run's process without a word, and
 // Archon keeps the run at "running". A queue's pick counts it as live work
@@ -16,6 +17,8 @@
 //   the queue takes the issue up again in a fresh worktree. So the sweep first
 //   keeps those changes on a pushed kept/ branch, as a stopped stage's are
 //   kept (#214).
+// - A start still pending after STRANDED_HOURS ran no node and holds no
+//   worktree, so it is abandoned (dead-query.mjs strandedRuns).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +29,7 @@ import { stateDir } from "./dispatch-state.mjs";
 import { keepDeadWork } from "./dead-kept.mjs";
 import { abandon, startResume } from "./dead-actions.mjs";
 import { claim, dropOldMarks } from "./dead-marks.mjs";
-import { deadRuns, TICKS } from "./dead-query.mjs";
+import { deadRuns, STRANDED_HOURS, strandedRuns, TICKS } from "./dead-query.mjs";
 import { databasePath } from "./lost-starts.mjs";
 
 // The plan node has 30 minutes, most of them for its picks, so a sweep that has
@@ -74,13 +77,24 @@ export function sweepCommand(options, seams = {}) {
   const marks = marksIn(state, now);
   const end = Date.now() + budget;
   const left = () => end - Date.now();
-  for (const dead of deadRuns(path, look)) {
+  const found = [
+    ...deadRuns(path, look).map((dead) => ({
+      ...dead,
+      why: "whose process died",
+      settle: () => handle(dead, { marks, now, resume, run, left }),
+    })),
+    ...strandedRuns(path).map((lost) => ({
+      ...lost,
+      why: `which no process took in ${STRANDED_HOURS} hours`,
+      settle: () => abandon(lost, run),
+    })),
+  ];
+  for (const { id, workflow, why, settle } of found) {
     if (left() < 0) {
       process.stderr.write("the sweep ran out of time, so the next one clears the rest\n");
       break;
     }
-    const said = handle(dead, { marks, now, resume, run, left });
-    process.stderr.write(`${dead.workflow} run ${dead.id}, whose process died, ${said}\n`);
+    process.stderr.write(`${workflow} run ${id}, ${why}, ${settle()}\n`);
   }
   return "";
 }

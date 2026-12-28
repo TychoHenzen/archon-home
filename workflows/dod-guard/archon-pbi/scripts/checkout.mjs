@@ -2,12 +2,25 @@
 // paths git reports changed, whether the checkout is one a run may work in,
 // and the delivery branch a run lets go of when it ends.
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { timeLeft } from "../../archon-shared/scripts/time-box.mjs";
 import { repositoryOf } from "./repository.mjs";
 
 export const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
+const workerBranchFile = (dir) => join(dir, "worker-branch");
+const isWorkerBranch = (branch) => /^archon\/task-pbi-[a-z-]+-[0-9a-f]{8}$/u.test(branch);
+
+export function rememberWorkerBranch(repo, dir) {
+  const branch = run("git", ["branch", "--show-current"], repo);
+  if (!isWorkerBranch(branch)) return;
+  try {
+    writeFileSync(workerBranchFile(dir), branch, { flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST" || readFileSync(workerBranchFile(dir), "utf8") !== branch) throw error;
+  }
+}
 
 // A step switches branches and keeps whatever it leaves uncommitted, so a run
 // in the person's own checkout would move it off their branch or take their
@@ -55,22 +68,31 @@ export function repositoryReady() {
 
 // Archon keeps a run's worktree after the run, and git lets no other worktree
 // switch to a branch this one has checked out, so a delivery branch left here
-// would stop the next queue's step on that root. Detaching keeps every file
-// and commit where it is. Returns the branch let go, or "".
-export function releaseBranch(repo) {
+// would stop the next queue's step on that root. Return to the branch Archon
+// assigned; legacy in-place runs have no assigned branch. Returns the branch
+// let go, or "".
+export function releaseBranch(repo, dir) {
   const branch = run("git", ["branch", "--show-current"], repo);
   if (!branch.startsWith("codex/")) {
     return "";
   }
-  run("git", ["switch", "--detach", "-q"], repo);
+  const file = dir && workerBranchFile(dir);
+  const worker = file && existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  if (worker === undefined) {
+    run("git", ["switch", "--detach", "-q"], repo);
+  } else {
+    if (!isWorkerBranch(worker)) throw new Error("invalid saved Archon worker branch");
+    if (changedPaths(repo).length) throw new Error("checkout is not clean; leaving edits on the delivery branch");
+    run("git", ["switch", "--no-guess", "--no-overwrite-ignore", "-q", worker], repo);
+  }
   return branch;
 }
 
 // A branch that will not let go must not cost the run its report or its
 // park, so its error becomes a problem in the report instead.
-export function letGo(repo) {
+export function letGo(repo, dir) {
   try {
-    return { released: releaseBranch(repo), problem: "" };
+    return { released: releaseBranch(repo, dir), problem: "" };
   } catch (error) {
     return { released: "", problem: `the delivery branch stayed checked out here: ${error.message.trim()}` };
   }

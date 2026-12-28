@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { advance, approve, bareName, gather, indexRows, NONE, options, report, target } from "./debug.mjs";
+import { replaceText } from "../../archon-shared/mcp/scoped-edit.mjs";
+import { readManifest } from "../../archon-shared/mcp/scoped-files.mjs";
+import { prepareScope } from "./scope.mjs";
 
 const SKILL = "plugins/p/skills/demo/SKILL.md";
 
@@ -242,9 +245,19 @@ test("an accepted edit to the named file is committed; one that strays is revert
   };
   const { repo, dir } = diagnosed(t, [GOOD, second]);
   approve({ dir, repo, answer: JSON.stringify({ decisions: ["f1", "f2"] }) });
-  writeFileSync(join(repo, SKILL), "# Demo\n\n1. Always run the dry run.\n");
+  prepareScope({ dir, repo, phase: "finding" });
+  const firstScope = readManifest(dir, "debug-files.json");
+  assert.deepEqual(firstScope.replace, { target: join(realpathSync(repo), SKILL) });
+  assert.equal(firstScope.read.checkout, undefined);
+  replaceText(firstScope.replace, {
+    scope: "target",
+    before: "Run the dry run unless the change is trivial.",
+    after: "Always run the dry run.",
+  });
   assert.equal(advance({ dir, repo }), false);
   assert.equal(git(repo, ["log", "-1", "--format=%s"]), "skill-debug: Skips the dry run");
+  prepareScope({ dir, repo, phase: "finding" });
+  assert.deepEqual(readManifest(dir, "debug-files.json").replace, { target: join(realpathSync(repo), second.file) });
   writeFileSync(join(repo, "plugins", "p", "agents", "worker.md"), "Work carefully.\n");
   writeFileSync(join(repo, SKILL), "# Demo\n\nrewritten\n");
   assert.equal(advance({ dir, repo }), true);
@@ -252,6 +265,21 @@ test("an accepted edit to the named file is committed; one that strays is revert
   assert.match(state.results.f2.reason, /besides plugins\/p\/agents\/worker.md: plugins\/p\/skills\/demo\/SKILL.md/);
   assert.equal(readFileSync(join(repo, SKILL), "utf8"), "# Demo\n\n1. Always run the dry run.\n");
   assert.equal(git(repo, ["status", "--porcelain"]), "");
+});
+
+test("the debugger makes only the selected evidence available at each stage", (t) => {
+  const { dir, repo } = diagnosed(t, [GOOD]);
+  target({ dir, repo, skill: "demo" });
+  prepareScope({ dir, repo, phase: "diagnose" });
+  const diagnose = readManifest(dir, "debug-files.json");
+  assert.deepEqual(Object.keys(diagnose.write).sort(), ["findings.json", "report.md"]);
+  assert.ok(diagnose.read["trace-1.txt"]);
+  assert.equal(diagnose.read["trace-3.txt"], undefined);
+  writeFileSync(join(dir, "pair.json"), JSON.stringify({ runs: [{ k: 1 }, { k: 2 }] }));
+  prepareScope({ dir, phase: "compare" });
+  const compare = readManifest(dir, "debug-files.json");
+  assert.deepEqual(Object.keys(compare.read).sort(), ["pair.json", "trace-1.txt", "trace-2.txt"]);
+  assert.deepEqual(Object.keys(compare.write), ["contrast.json"]);
 });
 
 test("the pull request body carries no evidence or fix text, and expectations only for applied fixes", (t) => {

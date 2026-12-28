@@ -6,8 +6,8 @@ description: |
   not a workflow to run on its own.
 
   The owners are refine-backlog-item, next-ticket (start, one pbi-task
-  per step-plan task, finish), submit-draft-pr, review-pr (pbi-review-judge
-  and pbi-review-merge with one correction round each),
+  per step-plan task, finish), submit-draft-pr, review-pr (pbi-review-plan
+  with two correction rounds, pbi-review-judge and pbi-review-merge with one each),
   fix-pr-review, complete-pr, conflict triage and a required-check repair.
   Each queue runs only its own owners (route.mjs). When a stage stops, a
   resolver session reads why, and answers the stage's own question if it
@@ -162,10 +162,7 @@ nodes:
     model: medium
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     # build is route's word on the path (spec.mjs): a root with step plans
     # keeps the plan build even with a spec marker, so assess must not read
     # the marker.
@@ -175,9 +172,9 @@ nodes:
       repository: "$INPUTS.repository"
       note: "$route.output.note"
       build: "$route.output.build"
-    output_format: &assessed
+    output_format:
       type: object
-      properties:
+      properties: &assessment_properties
         owner:
           type: string
           enum: [next-ticket, submit-draft-pr, review-pr, fix-pr-review, complete-pr, conflict-triage, repair-check, blocked]
@@ -187,7 +184,7 @@ nodes:
         blocked: { type: string }
         unblocks_when: { type: string }
         reason: { type: string, pattern: '\S' }
-      required: [owner, pull_request, branch, finding_ids, reason]
+      required: [owner, pull_request, branch, finding_ids, blocked, unblocks_when, reason]
   # The choice the rest of the step reads: the session's when it ran, else the script's.
   - id: assess
     depends_on: [route, assess-read, assess-session]
@@ -201,7 +198,10 @@ nodes:
     with:
       read: "$assess-read.output"
       session: { from: "$assess-session.output", if_skipped: null }
-    output_format: *assessed
+    output_format: &assessed
+      type: object
+      properties: *assessment_properties
+      required: [owner, pull_request, branch, finding_ids, reason]
 
   # An owner this queue never runs means GitHub's facts and assess disagree,
   # and a review-pr pick on a reviewed pull request would be a second review:
@@ -310,10 +310,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/research-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -330,24 +327,33 @@ nodes:
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, blocked, unblocks_when, summary]
+      required: [outcome, blocked, unblocks_when, question, summary]
 
   # The spec path: design decisions and acceptance criteria only, no plan
   # (commands/refine-spec.md). It never moves the Status; the gate does.
   # closed: refine-spec closed the root as done, a duplicate, obsolete, or
   # superseded by a newer open issue, and set it Done.
-  - id: refine-spec
+  - id: refine-spec-inputs
     depends_on: [pick]
+    when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
+    bash: |
+      set -euo pipefail
+      repository=$INPUTS.repository
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/refine-spec.mjs" prepare \
+        --repository="$repository" --issue="$issue" \
+        --dir="$ARTIFACTS_DIR" --repo="$(pwd)"
+
+  - id: refine-spec
+    depends_on: [pick, refine-spec-inputs]
     when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
     command: refine-spec
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # The one stage that decides what gets built, run once per issue.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mutates_checkout: false
+    mcp: { path: ../archon-pbi/refine-files.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -362,15 +368,36 @@ nodes:
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, blocked, unblocks_when, summary]
+      required: [outcome, blocked, unblocks_when, question, summary]
 
-  # A separate node carries the spec output only when refinement succeeded.
-  # Its skipped result lets the step report read the run log after a failure.
-  - id: keep-spec
+  # Apply and read back the file written by the restricted refinement session.
+  - id: apply-spec
     depends_on: [refine-spec]
+    when: "$refine-spec.output.outcome == 'advanced'"
     bash: |
       set -euo pipefail
-      spec=$refine-spec.output
+      repository=$INPUTS.repository
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/refine-spec.mjs" apply \
+        --repository="$repository" --issue="$issue" \
+        --dir="$ARTIFACTS_DIR" --dod-guard="$INPUTS.dod_guard"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [advanced, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        question: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, question, summary]
+
+  # A separate node carries the spec output only when it was applied and read back.
+  # Its skipped result lets the step report read the run log after a failure.
+  - id: keep-spec
+    depends_on: [apply-spec]
+    bash: |
+      set -euo pipefail
+      spec=$apply-spec.output
       printf '%s' "$spec"
 
   # A spec with no open question goes to Todo; a spec with questions under
@@ -381,8 +408,8 @@ nodes:
   # and nobody is asked (ahead.mjs); route's snapshot in $ARTIFACTS_DIR/pbi
   # says what each blocker waits for.
   - id: gate
-    depends_on: [pick, refine-spec]
-    when: "$refine-spec.output.outcome == 'advanced'"
+    depends_on: [pick, keep-spec]
+    when: "$keep-spec.output.outcome == 'advanced'"
     # The move to Todo is tried up to five times, with 100 seconds of pauses
     # (retry-move.mjs), which can outlast the five-minute default.
     timeout: 900000
@@ -420,10 +447,7 @@ nodes:
     # and which tasks its commits already deliver.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -445,7 +469,7 @@ nodes:
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, branch, tasks, blocked, unblocks_when, summary]
+      required: [outcome, branch, tasks, blocked, unblocks_when, question, summary]
 
   # A kept commit that a queue run before #88 left at the branch's tip holds
   # the half-done edits of a cut-off task, so the tasks would start on top of
@@ -510,10 +534,7 @@ nodes:
     # stops go to the resolver, which runs on the large model.
     model: small
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -530,7 +551,7 @@ nodes:
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, blocked, unblocks_when, summary]
+      required: [outcome, blocked, unblocks_when, question, summary]
 
   # The spec build (archon-pbi/scripts/tdd.mjs): a spec root has examples, not
   # step plans. A tester, an implementer and a refactorer, each one session
@@ -664,10 +685,7 @@ nodes:
     # the most, and the review still checks what it pushes.
     effort: high
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -682,7 +700,7 @@ nodes:
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, blocked, unblocks_when, summary]
+      required: [outcome, blocked, unblocks_when, question, summary]
 
   # Checks the session left the branch checked out and clean, with commits
   # ahead of the base, and that origin holds its head after the push.
@@ -741,36 +759,39 @@ nodes:
     # Judgement: where in the game each example shows, and how to get there.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/capture-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       repository: "$INPUTS.repository"
     output_format: &stage
       type: object
-      properties:
+      properties: &stage_properties
         outcome: { type: string, enum: [advanced, blocked] }
         blocked: { type: string }
         unblocks_when: { type: string }
         question: { type: string }
         summary: { type: string, pattern: '\S' }
-      required: [outcome, blocked, unblocks_when, summary]
+      required: [outcome, blocked, unblocks_when, question, summary]
+
+  - id: look-evidence
+    depends_on: [show]
+    when: "$show.output.outcome == 'advanced'"
+    bash: |
+      issue=$pick.output.issue
+      printf '%s\n' "$issue" > "$ARTIFACTS_DIR/pbi/render/active-issue"
 
   # A separate session judges the frames. It sees only the examples and the
   # frames, never the code or the show session's account of its shots.
   - id: look
-    depends_on: [show]
-    when: "$show.output.outcome == 'advanced'"
+    depends_on: [look-evidence]
     command: look
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # Judgement: whether a player would see what each example describes.
-    model: large
+    model: ['@sol-judgment', small]
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Glob]
+    mcp: ../archon-pbi-step/render-evidence.json
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -860,10 +881,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: small
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       repository: "$INPUTS.repository"
@@ -879,10 +897,7 @@ nodes:
     # Execution: scripted checks and one pull request write.
     model: small
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       repository: "$INPUTS.repository"
@@ -900,10 +915,7 @@ nodes:
     # the most, and the review still checks what it pushes.
     effort: high
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
@@ -958,10 +970,7 @@ nodes:
     # hold at the head, and rebinding the handoff when the base moved.
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
@@ -975,10 +984,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       pull_request: "$pick.output.pull_request"
@@ -992,10 +998,7 @@ nodes:
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     model: medium
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, Edit, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -1033,37 +1036,31 @@ nodes:
         summary: { type: string }
       required: [state, dir, head]
 
+  # Plan, one pbi-review-plan per round: the first plan and two corrections
+  # of a plan the check refused (review-plan.mjs PLAN_ROUNDS says why two).
+  # Until 2026-12-27 a refused plan had no correction at all and stopped the
+  # review, which parked odd-assembly #36, #37 and #42 over a missing risk
+  # text, a question 12 characters too long and one omitted scanner id.
   - id: review-plan
     depends_on: [review-prep]
     when: "$review-prep.output.state == 'ready'"
-    command: review-plan
-    retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
-    model: medium
-    context: fresh
-    mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
-    with:
-      dod_guard: "$INPUTS.dod_guard"
-      dir: "$review-prep.output.dir"
-      note: "$pick.output.note"
-    output_format:
-      type: object
-      properties:
-        outcome: { type: string, enum: [written, blocked] }
-        summary: { type: string, pattern: '\S' }
-      required: [outcome, summary]
-
-  - id: review-batches
-    depends_on: [review-plan]
-    bash: |
-      dir=$review-prep.output.dir
-      node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-check --dir="$dir"
+    loop_group:
+      max_iterations: 3
+      on_exhausted: complete
+      fresh_context: true
+      until_bash: 'dir=$review-prep.output.dir; node "$PACK_DIR/archon-pbi/scripts/review.mjs" plan-left --dir="$dir"'
+      nodes:
+        - id: plan-round
+          include: pbi-review-plan
+          with:
+            dod_guard: "$INPUTS.dod_guard"
+            dir: "$review-prep.output.dir"
+            note: "$pick.output.note"
 
   # Answer and judge, one pbi-review-judge per round: one correction round,
   # for the lenses whose answers or result were refused.
   - id: review-judging
-    depends_on: [review-batches]
+    depends_on: [review-plan]
     loop_group:
       max_iterations: 2
       on_exhausted: complete
@@ -1095,7 +1092,7 @@ nodes:
   # Runs however the rounds ended, with tdd-state's guard: it is skipped
   # when pick was.
   - id: review
-    depends_on: [pick, review-prep, review-plan, review-batches, review-judging, review-merging]
+    depends_on: [pick, review-prep, review-plan, review-judging, review-merging]
     trigger_rule: one_success
     # checkout's own gate: without a branch, review-prep never ran, the
     # join reads null, and the root parks.
@@ -1109,7 +1106,10 @@ nodes:
       printf '%s' "$prepped" > "$ARTIFACTS_DIR/pbi/review-prep.json"
       node "$PACK_DIR/archon-pbi/scripts/review.mjs" post --prep="$ARTIFACTS_DIR/pbi/review-prep.json" \
         --repository=$INPUTS.repository --pr="$pr"
-    output_format: *stage
+    output_format:
+      type: object
+      properties: *stage_properties
+      required: [outcome, blocked, unblocks_when, summary]
 
   # Joins the stage that ran into the one step settle records. It has
   # tdd-state's guard: once pick has finished it runs whatever the stage
@@ -1226,13 +1226,10 @@ nodes:
     when: "$settle.output.decision == 'resolve'"
     command: resolve
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
-    model: large
+    model: ['@sol-judgment', small]
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$settle.output.issue"

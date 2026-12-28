@@ -13,7 +13,7 @@ import { busyReason } from "./runs.mjs";
 // busy as well, before any read starts: the next tick picks.
 export function choose(options, { status } = {}) {
   const { workflow, pickOnly, memoryMb } = options;
-  const busy = busyReason(workflow, status) || memoryShortfall(memoryMb);
+  const busy = busyReason(workflow, status, options.deadline) || memoryShortfall(memoryMb);
   if (busy) {
     return { state: "busy", issue: null, reason: busy };
   }

@@ -64,7 +64,8 @@ test("an abandon needs a stale run whose worktree loses nothing", (t) => {
   const archon = (workingPath, metadata = {}) =>
     fakeRun([
       [`archon workflow get ${OPEN_ID} --json`, ok({ status: "failed", working_path: workingPath, metadata })],
-      [`archon workflow abandon ${OPEN_ID} --json`, ok({ ok: true, status: "cancelled", releasedWorktrees: [{ path: "/w/x", branch: "archon/x" }], cleanupWarnings: ["w1"] })],
+      ["archon version", ok("Archon CLI v0.20.2\n")],
+      [`archon workflow abandon --run ${OPEN_ID} --json`, ok({ ok: true, runs: [{ runId: OPEN_ID, cancelled: true, releasedWorktrees: [{ path: "/w/x", branch: "archon/x" }], cleanupWarnings: ["w1"] }] })],
     ]);
 
   // A main checkout: Archon keeps it unless the run claims to own it.
@@ -100,7 +101,7 @@ test("an abandon needs a stale run whose worktree loses nothing", (t) => {
   const gone = archon(join(path, "missing"));
   const freed = applyDecisions({ run: gone.fn, git: runGit, triggersDir: scratch(t), digest: digestOf({ open: [entry(stale)] }), decisions });
   assert.equal(freed.applied.length, 1);
-  assert.ok(gone.calls.includes(`archon workflow abandon ${OPEN_ID} --json`));
+  assert.ok(gone.calls.includes(`archon workflow abandon --run ${OPEN_ID} --json`));
   // What Archon removed is on record in the report.
   assert.deepEqual(freed.applied[0].removed, [{ path: "/w/x", branch: "archon/x" }]);
   assert.deepEqual(freed.applied[0].warnings, ["w1"]);

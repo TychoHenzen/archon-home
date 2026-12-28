@@ -10,7 +10,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { checkoutReady, repositoryReady } from "../../archon-pbi/scripts/checkout.mjs";
-import { detachAtBase } from "../../archon-pbi/scripts/detach.mjs";
+import { prepareAtBase } from "../../archon-pbi/scripts/detach.mjs";
 import { runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { startWorker } from "../../archon-pbi/scripts/work.mjs";
 import { linkedProject } from "../../archon-shared/scripts/backlog.mjs";
@@ -93,7 +93,7 @@ function adoptCommand({ source, dir }) {
 // the report shows.
 function baseCommand({ dir }) {
   const queue = readJson(queuePath(dir));
-  const base = detachAtBase(process.cwd());
+  const base = prepareAtBase(process.cwd());
   writeJson(queuePath(dir), { ...queue, base });
   const collected = readJson(collectedPath(dir));
   writeJson(collectedPath(dir), { ...collected, reason: `${collected.reason}, read at ${base.branch} ${base.sha}` });

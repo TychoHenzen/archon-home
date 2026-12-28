@@ -73,6 +73,8 @@ nodes:
         --save="$ARTIFACTS_DIR/baseline.json" "${kind_arg[@]}" > "$ARTIFACTS_DIR/baseline.txt" 2>&1
       code=$?
       [ "$code" = 0 ] || [ "$code" = 1 ] || { echo "migration-check exited $code" >&2; cat "$ARTIFACTS_DIR/baseline.txt" >&2; exit 1; }
+      node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" scope --phase=inventory --dir="$ARTIFACTS_DIR" \
+        --repo="$(pwd)" --target="$INPUTS_TARGET" --pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard" || exit 1
       node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).kind)' "$ARTIFACTS_DIR/baseline.json"
 
   - id: inventory
@@ -80,23 +82,29 @@ nodes:
     command: inventory
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: &migrate-files ../archon-skill-migrate/migrate-files.json
+
+  - id: extract-files
+    depends_on: [inventory]
+    bash: |
+      node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" scope --phase=extract --dir="$ARTIFACTS_DIR" \
+        --repo="$(pwd)" --target="$INPUTS_TARGET" --pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard"
 
   - id: extract
-    depends_on: [inventory]
+    depends_on: [extract-files]
     command: extract
     context: fresh
     model: large
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: *migrate-files
 
   - id: verbatim
     depends_on: [extract]
     bash: |
       set -euo pipefail
       node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" verbatim --dir="$ARTIFACTS_DIR"
+      node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" scope --phase=classify --dir="$ARTIFACTS_DIR" \
+        --pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard"
 
   - id: classify
     depends_on: [verbatim]
@@ -104,8 +112,7 @@ nodes:
     context: fresh
     model: large
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: *migrate-files
 
   # The writer reads these three files, and the sessions that wrote them read
   # the original. Each must pass the writer's own overlap scan, or the
@@ -116,8 +123,14 @@ nodes:
     bash: |
       set -euo pipefail
       base=$commit.output
-      node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" leak --dir="$ARTIFACTS_DIR" --repo="$(pwd)" \
-        --target="$INPUTS_TARGET" --commit="$base" --pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard"
+      pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard"
+      leaks=$(node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" leak --dir="$ARTIFACTS_DIR" \
+        --repo="$(pwd)" --target="$INPUTS_TARGET" --commit="$base" --pack="$pack")
+      if [ "$leaks" != PASS ]; then
+        node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" scope --phase=reword --dir="$ARTIFACTS_DIR" \
+          --repo="$(pwd)" --target="$INPUTS_TARGET" --pack="$pack" --leaks="$leaks"
+      fi
+      printf '%s\n' "$leaks"
 
   - id: reword
     depends_on: [scan]
@@ -125,8 +138,7 @@ nodes:
     command: reword
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write, Edit]
-    settingSources: [project]
+    mcp: *migrate-files
 
   - id: rescan
     depends_on: [scan, reword]
@@ -182,6 +194,8 @@ nodes:
     depends_on: [approve]
     bash: |
       set -euo pipefail
+      node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" scope --phase=writer --dir="$ARTIFACTS_DIR" \
+        --pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard"
       rm -- "$INPUTS_TARGET"
       [ ! -e "$INPUTS_TARGET" ]
 
@@ -197,8 +211,7 @@ nodes:
         - id: writer
           command: write
           context: fresh
-          allowed_tools: [Read, Grep, Glob, Write]
-          settingSources: [project]
+          mcp: *migrate-files
           output_format:
             type: object
             properties:
@@ -241,14 +254,15 @@ nodes:
       rm -rf -- "$orig"; mkdir -p "$orig"
       node "$PACK_DIR/archon-blind-rewrite/scripts/original.mjs" \
         --commit="$base" --target="$INPUTS_TARGET" --dir="$orig" > /dev/null
+      node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" scope --phase=audit --dir="$ARTIFACTS_DIR" \
+        --target="$INPUTS_TARGET" --pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard"
 
   - id: audit
     depends_on: [reveal]
     command: audit
     context: fresh
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Write]
-    settingSources: [project]
+    mcp: *migrate-files
     output_format:
       type: object
       properties:
@@ -262,16 +276,18 @@ nodes:
     depends_on: [audit]
     trigger_rule: all_done
     bash: |
+      set -euo pipefail
       rm -rf -- "$ARTIFACTS_DIR/original"
       [ ! -e "$ARTIFACTS_DIR/original" ]
+      node "$PACK_DIR/archon-skill-migrate/scripts/migrate.mjs" scope --phase=repair --dir="$ARTIFACTS_DIR" \
+        --pack="C:/Users/siriu/mcp-servers/dod-guard/plugins/dod-guard"
 
   - id: repair
     depends_on: [audit, hide-original]
     when: "$audit.output.verdict == 'gaps'"
     command: repair
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Write, Edit]
-    settingSources: [project]
+    mcp: *migrate-files
 
   # The last word belongs to skill-migrate's own scripts.
   - id: final

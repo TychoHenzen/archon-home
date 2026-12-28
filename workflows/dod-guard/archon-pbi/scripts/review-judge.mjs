@@ -11,6 +11,7 @@
 // review-findings.mjs checks every citation as it checked an investigator's.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { settleCheckout } from "./review-checkout.mjs";
+import { answerList, batchAnswers, normalizeRulingPaths } from "./review-answers.mjs";
 import { citeFlags } from "./review-facts.mjs";
 import { at, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
 import {
@@ -26,6 +27,30 @@ import {
 } from "./review-steps.mjs";
 
 const answersFile = (dir, lens) => at(dir, `answers-${lens}.json`);
+export function saveJudge({ dir, lens }, reply) {
+  if (!LENSES.includes(lens)) throw new Error("Unknown review lens");
+  const file = at(dir, `judge-${lens}.json`);
+  try {
+    if (reply.outcome !== "written") throw new Error(reply.summary || "Review blocked");
+    const { slots } = readJson(at(dir, `brief-${lens}.json`));
+    const remaining = new Map(slots.flatMap(({ slot, questions }) =>
+      (questions ?? []).map(({ id }) => [id, slot])));
+    const answers = reply.answers.map(({ id, status, path, line, fact, searched }) => {
+      const slot = remaining.get(id);
+      if (!remaining.delete(id)) throw new Error(`Unknown or duplicate question ${id}`);
+      return status === "answered" ? { id, slot, status, path, line, fact } : { id, slot, status, searched };
+    });
+    if (remaining.size) throw new Error(`Missing answers for ${[...remaining.keys()].join(", ")}`);
+    const result = JSON.parse(reply.result);
+    if (result?.reviewer !== reviewer(lens)) throw new Error(`Expected reviewer ${reviewer(lens)}`);
+    writeJson(answersFile(dir, lens), answers);
+    writeJson(file, result);
+  } catch (error) {
+    writeJson(file, { problem: oneLine(error.message) });
+  }
+  return "";
+}
+
 const stopped = (dir, name) => stagesBefore(name).some((before) => readStage(dir, before)?.state !== "ready");
 
 // review-pr "Judge": the first round runs every lens on its own brief; the
@@ -64,9 +89,11 @@ function judgeResults(dir, problems) {
     const file = at(dir, `judge-${lens}.json`);
     try {
       const result = readJson(file);
+      if (result?.problem) throw new Error(result.problem);
       if (result?.reviewer !== reviewer(lens)) {
         throw new Error(`reviewer is ${JSON.stringify(result?.reviewer ?? null)}, not ${reviewer(lens)}`);
       }
+      normalizeRulingPaths(result);
       results.push(result);
     } catch (error) {
       problems.add(lens, `${reviewer(lens)}: ${file}: ${oneLine(error.message)}`);
@@ -83,14 +110,12 @@ function lensAnswers(dir, lensOfId, problems) {
   for (const lens of new Set(lensOfId.values())) {
     const file = answersFile(dir, lens);
     try {
-      const list = readJson(file);
-      if (!Array.isArray(list)) {
-        throw new Error("is not a JSON array of answers");
-      }
+      const list = answerList(readJson(file));
       for (const answer of list) {
         if (lensOfId.get(answer?.id) !== lens) {
           throw new Error(`answers ${JSON.stringify(answer?.id ?? null)}, which is not a question of this lens`);
         }
+        if (byId.has(answer.id)) throw new Error(`duplicate answer for ${answer.id}`);
         byId.set(answer.id, answer);
       }
     } catch (error) {
@@ -121,7 +146,7 @@ function checkAnswers(dir, plan, problems) {
       planHash: doc.planHash,
       headSha: doc.headSha,
       batch: doc.batch,
-      answers: ids.filter((id) => byId.has(id)).map((id) => byId.get(id)),
+      answers: batchAnswers(doc.questions, byId),
     });
   }
   const flags = [inputs(dir).plan, `--head=${headOf(dir)}`, `--answers-dir=${answersDir}`, ...citeFlags(dir)];

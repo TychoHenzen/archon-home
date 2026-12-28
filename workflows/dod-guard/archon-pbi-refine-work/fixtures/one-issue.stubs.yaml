@@ -8,7 +8,7 @@ preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 10, reason: "Backlog" }
 root__route: { action: refine, issue: 10, reason: Backlog }
 root__pick: { owner: refine, issue: 10, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
-root__refine: { outcome: advanced, blocked: "", unblocks_when: "", summary: moved to Todo }
+root__refine: { outcome: advanced, blocked: "", unblocks_when: "", question: "", summary: moved to Todo }
 root__step: ok
 root__settle: { decision: none, parked: false }
 close: { parked: false, issue: 10, reason: "#10 moved to the build queue", problem: "", steps: [] }

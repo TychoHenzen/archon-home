@@ -1,5 +1,11 @@
 # Review the last day of Archon work
 
+Lead with what the workers delivered. Use each worker row's `delivery` to
+distinguish completed roots, holds, repeated holds and recovery within the
+window. A completed run can still leave an issue held. Report token usage
+only where supplied. Per-completion usage covers that workflow and time
+window, including retries, and is not a bill or a per-issue trace.
+
 Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow its "Paths", "No
 subagents", "No one is watching" and "Writing for a person" sections. Its
 other sections are for the delivery stages, not for you. The current

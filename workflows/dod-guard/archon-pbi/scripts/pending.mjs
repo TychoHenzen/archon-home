@@ -86,7 +86,11 @@ export function noteOf({ answer, followUp, retry = null, replies = null }, own) 
 // the planner writes go to the review's judges, who must not see an owner's
 // conclusion, and both wait for a stage that follows them (directions.mjs).
 export function reviewNoteOf({ retry = null }, own) {
-  return [retry?.note, own].filter(Boolean).join(" ");
+  if (!retry) return own || "";
+  const context = "Review prep checked the GitHub head and existing reviews before creating the brief. " +
+    "Use the brief and diff for planning. Leave live GitHub checks and posting to the workflow. " +
+    "Treat the previous hold as background only. " + retry.reason;
+  return [context, own].filter(Boolean).join(" ");
 }
 
 const MARKS = [

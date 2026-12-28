@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as text from "./testing/prompt-text.mjs";
 
-const { folded, mentions, read, section } = text;
+const { folded, mentions, section, stageText } = text;
 const refine = () => section(text.REFINE, text.REFINE_SECTION);
 const submit = () => section(text.SUBMIT, text.SUBMIT_SECTION);
 
@@ -52,9 +52,10 @@ test("Keeps: a look is never a Measured line, and is never moved to a follow-up"
 // script takes, so a session never starts it in a way it refuses.
 const CALL = /result-follow-up-file\.mjs" (\S+)((?: --[\w-]+=\S+)*)/gu;
 const OPTIONS = { repository: true, issue: true, spec: true, pull: false };
+// The refine command's call stands in its guidance, which a session reads.
 
 test("every call of the follow-up script in a command is one the script takes", () => {
-  const callsIn = (path) => [...read(path).matchAll(CALL)].map((match) => ({ path, match }));
+  const callsIn = (path) => [...stageText(path).matchAll(CALL)].map((match) => ({ path, match }));
   const calls = [text.REFINE, text.SUBMIT].flatMap(callsIn);
   assert.ok(calls.length >= 2, "both commands call the script");
   for (const { path, match } of calls) {

@@ -46,3 +46,35 @@ export function deadRuns(path, { gone = isGone, host = hostname() } = {}) {
     db.close();
   }
 }
+
+// How long a start may wait for a process before it counts as stranded.
+// ASSUMPTION: a start that waits for a slot behind live work waits no longer
+// than that work lasts, and no run of ours has lasted twelve hours. One
+// abandoned too early loses nothing: it ran no node, and its queue's next
+// tick starts it again.
+export const STRANDED_HOURS = 12;
+
+// The runs still "pending" that no process ever took: ours, naming no
+// process, and with nothing written since Archon made them. Archon keeps such
+// a run pending for good, and a queue's pick counts it as live work (runs.mjs
+// LIVE). Two of them, from 2026-12-22 and 2026-12-24, stopped write-off's
+// refine queue until someone abandoned them by hand on 2026-12-27.
+export function strandedRuns(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const rows = db
+      .prepare(
+        "SELECT r.id, r.workflow_name, r.metadata, c.default_cwd " +
+          "FROM remote_agent_workflow_runs r " +
+          "JOIN remote_agent_codebases c ON c.id = r.codebase_id " +
+          "WHERE r.status = 'pending' AND r.last_activity_at < datetime('now', ?) ORDER BY r.started_at",
+      )
+      .all(`-${STRANDED_HOURS} hours`);
+    return rows.flatMap(({ id, workflow_name: workflow, metadata, default_cwd: cwd }) => {
+      const taken = objectIn(metadata).execution_owner != null;
+      return OURS.has(workflow) && !taken ? [{ id, workflow, cwd }] : [];
+    });
+  } finally {
+    db.close();
+  }
+}

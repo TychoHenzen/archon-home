@@ -14,6 +14,7 @@ list:
   message: Pick the findings to apply; each becomes one edit and one commit.
 ask: { decisions: [f1], text: "" }
 approve: { count: "1" }
+finding-files: ok
 finding: Replaced "unless the change is trivial" with "always".
 report: "## Skill debug: demo"
 pr: https://github.com/o/r/pull/1

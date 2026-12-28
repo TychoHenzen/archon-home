@@ -2,6 +2,7 @@
 // status command can end says (SilentStatus and the errors around it).
 import { spawnSync } from "node:child_process";
 import { listedRuns } from "../../archon-shared/scripts/archon.mjs";
+import { timeoutFor } from "./deadline.mjs";
 
 // A status command that printed nothing, whether it failed or exited 0: a
 // queue's tick goes busy on it (busyReason below), and the next tick lists the
@@ -23,7 +24,9 @@ const answered = ({ status, signal, stdout }) => !signal && status === 0 && (std
 // it, and what it printed.
 function statusFailure(result) {
   if (result.error) {
-    return new Error(`${STATUS} could not be started: ${result.error.message}`);
+    const failure = new Error(`${STATUS} could not be started: ${result.error.message}`);
+    failure.code = result.error.code;
+    return failure;
   }
   if (answered(result)) {
     return null;
@@ -36,12 +39,13 @@ function statusFailure(result) {
 // The project's running and paused runs. It leaves out a pending run. A reply
 // that is not a list of runs is read by listedRuns (archon-shared), which
 // Archon's other readers share. `spawn` is the tests' seam.
-export function liveRuns(cwd, spawn = spawnSync) {
+export function liveRuns(cwd, spawn = spawnSync, deadline = null) {
   const args = ["workflow", "status", "--json"];
-  const result = spawn("archon", args, { cwd, encoding: "utf8" });
+  const result = spawn("archon", args, { cwd, encoding: "utf8", timeout: timeoutFor(deadline) || undefined });
   const failure = statusFailure(result);
   if (failure) {
     throw failure;
   }
+  timeoutFor(deadline);
   return listedRuns(() => result, args);
 }

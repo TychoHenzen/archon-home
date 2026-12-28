@@ -4,8 +4,8 @@ Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
@@ -70,13 +70,17 @@ When the issue's newest render check comment starts with
 `<!-- pbi-render held -->`, the branch passed its tests, but frames of the
 rendered game did not show the examples that the comment names as missing.
 The comment says what the frames showed instead and names the folder that
-holds them, and you can open the frames with the Read tool. Those examples
+holds them, and you can inspect those frames with view_image. Those examples
 are what this build must deliver now. Find why the change does not reach
 the screen, for example a node the scene never adds or a value that is
 never read, and fix that. Passing tests alone do not deliver an example.
 After you finish, the render check runs again on the branch.
 
 ## Finish
+
+Return verification evidence in the summary. Do not post an implementation
+handoff or step plan on this spec issue. Those headings switch the workflow
+to a different build path. Preserve existing issue text and comments.
 
 Run the repository's pre-pull-request gates as its instructions name them
 (its build, its test tiers and its format or lint checks), and fix what

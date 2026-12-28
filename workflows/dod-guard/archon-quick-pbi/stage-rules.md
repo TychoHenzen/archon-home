@@ -20,10 +20,8 @@ the next pass, a fresh session, finds the reply in its transcript.
   everything the repository, its history, or primary documentation can
   answer yourself.
 - Put every independent question of this round in one message, numbered.
-  Give each a risk label (High, Medium or Low, by what a wrong answer
-  costs), 3 or 4 concrete options with the recommended one first and marked
-  `(Recommended)`, and a one-line effect per option. Order them from High to
-  Low. End with a reply format such as `Reply with 1A, 2C, plus any details.`
+  Give only genuinely distinct options with the recommended one first and marked
+  `(Recommended)`, and a one-line effect per option. Order them by the effect of a wrong answer. End with a reply format such as `Reply with 1A, 2C, plus any details.`
 - Hold back a question whose options depend on an answer you do not have
   yet. Ask its prerequisite now, and the question itself in the next round.
 - The questions are all the person sees, so each one stands alone: name the

@@ -10,18 +10,19 @@ import { pickFrom } from "./pick-read.mjs";
 import { gateGroup, gateQueue } from "./testing/gate-queue.mjs";
 import { PBI } from "./testing/pbi-run.mjs";
 
-test("guardProblem accepts only an enabled quality-guard plugin", () => {
-  assert.equal(guardProblem([{ id: "quality-guard@dod-guard", enabled: true }]), "");
-  assert.match(guardProblem([{ id: "other@x", enabled: true }]), /no quality-guard@ entry/u);
-  assert.equal(
-    guardProblem([{ id: "quality-guard@dod-guard", enabled: false }]),
-    "quality-guard is disabled; run: claude plugin enable quality-guard@dod-guard",
-  );
+const GUARD = { pluginId: "quality-guard@dod-guard-monorepo", enabled: true, source: { path: "scanner" } };
+const GUARD_REGISTRY = { installed: [GUARD] };
+
+test("guardProblem accepts exactly one enabled Codex quality-guard plugin with a local source", () => {
+  assert.equal(guardProblem(GUARD_REGISTRY), "");
+  assert.match(guardProblem({ installed: [{ ...GUARD, pluginId: "other@x" }] }), /no installed quality-guard/u);
+  assert.match(guardProblem({ installed: [{ ...GUARD, enabled: false }] }), /found 0/u);
+  assert.match(guardProblem({ installed: [GUARD, { ...GUARD, pluginId: "quality-guard@other" }] }), /found 2/u);
 });
 
 // The seams of provePicked, counting what ran. `refused` is what the push
-// probe answers and `plugins` what the Claude CLI lists.
-const probes = ({ refused = "", plugins = [{ id: "quality-guard@dod-guard", enabled: true }] } = {}) => {
+// probe answers and `plugins` what the Codex CLI lists.
+const probes = ({ refused = "", plugins = GUARD_REGISTRY } = {}) => {
   const ran = [];
   const seams = {
     probe: () => {
@@ -57,7 +58,7 @@ test("a picked root of the build or merge queue proves push access and saves the
     provePicked({ state: "picked", issue: 3, reason: "Todo" }, { queue, registry }, seams);
 
     assert.deepEqual(ran, ["push", "plugins"]);
-    assert.deepEqual(JSON.parse(readFileSync(registry, "utf8")), [{ id: "quality-guard@dod-guard", enabled: true }]);
+    assert.deepEqual(JSON.parse(readFileSync(registry, "utf8")), GUARD_REGISTRY);
   }
 });
 
@@ -71,10 +72,10 @@ test("a picked root fails the pick with the probe's own message when the run can
   assert.throws(() => provePicked(taken, { queue: "build", registry }, unpushed.seams), { message: refused });
   assert.deepEqual(unpushed.ran, ["push"], "the plugin listing does not start once the push is refused");
 
-  const unguarded = probes({ plugins: [{ id: "other@x", enabled: true }] });
-  assert.throws(() => provePicked(taken, { queue: "merge", registry }, unguarded.seams), /no quality-guard@ entry; review-pr cannot scan/u);
-  const disabled = probes({ plugins: [{ id: "quality-guard@dod-guard", enabled: false }] });
-  assert.throws(() => provePicked(taken, { queue: "merge", registry }, disabled.seams), /claude plugin enable quality-guard@dod-guard/u);
+  const unguarded = probes({ plugins: { installed: [] } });
+  assert.throws(() => provePicked(taken, { queue: "merge", registry }, unguarded.seams), /no installed quality-guard plugin; review-pr cannot scan/u);
+  const disabled = probes({ plugins: { installed: [{ ...GUARD, enabled: false }] } });
+  assert.throws(() => provePicked(taken, { queue: "merge", registry }, disabled.seams), /enabled quality-guard plugin.*found 0/u);
   assert.throws(() => provePicked(taken, { queue: "build" }, probes().seams), /needs --registry/u);
 });
 

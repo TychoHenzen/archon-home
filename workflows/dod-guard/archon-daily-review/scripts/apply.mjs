@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import process from "node:process";
 import { listComments, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
-import { archonJson } from "../../archon-shared/scripts/archon.mjs";
+import { archonJson, workflowRunAction } from "../../archon-shared/scripts/archon.mjs";
 import { createIssue, ghJson, inBacklog, linkedProject, pbiIssue, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
@@ -89,7 +89,9 @@ function abandonOne({ run, git, digest, action, triggersDir }) {
   }
   // What Archon removed and warned about goes into the report, so every
   // folder a review deleted is on record.
-  const result = archonJson(run, ["workflow", "abandon", action.run, "--json"]);
+  const reply = archonJson(run, workflowRunAction(run, "abandon", action.run, "--json"));
+  const result = Array.isArray(reply.runs) ? reply.runs.find(({ runId }) => runId === action.run) : reply;
+  if (!result) throw new Error(`Archon did not confirm abandonment of ${action.run}`);
   const done = { workflow: entry.workflow, stale: entry.stale.reason, reason: text(action.reason) };
   if (Array.isArray(result.releasedWorktrees)) done.removed = result.releasedWorktrees;
   if (Array.isArray(result.cleanupWarnings)) done.warnings = result.cleanupWarnings;

@@ -5,7 +5,7 @@ preflight: { repository: o/r, dod_guard: C:/dod-guard/plugins/dod-guard }
 pick: { state: picked, issue: 5, reason: "Backlog" }
 root__route: { action: refine, issue: 5, reason: Backlog }
 root__pick: { owner: refine, issue: 5, pull_request: 0, branch: "", finding_ids: "", reason: Backlog, blocked: "", unblocks_when: "", note: "", answer: 0 }
-root__refine: { outcome: blocked, blocked: "GitHub returned 502 reading #5's sub-issues", unblocks_when: "GitHub answers again", summary: "could not read the sub-issues" }
+root__refine: { outcome: blocked, blocked: "GitHub returned 502 reading #5's sub-issues", unblocks_when: "GitHub answers again", question: "", summary: "could not read the sub-issues" }
 root__step: ok
 root__settle: { decision: resolve, parked: false, issue: 5, stage: refine, blocked: "GitHub returned 502 reading #5's sub-issues", unblocks_when: "GitHub answers again", summary: "", note: "", owners: "refine", problem: "" }
 root__resolve: { act: hold, owner: "", note: "", waits_on: "", moves_to: "", question: "", reason: "GitHub returned 502 on every read of #5's sub-issues." }

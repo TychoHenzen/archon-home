@@ -4,8 +4,8 @@ Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
@@ -51,7 +51,7 @@ example, so that a separate reviewer can judge the frames afterwards.
    The tool ignores such a key, so do not keep it: reach the game's state
    with keys the tool knows, such as a debug input action through `press`.
    The keys it knows are in `shotKeys` in `state.json`.
-5. Open the after frames with the Read tool and check that each one shows
+5. Open the after frames with view_image and check that each one shows
    what you meant it to show. When a shot misses, move the camera or change
    the actions, and render again. Stop after four renders.
 

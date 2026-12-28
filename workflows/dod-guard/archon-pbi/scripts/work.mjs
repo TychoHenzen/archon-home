@@ -16,6 +16,7 @@
 import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { runGit } from "../../archon-worktree-cleanup/scripts/cleanup.mjs";
+import { archonJson, workflowRunAction } from "../../archon-shared/scripts/archon.mjs";
 import { gaveUp, setupError } from "../../archon-shared/scripts/worker.mjs";
 import { startRun } from "./ask.mjs";
 
@@ -140,10 +141,11 @@ function removeEntry({ repo, entry }, { git, remove }) {
 // Takes a worker that never started out of the owner's attention queue. A
 // refusal costs only that card, so it goes to the run's log.
 function abandonRun(folder, id) {
-  const result = spawnSync("archon", ["workflow", "abandon", id, "--json"], { cwd: folder, encoding: "utf8" });
-  if (result.status !== 0 || /"ok":\s*false/u.test(result.stdout)) {
-    const said = String(result.stderr || result.stdout || result.error?.message).trim();
-    process.stderr.write(`the failed worker run ${id} was not abandoned: ${said}\n`);
+  const run = (command, args) => spawnSync(command, args, { cwd: folder, encoding: "utf8" });
+  try {
+    archonJson(run, workflowRunAction(run, "abandon", id, "--json"));
+  } catch (error) {
+    process.stderr.write(`the failed worker run ${id} was not abandoned: ${error.message}\n`);
   }
 }
 

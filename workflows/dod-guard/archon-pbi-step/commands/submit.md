@@ -4,11 +4,13 @@ Read `$PACK_DIR/archon-pbi/stage-rules.md` and follow it. Your
 discoveries folder is `$ARTIFACTS_DIR/pbi/discoveries`. Then read
 `$INPUTS.dod_guard/skills/submit-draft-pr/SKILL.md` and follow it for issue
 #$INPUTS.issue. The workflow has checked out the issue branch at its remote
-head. When a pull request with that head already exists, run Update mode.
+head. Use Update mode only for an existing draft. For an existing ready PR,
+leave it unchanged and report its matching head and missing evidence for
+assessment. Never create a second PR.
 
 The dod-guard plugin root for this run is `$INPUTS.dod_guard`, dod-guard's
-master on GitHub as it was when the run started. Read every dod-guard
-skill, agent, standard and script from there.
+master on GitHub as it was when the run started. Read only the dod-guard
+sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
@@ -120,6 +122,11 @@ pick timeouts.", has no command that prints it at the head commit. Its line
 would hold the pull request at the merge check on every tick until the owner
 answered, as it held issue #89's pull request #108. When you reach one, move
 it to a follow-up issue, word for word, and do not ask the owner.
+
+Before moving a measurement, confirm that the follow-up worker supports
+its exact read command in `archon-pbi-follow-up-queue/scripts/execute.mjs`.
+If unsupported, keep the line and report the missing measurement capability.
+Never substitute a weaker check.
 
 Move a line only when its result needs the merged code running over time or
 in real use. When the line's command runs at the head commit and prints a

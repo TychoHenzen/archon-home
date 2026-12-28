@@ -144,7 +144,7 @@ export function answerOf({ stdout, stderr }) {
 // (dispatch-late.mjs). One that answered in time has no more use for its folder,
 // unless it is silent: that one is marked `silent` and keeps its folder as
 // `kept` until the look for a run it started is done (lookForRun).
-export function fireBinding({ file, cwd }, { run = runToEnd, logs } = {}) {
+export function fireBinding({ file, cwd, id }, { run = runToEnd, logs } = {}) {
   const result = run("archon", ["trigger", "fire", "--binding", file, "--no-item"], {
     cwd,
     waitMs: WAIT_MS,
@@ -156,7 +156,7 @@ export function fireBinding({ file, cwd }, { run = runToEnd, logs } = {}) {
   }
   if (isSilent(result)) {
     const kept = result.dir ? { kept: { dir: result.dir, pid: result.pid } } : {};
-    return { ...answerOf(result), silent: true, ...kept };
+    return { ...answerOf(result), id, silent: true, ...kept };
   }
   if (result.dir) {
     rmSync(result.dir, { recursive: true, force: true });
@@ -169,5 +169,5 @@ export function fireBinding({ file, cwd }, { run = runToEnd, logs } = {}) {
 export function fireDecisions(decisions, { cwd, run, logs }) {
   return decisions
     .filter(({ action }) => action === "fire")
-    .map(({ stage, id, file }) => ({ stage, id, ...fireBinding({ file, cwd }, { run, logs }) }));
+    .map(({ stage, id, file }) => ({ stage, id, ...fireBinding({ file, cwd, id }, { run, logs }) }));
 }

@@ -40,5 +40,10 @@ for (const file of REPORTS) {
 test("E1: a report with no pin file still gives the reason the run closed its root", (t) => {
   const reason = "#7 is held: its step failed";
   const closed = { state: "picked", issue: 7, reason, parked: true, steps: [] };
-  assert.deepEqual(reportOf(t, REPORTS[0], [closed]), { state: "picked", issue: 7, reason, roots: [7] });
+  assert.deepEqual(reportOf(t, REPORTS[0], [closed]), { state: "held", issue: 7, reason, roots: [7] });
+});
+
+test("a failed close is distinct from a hold even if the run picked a root", (t) => {
+  const close = { state: "picked", issue: 7, reason: "release failed", problem: "release failed" };
+  assert.equal(reportOf(t, REPORTS[1], [close]).state, "failed");
 });

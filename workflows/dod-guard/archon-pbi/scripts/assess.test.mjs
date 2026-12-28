@@ -276,3 +276,12 @@ test("assess asks gh again after a read that timed out in the TLS handshake", ()
   assert.equal(asked, calls.length + 1);
   assert.deepEqual(waits, [2000]);
 });
+
+test("ready ordinary pull requests can be reviewed without draft edits or skipping missing evidence", () => {
+  const spec = { build: "plain" };
+  const ready = { ...pull(), isDraft: false };
+  assert.equal(owner({ pulls: [ready] }, spec), "review-pr");
+  assert.equal(run({ pulls: [{ ...reviewed(), isDraft: false }] }, spec).by, "session");
+  assert.equal(owner({ pulls: [{ ...ready, isDraft: true }] }, spec), "submit-draft-pr");
+  assert.equal(run({ pulls: [ready] }, { ...spec, chose: "submit-draft-pr" }).by, "session");
+});

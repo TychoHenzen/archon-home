@@ -53,26 +53,33 @@ test("E3: a fire within the wait with only the busy warning is kept as a start w
   assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(TEN + MIN), run: "run-started" });
 });
 
-test("E4: a fire with only the busy warning and no run after it fails without quoting the warning", (t) => {
+test("E4: a silent fire with only the busy warning and no matching run stays unresolved", (t) => {
   const made = layout(t);
-  const found = dispatch(made, { now: TEN, run: endsWith(`${BUSY}\n`), started: () => null });
-  assert.equal(found.fired.code, 1);
-  const said = "metrics was refused: archon trigger fire failed: Archon printed no receipt and no error line";
-  assert.equal(found.fired.err, said);
-  assert.doesNotMatch(found.fired.err, /SQLITE_BUSY|level/u);
-  assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(YESTERDAY), run: "run-old" });
+  const fire = join(made.state, "fires", "fire-silent");
+  const run = () => {
+    mkdirSync(fire, { recursive: true });
+    writeFileSync(join(fire, "stdout.txt"), "");
+    writeFileSync(join(fire, "stderr.txt"), BUSY);
+    return { running: false, stdout: "", stderr: BUSY, dir: fire, pid: 4243 };
+  };
+  const found = dispatch(made, { now: TEN, run, started: () => null });
+  assert.equal(typeof found.fired, "string");
+  assert.deepEqual(JSON.parse(found.fired).fired, [{ stage: "metrics", status: "preparing", run: null }]);
+  assert.equal(existsSync(fire), true);
+  assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(TEN), run: null });
+  assert.equal(readState(made.state, REPO).fires[0].id, "o-review");
 });
 
-test("a late fire with only the warning and no run after it is taken back, without quoting the warning", (t) => {
+test("a late silent fire with only the warning and no matching run stays unresolved", (t) => {
   const made = layout(t);
   const fire = fireThatIsStillPreparing(made);
   writeFileSync(join(fire, "stderr.txt"), BUSY);
-  const run = () => ({ status: 0, stdout: admitted, stderr: "" });
-  const found = dispatch(made, { now: TEN + 30 * MIN, run, started: () => null });
-  assert.equal(found.fired.code, 1);
-  assert.match(found.fired.err, /^metrics: Archon refused the start the run of 2026-12-15T10:00:00.000Z fired/u);
-  assert.match(found.fired.err, /Archon printed no receipt and no error line/u);
-  assert.doesNotMatch(found.fired.err, /SQLITE_BUSY/u);
+  const found = dispatch(made, { now: TEN + 30 * MIN, started: () => null });
+  assert.equal(typeof found.fired, "string");
+  assert.deepEqual(JSON.parse(found.fired).fired, []);
+  assert.equal(existsSync(fire), true);
+  assert.equal(readState(made.state, REPO).fires.length, 1);
+  assert.deepEqual(readState(made.state, REPO).stages.metrics, { at: iso(TEN), run: null });
 });
 
 test("a fire with only the warning, whose runs cannot be listed, is looked at again by the next run", (t) => {

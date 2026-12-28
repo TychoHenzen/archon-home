@@ -8,10 +8,9 @@
 
 const MINUTE_MS = 60_000;
 
-// ASSUMPTION: 8 minutes leaves the pick 2 of Archon's 10 to report. When the
-// limit passes, at most one gh read is still running (gh-read.mjs tries one
-// again after 2 and then 8 more seconds), and a pick that read in time still
-// proves push access and lists the plugins before it ends.
+// ASSUMPTION: 8 minutes leaves the pick 2 of Archon's 10 to report. Every
+// blocking child process gets only the time left, so setup and post-pick
+// checks cannot consume that reporting margin either.
 export const PICK_MS = 8 * MINUTE_MS;
 
 // Every reason a pick that ran out of time gives starts this way, so
@@ -25,7 +24,7 @@ export class OutOfTime extends Error {
     const limit = `${PICK_MS / MINUTE_MS}-minute limit`;
     super(
       `${OUT_OF_TIME}: it reached its ${limit} at ${clock(deadline)} UTC ` +
-        "before it finished reading the Project, so this tick picks " +
+        "before it finished this pick, so this tick picks " +
         "nothing and the next tick picks again",
       options,
     );

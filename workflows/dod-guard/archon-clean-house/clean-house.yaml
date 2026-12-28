@@ -50,10 +50,7 @@ nodes:
     context: fresh
     model: large
     mutates_checkout: false
-    allowed_tools: [Read, Grep, Glob, Bash, Write, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
 
   - id: list
     depends_on: [survey]
@@ -119,10 +116,7 @@ nodes:
     when: "$approve.output.ports != '0'"
     command: port
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Edit, Write, Bash, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
 
   # Ports are earlier, separate commits, so reverting the deletion keeps them.
   - id: commit-ports
@@ -145,10 +139,7 @@ nodes:
     depends_on: [commit-ports]
     command: delete
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Edit, Bash, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
 
   - id: gate
     depends_on: [delete]
@@ -167,10 +158,7 @@ nodes:
     when: "$checks.output == 'FAIL'"
     command: recover
     context: fresh
-    allowed_tools: [Read, Grep, Glob, Bash, ToolSearch, LSP]
-    plugins: [context-mode@context-mode, pyright-lsp@claude-plugins-official, csharp-lsp@claude-plugins-official, rust-analyzer-lsp@claude-plugins-official, typescript-lsp@claude-plugins-official]
-    mcp: { path: C:/Users/siriu/.archon/workflows/dod-guard/archon-shared/mcp/context-mode.json, optional: true }
-    settingSources: [project]
+    mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
 
   # The last word belongs to scripts: the approval still bounds the change,
   # and the checks pass.
