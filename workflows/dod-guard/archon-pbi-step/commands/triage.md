@@ -22,7 +22,7 @@ native provenance and readback checks, but binds the actual push operation
 and any retry to the validated commit and current protected base:
 
 ```text
-node "$PACK_DIR/archon-pbi/scripts/triage-publish.mjs" "$INPUTS.dod_guard" "$INPUTS.repository" \
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/triage-publish.mjs" "$INPUTS.dod_guard" "$INPUTS.repository" \
   "$INPUTS.pull_request" "$INPUTS.issue" "<same state file>"
 ```
 

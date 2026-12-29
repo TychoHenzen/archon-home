@@ -8,7 +8,7 @@ import { issueBranch } from "./origin.mjs";
 
 const BRANCH = "codex/3-pack-change";
 export function fixture(t) {
-  const { repo } = issueBranch(t, BRANCH);
+  const { repo, origin } = issueBranch(t, BRANCH);
   const scanner = git(repo, ["rev-parse", "HEAD"]);
   const ci = [
     "repository: TychoHenzen/dod-guard",
@@ -25,7 +25,7 @@ export function fixture(t) {
   git(repo, ["add", "index.toml"]);
   git(repo, ["commit", "-qm", "Commit refreshed index"]);
   const head = git(repo, ["rev-parse", "HEAD"]);
-  return { repo, base, head, env: { ARCHON_QUALITY_GUARD_REPO: repo } };
+  return { repo, origin, base, head, env: { ARCHON_QUALITY_GUARD_REPO: repo } };
 }
 
 export function check(run, actions = {}, live = () => run.base) {

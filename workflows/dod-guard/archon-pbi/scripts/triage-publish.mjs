@@ -31,7 +31,7 @@ function selectedState(state, { repository, issue, pull }) {
     state.branch?.startsWith(`codex/${issue}-`);
 }
 
-function selectionOf(state, inputs) {
+export function selectionOf(state, inputs) {
   if (!selectedState(state, inputs)) {
     throw new Error("Triage state must match this workflow's repository, pull request and issue branch");
   }

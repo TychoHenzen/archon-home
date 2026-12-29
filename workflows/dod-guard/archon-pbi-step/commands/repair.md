@@ -23,7 +23,7 @@ run Packwiz refresh after the last source edit, commit pack.toml and index.toml
 if changed, then let the helper verify the final committed bytes and push:
 
 ```text
-node "$PACK_DIR/archon-pbi/scripts/checked-head.mjs" push "$INPUTS.issue" "$INPUTS.repository"
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/checked-head.mjs" push "$INPUTS.issue" "$INPUTS.repository"
 ```
 
 Never weaken, skip or delete a test just to make the job pass. If a

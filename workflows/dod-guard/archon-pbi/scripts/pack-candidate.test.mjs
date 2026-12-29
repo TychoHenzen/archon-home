@@ -24,6 +24,16 @@ test("stale pack hashes stop before quality and never rewrite the candidate", (t
   assert.equal(git(run.repo, ["status", "--porcelain"]), "");
 });
 
+test("the pinned quality failure refuses the same read-only replay without touching caller files", (t) => {
+  const run = fixture(t);
+  writeFileSync(join(run.repo, "index.toml"), "caller bytes\n");
+  const checked = check(run, { quality: () => { throw new Error("pinned quality finding"); } });
+  assert.throws(checked.call, /pinned quality finding/u);
+  assert.deepEqual(checked.seen, ["refresh", "quality"]);
+  assert.equal(readFileSync(join(run.repo, "index.toml"), "utf8"), "caller bytes\n");
+  assert.equal(git(run.repo, ["status", "--porcelain"]), "M index.toml");
+});
+
 test("a missing exact scanner pin explains the problem and runs no tools", (t) => {
   const run = fixture(t);
   run.env.ARCHON_QUALITY_GUARD_REPO = join(run.repo, "missing");
