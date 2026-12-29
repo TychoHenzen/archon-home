@@ -29,8 +29,25 @@ test("a machine with room holds nothing back and alerts nobody", (t) => {
 
 test("short memory holds the stages back without an alert", (t) => {
   const { dir, alerts, check } = checker(t);
-  check({ memoryMb: 335 });
+  check({ readMemory: () => 335 });
   assert.ok(shortOfRoom(dir).startsWith(LOW_MEMORY));
+  assert.deepEqual(alerts, []);
+});
+
+test("a Windows memory timeout defers dispatch with a retry reason and no disk alert", (t) => {
+  const { dir, alerts, check } = checker(t);
+  const timeout = Object.assign(new Error("powershell.exe timed out"), { code: "ETIMEDOUT" });
+  check({ readMemory: () => { throw timeout; } });
+  assert.match(shortOfRoom(dir), /Windows available commit memory check timed out/u);
+  assert.match(shortOfRoom(dir), /next scheduled run/u);
+  assert.deepEqual(alerts, []);
+});
+
+test("an empty Windows memory reading defers dispatch until the next scheduled run", (t) => {
+  const { dir, alerts, check } = checker(t);
+  check({ readMemory: () => null });
+  assert.match(shortOfRoom(dir), /Windows did not report available commit memory/u);
+  assert.match(shortOfRoom(dir), /next scheduled run/u);
   assert.deepEqual(alerts, []);
 });
 

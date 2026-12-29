@@ -75,9 +75,24 @@ export function warnDisk({ short, freeMb, repository, state, now }, start = star
 // Saves the answer for plan and for lost-starts.mjs. An alert that cannot be
 // started is said on stderr and does not fail the run.
 export function checkCommand({ dir, repository, "dry-run": dry = "false" }, seams = {}) {
-  const { freeMb = freeDiskMb(), memoryMb = headroomMb(), state = stateDir(), now = Date.now(), start } = seams;
+  const { freeMb = freeDiskMb(), readMemory = headroomMb, state = stateDir(), now = Date.now(), start } = seams;
+  let memoryMb;
+  let memoryError;
+  try {
+    memoryMb = readMemory();
+  } catch (error) {
+    memoryError = error;
+  }
   const disk = diskShortfall(freeMb);
-  const short = disk || memoryShortfall(memoryMb);
+  const retry = "dispatch will try again on the next scheduled run";
+  const memory = memoryError
+    ? memoryError.code === "ETIMEDOUT"
+      ? `Windows available commit memory check timed out, so ${retry}`
+      : `Windows did not report available commit memory, so ${retry}`
+    : memoryMb === null || memoryMb === undefined
+      ? `Windows did not report available commit memory, so ${retry}`
+      : memoryShortfall(memoryMb);
+  const short = disk || memory;
   mkdirSync(join(dir, "dispatch"), { recursive: true });
   writeFileSync(roomFile(dir), `${JSON.stringify({ short, freeDiskMb: freeMb, headroomMb: memoryMb })}\n`);
   if (!flagOption(dry, "dry_run")) {
