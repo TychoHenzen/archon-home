@@ -8,6 +8,7 @@ import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { adviceBody, adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
 import { countsAsRetry, holdKind, clipped, heldPark, spentNote, stuckPark } from "./parks.mjs";
 import { issueComments, markUsed, postComment } from "./answers.mjs";
+import { REENTRY_DELAY, reviewPlanHold, reviewPlanReceipts } from "./review-plan-retry.mjs";
 import { oneLine } from "./route.mjs";
 
 const PARK = ["skills", "goal-sdlc", "scripts", "park.mjs"];
@@ -81,10 +82,13 @@ function spendRetries(deps, repository, comments) {
 // Holds the issue, asking no one. When the hold comment cuts the reason
 // short, the whole of it goes in a comment beside the hold. A failed write
 // of that comment leaves the issue held, with the failure as the problem.
-export function holdIssue({ repository, issue, reason }, deps = DEPS) {
-  const comments = commentsOr(deps, repository, issue);
+export function holdIssue({ repository, issue, reason, reviewPlan = false }, deps = DEPS) {
+  const comments = reviewPlan ? deps.comments(repository, issue) : commentsOr(deps, repository, issue);
   const kind = holdKind(reason, comments);
-  const park = kind.stuck ? stuckPark(reason, kind) : heldPark(reason);
+  const planHold = reviewPlanReceipts(comments).length ? stuckPark(reason) : reviewPlanHold(reason, (deps.now ?? Date.now)() + REENTRY_DELAY);
+  const park = reviewPlan
+    ? planHold
+    : kind.stuck ? stuckPark(reason, kind) : heldPark(reason);
   const { blocked, unblocks_when: unblocksWhen } = park;
   const at = { repository, issue, blocked, unblocksWhen };
   const held = deps.park({ action: "park", ...at });

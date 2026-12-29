@@ -6,6 +6,7 @@ import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { askedIssues, liveRunsIn, mainCheckout } from "./ask.mjs";
 import { classify, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
+import { busyWith } from "./runs.mjs";
 import { waitStates } from "./waited.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -114,9 +115,11 @@ export function reaskOf(args, { busy, take = snapshot }) {
     const { repository, dir, picked } = args;
     const taken = sweepSnapshot({ picked, repository, dir }, { take });
     const cwd = process.cwd();
-    const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
+    const runs = liveRunsIn(mainCheckout(cwd));
+    const asking = askedIssues(runs, repository);
+    const reviewBusy = busyWith(runs, "pbi-merge-queue", process.env.WORKFLOW_ID).length > 0;
     const { groups } = classify(taken);
-    const planned = reaskPlan({ groups, issues: taken.issues, asking });
+    const planned = reaskPlan({ groups, issues: taken.issues, asking, reviewBusy });
     const plan = waitStates(planned, taken);
     const swept = sweep({ plan, repository, cwd, deadline });
     return { ...report, ...swept };

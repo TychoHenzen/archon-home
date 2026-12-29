@@ -9,6 +9,7 @@ import { issueOpen } from "./answers.mjs";
 import { changedPaths, run } from "./checkout.mjs";
 import { runProcess } from "./discoveries.mjs";
 import { holdWithFollowUp } from "./follow-up.mjs";
+import { retryableReviewPlan } from "./review-plan-retry.mjs";
 import { holdIssue } from "./hold.mjs";
 import { keepLeftovers } from "./kept.mjs";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
@@ -172,7 +173,9 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
   }
   const reason = moved ? moved.failed : chosen.hold?.reason;
   if (reason) {
-    const held = holdIssue({ repository, issue: stop.issue, reason }, parks);
+    const held = holdIssue({ repository, issue: stop.issue, reason,
+      reviewPlan: queue === "merge" && !moved && retryableReviewPlan(stop.step),
+    }, parks);
     const problem = [chosen.problem, moved?.problem ?? "", held.problem ?? ""].filter(Boolean).join("; ");
     return { out: JSON.stringify({ ...acted, parked: held.ok, problem }), code: held.ok ? 0 : 1 };
   }

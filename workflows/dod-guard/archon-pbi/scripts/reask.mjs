@@ -31,6 +31,7 @@ import { adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
 import { UNASKED, WAITING, awaitedOf, holdOf, retryNote } from "./parks.mjs";
 import { issueOpen, postComment, readAnswer } from "./answers.mjs";
 import { putQuestion } from "./ask.mjs";
+import { reviewPlanReentry, releaseReviewPlan } from "./review-plan-retry.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -61,7 +62,7 @@ export function planOfPark({ blocked, unblocksWhen }) {
 // the snapshot's, and `asking` the issue numbers a live pbi-ask run asks
 // about. A root whose question waits in Archon is left alone whoever wrote
 // its park: the owner's answer releases it.
-export function reaskPlan({ groups, issues, asking }) {
+export function reaskPlan({ groups, issues, asking, reviewBusy = false }) {
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
   const plan = [];
   for (const { rootIssueNumber: number } of groups) {
@@ -69,7 +70,9 @@ export function reaskPlan({ groups, issues, asking }) {
     const park = parkedRecords(issue?.comments).at(-1);
     if (issue?.state === "open" && park && !asking.has(number)) {
       const step = { number, parkId: park.commentId, ...planOfPark(park) };
-      plan.push(withAdvice(step, issue.comments));
+      const reentry = reviewPlanReentry(park, issue.comments);
+      if (reentry && reviewBusy) continue;
+      plan.push(withAdvice(reentry ? { ...step, ...reentry } : step, issue.comments));
     }
   }
   return plan;
@@ -78,7 +81,7 @@ export function reaskPlan({ groups, issues, asking }) {
 // A retry quotes the reason in the newest advice comment after its park,
 // and removes every advice comment, an earlier hold's too, as `adviceIds`.
 function withAdvice(step, comments) {
-  const advice = step.act === "retry" ? adviceOn(comments) : [];
+  const advice = ["retry", "retry-review"].includes(step.act) ? adviceOn(comments) : [];
   if (advice.length === 0) {
     return step;
   }
@@ -142,6 +145,9 @@ function sweepOne(step, { repository, cwd }, deps) {
   const { number } = step;
   if (step.act === "keep") {
     return { key: "stuck" };
+  }
+  if (step.act === "retry-review") {
+    return releaseReviewPlan(step, repository, deps);
   }
   if (step.act === "retry") {
     return retryHold(step, repository, deps);
