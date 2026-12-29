@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { PICK_MS } from "./deadline.mjs";
+import { readChange } from "./change-read.mjs";
 import { pickCommand } from "./pbi-pick.mjs";
 import { pickRead } from "./pick-read.mjs";
 import { github } from "./testing/idle-github.mjs";
@@ -77,6 +78,24 @@ test("the GitHub change check cannot start a retry after the same deadline", (t)
   assert.deepEqual([late.state, late.issue], ["busy", null]);
   assert.match(late.reason, /while waiting for the GitHub change check/u);
   assert.equal(attempts, 1);
+});
+
+test("a GitHub change check retry receives only the time left before its deadline", () => {
+  const timeouts = [];
+  const response = readChange(["api", "repos/TychoHenzen/archon-home"], {
+    deadline: Date.now() + 5000,
+    spawn: (_command, _args, options) => {
+      timeouts.push(options.timeout);
+      return timeouts.length === 1
+        ? { status: 1, stderr: "gh: upstream failure (HTTP 502)", stdout: "" }
+        : { status: 0, stderr: "", stdout: "[]" };
+    },
+  });
+
+  assert.equal(response, "[]");
+  assert.equal(timeouts.length, 2);
+  assert.ok(timeouts[0] > timeouts[1], "the retry gets a smaller remaining timeout");
+  assert.ok(timeouts[1] > 0, "the retry starts before the deadline");
 });
 
 test("the queue's pick command persists a busy result instead of a chosen merge root", (t) => {
