@@ -46,7 +46,7 @@ function levelWithGitHub(repo, branch, { sha, kept }) {
 // refuses the switch. The step this switch begins is recorded once it is done.
 // First, a branch another live run of the issue holds ends it as `aside`
 // (aside.mjs); every other result has `aside` "". `deps` are liveHolder's seams.
-export function checkoutBranch(repo, { branch, issue, owner, dir }, deps = {}) {
+export function checkoutBranch(repo, { branch, issue, owner, dir, repository }, deps = {}) {
   const holder = liveHolder({ repo, branch, issue }, deps);
   if (holder) {
     const note = recordAside(dir, { issue, branch, ...holder });
@@ -61,16 +61,16 @@ export function checkoutBranch(repo, { branch, issue, owner, dir }, deps = {}) {
       throw new Error(refusal(branch, dirty));
     }
     try {
-      return switchTo(repo, { branch, issue, owner, dir, interrupted, lock });
+      return switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository });
     } catch (error) {
       throw withSaveNote(error, interrupted);
     }
   });
 }
 
-function switchTo(repo, { branch, issue, owner, dir, interrupted, lock }) {
+function switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository }) {
   fetchBranch(repo, branch);
-  const published = publishBranch(repo, { branch, issue });
+  const published = publishBranch(repo, { branch, issue, repository });
   levelWithGitHub(repo, branch, published);
   syncSubmodules(repo);
   const head = git(repo, ["rev-parse", "HEAD"]);
@@ -90,7 +90,7 @@ runCli({
   name: "branch.mjs",
   required: ["branch", "dir", "issue", "owner", "repo"],
   commands: {
-    checkout: ({ branch, dir, issue, owner, repo }) =>
-      JSON.stringify(checkoutBranch(repo, { branch, issue: issueOf(issue), owner, dir })),
+    checkout: ({ branch, dir, issue, owner, repo, repository }) =>
+      JSON.stringify(checkoutBranch(repo, { branch, issue: issueOf(issue), owner, dir, repository })),
   },
 });

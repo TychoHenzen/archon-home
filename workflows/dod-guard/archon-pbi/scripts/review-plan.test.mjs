@@ -194,3 +194,25 @@ test("the planner block passes the hold's reason and the refusal to the planner'
   assert.match(loop, new RegExp(`max_iterations: ${PLAN_ROUNDS}\\n`, "u"), "one loop turn per planner round");
   assert.match(loop, /include: pbi-review-plan\n/u);
 });
+
+test("only the final plan round can remove an extra generated C# companion", (t) => {
+  const { dir, good } = planDir(t);
+  const slotsPath = join(dir, "slots.json");
+  const source = "file:Game/Role.cs";
+  const companion = source + ".uid";
+  const authorizedSlots = [...readJson(slotsPath), {
+    slot: source,
+    kind: "file",
+    text: "Game/Role.cs",
+  }];
+  writeFileSync(slotsPath, JSON.stringify(authorizedSlots));
+  const sourceRow = { slot: source, excluded: { lens: "review-pr-hygiene", reason: "No further issues to inspect" } };
+  const full = [...good, sourceRow];
+  const reply = written([...full, { ...sourceRow, slot: companion }]);
+  assert.equal(save(dir, reply).state, "redo");
+  assert.equal(save(dir, reply).state, "redo");
+  const final = save(dir, reply);
+  assert.equal(final.state, "ready", final.problem);
+  assert.match(final.repairs.join(" "), /file:Game\/Role.cs.uid/u);
+  assert.deepEqual(readJson(join(dir, "plan.json")), full);
+});

@@ -7,15 +7,9 @@
 // to a new `kept/<issue>-<commit>` branch: the commits GitHub's copy has
 // moved past (it merged the base into the branch), and a red test, which
 // never reaches the branch.
+import { pushChecked } from "./pack-candidate.mjs";
 import {
-  commitOf,
-  count,
-  fetchBranch,
-  git,
-  greenTip,
-  pushTo,
-  remoteHead,
-  tracking,
+  commitOf, count, fetchBranch, git, greenTip, remoteHead, tracking,
 } from "./refs.mjs";
 
 // #88 names a kept branch the same way: outside the codex/<issue>- names, so
@@ -35,21 +29,26 @@ function worthAsking(repo, branch, create) {
 
 // Fast-forwards GitHub's copy of `branch` to `tip`, if that is one. Returns
 // how many commits went.
-function advance(repo, branch, tip) {
+function advance(repo, { branch, tip, repository, sourceTip, deps }) {
   const ahead = count(repo, `${tracking(branch)}..${tip}`);
   const behind = count(repo, `${tip}..${tracking(branch)}`);
   if (ahead === 0 || behind > 0) {
     return 0;
   }
-  pushTo(repo, tip, branch);
+  const sourceRef = `refs/heads/${branch}`;
+  pushChecked(repo, {
+    head: tip, target: branch, repository, trustedHead: commitOf(repo, tracking(branch)), sourceRef, sourceTip,
+  }, deps);
   git(repo, ["update-ref", tracking(branch), tip]);
   return ahead;
 }
 
 // A branch GitHub has none of goes up whole. Returns the commits that went.
-function createOnGitHub(repo, branch, sha) {
+function createOnGitHub(repo, { branch, sha, repository, deps }) {
   const pushed = count(repo, sha, "--not", "--remotes=origin");
-  pushTo(repo, sha, branch);
+  pushChecked(repo, {
+    head: sha, target: branch, repository, sourceRef: `refs/heads/${branch}`, sourceTip: sha,
+  }, deps);
   return pushed;
 }
 
@@ -59,7 +58,7 @@ function keepRest(repo, { branch, issue, sha }) {
     return "";
   }
   const kept = keptName(issue, sha);
-  pushTo(repo, sha, kept);
+  pushChecked(repo, { head: sha, target: kept });
   return kept;
 }
 
@@ -68,18 +67,21 @@ function keepRest(repo, { branch, issue, sha }) {
 // took the rest, or "". A branch GitHub has none of is pushed only with
 // `create`, which settle passes for the leftovers it has just committed:
 // GitHub deletes a merged pull request's branch, and it must not come back.
-export function publishBranch(repo, { branch, issue, create = false }) {
+export function publishBranch(repo, { branch, issue, repository, create = false }, deps = {}) {
   const sha = commitOf(repo, `refs/heads/${branch}`);
   const none = { branch, sha, pushed: 0, kept: "" };
   if (!sha || !worthAsking(repo, branch, create)) {
     return none;
   }
-  if (!remoteHead(repo, branch)) {
-    const made = create ? createOnGitHub(repo, branch, sha) : 0;
+  const remote = deps.remoteHead ?? remoteHead;
+  if (!remote(repo, branch)) {
+    const made = create ? createOnGitHub(repo, { branch, sha, repository, deps }) : 0;
     return { ...none, pushed: made };
   }
-  fetchBranch(repo, branch);
-  const pushed = advance(repo, branch, greenTip(repo, sha));
+  (deps.fetchBranch ?? fetchBranch)(repo, branch);
+  const pushed = advance(repo, {
+    branch, tip: greenTip(repo, sha), repository, sourceTip: sha, deps,
+  });
   return { ...none, pushed, kept: keepRest(repo, { branch, issue, sha }) };
 }
 
