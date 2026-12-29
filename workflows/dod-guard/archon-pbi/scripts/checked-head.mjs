@@ -12,12 +12,12 @@ function selectedBranch(repo, issue, mode) {
   return branch;
 }
 
-export function checkedHead(repo, { issue, mode, repository }) {
+export function checkedHead(repo, { issue, mode, repository }, deps = {}) {
   const branch = selectedBranch(repo, issue, mode);
   const head = git(repo, ["rev-parse", "HEAD"]);
   const candidate = { head, target: branch, repository, sourceRef: "HEAD", sourceTip: head };
-  const checked = mode === "push" ? pushChecked(repo, candidate)
-    : verifyBeforePush(repo, candidate);
+  const checked = mode === "push" ? pushChecked(repo, candidate, deps)
+    : verifyBeforePush(repo, candidate, deps);
   if (checked) console.log(`Packwiz and pinned quality passed for ${head} against ${checked.base}`);
   return head;
 }

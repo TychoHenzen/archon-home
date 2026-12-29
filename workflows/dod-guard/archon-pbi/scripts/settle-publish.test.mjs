@@ -5,11 +5,19 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { keptName } from "./publish.mjs";
+import { keptName, publishBranch } from "./publish.mjs";
 import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 import { BLOCKED, stoppedFix } from "./testing/settle.mjs";
 
 const BRANCH = "codex/3-fix-the-queue";
+
+test("recovery publication sends the exact verified branch tip once to the issue ref", (t) => {
+  const { repo, origin } = issueBranch(t, BRANCH);
+  const verified = commitFile(repo, "verified.txt");
+  const result = publishBranch(repo, { branch: BRANCH, issue: 3 });
+  assert.deepEqual([result.sha, result.pushed, result.kept], [verified, 1, ""]);
+  assert.equal(onGitHub(origin, BRANCH), verified);
+});
 
 test("E1: a stopped stage's 3 unpushed commits reach GitHub", (t) => {
   const { repo, origin, switched } = issueBranch(t, BRANCH);

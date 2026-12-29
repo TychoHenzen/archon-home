@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { git } from "../../archon-shared/scripts/testing.mjs";
+import { check, fixture } from "./testing/pack-candidate.mjs";
+import { verifyBeforePush } from "./pack-candidate.mjs";
 import { guardedTriageRunner, selectionOf } from "./triage-publish.mjs";
 
 const head = "a".repeat(40);
@@ -19,6 +22,44 @@ test("native triage only writes the exact validated head/ref, and also checks re
   fresh = false;
   assert.throws(() => git(args), /base moved/u);
   assert.equal(calls.length, 1);
+});
+
+test("native triage confirms the real Odd Assembly guard immediately before its one exact push", (t) => {
+  const run = fixture(t);
+  const checked = check(run);
+  const selection = {
+    repository: "TychoHenzen/odd-assembly",
+    head: run.head,
+    target,
+    sourceRef: "HEAD",
+    sourceTip: run.head,
+  };
+  const receipt = verifyBeforePush(run.repo, selection, checked.deps);
+  const calls = [];
+  const publish = guardedTriageRunner(args => calls.push(args), selection, receipt);
+  publish(["push", "origin", `${run.head}:refs/heads/${target}`]);
+  assert.deepEqual(calls, [["push", "origin", `${run.head}:refs/heads/${target}`]]);
+});
+
+test("native triage refuses a changed source at guard confirmation without an issue push", (t) => {
+  const run = fixture(t);
+  const checked = check(run);
+  const selection = {
+    repository: "TychoHenzen/odd-assembly",
+    head: run.head,
+    target,
+    sourceRef: "HEAD",
+    sourceTip: run.head,
+  };
+  const receipt = verifyBeforePush(run.repo, selection, checked.deps);
+  git(run.repo, ["update-ref", "HEAD", run.base]);
+  const calls = [];
+  const publish = guardedTriageRunner(args => calls.push(args), selection, receipt);
+  assert.throws(
+    () => publish(["push", "origin", `${run.head}:refs/heads/${target}`]),
+    /local source moved/u,
+  );
+  assert.deepEqual(calls, []);
 });
 
 test("non-Odd native push remains untouched", () => {

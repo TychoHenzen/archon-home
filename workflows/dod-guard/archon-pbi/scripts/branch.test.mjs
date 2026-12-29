@@ -13,7 +13,7 @@ import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 const BRANCH = "codex/3-fix-the-queue";
 const headOf = (repo) => git(repo, ["rev-parse", "HEAD"]);
 
-test("E2: a clean branch 1 commit ahead is pushed and switched to", (t) => {
+test("E2: branch recovery pushes its exact verified commit once to the intended issue ref", (t) => {
   const { repo, origin, switched } = issueBranch(t, BRANCH);
   const stranded = commitFile(repo, "merge.txt", "Merge main into the branch");
   git(repo, ["switch", "-q", "--detach"]);
