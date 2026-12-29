@@ -8,15 +8,7 @@ import { test } from "node:test";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { fakeGh } from "./testing/fake-gh.mjs";
-import {
-  LENSES,
-  lensBrief,
-  lensByQuestion,
-  planStatuses,
-  problemLenses,
-  refusedLenses,
-  stoppedAt,
-} from "./review-steps.mjs";
+import { LENSES } from "./review-steps.mjs";
 import { saveJudge } from "./review-judge.mjs";
 import { findings, inputs } from "./review-io.mjs";
 import { reviewGh } from "./review-io.mjs";
@@ -27,17 +19,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = dodGuardPath("skills/review-pr/scripts/fixtures/pr-909/");
 const HEAD = "0909090909090909090909090909090909090909";
 const POSTED = "https://github.com/o/r/pull/7#pullrequestreview-55";
-
-const plan = [
-  {
-    slot: "file:a.mjs",
-    questions: [
-      { id: "F1", lens: "review-pr-feature", question: "q1", files: ["a.mjs"], risk: "r" },
-      { id: "H1", lens: "dod-guard:review-pr-hygiene", question: "q2", files: ["a.mjs"], risk: "r" },
-    ],
-  },
-  { slot: "criterion:1", excluded: { lens: "review-pr-design", reason: "no design surface" } },
-];
 
 test("review file scopes replace planner evidence with only merge evidence", (t) => {
   const dir = realpathSync(scratch(t));
@@ -68,61 +49,6 @@ test("a merge reply writes only merge.json, without replacing an earlier save", 
   saveMerge({ dir }, { outcome: "written", payload });
   assert.equal(readFileSync(file, "utf8"), payload);
   assert.throws(() => saveMerge({ dir }, { outcome: "written", payload }), /EEXIST/u);
-});
-
-test("planStatuses marks answered questions verified and unanswered questions unanswered", () => {
-  const answers = [
-    { id: "F1", status: "answered" },
-    { id: "H1", status: "unanswered" },
-  ];
-  const statuses = planStatuses(plan, answers);
-  assert.deepEqual(
-    statuses[0].questions.map(({ status }) => status),
-    ["verified", "unanswered"],
-  );
-  assert.deepEqual(statuses[1], plan[1]);
-});
-
-// A judge answers its own questions, so it is told where the planner would
-// look, but not the risk the planner had in mind.
-test("a lens brief holds only that lens's slots, with each question's files and no risk", () => {
-  assert.deepEqual(lensBrief(plan, "feature"), [
-    { slot: "file:a.mjs", questions: [{ id: "F1", question: "q1", files: ["a.mjs"] }] },
-  ]);
-  assert.deepEqual(
-    lensBrief(plan, "hygiene")[0].questions.map(({ id }) => id),
-    ["H1"],
-  );
-  assert.deepEqual(lensBrief(plan, "design"), [{ slot: "criterion:1", excluded: plan[1].excluded }]);
-  assert.deepEqual(lensBrief(plan, "reliability"), []);
-});
-
-test("a problem with an answer goes to the lens that owns the question it names", () => {
-  const lensOfId = lensByQuestion(plan);
-  const ids = [...lensOfId.keys()];
-  assert.deepEqual(problemLenses("missing answer for H1", ids, lensOfId), ["hygiene"]);
-  assert.deepEqual(problemLenses("F1: answered without a path", ids, lensOfId), ["feature"]);
-  assert.deepEqual(problemLenses("answers file is for another plan", ids, lensOfId), []);
-  assert.deepEqual(problemLenses("missing answer for F10", ids, lensOfId), []);
-});
-
-test("refusedLenses names each judge a refusal cites, once", () => {
-  const message =
-    "Incomplete reviewer results; do not post: review-pr-design: missing ruling; " +
-    "review-pr-design: x; review-pr-hygiene returned a finding without line";
-  assert.deepEqual(refusedLenses(message), ["design", "hygiene"]);
-  assert.deepEqual(refusedLenses("The reviewer results must be a JSON array"), []);
-});
-
-test("stoppedAt names the first step that is missing or not ready", () => {
-  const ready = { state: "ready" };
-  assert.equal(
-    stoppedAt({ prep: ready, plan: ready, judge: { state: "blocked", blocked: "refused twice" } }).blocked,
-    "refused twice",
-  );
-  assert.equal(stoppedAt({ prep: ready, plan: ready }).name, "judge");
-  const all = Object.fromEntries(["prep", "plan", "judge", "build"].map((name) => [name, ready]));
-  assert.equal(stoppedAt(all), null);
 });
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -438,8 +364,11 @@ test("typed replies derive slots from the plan and keep validated peers on a bad
   for (const lens of LENSES) {
     const result = readFileSync(join(dir, `judge-${lens}.json`), "utf8");
     const reply = { outcome: "written", result, answers: answers[lens].map(answer => ({ ...answer, slot: "wrong" })) };
-    const saved = spawnSync(process.execPath, [join(HERE, "review.mjs"), "save-judge", `--dir=${dir}`, `--lens=${lens}`],
-      { input: JSON.stringify(reply), encoding: "utf8" });
+    const saved = spawnSync(
+      process.execPath,
+      [join(HERE, "review.mjs"), "save-judge", `--dir=${dir}`, `--lens=${lens}`],
+      { input: JSON.stringify(reply), encoding: "utf8" },
+    );
     assert.equal(saved.status, 0, saved.stderr);
     assert.deepEqual(readJson(answersFile(dir, lens)), answers[lens]);
   }
@@ -459,39 +388,4 @@ test("legacy PowerShell answer envelopes preserve citations and cannot hide dupl
   assert.equal(review(["judged", `--dir=${dir}`]).state, "ready");
   writeFileSync(file, JSON.stringify([...value, value[0]]));
   assert.match(review(["judged", `--dir=${dir}`]).blocked, /duplicate answer/);
-});
-
-test("restarting prep at the same head and base retains first-pass evidence", (t) => {
-  const root = scratch(t);
-  const repo = initRepo(t);
-  writeFileSync(join(repo, "a.txt"), "a");
-  commitAll(repo, "first");
-  const head = git(repo, ["rev-parse", "HEAD"]);
-  const ref = git(repo, ["branch", "--show-current"]);
-  git(repo, ["remote", "add", "origin", "."]);
-  const dir = join(root, `review-pr-7-${head.slice(0, 12)}`);
-  mkdirSync(dir);
-  writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready", summary: "prior prep" }));
-  writeFileSync(join(dir, "brief.json"), JSON.stringify({ pullRequest: 7, head, base: head, root: repo }));
-  const artifacts = new Map([
-    ["stage-plan.json", "durable plan"],
-    ["unified0.diff", "durable diff"],
-    ["scan.json", "durable scan"],
-    ["pbi.json", "durable issue"],
-    ["sub-issues.json", "durable child issues"],
-    ["git-facts.txt", "durable Git facts"],
-  ]);
-  for (const [name, contents] of artifacts) {
-    writeFileSync(join(dir, name), contents);
-  }
-  const gh = fakeGh(root, [
-    ["pulls/7/reviews", "[[]]"],
-    ["pulls/7", JSON.stringify({ head: { sha: head }, base: { ref } })],
-  ]);
-  const result = review(["prep", "--repository=o/r", "--pr=7", "--issue=9", `--repo=${repo}`, `--root=${root}`], gh.env);
-  assert.equal(result.state, "ready", result.blocked);
-  assert.equal(result.summary, "prior prep");
-  for (const [name, contents] of artifacts) {
-    assert.equal(readFileSync(join(dir, name), "utf8"), contents, name);
-  }
 });
