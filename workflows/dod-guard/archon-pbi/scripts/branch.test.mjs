@@ -93,8 +93,8 @@ test("pbi-step's checkout node switches through branch.mjs", () => {
   assert.ok(node.includes(`${run} --branch="$branch" \\\n`));
   assert.match(node, /\n\s+issue=\$pick\.output\.issue\n/u);
   assert.match(node, /\n\s+owner=\$pick\.output\.owner\n/u);
-  // The node records the step it begins in the run's pbi folder, where settle
-  // takes the record away (open-step.mjs).
-  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)"\n/u;
+  // The node records the step in the same pbi folder settle reads.
+  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)" /u;
   assert.match(node, rest);
+  assert.match(node, /--repository="\$repository"\n/u);
 });
