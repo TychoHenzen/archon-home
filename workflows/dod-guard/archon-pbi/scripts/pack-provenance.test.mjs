@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { git, scratch } from "../../archon-shared/scripts/testing.mjs";
 import { pushChecked } from "./pack-candidate.mjs";
+import { guardedTriageRunner } from "./triage-publish.mjs";
 import { assertRemoteHead } from "./pack-provenance.mjs";
 import { check, fixture } from "./testing/pack-candidate.mjs";
 import { commitFile } from "./testing/origin.mjs";
@@ -53,11 +54,13 @@ test("a pull-request destination that moves before publish confirmation causes z
   const advanced = commitFile(moved, "remote.txt", "remote moved\n");
   git(moved, ["push", "-q", "origin", `${advanced}:refs/heads/${target}`]);
   let writes = 0;
-  const publish = () => {
-    assertRemoteHead(run.repo, { target, trustedHead });
-    writes++;
-  };
-  assert.throws(publish, /remote pull-request head moved/u);
+  const publish = guardedTriageRunner(() => { writes++; }, { head: run.head, target }, {
+    confirm: () => assertRemoteHead(run.repo, { target, trustedHead }),
+  });
+  assert.throws(
+    () => publish(["push", "origin", `${run.head}:refs/heads/${target}`]),
+    /remote pull-request head moved/u,
+  );
   assert.equal(writes, 0);
 });
 
