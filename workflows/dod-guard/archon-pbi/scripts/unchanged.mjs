@@ -23,7 +23,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
+import { readChange } from "./change-read.mjs";
 
 // How many open pull requests and active Project items one read of the query lists. A repository with
 // more has nothing the pick can judge a change by, and it reads the whole Project.
@@ -70,8 +70,6 @@ export const PROBE_QUERY = `query($owner: String!, $name: String!) {
 // a snapshot that old has every active issue read again (changes.mjs), and never the whole Project. A
 // snapshot is never trusted past the local date it was taken on, because the classifier reads today's date.
 export const MAX_AGE_MS = 2 * 3600 * 1000;
-
-const ghRead = ghCalls({ failure: (args, said) => `gh could not read what changed on GitHub: ${said}` });
 
 const newest = ({ totalCount, nodes }) => ({ count: totalCount, newest: nodes?.[0] ?? null });
 
@@ -139,10 +137,10 @@ const fingerprintOf = (found) => ({
 
 // What the query read: the `fingerprint` that compares equal only when nothing it shows has changed, and
 // the `watch`. Throws when gh fails or GitHub answers without the repository.
-export function probe(repository, { gh = ghRead } = {}) {
+export function probe(repository, options = {}) {
   const [owner, name] = String(repository).split("/");
   const args = ["api", "graphql", "-f", `query=${PROBE_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`];
-  const found = JSON.parse(gh(args))?.data?.repository;
+  const found = JSON.parse(readChange(args, options))?.data?.repository;
   if (!found) {
     throw new Error(`GitHub answered the change query for ${repository} without the repository`);
   }
