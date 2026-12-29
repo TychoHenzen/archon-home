@@ -181,7 +181,6 @@ nodes:
           enum: [next-ticket, submit-draft-pr, review-pr, fix-pr-review, complete-pr, conflict-triage, repair-check, blocked]
         pull_request: { type: integer }
         branch: { type: string }
-        head_sha: { type: string }
         finding_ids: { type: string }
         blocked: { type: string }
         unblocks_when: { type: string }
@@ -204,7 +203,9 @@ nodes:
       session: { from: "$assess-session.output", if_skipped: null }
     output_format: &assessed
       type: object
-      properties: *assessment_properties
+      properties:
+        <<: *assessment_properties
+        head_sha: { type: string }
       required: [owner, pull_request, branch, finding_ids, reason]
 
   # An owner this queue never runs means GitHub's facts and assess disagree,
