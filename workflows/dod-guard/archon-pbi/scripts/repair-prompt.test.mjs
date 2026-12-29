@@ -14,9 +14,11 @@ test("E1: an ordinary-path repair creates, rebinds and reads back no handoff and
   mentions(repair, [
     'follow "Update mode" of `$INPUTS.dod_guard/skills/submit-draft-pr/SKILL.md` for the new head',
     "An ordinary-path pull request says `Handoff: none, ordinary path`.",
-    "It has no handoff and no checkpoint, so create, rebind and read back neither",
+    "It has no handoff and no checkpoint, so create, rebind and read back " +
+      "neither",
     "recheck its criteria at the new head and update the body",
-    "Declare `advanced` once the new head is pushed and the pull request is updated",
+    "Declare `advanced` once the new head is pushed and " +
+      "the pull request is updated",
   ]);
   assert.doesNotMatch(repair, /once the new head is pushed and its checkpoint is read back;/u);
 });
@@ -35,5 +37,25 @@ test("Keeps: a repair never weakens a test and runs no review", () => {
     "Never weaken, skip or delete a test just to make the job pass.",
     "Run no review.",
     "Declare `blocked` when the cause is not fixable on this branch, naming the failing job.",
+  ]);
+});
+
+test("ready PR recovery verifies the draft before Update mode", () => {
+  const repair = folded(REPAIR);
+  const recovery = new RegExp(
+    "After a successful repair push.*repair-draft\\.mjs.*" +
+      "If verification fails, report `blocked`.*Then follow \"Update mode\"",
+    "u",
+  );
+  assert.match(repair, recovery);
+});
+
+test("E3: failed Update mode leaves the same PR draft and retryable", () => {
+  const repair = folded(REPAIR);
+  mentions(repair, [
+    "If Update mode fails after the conversion",
+    "leave the same pull request as a draft",
+    "report the failed operation and observed state so the queue can retry its update",
+    "Never mark it ready unless the repair and update succeeded",
   ]);
 });

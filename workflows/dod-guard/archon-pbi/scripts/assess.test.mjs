@@ -286,3 +286,14 @@ test("ready ordinary pull requests can be reviewed without draft edits or skippi
   assert.equal(owner({ pulls: [{ ...ready, isDraft: true }] }, spec), "submit-draft-pr");
   assert.equal(run({ pulls: [ready] }, { ...spec, chose: "submit-draft-pr" }).by, "session");
 });
+
+test("repair returns the same reviewed draft to complete-pr without another review", () => {
+  const ordinary = reviewed({ body: ORDINARY });
+  const ready = { ...ordinary, isDraft: false };
+  const draft = { ...ordinary, isDraft: true };
+  const failed = run({ pulls: [ready], checks: checksAt([check("ci", "FAILURE")]) });
+  assert.equal(failed.owner, "repair-check");
+  const next = run({ pulls: [draft], checks: checksAt([check("ci", "SUCCESS")]) });
+  assert.equal(next.owner, "complete-pr");
+  assert.equal(next.pull_request, failed.pull_request);
+});
