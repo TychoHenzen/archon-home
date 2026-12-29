@@ -13,24 +13,46 @@ function postFile(dir, name, body) {
 
 // review-pr step 6: post once. After a failed or ambiguous post, step 2's
 // readback decides: the review at this head is the posted one, no review means
-// one more post, a review at another head stops.
+// one more post only when no review exists. A resumed node also checks before
+// any POST; the first formal review stands after a later push or retarget.
 function postReview(dir, repository, pr, head) {
   const page = `repos/${repository}/pulls/${pr}`;
   const readback = () => {
-    writeFileSync(at(dir, "reviews.json"), gh(["api", "--paginate", "--slurp", `${page}/reviews?per_page=100`]));
-    return findings(["existing", `--reviews=${at(dir, "reviews.json")}`]);
+    const file = at(dir, "reviews.json");
+    writeFileSync(file, gh(["api", "--paginate", "--slurp", `${page}/reviews?per_page=100`]));
+    const pages = readJson(file);
+    if (!Array.isArray(pages) || !pages.length || !pages.every(Array.isArray)) {
+      throw new Error("could not verify the complete PR review list");
+    }
+    const found = findings(["existing", `--reviews=${file}`]);
+    const records = pages.flat();
+    if (!found.found && records.some(({ body }) => body?.trimStart().startsWith("<!-- dod-guard:review-pr"))) {
+      throw new Error("formal review marker could not be verified");
+    }
+    if (found.found) {
+      const record = records.find(({ id }) => id === found.reviewId);
+      const prefix = `https://github.com/${repository}/pull/${pr}#pullrequestreview-`;
+      if (!Number.isSafeInteger(found.reviewId) || found.url?.toLowerCase() !== (prefix + found.reviewId).toLowerCase() ||
+          !["OWNER", "MEMBER", "COLLABORATOR"].includes(record?.author_association) ||
+          !record?.commit_id?.startsWith(found.headSha)) throw new Error("formal review record could not be verified");
+    }
+    return found;
   };
+  const existing = readback();
+  if (existing.found) return { reviewId: existing.reviewId, url: existing.url, recommendation: existing.recommendation };
+  const current = JSON.parse(gh(["api", page])).head.sha;
+  if (current !== head) throw new Error(`the head moved from ${head} to ${current} during the review`);
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       const posted = JSON.parse(gh(["api", "--method", "POST", `${page}/reviews`, "--input", at(dir, "payload.json")]));
       return { reviewId: posted.id, url: posted.html_url };
     } catch (error) {
       const found = readback();
-      if (found.found && found.headSha === head) {
-        return { reviewId: found.reviewId, url: found.url };
+      if (found.found) {
+        return { reviewId: found.reviewId, url: found.url, recommendation: found.recommendation };
       }
-      if (found.found || attempt === 2) {
-        throw new Error(found.found ? `a review at ${found.headSha} appeared while posting` : error.message);
+      if (attempt === 2) {
+        throw error;
       }
     }
   }
@@ -104,10 +126,6 @@ export function post({ prep, repository, pr }) {
   }
   let posted;
   try {
-    const current = JSON.parse(gh(["api", `repos/${repository}/pulls/${pr}`])).head.sha;
-    if (current !== head) {
-      throw new Error(`the head moved from ${head} to ${current} during the review`);
-    }
     posted = postReview(dir, repository, pr, head);
   } catch (error) {
     // ASSUMPTION: a readback that itself fails leaves the post's fate unknown,
@@ -123,5 +141,5 @@ export function post({ prep, repository, pr }) {
   const comments = reviewComments(dir, repository, pr);
   const reported = findings(["report", `--review-id=${posted.reviewId}`, `--comments=${comments}`]);
   const ids = reported.map((finding) => `${finding.id} ${finding.severity} ${finding.file}:${finding.line}`);
-  return result("advanced", [`${states.build.recommendation} ${posted.url}`, ...ids].join("; "));
+  return result("advanced", [`${posted.recommendation ?? states.build.recommendation} ${posted.url}`, ...ids].join("; "));
 }

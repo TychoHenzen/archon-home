@@ -55,7 +55,8 @@ test("post posts a review whose prep and body pass 40,000 characters", (t) => {
   const prep = readyReview(dir, { head: HEAD, payload, summary });
   const file = prepFile(dir, prep);
   const gh = fakeGh(dir, [
-    ["pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["--method POST repos/o/r/pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["pulls/7/reviews", "[[]]"],
     ["pulls/7/comments", "[[]]"],
     ["pulls/7", JSON.stringify({ head: { sha: HEAD } })],
   ]);
@@ -76,4 +77,41 @@ test("post posts a review whose prep and body pass 40,000 characters", (t) => {
   ]);
   assert.deepEqual(JSON.parse(sent.files["--input"]), payload);
   assert.ok(JSON.parse(sent.files["--input"]).body.length > 40_000);
+});
+
+test("replaying a ready review reuses the first formal review after later pushes", (t) => {
+  const dir = scratch(t);
+  const old = "a".repeat(40);
+  const first = { id: 55, html_url: POSTED, commit_id: old, author_association: "OWNER",
+    body: `<!-- dod-guard:review-pr head=${old} recommendation=REQUEST_CHANGES -->` };
+  const prep = readyReview(dir, { head: HEAD, payload: { commit_id: HEAD, event: "COMMENT" } });
+  const gh = fakeGh(dir, [
+    ["pulls/7/reviews", JSON.stringify([[{ id: 12, body: "", commit_id: HEAD }], [first]])],
+    ["pulls/7/comments", "[[]]"],
+    ["pulls/7", JSON.stringify({ head: { sha: "b".repeat(40) } })],
+  ]);
+  const result = review(["post", `--prep=${prepFile(dir, prep)}`, ...ON], gh.env);
+  assert.deepEqual([result.outcome, result.summary], ["advanced", `REQUEST_CHANGES ${POSTED}`]);
+  assert.ok(gh.calls()[0].args.includes("--paginate"));
+  assert.equal(gh.calls().filter(({ args }) => args.includes("--method")).length, 0);
+});
+
+test("an unverifiable formal review record must not cause another post", (t) => {
+  const dir = scratch(t);
+  const suspicious = { id: 55, html_url: POSTED.replace("/pull/7#", "/pull/8#"), commit_id: HEAD,
+    body: `<!-- dod-guard:review-pr head=${HEAD} recommendation=APPROVE -->` };
+  const prep = readyReview(dir, { head: HEAD, payload: { commit_id: HEAD, event: "COMMENT" } });
+  const listings = [
+    [[{ ...suspicious, author_association: "OWNER" }]],
+    [[{ ...suspicious, html_url: POSTED, author_association: "NONE" }]],
+    [[{ ...suspicious, html_url: POSTED, author_association: "OWNER", body: "<!-- dod-guard:review-pr malformed -->" }]],
+    { partial: [] },
+  ];
+  for (const value of listings) {
+    const listing = JSON.stringify(value);
+    const gh = fakeGh(dir, [["pulls/7/reviews", listing]]);
+    const result = review(["post", `--prep=${prepFile(dir, prep)}`, ...ON], gh.env);
+    assert.equal(result.outcome, "blocked");
+    assert.equal(gh.calls().filter(({ args }) => args.includes("--method")).length, 0);
+  }
 });

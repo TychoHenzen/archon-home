@@ -306,7 +306,8 @@ test("E1: the review posts once a judge's scratch file has left the checkout", (
   review(["build", `--dir=${dir}`, "--merged=run"]);
   assert.equal(stageOf(dir, "build").state, "ready");
   const gh = fakeGh(dir, [
-    ["pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["--method POST repos/o/r/pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["pulls/7/reviews", "[[]]"],
     ["pulls/7/comments", "[[]]"],
     ["pulls/7", JSON.stringify({ head: { sha: HEAD } })],
   ]);
