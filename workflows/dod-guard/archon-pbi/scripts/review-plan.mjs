@@ -11,6 +11,7 @@
 // long and one omitted scanner id.
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { at, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
+import { discardUidCompanions } from "./review-plan-companions.mjs";
 import { alignScannerQuestions, settleScanner } from "./review-scanner.mjs";
 import { oneLine, stagesBefore } from "./review-steps.mjs";
 
@@ -68,7 +69,8 @@ function planIn(reply) {
 function checked(dir, reply, last) {
   const violations = readJson(at(dir, "violations.json"));
   const plan = planIn(reply);
-  const repairs = alignScannerQuestions(plan, violations);
+  const repairs = last ? discardUidCompanions(plan, readJson(at(dir, "slots.json"))) : [];
+  repairs.push(...alignScannerQuestions(plan, violations));
   if (last) {
     repairs.push(...settleScanner(plan, violations));
   }
