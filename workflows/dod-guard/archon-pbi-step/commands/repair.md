@@ -26,15 +26,18 @@ the issue that justifies the change. After a successful repair push, and only
 when this exact pull request needs its evidence updated, run:
 
 ```text
-node "$PACK_DIR/archon-pbi/scripts/repair-draft.mjs" "$INPUTS.repository" "$INPUTS.pull_request" "$INPUTS.issue"
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/repair-draft.mjs" "$INPUTS.repository" "$INPUTS.pull_request" "$INPUTS.issue"
 ```
 
 The helper verifies the existing open same-repository pull request at the
 checked-out branch and exact pushed head. It leaves an existing draft alone,
 or converts that ready pull request to a draft and verifies the result. If
 verification fails, report `blocked`; do not update a different pull request,
-create a replacement, or retry an uncertain conversion. Then follow "Update mode" of
-`$INPUTS.dod_guard/skills/submit-draft-pr/SKILL.md` for the new head. Run no
+create a replacement, or retry an uncertain conversion. Then follow "Update
+mode" of `$INPUTS.dod_guard/skills/submit-draft-pr/SKILL.md` for the new head.
+If Update mode fails after the conversion, leave the same pull request as a
+draft and report the failed operation and observed state so the queue can retry
+its update. Never mark it ready unless the repair and update succeeded. Run no
 review.
 
 That section has two paths, and the pull request's Convergence block says

@@ -42,3 +42,13 @@ test("ready PR recovery verifies the draft before Update mode", () => {
   const repair = folded(REPAIR);
   assert.match(repair, /After a successful repair push.*repair-draft\.mjs.*If verification fails, report `blocked`.*Then follow "Update mode"/u);
 });
+
+test("E3: failed Update mode leaves the same PR draft and retryable", () => {
+  const repair = folded(REPAIR);
+  mentions(repair, [
+    "If Update mode fails after the conversion",
+    "leave the same pull request as a draft",
+    "report the failed operation and observed state so the queue can retry its update",
+    "Never mark it ready unless the repair and update succeeded",
+  ]);
+});

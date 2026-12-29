@@ -25,7 +25,7 @@ export function draftForRepair(expected, read, convert) {
 }
 
 function call(command, args) {
-  return execFileSync(command, args, { encoding: "utf8", windowsHide: true, timeout: 30_000 }).trim();
+  return execFileSync(command, args, { encoding: "utf8", windowsHide: true }).trim();
 }
 
 function main([repository, rawNumber, issue]) {
