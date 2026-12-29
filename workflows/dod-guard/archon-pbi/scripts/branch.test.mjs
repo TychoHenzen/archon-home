@@ -13,7 +13,7 @@ import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 const BRANCH = "codex/3-fix-the-queue";
 const headOf = (repo) => git(repo, ["rev-parse", "HEAD"]);
 
-test("E2: a clean branch 1 commit ahead is pushed and switched to", (t) => {
+test("E2: branch recovery pushes its exact verified commit once to the intended issue ref", (t) => {
   const { repo, origin, switched } = issueBranch(t, BRANCH);
   const stranded = commitFile(repo, "merge.txt", "Merge main into the branch");
   git(repo, ["switch", "-q", "--detach"]);
@@ -93,8 +93,8 @@ test("pbi-step's checkout node switches through branch.mjs", () => {
   assert.ok(node.includes(`${run} --branch="$branch" \\\n`));
   assert.match(node, /\n\s+issue=\$pick\.output\.issue\n/u);
   assert.match(node, /\n\s+owner=\$pick\.output\.owner\n/u);
-  // The node records the step it begins in the run's pbi folder, where settle
-  // takes the record away (open-step.mjs).
-  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)"\n/u;
+  // The node records the step in the same pbi folder settle reads.
+  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)" /u;
   assert.match(node, rest);
+  assert.match(node, /--repository="\$repository"\n/u);
 });

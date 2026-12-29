@@ -61,7 +61,12 @@ export function fetchBranch(repo, branch) {
 // The submodule commits `sha` records go to their own remotes first, or this
 // throws before it pushes anything (#254).
 export function pushTo(repo, sha, target) {
+  return pushPrepared(repo, { sha, target });
+}
+
+export function pushPrepared(repo, { sha, target, confirm = () => {} }) {
   pushSubmoduleArt(repo, sha);
+  confirm();
   git(repo, ["push", "-q", "origin", `${sha}:refs/heads/${target}`]);
   const landed = remoteHead(repo, target);
   if (landed !== sha) {
