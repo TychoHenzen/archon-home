@@ -71,15 +71,15 @@ function gateOf({ repository, dir, waiting }, readSnapshot) {
   return gated ? { state: "idle", count: 0, reason: gated } : null;
 }
 
-function unmarkSettled(settled, repository) {
+function unmarkSettled(run, settled, repository) {
   for (const issue of settled) {
-    unmarkIssue(runProcess, { repository, issue });
+    unmarkIssue(run, { repository, issue });
   }
 }
 
 // The report of the records of `found` the run decides, at most `max` of them,
 // queued for the session unless this is only a preview.
-function chosen(found, { repository, dir, preview, max }) {
+function chosen(found, { repository, dir, preview, max }, run = runProcess) {
   const records = found.records.slice(0, max);
   const unread = found.damaged.length > 0 ? `; unreadable: ${found.damaged.join("; ")}` : "";
   if (records.length === 0) {
@@ -92,27 +92,29 @@ function chosen(found, { repository, dir, preview, max }) {
   }
   // The combined issue a run adds records to: one that was split or replaced
   // is not built, so queue.json names none and the session files a new one.
-  const [housekeeping = null] = openHousekeeping(runProcess, repository);
+  const [housekeeping = null] = openHousekeeping(run, repository);
   writeJson(queuePath(dir), { repository, base: null, housekeeping, records });
   return { state: "ready", count: records.length, reason: `${taken}${unread}` };
 }
 
 // The run takes no record while `waiting` roots or more already wait for the
 // refine and build queues (route-gates.mjs discoveryGate), a pick-only run as well.
-function choose(run, { live, read }) {
+function choose(run, { live, read }, github = runProcess) {
   const busy = busyReason(run.workflow, live);
   if (busy) {
     return { state: "busy", count: 0, reason: busy };
   }
-  const gated = gateOf(run, read);
-  if (gated) {
-    return gated;
-  }
-  const found = gather(runProcess, { repository: run.repository });
+  const found = gather(github, { repository: run.repository });
   if (!run.preview) {
-    unmarkSettled(found.settled, run.repository);
+    unmarkSettled(github, found.settled, run.repository);
   }
-  return chosen(found, run);
+  if (found.records.length > 0) {
+    const gated = gateOf(run, read);
+    if (gated) {
+      return gated;
+    }
+  }
+  return chosen(found, run, github);
 }
 
 // With --pick-only=true it says which records it would decide and changes
@@ -122,13 +124,14 @@ function choose(run, { live, read }) {
 export function collectCommand(
   { repository, dir, workflow, "pick-only": pickOnly = "false", limit = "20", "waiting-limit": waitingLimit },
   reads = {},
+  github = runProcess,
 ) {
   const max = countOption(limit, "limit");
   const waiting = countOption(waitingLimit, "waiting-limit");
   mkdirSync(dir, { recursive: true });
   // A connection lost while it reads ends the tick busy, and the next one waits for it (network.mjs).
   const { live = () => liveRuns(process.cwd()), read = snapshot } = reads;
-  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting }, { live, read });
+  const take = () => choose({ repository, dir, workflow, preview: pickOnly === "true", max, waiting }, { live, read }, github);
   const chosen = unlessOffline(take, (reason) => ({ state: "busy", count: 0, reason }));
   writeJson(collectedPath(dir), chosen);
   return JSON.stringify(chosen);
