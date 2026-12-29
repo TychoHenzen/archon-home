@@ -20,13 +20,14 @@ export const OUT_OF_TIME = "The pick ran out of time";
 const clock = (ms) => new Date(ms).toISOString().slice(11, 16);
 
 export class OutOfTime extends Error {
-  constructor(deadline, options) {
+  constructor(deadline, { cause, pending } = {}) {
     const limit = `${PICK_MS / MINUTE_MS}-minute limit`;
+    const boundary = pending ? `while waiting for ${pending}` : "before it finished this pick";
     super(
-      `${OUT_OF_TIME}: it reached its ${limit} at ${clock(deadline)} UTC ` +
-        "before it finished this pick, so this tick picks " +
+      `${OUT_OF_TIME}: it reached its ${limit} at ${clock(deadline)} UTC ${boundary}, ` +
+        "so this tick picks " +
         "nothing and the next tick picks again",
-      options,
+      { cause },
     );
     this.name = "OutOfTime";
     this.deadline = deadline;
@@ -70,5 +71,16 @@ export function unlessLate(work, deferred) {
       return deferred(error);
     }
     throw error;
+  }
+}
+
+// Add the operation's name without changing how pickRead recognizes a timeout.
+export function waitingFor(deadline, pending, operation) {
+  try {
+    return operation();
+  } catch (error) {
+    const late = isOutOfTime(error) ? error : stoppedLate(error, deadline);
+    if (!late) throw error;
+    throw new OutOfTime(late.deadline, { pending, cause: error });
   }
 }

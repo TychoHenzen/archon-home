@@ -13,9 +13,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
+import { ghLimits, withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { fullSnapshot } from "./closure-run.mjs";
-import { inTime } from "./deadline.mjs";
+import { inTime, isOutOfTime, timeoutFor, waitingFor } from "./deadline.mjs";
 import { patchedSnapshot, reads } from "./pick-changes.mjs";
 import { savePatched } from "./pick-save.mjs";
 import { classify, readinessOf } from "./queue.mjs";
@@ -26,10 +26,11 @@ const { localDate } = await importDodGuard("lib", "friction-log.mjs");
 
 // The change query's answer, or null when it failed: a failed query costs
 // this fire a full read, never a decision on an old snapshot.
-function probed(repository, gh) {
+function probed(repository, deadline, { gh, probeSpawn: spawn }) {
   try {
-    return probe(repository, gh ? { gh } : {});
+    return probe(repository, { gh, deadline, spawn });
   } catch (error) {
+    if (isOutOfTime(error)) throw error;
     reads(error.message);
     return null;
   }
@@ -45,15 +46,24 @@ function probed(repository, gh) {
 // `store` the folder the snapshots are saved in ("" for none), `now` the
 // clock, and `limits` gh-budget.mjs's.
 export function pickQueue(options, seams = {}) {
-  const budget = seams.limits ? { limits: seams.limits } : {};
-  return withinBudget(() => pickRead(options, seams), budget);
+  const { deadline = null } = options;
+  const limits = (original) => {
+    try {
+      return waitingFor(deadline, "the GitHub rate-limit check", () =>
+        (seams.limits ?? ghLimits)({ timeout: timeoutFor(deadline) || undefined, spawn: seams.budgetSpawn }));
+    } catch (error) {
+      throw original && isOutOfTime(error) ? original : error;
+    }
+  };
+  const recheck = (error) => !isOutOfTime(error) && (deadline === null || Date.now() < deadline);
+  return withinBudget(() => pickRead(options, seams), { limits, recheck });
 }
 
 function pickRead(options, seams) {
   const { store = storeDir(), now = Date.now } = seams;
   const at = now();
-  const { repository } = options;
-  const looked = store ? probed(repository, seams.gh) : null;
+  const { repository, deadline = null } = options;
+  const looked = store ? probed(repository, deadline, seams) : null;
   const saved = store ? readStored(store, repository) : null;
   const fire = { at, today: localDate(new Date(at)), looked, saved, store };
   return fromSaved(options, seams, fire) ?? fromWhole(options, seams, fire);
