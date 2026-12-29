@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { isolatedProbeEnv } from "./live-probe-support.mjs";
 
 const script = fileURLToPath(new URL("./live-probe.mjs", import.meta.url));
 const runner = readFileSync(new URL("./live-probe-run.mjs", import.meta.url), "utf8");
@@ -82,4 +83,13 @@ test("the live workflow passes Archon's mode and revision inputs to its target",
 
 test("the live probe copies every module its target imports", () => {
   assert.match(runner, /"live-probe\.mjs", "live-probe-run\.mjs", "live-probe-support\.mjs"/u);
+});
+
+test("the child CLI does not inherit the active build's run identity or paths", () => {
+  const env = isolatedProbeEnv({
+    PATH: "bin", SYSTEMROOT: "C:/Windows", ARCHON_HOME: "live", ARCHON_NODE_EXECUTION: "{}",
+    WORKFLOW_ID: "parent", ARTIFACTS_DIR: "parent/artifacts", PACK_DIR: "parent/pack",
+    INPUTS_BRANCH_PROBE: "true",
+  }, "scratch");
+  assert.deepEqual(env, { PATH: "bin", SYSTEMROOT: "C:/Windows", ARCHON_HOME: "scratch" });
 });

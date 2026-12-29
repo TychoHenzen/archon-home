@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
-import { digest, execute } from "./live-probe-support.mjs";
+import { digest, execute, isolatedProbeEnv } from "./live-probe-support.mjs";
 
 const WORKFLOW_NAME = "archon-home-branch-probe";
 const WORKFLOW_FILE = `${WORKFLOW_NAME}.yaml`;
@@ -68,10 +68,7 @@ export function runProbe(options) {
 
   try {
     const { installedPack, installedDigest } = installProbeFiles(pack, home, project);
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("ARCHON_")),
-    );
-    env.ARCHON_HOME = home;
+    const env = isolatedProbeEnv(process.env, home);
     const added = execute(
       cli,
       ["project", "add", `--path=${project}`, "--folder", `--name=${projectName}`, "--json"],
