@@ -7,6 +7,7 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 const SPEC_FILE = "refined-spec.md";
 const INPUT_FILE = "refinement-input.json";
 const OTHER_ISSUES_FILE = "refinement-others.json";
+const REQUIRED_HEADINGS = ["## Request", "## Goal", "## Acceptance criteria", "## Out of scope"];
 
 function selection(repository, issue) {
   if (!/^[\w.-]+\/[\w.-]+$/u.test(repository ?? "")) throw new Error("Expected repository owner/name");
@@ -44,23 +45,34 @@ export function prepareCommand(args, runGh = gh) {
   return prepare({ ...args, dodGuard: args["dod-guard"] }, runGh);
 }
 
+function validateHeadings(text) {
+  const missing = REQUIRED_HEADINGS.find(
+    (heading) => !new RegExp(`^${heading.replaceAll(" ", "[ ]")}$`, "mu").test(text),
+  );
+  if (missing) throw new Error(`refined body needs ${missing}`);
+}
+
+function validateAcceptance(text) {
+  const acceptance = text.split(/^## /mu).find((section) => section.startsWith("Acceptance criteria\n")) ?? "";
+  if (!/^- \[[ x]\] .+$/mu.test(acceptance)) {
+    throw new Error("refined body needs an acceptance checkbox");
+  }
+}
+
+function validateNoHandoff(text) {
+  if (/^## (?:Implementation handoff|Step plan)\s*$/mu.test(text)) {
+    throw new Error("refined body must not contain implementation handoff or plan sections");
+  }
+}
+
 export function validateSpec(body) {
   const text = String(body ?? "").replaceAll("\r\n", "\n");
   if (!/^<!-- archon:spec kind=(?:feature|design|bug|chore) -->$/mu.test(text)) {
     throw new Error("refined body needs a supported archon:spec marker");
   }
-  for (const heading of ["## Request", "## Goal", "## Acceptance criteria", "## Out of scope"]) {
-    if (!new RegExp(`^${heading.replaceAll(" ", "[ ]")}$`, "mu").test(text)) {
-      throw new Error(`refined body needs ${heading}`);
-    }
-  }
-  const acceptance = text.split(/^## /mu).find((section) => section.startsWith("Acceptance criteria\n")) ?? "";
-  if (!/^- \[[ x]\] .+$/mu.test(acceptance)) {
-    throw new Error("refined body needs an acceptance checkbox");
-  }
-  if (/^## (?:Implementation handoff|Step plan)\s*$/mu.test(text)) {
-    throw new Error("refined body must not contain implementation handoff or plan sections");
-  }
+  validateHeadings(text);
+  validateAcceptance(text);
+  validateNoHandoff(text);
   return text;
 }
 
@@ -70,9 +82,11 @@ export function apply({ repository, issue, dir, dodGuard }, runGh = gh) {
   const file = join(artifacts, SPEC_FILE);
   const body = validateSpec(readFileSync(file, "utf8"));
   writeFileSync(file, body, "utf8");
-  execFileSync(process.execPath, [join(dodGuard, "lib", "github-text-check.mjs"), "--kind=issueBody", `--file=${file}`], {
-    encoding: "utf8", windowsHide: true, stdio: "pipe",
-  });
+  execFileSync(
+    process.execPath,
+    [join(dodGuard, "lib", "github-text-check.mjs"), "--kind=issueBody", `--file=${file}`],
+    { encoding: "utf8", windowsHide: true, stdio: "pipe" },
+  );
   runGh(["issue", "edit", selectedIssue, "--repo", repository, "--body-file", file], artifacts);
   const readback = JSON.parse(runGh([
     "issue", "view", selectedIssue, "--repo", repository, "--json", "body",
