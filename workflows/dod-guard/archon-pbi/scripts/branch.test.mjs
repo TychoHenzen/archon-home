@@ -46,6 +46,8 @@ test("Odd Assembly checks out the owned conflicting PR without publishing its st
   const out = checkoutBranch(repo, pick, deps);
   assert.equal(out.head, remote);
   assert.equal(out.localOnly, true);
+  assert.equal(out.local_candidate, local);
+  assert.equal(git(repo, ["rev-parse", "refs/archon/conflict-candidates/3"]), local);
   assert.equal(out.pushed, 0);
   assert.equal(git(repo, ["rev-parse", out.kept]), local);
   assert.equal(git(origin, ["for-each-ref", "--format=%(objectname)", `refs/heads/${out.kept}`]), "");
@@ -54,6 +56,9 @@ test("Odd Assembly checks out the owned conflicting PR without publishing its st
   assert.throws(() => git(repo, ["merge", "--no-commit", protectedHead]));
   assert.equal(git(repo, ["diff", "--name-only", "--diff-filter=U"]), "a.txt");
   git(repo, ["merge", "--abort"]);
+  const resumed = checkoutBranch(repo, pick, deps);
+  assert.equal(resumed.head, remote);
+  assert.equal(resumed.local_candidate, local);
 
   // Publication still follows the exact-protected ancestry gate.
   git(repo, ["remote", "set-url", "origin", "https://github.com/TychoHenzen/odd-assembly.git"]);

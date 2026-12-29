@@ -93,7 +93,8 @@ function switchTo(repo, { branch, issue, owner, dir, interrupted, lock, reposito
   const installed = withNote(sent, () => installAfterMove({ repo }));
   beginStep(dir, { issue, owner, branch });
   const note = [lock, interrupted && unsettledNote(interrupted), sent, installed];
-  return { ...published, head, interrupted, aside: "", note: note.filter(Boolean).join(" ") };
+  const local_candidate = published.localCandidate ?? "";
+  return { ...published, head, interrupted, aside: "", local_candidate, note: note.filter(Boolean).join(" ") };
 }
 
 runCli({

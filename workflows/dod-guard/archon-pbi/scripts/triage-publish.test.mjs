@@ -3,12 +3,25 @@ import { test } from "node:test";
 import { git } from "../../archon-shared/scripts/testing.mjs";
 import { check, fixture } from "./testing/pack-candidate.mjs";
 import { verifyBeforePush } from "./pack-candidate.mjs";
-import { guardedTriageRunner, selectionOf } from "./triage-publish.mjs";
+import { guardedTriageRunner, requireCandidateReconciliation, selectionOf } from "./triage-publish.mjs";
 
 const head = "a".repeat(40);
 const target = "codex/75-board-gates";
 const record = { head, target };
 const args = ["push", "origin", `${head}:refs/heads/${target}`];
+
+test("the preserved local candidate requires evidence bound to that candidate and merge", () => {
+  const candidate = "b".repeat(40);
+  const state = { mergeSha: head };
+  assert.doesNotThrow(() => requireCandidateReconciliation(state, ""));
+  assert.throws(() => requireCandidateReconciliation(state, candidate), /must be reconciled/u);
+  state.localCandidateReconciliation = {
+    candidate, merge: head, disposition: "incorporated", evidence: "Integrated spawn capture and verified all four shots.",
+  };
+  assert.doesNotThrow(() => requireCandidateReconciliation(state, candidate));
+  assert.throws(() => requireCandidateReconciliation({ ...state, mergeSha: candidate }, candidate), /must be reconciled/u);
+  assert.throws(() => requireCandidateReconciliation(state, "c".repeat(40)), /must be reconciled/u);
+});
 
 test("native triage only writes the exact validated head/ref, and also checks retries", () => {
   const calls = [];
