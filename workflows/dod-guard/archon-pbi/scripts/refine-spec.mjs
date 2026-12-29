@@ -17,10 +17,11 @@ function gh(args, cwd) {
   return execFileSync("gh", args, { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
 }
 
-export function prepare({ repository, issue, dir, repo }, runGh = gh) {
+export function prepare({ repository, issue, dir, repo, dodGuard }, runGh = gh) {
   const selectedIssue = selection(repository, issue);
   const artifacts = realpathSync(dir);
   const checkout = realpathSync(repo);
+  const guidance = realpathSync(dodGuard);
   const source = join(artifacts, INPUT_FILE);
   const result = runGh([
     "issue", "view", selectedIssue, "--repo", repository, "--json", "body,comments,labels",
@@ -31,7 +32,7 @@ export function prepare({ repository, issue, dir, repo }, runGh = gh) {
     cwd: checkout, encoding: "utf8", windowsHide: true, maxBuffer: 4 * 1024 * 1024,
   }).split("\0").filter(Boolean);
   writeManifest(artifacts, "refine-files.json", {
-    read: { checkout: { root: checkout, tracked }, source },
+    read: { checkout: { root: checkout, tracked }, dod_guard: guidance, source },
     write: { spec: join(artifacts, SPEC_FILE) },
   });
   return join(artifacts, INPUT_FILE);

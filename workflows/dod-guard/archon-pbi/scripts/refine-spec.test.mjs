@@ -36,26 +36,30 @@ test("refinement validation rejects an unrefined body and implementation handoff
   );
 });
 
-test("prepared refinement files are scoped to tracked checkout reads and run artifact writes", async () => {
+test("prepared refinement files expose tracked checkout and pinned guidance reads with run artifact writes", async () => {
   const { prepare } = await import("./refine-spec.mjs");
   const root = mkdtempSync(join(tmpdir(), "refine-spec-"));
   try {
     const checkout = join(root, "checkout");
     const artifacts = join(root, "artifacts");
+    const dodGuard = join(root, "dod-guard");
     mkdirSync(checkout);
     mkdirSync(artifacts);
+    mkdirSync(dodGuard);
     writeFileSync(join(checkout, "tracked.md"), "read only\n");
+    writeFileSync(join(dodGuard, "SKILL.md"), "pinned refinement guidance\n");
     const { execFileSync } = await import("node:child_process");
     execFileSync("git", ["init", "-q", checkout]);
     execFileSync("git", ["add", "tracked.md"], { cwd: checkout });
     const path = prepare(
-      { repository: "owner/repo", issue: "12", dir: artifacts, repo: checkout },
+      { repository: "owner/repo", issue: "12", dir: artifacts, repo: checkout, dodGuard },
       () => JSON.stringify({ body: "source", comments: [], labels: [] }),
     );
     const input = JSON.parse(readFileSync(path, "utf8"));
     const manifest = JSON.parse(readFileSync(join(artifacts, "refine-files.json"), "utf8"));
     assert.equal(input.body, "source");
     assert.deepEqual(manifest.read.checkout.tracked, ["tracked.md"]);
+    assert.equal(manifest.read.dod_guard, dodGuard);
     assert.equal(manifest.read.source, path);
     assert.equal(manifest.write.spec, join(artifacts, "refined-spec.md"));
   } finally {

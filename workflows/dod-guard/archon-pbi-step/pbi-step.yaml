@@ -342,7 +342,7 @@ nodes:
       issue=$pick.output.issue
       node "$PACK_DIR/archon-pbi/scripts/refine-spec.mjs" prepare \
         --repository="$repository" --issue="$issue" \
-        --dir="$ARTIFACTS_DIR" --repo="$(pwd)"
+        --dir="$ARTIFACTS_DIR" --repo="$(pwd)" --dod-guard="$INPUTS.dod_guard"
 
   - id: refine-spec
     depends_on: [pick, refine-spec-inputs]
