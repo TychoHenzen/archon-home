@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { liveWorker } from "./live-holder.mjs";
-import { tickCommand } from "./pbi-work.mjs";
+import { tickCommand, workCommand } from "./pbi-work.mjs";
 import { liveRuns } from "./run-list.mjs";
 import { pbiReport } from "./testing/pbi-cli.mjs";
 import { runIdAs } from "./testing/run-id.mjs";
@@ -72,4 +72,17 @@ test("Keeps: a run of another issue, another workflow or this tick is no live wo
   const find = (list) => liveWorker(list, { worker: "pbi-merge-work", issue: 3, self: TICK });
   assert.equal(find(runs), null);
   assert.equal(find([...runs, worker("d", "paused")]).id, "d");
+});
+
+test("the queue forwards explicit branch probe opt-in only to build workers", (t) => {
+  const { options } = pickedTick(t);
+  const build = { ...options, queue: "build", workflow: "pbi-build-queue" };
+  const expected = (optedIn) => ({ inputs, worker }) => {
+    assert.equal(worker, "pbi-build-work");
+    assert.equal(inputs.includes("branch_probe=true"), optedIn);
+    return { outcome: "started", run: "worker" };
+  };
+  workCommand(build, expected(false));
+  workCommand({ ...build, "branch-probe": "true" }, expected(true));
+  assert.throws(() => workCommand({ ...options, "branch-probe": "true" }, started), /only available to build/u);
 });

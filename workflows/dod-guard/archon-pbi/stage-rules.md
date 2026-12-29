@@ -78,6 +78,18 @@ A failed install removes `node_modules`. The workflow's own switch goes on
 after one, so where an npm project has no `node_modules`, run the command and
 read npm's error.
 
+## Reading files in a shell command
+
+Print a file as text. In PowerShell, never pass what `Get-Content` returns
+to `ConvertTo-Json`, alone or as a field of an object. Windows PowerShell
+attaches the file's provider and drive to each string it reads, and
+`ConvertTo-Json -Depth` writes all of them out. On 2026-12-28 one such
+command ran for 44 minutes and held 6.4 GB. That used up the machine's
+memory, and every provider process on it died. To read several files in one
+command, print a line that names each file and then its text. Where the text
+must go into JSON, read it with `[IO.File]::ReadAllText('<path>')`, which
+returns the text alone.
+
 ## No one is watching
 
 Nobody answers a question during the run, and the workflow makes its own

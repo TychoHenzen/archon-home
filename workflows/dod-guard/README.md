@@ -25,7 +25,9 @@ GitHub answers (`archon-shared/scripts/network.mjs`). The waiting run holds its
 queue, so later fires skip. A connection lost during a pick ends that tick busy,
 and the next tick waits. A worker's route waits too, and its AI nodes retry for
 about half an hour. If a worker still fails for its connection, its issue is not
-held and loses no retry, and the next tick carries it on. An answer you gave in
+held and loses no retry, and the next tick carries it on. The same holds when
+the model provider's own process dies in the middle of a step, as Codex did on
+2026-12-28 when Windows ran out of virtual memory. An answer you gave in
 Archon waits until it can be posted on the issue. On 2026-12-15 an outage had
 failed some 60 runs, each with a card that asked for nothing you could do.
 
@@ -164,6 +166,26 @@ of coleam00/Archon and checked against its SHA-256, with bun set up by
 `oven-sh/setup-bun`. No check waits on a machine
 only the owner has. A pull request that breaks a fixture, an include's inputs
 or a node reference, or adds a warning no issue owns, fails the required check.
+
+Archon Home build stages whose acceptance asks for the controlled branch
+probe run it from their own checkout and retain `branch-probe/evidence.json`
+in their run artifacts. For a build worker already set up on a committed
+Archon Home checkout, start `pbi-build-queue` with `--input branch_probe=true`
+to have its worker run this check after its
+build steps, before releasing the slot. Workers do not run it by default.
+
+To reproduce the probe separately, first commit the branch pack and create
+the scratch directory, then run this from the repository root:
+
+```bash
+node workflows/dod-guard/archon-pbi-build-work/scripts/live-probe.mjs run --pack=workflows/dod-guard --scratch="$scratch"
+```
+
+The command starts two real Archon runs in a separate temporary home: one
+returns `branch probe passed`, and one fails with `probe input rejected`.
+Its output includes both run IDs and the committed branch revision. The
+command requires a clean checkout so the revision identifies the exact pack
+that ran. It removes its temporary home when both results are collected.
 
 ## The pbi queues
 
@@ -631,7 +653,15 @@ which makes the next hold a stuck one. A note from before the `pbi-retry`
 marker was added, or one a person wrote, is never handed on. If it stops
 again, it is held as stuck, with its whole reason
 beside the hold the same way, and stays that way until someone deletes the
-hold comment; the Pipeline page lists it as stuck.
+hold comment; the Pipeline page lists it as stuck. A stuck hold uses up the
+retries that led to it: the workflow turns the `pbi-hold retried` and
+`pbi-hold timed out` markers of the issue's "Trying again" comments into
+`pbi-hold spent`, which no later hold counts. So a root someone releases is
+tried as a root is tried the first time, with one quiet retry before it is
+stuck again. Before 2026-12-28 a retry counted for the life of the issue.
+Write-off issues #94 and #98 had been retried on 2026-12-25 and 2026-12-26,
+were released by hand on 2026-12-28, and were left stuck again that day at
+their first stop.
 
 A stop caused by a timeout does not use up the root's one retry, because a
 timeout usually says nothing about the issue. On 2026-12-12 write-off issue
@@ -1319,7 +1349,9 @@ follow-up, judged by the line's own words and never loosening its bound
 
 A `shown` or `missed` verdict carries an excerpt of the output, and the script
 refuses every verdict of the run, writing nothing, when an excerpt is not in
-the output word for word or the command timed out or printed nothing. A
+the output word for word or the command timed out or printed nothing. An
+excerpt can contain one literal fragment, or several in source order with a
+standalone `[...]` line at each gap. Quote whole words and numbers. A
 follow-up still `not-yet` when `ask_after_days` days have passed since the
 followed issue closed is asked about too. The default is 14, a starting value
 the owner has not yet confirmed. The question goes through `askOwner`, which
@@ -1601,11 +1633,16 @@ are kept, and its log line names the branch and the commit. If the save fails,
 or the worktree is not on an issue's branch, the run is abandoned all the same
 and the log line gives the reason and names the files that are lost, the first
 10 of them when there are more. The same sweep abandons a start that is still
-pending after twelve hours and that no process ever took: it ran no node and
-holds no worktree, and its queue's next tick starts it again. Archon keeps such
-a run pending for good, and two of them stopped the write-off refine queue from
-2026-12-22 until someone abandoned them by hand on 2026-12-27. Neither sweep runs
-in a dry run or while the machine is short of memory or disk space.
+pending and that no process ever took: it ran no node and holds no worktree, and
+its queue's next tick starts it again. Archon keeps such a run pending for good,
+and two of them stopped the write-off refine queue from 2026-12-22 until someone
+abandoned them by hand on 2026-12-27. A worker's start is abandoned after twelve
+hours, since it may be waiting behind live work. A tick's start, which is a
+queue's or the dispatch run's, is abandoned after one hour. A tick waits behind
+nothing, because every binding skips a fire that finds its resource busy, and a
+tick left pending has every later fire of its binding skipped: one dispatch
+start stopped every Odd Assembly queue for eight hours on 2026-12-28. Neither
+sweep runs in a dry run or while the machine is short of memory or disk space.
 
 Here is an example binding for the dispatch run of one repository:
 

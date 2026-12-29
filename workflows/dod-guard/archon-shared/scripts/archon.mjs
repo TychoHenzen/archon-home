@@ -16,6 +16,17 @@ export function workflowRunAction(run, action, id, ...options) {
   return ["workflow", action, ...target, ...options];
 }
 
+// Archon 0.20 names the receipt and the binding of `trigger
+// recover-preparation` by flag too, and refuses them as bare words with
+// "does not apply to this command". The bare words stayed in lost-starts.mjs
+// after the upgrade, so no lost start was reset until 2026-12-28.
+// ASSUMPTION: the release that named the run of a workflow command by flag
+// is the one that named these, since both changed between 0.19.0 and 0.20.2.
+export function recoverPreparationAction(run, { receipt, binding, owner }) {
+  const target = namedWorkflowCommands(run) ? ["--receipt", receipt, "--binding", binding] : [receipt, binding];
+  return ["trigger", "recover-preparation", ...target, "--owner", owner, "--yes"];
+}
+
 // Archon's --json mode reports a failed command as {"ok": false, "error"},
 // with exit 1 for an unknown run but exit 0 for a bad --limit, so the exit
 // code alone does not say whether the call worked. Its run listing also

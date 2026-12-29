@@ -76,6 +76,13 @@ jobs:
             "https://github.com/coleam00/Archon/releases/download/v${ARCHON_VERSION}/archon-windows-x64.exe"
           (cd "$bin" && echo "${ARCHON_SHA256}  archon.exe" | sha256sum --check)
           cygpath -w "$bin" >> "$GITHUB_PATH"
+      # The script tests above ran before Archon was installed, so the test of
+      # the commands the pack builds skipped its checks against Archon's own
+      # help. This runs them, and a missing Archon fails here.
+      - name: Check the commands the pack builds against this Archon
+        env:
+          ARCHON_CLI_REQUIRED: "1"
+        run: node --test archon-shared/scripts/archon-cli.test.mjs
       # Workflow script nodes with `runtime: bun` need bun on PATH. Without it
       # the validator warns about each one, and the warnings no issue owns fail
       # the check below. The runner image has no bun.

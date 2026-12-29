@@ -17,8 +17,10 @@
 //   the queue takes the issue up again in a fresh worktree. So the sweep first
 //   keeps those changes on a pushed kept/ branch, as a stopped stage's are
 //   kept (#214).
-// - A start still pending after STRANDED_HOURS ran no node and holds no
-//   worktree, so it is abandoned (dead-query.mjs strandedRuns).
+// - A start that no process took ran no node and holds no worktree, so it is
+//   abandoned: a tick's after STRANDED_TICK_HOURS, because it stops every later
+//   fire of its binding, and any other after STRANDED_HOURS (dead-query.mjs
+//   strandedRuns).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +31,7 @@ import { stateDir } from "./dispatch-state.mjs";
 import { keepDeadWork } from "./dead-kept.mjs";
 import { abandon, startResume } from "./dead-actions.mjs";
 import { claim, dropOldMarks } from "./dead-marks.mjs";
-import { deadRuns, STRANDED_HOURS, strandedRuns, TICKS } from "./dead-query.mjs";
+import { deadRuns, strandedRuns, TICKS } from "./dead-query.mjs";
 import { databasePath } from "./lost-starts.mjs";
 
 // The plan node has 30 minutes, most of them for its picks, so a sweep that has
@@ -85,7 +87,7 @@ export function sweepCommand(options, seams = {}) {
     })),
     ...strandedRuns(path).map((lost) => ({
       ...lost,
-      why: `which no process took in ${STRANDED_HOURS} hours`,
+      why: `which no process took in ${lost.hours} ${lost.hours === 1 ? "hour" : "hours"}`,
       settle: () => abandon(lost, run),
     })),
   ];

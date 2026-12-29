@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { archonJson, workflowRunAction } from "./archon.mjs";
+import { archonJson, recoverPreparationAction, workflowRunAction } from "./archon.mjs";
 
 const ok = (stdout) => ({ status: 0, stdout: JSON.stringify(stdout), stderr: "" });
 const nope = (stderr) => ({ status: 1, stdout: "", stderr });
@@ -29,6 +29,18 @@ test("run control names the exact run in either Archon release", () => {
   assert.deepEqual(workflowRunAction(archon("0.19.0"), "resume", "run-id"), ["workflow", "resume", "run-id", "--detach"]);
   assert.deepEqual(workflowRunAction(archon("0.20.2"), "resume", "run-id"), ["workflow", "resume", "--run", "run-id"]);
   assert.deepEqual(workflowRunAction(archon("0.20.2"), "abandon", "run-id", "--json"), ["workflow", "abandon", "--run", "run-id", "--json"]);
+  const start = { receipt: "r-1", binding: "b-1", owner: "o-1", host: "local" };
+  const reset = ["trigger", "recover-preparation"];
+  const tail = ["--owner", "o-1", "--yes"];
+  assert.deepEqual(recoverPreparationAction(archon("0.19.0"), start), [...reset, "r-1", "b-1", ...tail]);
+  assert.deepEqual(recoverPreparationAction(archon("0.20.2"), start), [
+    ...reset,
+    "--receipt",
+    "r-1",
+    "--binding",
+    "b-1",
+    ...tail,
+  ]);
 });
 
 test("archonJson keeps the newer refusal code and explanation", () => {
