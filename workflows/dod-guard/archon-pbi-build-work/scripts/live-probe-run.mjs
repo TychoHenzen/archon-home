@@ -59,6 +59,7 @@ function collectProbe(cli, projectName, project, revision, mode, env) {
 export function runProbe(options) {
   const pack = resolve(options.pack);
   const scratch = resolve(options.scratch);
+  const revision = branchRevision(pack);
   const sandbox = mkdtempSync(join(scratch, "live-probe-"));
   const home = join(sandbox, "home");
   const project = join(sandbox, "project");
@@ -67,7 +68,10 @@ export function runProbe(options) {
 
   try {
     const { installedPack, installedDigest } = installProbeFiles(pack, home, project);
-    const env = { ...process.env, ARCHON_HOME: home };
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("ARCHON_")),
+    );
+    env.ARCHON_HOME = home;
     const added = execute(
       cli,
       ["project", "add", `--path=${project}`, "--folder", `--name=${projectName}`, "--json"],
@@ -75,7 +79,6 @@ export function runProbe(options) {
     );
     if (added.status !== 0) throw new Error(`archon project add failed: ${added.stderr || added.stdout}`);
 
-    const revision = branchRevision(pack);
     const probes = ["success", "reject"].map((mode) =>
       collectProbe(cli, projectName, project, revision, mode, env));
     if (digest(installedPack) !== installedDigest) {

@@ -78,6 +78,20 @@ After you finish, the render check runs again on the branch.
 
 ## Finish
 
+When an Archon Home criterion needs the controlled live branch probe, run it
+yourself after committing the change, while this build still owns its slot.
+Do not start a second run in this Archon home or ask the owner to run it.
+
+```bash
+pack="$PWD/workflows/dod-guard"
+scratch="$ARTIFACTS_DIR/branch-probe"
+mkdir -p "$scratch"
+node "$pack/archon-pbi-build-work/scripts/live-probe.mjs" run --pack="$pack" --scratch="$scratch" > "$scratch/evidence.json"
+```
+
+Record the two run IDs, branch revision and results from that file. This
+controlled smoke test does not prove a different workflow's criteria.
+
 Return verification evidence in the summary. Do not post an implementation
 handoff or step plan on this spec issue. Those headings switch the workflow
 to a different build path. Preserve existing issue text and comments.

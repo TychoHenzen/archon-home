@@ -167,12 +167,17 @@ of coleam00/Archon and checked against its SHA-256, with bun set up by
 only the owner has. A pull request that breaks a fixture, an include's inputs
 or a node reference, or adds a warning no issue owns, fails the required check.
 
-To run the build's live branch probe while a project build holds its slot,
-first commit the branch pack and create the scratch directory, then run this
-from the repository root:
+Archon Home build stages whose acceptance asks for the controlled branch
+probe run it from their own checkout and retain `branch-probe/evidence.json`
+in their run artifacts. For a build worker already set up on a committed
+Archon Home checkout, `branch_probe=true` also runs this check after its
+build steps, before releasing the slot. Workers do not run it by default.
+
+To reproduce the probe separately, first commit the branch pack and create
+the scratch directory, then run this from the repository root:
 
 ```bash
-node workflows/dod-guard/archon-pbi-build-work/scripts/live-probe.mjs run --pack=workflows/dod-guard --scratch=<scratch-folder>
+node workflows/dod-guard/archon-pbi-build-work/scripts/live-probe.mjs run --pack=workflows/dod-guard --scratch="$scratch"
 ```
 
 The command starts two real Archon runs in a separate temporary home: one
