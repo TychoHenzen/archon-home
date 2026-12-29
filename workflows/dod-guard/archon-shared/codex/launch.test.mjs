@@ -4,6 +4,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../scripts/testing.mjs";
 import { checkRequest, invocation } from "./launch.mjs";
+import { effectiveMemoryLimitMb } from "./command-guard.mjs";
+
+test("the command memory ceiling leaves the dispatch reserve available", () => {
+  assert.equal(effectiveMemoryLimitMb({ headroom: 4096 }), 3072);
+  assert.equal(effectiveMemoryLimitMb({ requestedMb: 512, headroom: 128 }), 512);
+  assert.equal(effectiveMemoryLimitMb({ headroom: null }), null);
+});
 
 test("the app-server uses the install profile and disables built-in tools at startup", (t) => {
   const home = scratch(t);
@@ -51,9 +58,10 @@ test("the native shell grant applies only to the thread that declares it", () =>
   const request = (method, config) => checkRequest({ method, params: { config } }, target).params.config;
   const granted = request("thread/start", { mcp_servers: { ...grant } });
   assert.equal(granted.model_catalog_json, "catalog.json");
-  assert.equal(granted.features.unified_exec, true);
+  assert.equal(granted.features.unified_exec, false);
+  assert.equal(granted.features.shell_tool, false);
   assert.deepEqual(granted.mcp_servers, {
-    "archon-native-shell": { command: process.execPath, args: ["--policy-marker"] },
+    "archon-command-guard": { command: process.execPath, args: ["--command-guard"] },
     reader: { command: "reader" },
   });
   const restricted = request("thread/resume", {
@@ -75,7 +83,11 @@ test("the bundled workflow default does not grant shell to explicitly restricted
   const target = { models: ["known"], catalog: "models.json", launcher: process.execPath, defaultShell: true, openai: true };
   const request = (config) => checkRequest({ method: "thread/start", params: { config } }, target).params.config;
   assert.equal(request({ model_provider: "other" }).model_provider, "openai");
-  assert.equal(request({}).features.shell_tool, true);
+  assert.equal(request({}).features.shell_tool, false);
+  assert.deepEqual(request({}).mcp_servers["archon-command-guard"], {
+    command: process.execPath,
+    args: ["--command-guard"],
+  });
   assert.equal(request({ mcp_servers: { "archon-restricted": { command: "archon-restricted" } } }).features.shell_tool, false);
   assert.throws(() => request({ mcp_servers: { "archon-restricted": { command: "wrong" } } }), /Invalid Archon node tool declaration/);
 });
