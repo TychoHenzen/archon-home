@@ -45,7 +45,8 @@ export function adoptCommand({ source, dir }) {
 // two ways work.mjs names, this prints outcome "gave-up" and the tick ends
 // completed, with the root left as it was; any other failure fails the node.
 // `--source` is the tick's own run folder, which the worker copies (adopt).
-export function workCommand({ queue, workflow, dir, source, flow = "plan", "branch-probe": branchProbe = "false" }) {
+export function workCommand(options, start = startWorker) {
+  const { queue, workflow, dir, source, flow = "plan", "branch-probe": branchProbe = "false" } = options;
   ownersOf(queue);
   const worker = workerOf(workflow);
   if (!worker) {
@@ -64,7 +65,7 @@ export function workCommand({ queue, workflow, dir, source, flow = "plan", "bran
     if (queue !== "build") throw new Error("branch_probe is only available to build workers");
     inputs.push("branch_probe=true");
   }
-  const started = startWorker({ worker, tick, issue: chosen.issue, inputs, folder: process.cwd() });
+  const started = start({ worker, tick, issue: chosen.issue, inputs, folder: process.cwd() });
   writeJson(join(dir, WORK_FILE), started);
   return workOutput(started, chosen.issue);
 }
