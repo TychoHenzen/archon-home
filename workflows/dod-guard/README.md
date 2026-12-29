@@ -1343,7 +1343,9 @@ follow-up, judged by the line's own words and never loosening its bound
 
 A `shown` or `missed` verdict carries an excerpt of the output, and the script
 refuses every verdict of the run, writing nothing, when an excerpt is not in
-the output word for word or the command timed out or printed nothing. A
+the output word for word or the command timed out or printed nothing. An
+excerpt can contain one literal fragment, or several in source order with a
+standalone `[...]` line at each gap. Quote whole words and numbers. A
 follow-up still `not-yet` when `ask_after_days` days have passed since the
 followed issue closed is asked about too. The default is 14, a starting value
 the owner has not yet confirmed. The question goes through `askOwner`, which

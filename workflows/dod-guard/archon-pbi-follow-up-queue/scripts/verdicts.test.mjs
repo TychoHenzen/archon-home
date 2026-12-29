@@ -18,6 +18,39 @@ test("verdicts that cover every follow-up and quote the output pass, even across
   assert.deepEqual(check([shown, waiting]), []);
 });
 
+test("explicit omissions allow literal pieces only in their original order", () => {
+  const excerpts = (evidence) => check([{ ...shown, evidence }, waiting]);
+  assert.deepEqual(excerpts("Daily review 2026-12-17\n[...]\npick timeouts: 0"), []);
+  for (const evidence of [
+    "Daily review 2026-12-17\npick timeouts: 0",
+    "Daily review 2026-12-17\n[...]\npick timeouts: 9",
+    "pick timeouts: 0\n[...]\nDaily review 2026-12-17",
+    "pick timeouts: 0\n[...]\npick timeouts: 0",
+    "Daily review 2026-12-17\n[...]\n",
+  ]) {
+    assert.match(excerpts(evidence)[0], /not in its command's output word for word/u);
+  }
+});
+
+test("evidence cannot truncate words or numbers, including at a marked gap", () => {
+  const output = "preflight gates: -4\nmean time: 1.25\npick timeouts: 12\nfinal pick timeouts: 1";
+  const excerpts = (evidence) => check([{ ...shown, evidence }, waiting], {
+    outputs: new Map([[121, output]]),
+  });
+  for (const evidence of [
+    "flight gates",
+    "gates: 4",
+    "mean time: 1",
+    "timeouts: 2",
+    "pick timeouts: 1\n[...]\nfinal",
+    "preflight gates: -4\n[...]\nmean time: 1",
+  ]) {
+    assert.match(excerpts(evidence)[0], /not in its command's output word for word/u);
+  }
+  assert.deepEqual(excerpts("pick timeouts: 1"), []);
+  assert.deepEqual(excerpts("preflight gates: -4\n[...]\npick timeouts: 1"), []);
+});
+
 test("every follow-up needs exactly one verdict, and no verdict names another issue", () => {
   assert.deepEqual(check([shown]), ["#130 has no verdict"]);
   assert.deepEqual(check([shown, shown, waiting]), ["#121 has two verdicts"]);
