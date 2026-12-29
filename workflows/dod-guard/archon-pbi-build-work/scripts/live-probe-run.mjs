@@ -40,7 +40,7 @@ function collectProbe(cli, projectName, project, revision, mode, env) {
       "workflow", "try", "--workflow", WORKFLOW_NAME, "--project", projectName,
       "--source", project, "--input", `mode=${mode}`, "--input", `revision=${revision}`,
     ],
-    { env },
+    { cwd: project, env },
   );
   const output = `${result.stdout}${result.stderr}`;
   const runId = output.match(/Started workflow run ([0-9a-f-]{36})/iu)?.[1];
@@ -72,7 +72,7 @@ export function runProbe(options) {
     const added = execute(
       cli,
       ["project", "add", `--path=${project}`, "--folder", `--name=${projectName}`, "--json"],
-      { env },
+      { cwd: project, env },
     );
     if (added.status !== 0) throw new Error(`archon project add failed: ${added.stderr || added.stdout}`);
 

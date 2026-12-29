@@ -26,7 +26,7 @@ export function digest(directory) {
 // must enter as a new CLI user in its own home, not as that run's node.
 export function isolatedProbeEnv(env, home) {
   const clean = Object.fromEntries(Object.entries(env).filter(
-    ([name]) => !/^(?:ARCHON_|WORKFLOW_|INPUTS_|ARTIFACTS_DIR$|PACK_DIR$)/iu.test(name),
+    ([name]) => !/^(?:ARCHON_|WORKFLOW_|INPUTS_|ARTIFACTS_DIR$|PACK_DIR$|DEFAULT_AI_ASSISTANT$)/iu.test(name),
   ));
   return { ...clean, ARCHON_HOME: home };
 }

@@ -3,6 +3,7 @@
 // the worker run's first node, which takes the tick's folder over.
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { flagOption } from "../../archon-shared/scripts/cli.mjs";
 import { copyTickFolder, workerOf } from "../../archon-shared/scripts/worker.mjs";
 import { recordRoot } from "./roots.mjs";
 import { readJson, writeJson } from "./pbi-io.mjs";
@@ -44,7 +45,7 @@ export function adoptCommand({ source, dir }) {
 // two ways work.mjs names, this prints outcome "gave-up" and the tick ends
 // completed, with the root left as it was; any other failure fails the node.
 // `--source` is the tick's own run folder, which the worker copies (adopt).
-export function workCommand({ queue, workflow, dir, source, flow = "plan" }) {
+export function workCommand({ queue, workflow, dir, source, flow = "plan", "branch-probe": branchProbe = "false" }) {
   ownersOf(queue);
   const worker = workerOf(workflow);
   if (!worker) {
@@ -59,6 +60,10 @@ export function workCommand({ queue, workflow, dir, source, flow = "plan" }) {
     throw new Error(`the pick chose no root (${chosen.state}), so there is no worker to start`);
   }
   const inputs = [`source=${resolve(source)}`, `issue=${chosen.issue}`, `flow=${flowOf(flow)}`];
+  if (flagOption(branchProbe, "branch_probe")) {
+    if (queue !== "build") throw new Error("branch_probe is only available to build workers");
+    inputs.push("branch_probe=true");
+  }
   const started = startWorker({ worker, tick, issue: chosen.issue, inputs, folder: process.cwd() });
   writeJson(join(dir, WORK_FILE), started);
   return workOutput(started, chosen.issue);

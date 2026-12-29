@@ -170,7 +170,8 @@ or a node reference, or adds a warning no issue owns, fails the required check.
 Archon Home build stages whose acceptance asks for the controlled branch
 probe run it from their own checkout and retain `branch-probe/evidence.json`
 in their run artifacts. For a build worker already set up on a committed
-Archon Home checkout, `branch_probe=true` also runs this check after its
+Archon Home checkout, start `pbi-build-queue` with `--input branch_probe=true`
+to have its worker run this check after its
 build steps, before releasing the slot. Workers do not run it by default.
 
 To reproduce the probe separately, first commit the branch pack and create

@@ -101,8 +101,9 @@ nodes:
       pack="$PWD/workflows/dod-guard"
       scratch="$ARTIFACTS_DIR/branch-probe"
       mkdir -p "$scratch"
-      node "$pack/archon-pbi-build-work/scripts/live-probe.mjs" run --pack="$pack" --scratch="$scratch" > "$scratch/evidence.json"
-      test -s "$scratch/evidence.json"
+      node "$pack/archon-pbi-build-work/scripts/live-probe.mjs" run --pack="$pack" --scratch="$scratch" > "$scratch/evidence.tmp"
+      test -s "$scratch/evidence.tmp"
+      mv "$scratch/evidence.tmp" "$scratch/evidence.json"
       cat "$scratch/evidence.json"
     output_format:
       type: object
@@ -144,6 +145,10 @@ nodes:
     depends_on: [pick, close]
     trigger_rule: all_done
     bash: |
+      if [ "${INPUTS_BRANCH_PROBE:-false}" = true ] && ! test -s "$ARTIFACTS_DIR/branch-probe/evidence.json"; then
+        echo "the requested branch probe produced no evidence; see branch-probe" >&2
+        exit 1
+      fi
       node "$PACK_DIR/archon-pbi/scripts/pbi-report.mjs" report --dir="$ARTIFACTS_DIR/pbi"
     output_format:
       type: object

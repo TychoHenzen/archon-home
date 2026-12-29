@@ -89,7 +89,7 @@ test("the child CLI does not inherit the active build's run identity or paths", 
   const env = isolatedProbeEnv({
     PATH: "bin", SYSTEMROOT: "C:/Windows", ARCHON_HOME: "live", ARCHON_NODE_EXECUTION: "{}",
     WORKFLOW_ID: "parent", ARTIFACTS_DIR: "parent/artifacts", PACK_DIR: "parent/pack",
-    INPUTS_BRANCH_PROBE: "true",
+    INPUTS_BRANCH_PROBE: "true", DEFAULT_AI_ASSISTANT: "claude",
   }, "scratch");
   assert.deepEqual(env, { PATH: "bin", SYSTEMROOT: "C:/Windows", ARCHON_HOME: "scratch" });
 });
