@@ -46,7 +46,7 @@ function verify({ repo, head, base, qualityRepo, tools }) {
 
 function beforeWrite(repo, selection, state) {
   sameIdentity(repo, selection, state.identity);
-  assertRemoteHead(repo, selection);
+  assertRemoteHead(repo, selection, state.readRemoteHead);
   if (state.liveHead(repo) !== state.base) {
     throw new Error("Odd Assembly protected base moved during verification; no push made");
   }
@@ -65,7 +65,9 @@ export function verifyBeforePush(repo, selection, deps = {}) {
   };
   const qualityRepo = dodGuardRepo(deps.env);
   const result = verify({ repo, head: selection.head, base, qualityRepo, tools });
-  const confirm = () => beforeWrite(repo, selection, { base, identity, liveHead });
+  const confirm = () => beforeWrite(repo, selection, {
+    base, identity, liveHead, readRemoteHead: deps.remoteHead,
+  });
   confirm();
   return { ...result, confirm };
 }

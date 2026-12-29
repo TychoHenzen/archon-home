@@ -42,10 +42,10 @@ export function assertLocalSource(repo, { sourceRef, sourceTip }) {
   }
 }
 
-export function assertRemoteHead(repo, { trustedHead, target }) {
+export function assertRemoteHead(repo, { trustedHead, target }, readHead = (name) =>
+  git(repo, ["ls-remote", "origin", `refs/heads/${name}`]).split(/\s+/u)[0]) {
   if (!trustedHead) return;
-  const remote = git(repo, ["ls-remote", "origin", `refs/heads/${target}`]);
-  if (remote.split(/\s+/u)[0] !== trustedHead) {
+  if (readHead(target) !== trustedHead) {
     throw new Error("Odd Assembly remote pull-request head moved; no push made");
   }
 }

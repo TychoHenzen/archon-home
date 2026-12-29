@@ -73,11 +73,12 @@ export function publishBranch(repo, { branch, issue, repository, create = false 
   if (!sha || !worthAsking(repo, branch, create)) {
     return none;
   }
-  if (!remoteHead(repo, branch)) {
+  const remote = deps.remoteHead ?? remoteHead;
+  if (!remote(repo, branch)) {
     const made = create ? createOnGitHub(repo, { branch, sha, repository, deps }) : 0;
     return { ...none, pushed: made };
   }
-  fetchBranch(repo, branch);
+  (deps.fetchBranch ?? fetchBranch)(repo, branch);
   const pushed = advance(repo, {
     branch, tip: greenTip(repo, sha), repository, sourceTip: sha, deps,
   });
