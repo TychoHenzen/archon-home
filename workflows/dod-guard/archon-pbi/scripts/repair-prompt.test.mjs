@@ -14,9 +14,11 @@ test("E1: an ordinary-path repair creates, rebinds and reads back no handoff and
   mentions(repair, [
     'follow "Update mode" of `$INPUTS.dod_guard/skills/submit-draft-pr/SKILL.md` for the new head',
     "An ordinary-path pull request says `Handoff: none, ordinary path`.",
-    "It has no handoff and no checkpoint, so create, rebind and read back neither",
+    "It has no handoff and no checkpoint, so create, rebind and read back " +
+      "neither",
     "recheck its criteria at the new head and update the body",
-    "Declare `advanced` once the new head is pushed and the pull request is updated",
+    "Declare `advanced` once the new head is pushed and " +
+      "the pull request is updated",
   ]);
   assert.doesNotMatch(repair, /once the new head is pushed and its checkpoint is read back;/u);
 });
@@ -40,7 +42,12 @@ test("Keeps: a repair never weakens a test and runs no review", () => {
 
 test("ready PR recovery verifies the draft before Update mode", () => {
   const repair = folded(REPAIR);
-  assert.match(repair, /After a successful repair push.*repair-draft\.mjs.*If verification fails, report `blocked`.*Then follow "Update mode"/u);
+  const recovery = new RegExp(
+    "After a successful repair push.*repair-draft\\.mjs.*" +
+      "If verification fails, report `blocked`.*Then follow \"Update mode\"",
+    "u",
+  );
+  assert.match(repair, recovery);
 });
 
 test("E3: failed Update mode leaves the same PR draft and retryable", () => {
