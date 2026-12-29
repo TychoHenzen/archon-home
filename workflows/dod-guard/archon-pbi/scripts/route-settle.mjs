@@ -11,8 +11,18 @@ const sameStage = (step, previous) => previous.issue === step.issue && previous.
 // queue can see, so a third run would only repeat it. A step that ran with a
 // note (the resolver's fix or the owner's answer) was a new attempt, not a
 // repeat: the next route judges from GitHub whether it landed.
+const fullHead = (sha) => typeof sha === "string" && /^[0-9a-f]{40}$/u.test(sha);
+
+// A new failed head still needs repair, but the prior stage changed something.
+function newRepairHead(step, previous) {
+  return step.owner === "repair-check" && Number.isInteger(step.pull_request) && step.pull_request > 0
+    && step.pull_request === previous.pull_request && fullHead(step.head_sha)
+    && fullHead(previous.head_sha) && step.head_sha !== previous.head_sha;
+}
+
 function repeated(step, previous) {
-  return previous !== undefined && !step.note && advancedTwice(step, previous) && sameStage(step, previous);
+  return previous !== undefined && !step.note && advancedTwice(step, previous)
+    && sameStage(step, previous) && !newRepairHead(step, previous);
 }
 
 const hold = (blocked, unblocksWhen) => ({ park: true, blocked, unblocks_when: unblocksWhen });

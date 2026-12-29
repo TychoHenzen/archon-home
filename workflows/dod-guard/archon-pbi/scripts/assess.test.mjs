@@ -172,6 +172,7 @@ test("a failed required check at the head goes to the check repair", () => {
   const result = run({ pulls: [reviewed()], checks: failed });
   assert.equal(result.owner, "repair-check");
   assert.match(result.reason, /required checks failed at aaaaaaa: ci/u);
+  assert.equal(result.head_sha, reviewed().headRefOid);
   assert.equal(owner({ pulls: [reviewed()], checks: checksAt([check("ci", "CANCELLED")]) }), "repair-check");
 });
 
