@@ -191,5 +191,6 @@ export function stepOf(raw, failed = null) {
     summary: outcome.summary ?? "",
     question: outcome.question ?? "",
     note: raw.pick.note ?? "",
+    ...(raw.pick.head_sha ? { pull_request: raw.pick.pull_request, head_sha: raw.pick.head_sha } : {}),
   };
 }

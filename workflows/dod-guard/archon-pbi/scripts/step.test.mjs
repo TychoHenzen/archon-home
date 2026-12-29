@@ -6,6 +6,13 @@ import { pick } from "./testing/pbi-run.mjs";
 const advanced = { outcome: "advanced", blocked: "", unblocks_when: "", summary: "done" };
 const skipped = { outcome: "skip", blocked: "", unblocks_when: "", summary: "a chore" };
 
+test("stepOf records the exact head read before a failed-check repair", () => {
+  const head = "b".repeat(40);
+  const step = stepOf({ pick: { ...pick("repair-check"), pull_request: 68, head_sha: head }, repair: advanced });
+  assert.equal(step.pull_request, 68);
+  assert.equal(step.head_sha, head);
+});
+
 test("stepOf takes next-ticket's result from the stage that ended it", () => {
   const ready = { outcome: "ready" };
   const blockedTasks = stepOf({

@@ -144,6 +144,7 @@ nodes:
         owner: { type: string }
         pull_request: { type: integer }
         branch: { type: string }
+        head_sha: { type: string }
         finding_ids: { type: string }
         reason: { type: string }
       required: [by, owner, pull_request, branch, finding_ids, reason]
@@ -194,13 +195,17 @@ nodes:
     script: |
       const { by, ...read } = JSON.parse(process.env.INPUTS_READ);
       const session = JSON.parse(process.env.INPUTS_SESSION);
-      console.log(JSON.stringify(session ?? read));
+      // Only the GitHub assessor can attach the verified head SHA.
+      const { head_sha: _untrustedHead, ...choice } = session ?? {};
+      console.log(JSON.stringify(session === null ? read : choice));
     with:
       read: "$assess-read.output"
       session: { from: "$assess-session.output", if_skipped: null }
     output_format: &assessed
       type: object
-      properties: *assessment_properties
+      properties:
+        <<: *assessment_properties
+        head_sha: { type: string }
       required: [owner, pull_request, branch, finding_ids, reason]
 
   # An owner this queue never runs means GitHub's facts and assess disagree,
@@ -253,6 +258,7 @@ nodes:
         build: { type: string }
         pull_request: { type: integer }
         branch: { type: string }
+        head_sha: { type: string }
         finding_ids: { type: string }
         reason: { type: string }
         blocked: { type: string }

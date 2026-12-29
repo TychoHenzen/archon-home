@@ -29,9 +29,10 @@ export class BudgetShort extends Error {
 // `gh api rate_limit`'s resources, or null when gh cannot say. This one read is tried once. A queue
 // whose budget cannot be read goes on to its reads: the closure snapshot retries a passing network
 // failure itself, and the scripts' own gh reads retry one through gh-read.mjs.
-export function ghLimits() {
+export function ghLimits({ timeout, spawn = spawnSync } = {}) {
   countRequests({ free: 1 });
-  const reply = spawnSync("gh", ["api", "rate_limit"], { encoding: "utf8" });
+  const reply = spawn("gh", ["api", "rate_limit"], { encoding: "utf8", timeout });
+  if (timeout && reply.error?.code === "ETIMEDOUT") throw reply.error;
   if (reply.status !== 0) {
     return null;
   }
@@ -60,7 +61,7 @@ export function shortfall(resources, reserve = RESERVE) {
 // Runs `reads` when the budget allows them, and throws BudgetShort when it does not. A failure while
 // the budget is short counts as the budget's, whatever its text says, because the closure snapshot
 // words GitHub's rate-limit answer in a failure line that nothing here parses for it.
-export function withinBudget(reads, { limits = ghLimits, reserve = RESERVE } = {}) {
+export function withinBudget(reads, { limits = ghLimits, reserve = RESERVE, recheck = () => true } = {}) {
   const before = shortfall(limits(), reserve);
   if (before) {
     throw new BudgetShort(before);
@@ -68,7 +69,8 @@ export function withinBudget(reads, { limits = ghLimits, reserve = RESERVE } = {
   try {
     return reads();
   } catch (error) {
-    const after = shortfall(limits(), reserve);
+    if (!recheck(error)) throw error;
+    const after = shortfall(limits(error), reserve);
     if (after) {
       throw new BudgetShort(after, { cause: error });
     }

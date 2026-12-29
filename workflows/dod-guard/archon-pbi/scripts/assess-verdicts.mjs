@@ -8,6 +8,7 @@ export function decided(owner, { pull, branch, findings = "" }, reason) {
     owner,
     pull_request: pull?.number ?? 0,
     branch: branch?.name ?? "",
+    ...(owner === "repair-check" && pull?.headRefOid ? { head_sha: pull.headRefOid } : {}),
     finding_ids: findings,
     reason,
   };
