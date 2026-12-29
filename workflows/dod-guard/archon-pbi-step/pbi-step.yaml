@@ -343,6 +343,8 @@ nodes:
       node "$PACK_DIR/archon-pbi/scripts/refine-spec.mjs" prepare \
         --repository="$repository" --issue="$issue" \
         --dir="$ARTIFACTS_DIR" --repo="$(pwd)" --dod-guard="$INPUTS.dod_guard"
+      node "$PACK_DIR/archon-pbi/scripts/others.mjs" list \
+        --dir="$ARTIFACTS_DIR/pbi" --issue="$issue" > "$ARTIFACTS_DIR/refinement-others.json"
 
   - id: refine-spec
     depends_on: [pick, refine-spec-inputs]

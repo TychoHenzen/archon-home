@@ -6,6 +6,7 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 
 const SPEC_FILE = "refined-spec.md";
 const INPUT_FILE = "refinement-input.json";
+const OTHER_ISSUES_FILE = "refinement-others.json";
 
 function selection(repository, issue) {
   if (!/^[\w.-]+\/[\w.-]+$/u.test(repository ?? "")) throw new Error("Expected repository owner/name");
@@ -23,6 +24,7 @@ export function prepare({ repository, issue, dir, repo, dodGuard }, runGh = gh) 
   const checkout = realpathSync(repo);
   const guidance = realpathSync(dodGuard);
   const source = join(artifacts, INPUT_FILE);
+  const otherIssues = join(artifacts, OTHER_ISSUES_FILE);
   const result = runGh([
     "issue", "view", selectedIssue, "--repo", repository, "--json", "body,comments,labels",
   ], checkout);
@@ -32,7 +34,7 @@ export function prepare({ repository, issue, dir, repo, dodGuard }, runGh = gh) 
     cwd: checkout, encoding: "utf8", windowsHide: true, maxBuffer: 4 * 1024 * 1024,
   }).split("\0").filter(Boolean);
   writeManifest(artifacts, "refine-files.json", {
-    read: { checkout: { root: checkout, tracked }, dod_guard: guidance, source },
+    read: { checkout: { root: checkout, tracked }, dod_guard: guidance, other_issues: otherIssues, source },
     write: { spec: join(artifacts, SPEC_FILE) },
   });
   return join(artifacts, INPUT_FILE);

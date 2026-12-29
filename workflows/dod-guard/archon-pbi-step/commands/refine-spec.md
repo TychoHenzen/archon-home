@@ -12,11 +12,13 @@ Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 Issue: #$INPUTS.issue in $INPUTS.repository
 
 The queue has already selected the repository and issue. Use the `source`
-scope to read the prepared issue body, comments and labels. Use `checkout`
-only for repository files needed to understand the request. This session has
-no shell or GitHub credentials. Do not select or edit a GitHub issue, run a
-workflow script, or use a terminal command. Write the complete refined body
-to the `spec` scope with `write_text`, then report the design result.
+scope to read the prepared issue body, comments and labels, and the
+`other_issues` scope for the queue's snapshot of other open issues. Use
+`checkout` only for repository files needed to understand the request and
+`dod_guard` for the pinned refinement guidance. This session has no shell or
+GitHub credentials. Do not select or edit a GitHub issue, run a workflow
+script, or use a terminal command. Write the complete refined body to the
+`spec` scope with `write_text`, then report the design result.
 
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note

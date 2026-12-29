@@ -60,6 +60,7 @@ test("prepared refinement files expose tracked checkout and pinned guidance read
     assert.equal(input.body, "source");
     assert.deepEqual(manifest.read.checkout.tracked, ["tracked.md"]);
     assert.equal(manifest.read.dod_guard, dodGuard);
+    assert.equal(manifest.read.other_issues, join(artifacts, "refinement-others.json"));
     assert.equal(manifest.read.source, path);
     assert.equal(manifest.write.spec, join(artifacts, "refined-spec.md"));
   } finally {
