@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
+import { checkCommand, shortOfRoom } from "./dispatch-room.mjs";
 import { fireCommand, planCommand, preflightCommand, previewPick, reportCommand } from "./dispatch.mjs";
 import { readState, stateDir, writeState } from "./dispatch-state.mjs";
 
@@ -108,6 +109,52 @@ test("plan starts nothing and previews nothing while the machine is short of roo
   assert.deepEqual(out, { fire: [], reason: "merge skip: low on disk; metrics skip: low on disk" });
   const saved = JSON.parse(readFileSync(join(dir, "dispatch", "plan.json"), "utf8"));
   assert.deepEqual(saved.remember, []);
+});
+
+test("E1: a memory timeout leaves planning successful and a healthy next run starts the due queue", (t) => {
+  const { triggers, state, dir } = layout(t);
+  rmSync(join(triggers, "o-merge.json"));
+  bind(triggers, "o-refine", "pbi-refine-queue", { inputs: { flow: "spec" } });
+  const timeout = Object.assign(new Error("powershell.exe timed out"), { code: "ETIMEDOUT" });
+  checkCommand(
+    { dir, repository: REPO },
+    { freeMb: 20_000, readMemory: () => { throw timeout; }, state, now: NOW, start: () => assert.fail("no disk alert") },
+  );
+  const preview = () => ({ state: "preview", issue: 8, reason: "Todo" });
+  const held = JSON.parse(planCommand({ dir, repository: REPO }, { triggers, state, now: NOW, pack: PACK, preview }));
+  assert.deepEqual(held.fire, []);
+  assert.match(shortOfRoom(dir), /timed out.*next scheduled run/u);
+  fireCommand({ dir, repository: REPO }, { state, now: NOW, run: () => assert.fail("no stage starts") });
+  const idle = JSON.parse(reportCommand({ dir }));
+  assert.equal(idle.state, "idle");
+  assert.match(idle.reason, /started no stage/u);
+  assert.match(idle.reason, /timed out/u);
+
+  checkCommand({ dir, repository: REPO }, { freeMb: 20_000, readMemory: () => 2048, state, now: NOW + 900_000 });
+  const healthy = JSON.parse(
+    planCommand({ dir, repository: REPO }, { triggers, state, now: NOW + 900_000, pack: PACK, preview }),
+  );
+  assert.deepEqual(healthy.fire, ["refine"]);
+  const fired = JSON.parse(
+    fireCommand({ dir, repository: REPO }, { state, now: NOW + 900_000, run: () => ({ status: 0, stdout: admitted, stderr: "" }) }),
+  );
+  assert.deepEqual(fired.fired.map(({ stage, status }) => [stage, status]), [["refine", "admitted"]]);
+});
+
+test("E2: a missing memory reading reports an idle deferral and starts no stage", (t) => {
+  const { triggers, state, dir } = layout(t);
+  checkCommand({ dir, repository: REPO }, { freeMb: 20_000, readMemory: () => null, state, now: NOW });
+  const preview = () => assert.fail("a missing memory reading must not preview a stage");
+  const planned = JSON.parse(planCommand({ dir, repository: REPO }, { triggers, state, now: NOW, pack: PACK, preview }));
+  assert.deepEqual(planned.fire, []);
+  assert.match(planned.reason, /did not report available commit memory/u);
+  assert.match(planned.reason, /next scheduled run/u);
+  const fired = JSON.parse(fireCommand({ dir, repository: REPO }, { state, now: NOW, run: () => assert.fail("no stage starts") }));
+  assert.deepEqual(fired.fired, []);
+  const report = JSON.parse(reportCommand({ dir }));
+  assert.equal(report.state, "idle");
+  assert.match(report.reason, /did not report available commit memory/u);
+  assert.match(report.reason, /next scheduled run/u);
 });
 
 test("plan narrows to the stages the stages input lists, and fails when no binding is here", (t) => {
