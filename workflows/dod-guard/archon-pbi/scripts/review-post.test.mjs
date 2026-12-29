@@ -55,7 +55,8 @@ test("post posts a review whose prep and body pass 40,000 characters", (t) => {
   const prep = readyReview(dir, { head: HEAD, payload, summary });
   const file = prepFile(dir, prep);
   const gh = fakeGh(dir, [
-    ["pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["--method POST repos/o/r/pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
+    ["pulls/7/reviews", "[[]]"],
     ["pulls/7/comments", "[[]]"],
     ["pulls/7", JSON.stringify({ head: { sha: HEAD } })],
   ]);
