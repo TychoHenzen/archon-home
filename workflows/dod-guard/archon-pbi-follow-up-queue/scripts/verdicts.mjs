@@ -9,8 +9,8 @@
 //   when the line asks about a busy one (E4).
 //
 // `shown` and `missed` close an issue or ask the owner, so each carries an
-// excerpt of the output, and the check requires that excerpt to be in the
-// output word for word: a session that invents the output closes nothing.
+// excerpt: one literal fragment, or several in source order joined by
+// standalone [...] lines. Invented evidence closes nothing.
 import { EXCERPT_LIMIT, oneLine } from "./texts.mjs";
 
 export const VERDICTS = Object.freeze(["shown", "missed", "not-yet"]);
@@ -19,19 +19,38 @@ export const VERDICTS = Object.freeze(["shown", "missed", "not-yet"]);
 // report) never decides whether an excerpt is the output's own.
 const squeezed = (text) => String(text ?? "").replace(/\s+/gu, " ").trim();
 
+const WORD_END = /[\p{L}\p{M}\p{N}_]$/u;
+const WORD_START = /^[\p{L}\p{M}\p{N}_]/u;
+
+// A substring that cuts a token can change its meaning (12 into 1, for
+// example). Check both edges, including signs and decimal/group separators.
+function cutsToken(text, at) {
+  const before = text.slice(Math.max(0, at - 4), at);
+  const after = text.slice(at, at + 4);
+  return (WORD_END.test(before) && WORD_START.test(after))
+    || (/\p{N}$/u.test(before) && /^[.,]\p{N}/u.test(after))
+    || (/(?:\p{N}[.,]|[-+−])$/u.test(before) && /^\p{N}/u.test(after));
+}
+
+function fragmentEnd(text, fragment, offset) {
+  for (let start = text.indexOf(fragment, offset); start >= 0; start = text.indexOf(fragment, start + 1)) {
+    const end = start + fragment.length;
+    if (!cutsToken(text, start) && !cutsToken(text, end)) return end;
+  }
+  return -1;
+}
+
 // An explicit omission joins distant literal excerpts without allowing them
 // to appear out of order or be quoted again from the same position.
 function quotesOutput(output, evidence) {
   const full = squeezed(output);
-  if (full.includes(squeezed(evidence))) return true;
+  if (fragmentEnd(full, squeezed(evidence), 0) >= 0) return true;
   const fragments = evidence.split(/\r?\n[ \t]*\[\.\.\.\][ \t]*\r?\n/u).map(squeezed);
   let end = 0;
   return fragments.length > 1 && fragments.every((fragment) => {
     if (!fragment) return false;
-    const start = full.indexOf(fragment, end);
-    if (start < 0) return false;
-    end = start + fragment.length;
-    return true;
+    end = fragmentEnd(full, fragment, end);
+    return end >= 0;
   });
 }
 

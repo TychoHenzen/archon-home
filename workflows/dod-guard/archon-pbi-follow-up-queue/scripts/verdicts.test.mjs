@@ -32,6 +32,25 @@ test("explicit omissions allow literal pieces only in their original order", () 
   }
 });
 
+test("evidence cannot truncate words or numbers, including at a marked gap", () => {
+  const output = "preflight gates: -4\nmean time: 1.25\npick timeouts: 12\nfinal pick timeouts: 1";
+  const excerpts = (evidence) => check([{ ...shown, evidence }, waiting], {
+    outputs: new Map([[121, output]]),
+  });
+  for (const evidence of [
+    "flight gates",
+    "gates: 4",
+    "mean time: 1",
+    "timeouts: 2",
+    "pick timeouts: 1\n[...]\nfinal",
+    "preflight gates: -4\n[...]\nmean time: 1",
+  ]) {
+    assert.match(excerpts(evidence)[0], /not in its command's output word for word/u);
+  }
+  assert.deepEqual(excerpts("pick timeouts: 1"), []);
+  assert.deepEqual(excerpts("preflight gates: -4\n[...]\npick timeouts: 1"), []);
+});
+
 test("every follow-up needs exactly one verdict, and no verdict names another issue", () => {
   assert.deepEqual(check([shown]), ["#130 has no verdict"]);
   assert.deepEqual(check([shown, shown, waiting]), ["#121 has two verdicts"]);

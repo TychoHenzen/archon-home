@@ -62,10 +62,11 @@ checks the file and closes the follow-up or asks the owner.
 - `verdict` is `shown`, `missed` or `not-yet`, and `reason` is never empty.
 - `evidence` for `shown` and `missed` is copied from the follow-up's output
   word for word, at most 1500 characters including omission markers. Copy
-  one contiguous fragment, or quote multiple contiguous fragments in their
+  whole words and numbers. Use one contiguous fragment, or several in their
   original order, putting a line containing only [...] at each gap. In JSON,
   write that separator as \n[...]\n using escaped line breaks. A line break
-  alone does not mark a gap. The script refuses invented or reordered evidence. For `not-yet` leave it empty: nothing checks it, so
+  alone does not mark a gap. The script refuses invented or reordered evidence.
+  For `not-yet` leave it empty: nothing checks it, so
   no comment or question ever quotes it, and `reason` says what is missing.
 
 Declare `outcome: written` once the file is written, with the counts of each
