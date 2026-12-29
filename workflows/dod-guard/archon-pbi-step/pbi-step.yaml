@@ -1008,6 +1008,7 @@ nodes:
     context: fresh
     mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
+      repository: "$INPUTS.repository"
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
       pull_request: "$pick.output.pull_request"

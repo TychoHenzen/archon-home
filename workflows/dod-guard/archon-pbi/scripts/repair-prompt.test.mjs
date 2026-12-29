@@ -37,3 +37,8 @@ test("Keeps: a repair never weakens a test and runs no review", () => {
     "Declare `blocked` when the cause is not fixable on this branch, naming the failing job.",
   ]);
 });
+
+test("ready PR recovery verifies the draft before Update mode", () => {
+  const repair = folded(REPAIR);
+  assert.match(repair, /After a successful repair push.*repair-draft\.mjs.*If verification fails, report `blocked`.*Then follow "Update mode"/u);
+});
