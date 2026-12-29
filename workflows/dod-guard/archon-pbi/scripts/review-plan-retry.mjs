@@ -1,6 +1,7 @@
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { clipped, retryNote, STUCK } from "./parks.mjs";
+import { clipped, retryNote, RETRIED, TIMED_OUT, SPENT, STUCK } from "./parks.mjs";
 
+const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { trustedRecords, recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
 
 export const REENTRY_DELAY = 15 * 60_000;
@@ -36,10 +37,19 @@ export function reviewPlanReentry(park, comments) {
 // fails, the same receipt permits finishing it, not posting another note.
 export function releaseReviewPlan(step, repository, deps) {
   if (deps.now() < step.due) return { key: "later" };
-  if (!step.noted) {
-    const body = `${recordPrefix(RECEIPT)}\n\n<!-- park:${step.parkId} -->\n\n${retryNote(step.reason)}`;
+  if (deps.reviewBlocked(repository, step.number)) return { key: "later" };
+  const read = () => {
+    const comments = deps.comments(repository, step.number);
+    const park = parkedRecords(comments).at(-1);
+    return park?.commentId === step.parkId ? reviewPlanReentry(park, comments) : null;
+  };
+  const current = read();
+  if (current?.act !== "retry-review" || deps.now() < current.due) return { key: "later" };
+  if (!current.noted) {
+    const body = `${recordPrefix(RECEIPT)}\n\n<!-- park:${step.parkId} -->\n\n${retryNote(step.reason).replaceAll(RETRIED, SPENT).replaceAll(TIMED_OUT, SPENT)}`;
     deps.note(repository, step.number, body);
   }
+  if (!read()?.noted || deps.reviewBlocked(repository, step.number)) return { key: "later" };
   deps.drop(repository, step.parkId);
   return { key: "retried" };
 }

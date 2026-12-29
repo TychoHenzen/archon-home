@@ -99,7 +99,7 @@ export function holdIssue({ repository, issue, reason, reviewPlan = false }, dep
   const kept = { comments, whole: clipped(whole) === whole ? "" : whole };
   const problem = [
     renewAdvice(deps, { repository, issue }, kept),
-    kind.stuck && spendRetries(deps, repository, comments),
+    !reviewPlan && kind.stuck && spendRetries(deps, repository, comments),
   ]
     .filter(Boolean)
     .join("; ");

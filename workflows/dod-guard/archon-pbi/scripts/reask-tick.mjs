@@ -6,7 +6,8 @@ import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { askedIssues, liveRunsIn, mainCheckout } from "./ask.mjs";
 import { classify, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
-import { busyWith } from "./runs.mjs";
+import { LIVE } from "./runs.mjs";
+import { liveWorker } from "./live-holder.mjs";
 import { waitStates } from "./waited.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -101,6 +102,21 @@ function stopped(report, error) {
   return { ...report, problems: [...report.problems, problem] };
 }
 
+// A known unrelated worker cannot starve this park. Unidentified incoming
+// merge work only defers it briefly while native admission is in flight.
+const ADMISSION_MS = 2 * 60_000;
+export function holdsReviewReentry(runs, repository, issue, now = Date.now()) {
+  const self = process.env.WORKFLOW_ID;
+  if (askedIssues(runs, repository).has(issue)) return true;
+  if (["pbi-merge-work", "pbi-build-work"].some((worker) => liveWorker(runs, { worker, issue, self }))) return true;
+  return runs.some((run) => {
+    if (run.id === self || !LIVE.has(run.status) || run.status === "paused") return false;
+    const merge = ["pbi-merge-work", "pbi-merge-queue"].includes(run.workflow_name);
+    const age = now - Date.parse(run.started_at ?? run.created_at);
+    return merge && !Number(run.metadata?.inputs?.issue) && age >= 0 && age < ADMISSION_MS;
+  });
+}
+
 // The sweep's report. It reads pick's snapshot (sweepSnapshot). `busy` is
 // why another live run of the queue keeps this one from sweeping, or "", and
 // `take` is the tests' seam.
@@ -117,11 +133,13 @@ export function reaskOf(args, { busy, take = snapshot }) {
     const cwd = process.cwd();
     const runs = liveRunsIn(mainCheckout(cwd));
     const asking = askedIssues(runs, repository);
-    const reviewBusy = busyWith(runs, "pbi-merge-queue", process.env.WORKFLOW_ID).length > 0;
+    const check = (live, number) => holdsReviewReentry(live, repository, number);
     const { groups } = classify(taken);
-    const planned = reaskPlan({ groups, issues: taken.issues, asking, reviewBusy });
+    const planned = reaskPlan({ groups, issues: taken.issues, asking, reviewBlocked: (number) => check(runs, number) });
     const plan = waitStates(planned, taken);
-    const swept = sweep({ plan, repository, cwd, deadline });
+    const swept = sweep({ plan, repository, cwd, deadline,
+      reviewBlocked: (_repo, number) => check(liveRunsIn(mainCheckout(cwd)), number),
+    });
     return { ...report, ...swept };
   } catch (error) {
     return stopped(report, error);

@@ -29,7 +29,7 @@
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
 import { UNASKED, WAITING, awaitedOf, holdOf, retryNote } from "./parks.mjs";
-import { issueOpen, postComment, readAnswer } from "./answers.mjs";
+import { issueComments, issueOpen, postComment, readAnswer } from "./answers.mjs";
 import { putQuestion } from "./ask.mjs";
 import { reviewPlanReentry, releaseReviewPlan } from "./review-plan-retry.mjs";
 import { oneLine } from "./route.mjs";
@@ -62,7 +62,7 @@ export function planOfPark({ blocked, unblocksWhen }) {
 // the snapshot's, and `asking` the issue numbers a live pbi-ask run asks
 // about. A root whose question waits in Archon is left alone whoever wrote
 // its park: the owner's answer releases it.
-export function reaskPlan({ groups, issues, asking, reviewBusy = false }) {
+export function reaskPlan({ groups, issues, asking, reviewBlocked = () => false }) {
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
   const plan = [];
   for (const { rootIssueNumber: number } of groups) {
@@ -71,7 +71,7 @@ export function reaskPlan({ groups, issues, asking, reviewBusy = false }) {
     if (issue?.state === "open" && park && !asking.has(number)) {
       const step = { number, parkId: park.commentId, ...planOfPark(park) };
       const reentry = reviewPlanReentry(park, issue.comments);
-      if (reentry && reviewBusy) continue;
+      if (reentry && reviewBlocked(number)) continue;
       plan.push(withAdvice(reentry ? { ...step, ...reentry } : step, issue.comments));
     }
   }
@@ -111,6 +111,7 @@ const DEPS = {
   note: postComment,
   drop: deleteComment,
   now: Date.now,
+  comments: issueComments,
 };
 
 function unpark(deps, repository, number) {
@@ -195,7 +196,7 @@ export const BUDGET_MS = 8 * 60_000;
 // at or after `deadline`. The report names issues by number under keys of
 // its own; daily-review reads a top-level `issue`, `state` or `reason` as a
 // queue's pick.
-export function sweep({ plan, repository, cwd, deadline }, deps = DEPS) {
+export function sweep({ plan, repository, cwd, deadline, reviewBlocked = () => true }, deps = DEPS) {
   const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [] };
   for (const step of plan) {
     if (deps.now() >= deadline) {
@@ -203,7 +204,7 @@ export function sweep({ plan, repository, cwd, deadline }, deps = DEPS) {
       continue;
     }
     try {
-      const { key, problem } = sweepOne(step, { repository, cwd }, deps);
+      const { key, problem } = sweepOne(step, { repository, cwd }, { ...deps, reviewBlocked });
       report[key].push(step.number);
       if (problem) {
         report.problems.push(`#${step.number}: ${problem}`);
