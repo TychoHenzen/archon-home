@@ -61,9 +61,12 @@ checks the file and closes the follow-up or asks the owner.
 - Every follow-up in the queue has exactly one verdict.
 - `verdict` is `shown`, `missed` or `not-yet`, and `reason` is never empty.
 - `evidence` for `shown` and `missed` is copied from the follow-up's output
-  word for word, at most 1500 characters. Copy only the lines that matter;
-  the script checks that they are in the output and refuses a verdict that
-  quotes anything else. For `not-yet` leave it empty: nothing checks it, so
+  word for word, at most 1500 characters including omission markers. Copy
+  whole words and numbers. Use one contiguous fragment, or several in their
+  original order, putting a line containing only [...] at each gap. In JSON,
+  write that separator as \n[...]\n using escaped line breaks. A line break
+  alone does not mark a gap. The script refuses invented or reordered evidence.
+  For `not-yet` leave it empty: nothing checks it, so
   no comment or question ever quotes it, and `reason` says what is missing.
 
 Declare `outcome: written` once the file is written, with the counts of each
