@@ -167,6 +167,26 @@ of coleam00/Archon and checked against its SHA-256, with bun set up by
 only the owner has. A pull request that breaks a fixture, an include's inputs
 or a node reference, or adds a warning no issue owns, fails the required check.
 
+Archon Home build stages whose acceptance asks for the controlled branch
+probe run it from their own checkout and retain `branch-probe/evidence.json`
+in their run artifacts. For a build worker already set up on a committed
+Archon Home checkout, start `pbi-build-queue` with `--input branch_probe=true`
+to have its worker run this check after its
+build steps, before releasing the slot. Workers do not run it by default.
+
+To reproduce the probe separately, first commit the branch pack and create
+the scratch directory, then run this from the repository root:
+
+```bash
+node workflows/dod-guard/archon-pbi-build-work/scripts/live-probe.mjs run --pack=workflows/dod-guard --scratch="$scratch"
+```
+
+The command starts two real Archon runs in a separate temporary home: one
+returns `branch probe passed`, and one fails with `probe input rejected`.
+Its output includes both run IDs and the committed branch revision. The
+command requires a clean checkout so the revision identifies the exact pack
+that ran. It removes its temporary home when both results are collected.
+
 ## The pbi queues
 
 Three workflows deliver the PBIs on the repository's linked GitHub Project

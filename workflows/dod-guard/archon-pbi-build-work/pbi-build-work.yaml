@@ -27,6 +27,10 @@ inputs:
       plan or spec, the queue's own `flow` input, which the tick passes on
       (archon-pbi/scripts/spec.mjs).
 
+  branch_probe:
+    default: "false"
+    description: Run the controlled probe on this worker's committed Archon Home checkout after its build steps.
+
 returns: report
 
 model: small
@@ -86,6 +90,29 @@ nodes:
             issue: "$pick.output.issue"
             flow: "$INPUTS.flow"
 
+  # Opt-in validation for this pack. Runs before close while this worker
+  # still owns its slot, and keeps the evidence in this run's artifacts.
+  - id: branch-probe
+    depends_on: [steps]
+    when: "$INPUTS.branch_probe == 'true'"
+    timeout: 180000
+    bash: |
+      set -euo pipefail
+      pack="$PWD/workflows/dod-guard"
+      scratch="$ARTIFACTS_DIR/branch-probe"
+      mkdir -p "$scratch"
+      node "$pack/archon-pbi-build-work/scripts/live-probe.mjs" run --pack="$pack" --scratch="$scratch" > "$scratch/evidence.tmp"
+      test -s "$scratch/evidence.tmp"
+      mv "$scratch/evidence.tmp" "$scratch/evidence.json"
+      cat "$scratch/evidence.json"
+    output_format:
+      type: object
+      properties:
+        state: { type: string, enum: [passed] }
+        installedPack: { type: string, enum: [unchanged] }
+        probes: { type: array, items: { type: object } }
+      required: [state, installedPack, probes]
+
   # Reads pick.json and the step history, not pick's output: Archon
   # refuses a reference to a failed node's output. A root the steps
   # left still waiting for this queue is parked, so the next run does
@@ -93,7 +120,7 @@ nodes:
   # max_iterations: fewer finished steps means one failed. one_success runs
   # it once the adopted pick passed, whatever preflight and steps did.
   - id: close
-    depends_on: [pick, preflight, steps]
+    depends_on: [pick, preflight, steps, branch-probe]
     trigger_rule: one_success
     # Waits up to 12 hours for a lost connection (network.mjs), plus one to work.
     timeout: 46800000
@@ -118,6 +145,10 @@ nodes:
     depends_on: [pick, close]
     trigger_rule: all_done
     bash: |
+      if [ "${INPUTS_BRANCH_PROBE:-false}" = true ] && ! test -s "$ARTIFACTS_DIR/branch-probe/evidence.json"; then
+        echo "the requested branch probe produced no evidence; see branch-probe" >&2
+        exit 1
+      fi
       node "$PACK_DIR/archon-pbi/scripts/pbi-report.mjs" report --dir="$ARTIFACTS_DIR/pbi"
     output_format:
       type: object

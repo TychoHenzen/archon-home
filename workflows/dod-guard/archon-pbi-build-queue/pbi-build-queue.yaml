@@ -78,6 +78,10 @@ inputs:
       (archon-pbi/scripts/spec.mjs). Every queue of one repository takes the
       same flow.
 
+  branch_probe:
+    default: "false"
+    description: Run the controlled probe on an Archon Home worker's committed checkout.
+
 returns: report
 
 model: small
@@ -201,7 +205,8 @@ nodes:
     timeout: 1200000
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" work --queue=build --workflow=pbi-build-queue \
-        --dir="$ARTIFACTS_DIR/pbi" --source="$ARTIFACTS_DIR" --flow="${INPUTS_FLOW:-plan}"
+        --dir="$ARTIFACTS_DIR/pbi" --source="$ARTIFACTS_DIR" --flow="${INPUTS_FLOW:-plan}" \
+        --branch-probe="${INPUTS_BRANCH_PROBE:-false}"
     output_format:
       type: object
       properties:
