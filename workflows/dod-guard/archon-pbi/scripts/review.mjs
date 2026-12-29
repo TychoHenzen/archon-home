@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { tryGitFacts } from "./review-facts.mjs";
-import { at, exec, findings, gh, git, inputs, readJson, stage, writeJson } from "./review-io.mjs";
+import { at, exec, findings, gh, git, inputs, readJson, readStage, stage, writeJson } from "./review-io.mjs";
 import { build, judged, judgePlan, saveJudge, mergePlan, settledLoop } from "./review-judge.mjs";
 import { planRound, REFUSED_PLAN, savePlan } from "./review-plan.mjs";
 import { post } from "./review-post.mjs";
@@ -27,7 +27,8 @@ export function scanArgs({ registry, repo, dir, base }) {
 }
 
 // review-pr steps 1 to 4: resolve the head, refuse a second review, then diff,
-// slots and scan. The directory is this run's own, so a rerun starts it fresh.
+// slots and scan. A resumed prep retains this run's evidence at the same
+// exact head, base and checkout.
 function prep({ repository, pr, issue, repo, registry, root }) {
   let pull;
   try {
@@ -37,7 +38,6 @@ function prep({ repository, pr, issue, repo, registry, root }) {
   }
   const head = pull.head.sha;
   const dir = join(root, `review-pr-${pr}-${head.slice(0, 12)}`);
-  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const done = (value) => {
     stage(dir, "prep", value);
@@ -60,6 +60,15 @@ function prep({ repository, pr, issue, repo, registry, root }) {
     }
     git(repo, ["fetch", "-q", "origin", pull.base.ref]);
     const base = git(repo, ["merge-base", `origin/${pull.base.ref}`, "HEAD"]);
+    const previous = readStage(dir, "prep");
+    if (previous?.state === "ready") {
+      const brief = readJson(at(dir, "brief.json"));
+      if (brief.pullRequest === Number(pr) && brief.head === head && brief.base === base && brief.root === repo) {
+        return JSON.stringify({ dir, head, ...previous });
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
     const diffArgs = ["diff", "--unified=0", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
     writeFileSync(at(dir, "unified0.diff"), exec("git", [...diffArgs, base, "HEAD"], repo));
     writeFileSync(at(dir, "pbi.json"), gh(["api", `repos/${repository}/issues/${issue}`]));
