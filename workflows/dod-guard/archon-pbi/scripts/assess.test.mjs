@@ -298,17 +298,41 @@ test("repair returns the same reviewed draft to complete-pr without another revi
   assert.equal(next.pull_request, failed.pull_request);
 });
 
-test("ordinary pull keeps its first review through a findings fix and a CI repair", () => {
-  for (const [head, threads, conclusion, expected] of [
-    [OLD, [thread(11)], "SUCCESS", "fix-pr-review"],
-    [OLD, [thread(11, true)], "FAILURE", "repair-check"],
-    ["c".repeat(40), [thread(11, true)], "SUCCESS", "complete-pr"],
-  ]) {
-    const actual = owner({
+test("the first review survives a findings fix and CI repair on two later commits", () => {
+  const firstReview = {
+    databaseId: 55,
+    body: `<!-- dod-guard:review-pr head=${HEAD} recommendation=REQUEST_CHANGES -->`,
+  };
+  const fixedHead = OLD;
+  const repairedHead = "c".repeat(40);
+  const stages = [
+    {
+      head: HEAD,
+      threads: [thread(11)],
+      checks: [check("ci", "SUCCESS"), check("lint", "SUCCESS")],
+      expected: "fix-pr-review",
+    },
+    {
+      head: fixedHead,
+      threads: [thread(11, true)],
+      checks: [check("ci", "SUCCESS"), check("lint", "FAILURE")],
+      expected: "repair-check",
+    },
+    {
+      head: repairedHead,
+      threads: [thread(11, true)],
+      checks: [check("ci", "SUCCESS"), check("lint", "SUCCESS")],
+      expected: "complete-pr",
+    },
+  ];
+
+  for (const { head, threads, checks, expected } of stages) {
+    const actual = run({
       refs: [branch(BRANCH, head)],
-      pulls: [reviewed({ body: ORDINARY, head, threads })],
-      checks: checksAt([check("ci", conclusion)], head),
+      pulls: [pull({ body: ORDINARY, head, reviews: [firstReview], threads })],
+      checks: checksAt(checks, head),
     }, { build: "tdd" });
-    assert.equal(actual, expected);
+    assert.equal(actual.owner, expected, `head ${head}`);
+    assert.equal(actual.pull_request, 7);
   }
 });

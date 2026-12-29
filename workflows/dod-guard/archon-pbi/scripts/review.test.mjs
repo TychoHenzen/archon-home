@@ -473,7 +473,17 @@ test("restarting prep at the same head and base retains first-pass evidence", (t
   mkdirSync(dir);
   writeFileSync(join(dir, "stage-prep.json"), JSON.stringify({ state: "ready", summary: "prior prep" }));
   writeFileSync(join(dir, "brief.json"), JSON.stringify({ pullRequest: 7, head, base: head, root: repo }));
-  writeFileSync(join(dir, "stage-plan.json"), "durable plan");
+  const artifacts = new Map([
+    ["stage-plan.json", "durable plan"],
+    ["unified0.diff", "durable diff"],
+    ["scan.json", "durable scan"],
+    ["pbi.json", "durable issue"],
+    ["sub-issues.json", "durable child issues"],
+    ["git-facts.txt", "durable Git facts"],
+  ]);
+  for (const [name, contents] of artifacts) {
+    writeFileSync(join(dir, name), contents);
+  }
   const gh = fakeGh(root, [
     ["pulls/7/reviews", "[[]]"],
     ["pulls/7", JSON.stringify({ head: { sha: head }, base: { ref } })],
@@ -481,5 +491,7 @@ test("restarting prep at the same head and base retains first-pass evidence", (t
   const result = review(["prep", "--repository=o/r", "--pr=7", "--issue=9", `--repo=${repo}`, `--root=${root}`], gh.env);
   assert.equal(result.state, "ready", result.blocked);
   assert.equal(result.summary, "prior prep");
-  assert.equal(readFileSync(join(dir, "stage-plan.json"), "utf8"), "durable plan");
+  for (const [name, contents] of artifacts) {
+    assert.equal(readFileSync(join(dir, name), "utf8"), contents, name);
+  }
 });
