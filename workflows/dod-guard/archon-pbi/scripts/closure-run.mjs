@@ -2,7 +2,7 @@
 // snapshot, and for the merge queue alone the closure plan and its apply.
 // queue.mjs and pick-queue.mjs read the snapshot through these.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dodGuardPath } from "../../archon-shared/scripts/dod-guard.mjs";
 import { ghLimits } from "../../archon-shared/scripts/gh-budget.mjs";
@@ -87,6 +87,8 @@ export function takeSnapshot(
   { queue, repository, dir, apply = true, deadline = null },
   { run, epics } = GITHUB,
 ) {
+  inTime(deadline);
+  mkdirSync(dir, { recursive: true });
   const taken = join(dir, "snapshot.json");
   const read = ["snapshot", `--repository=${repository}`, `--output=${taken}`];
   counted(read, run, deadline);
