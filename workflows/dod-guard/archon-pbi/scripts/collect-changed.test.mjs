@@ -1,7 +1,7 @@
-// A turn of the discovery queue or the follow-up queue reads the Project at its
-// first step, collect, before it plans anything. A turn whose read found the
-// Project changed, or whose API budget is short, does no work and ends busy, and
-// the next turn reads again (#213, #205). A real read failure still fails it.
+// A discovery turn reads the Project only when records are waiting; a follow-up
+// turn reads it before planning. A turn whose read found the Project changed,
+// or whose API budget is short, does no work and ends busy, and the next turn
+// reads again (#213, #205). A real read failure still fails it.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +12,8 @@ import { collectCommand as followUpCollect } from "../../archon-pbi-follow-up-qu
 import { LOW_BUDGET, withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
 import { PROJECT_CHANGED } from "../../archon-shared/scripts/project-changed.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
+import { record, recordComment } from "../../archon-pbi-discovery-queue/scripts/testing/comments.mjs";
+import { fakeGitHub } from "../../archon-pbi-discovery-queue/scripts/testing/github.mjs";
 import { GITHUB, takeSnapshot } from "./closure-run.mjs";
 import { changing, failingSnapshot, READ } from "./testing/failing-snapshot.mjs";
 import { github } from "./testing/slow-github.mjs";
@@ -45,16 +47,20 @@ const readsOf = (reads, limits = reads.limits) => ({
 });
 
 // Runs `queue`'s collect step in a fresh run folder with `reads`.
-function collecting(t, queue, reads) {
+function collecting(t, queue, reads, github) {
   const dir = scratch(t, "collect-changed-");
   const options = { repository: "o/r", dir, ...queue.args };
-  return { dir, collect: () => JSON.parse(queue.collect(options, reads)) };
+  return { dir, collect: () => JSON.parse(queue.collect(options, reads, github)) };
 }
 
 for (const queue of QUEUES) {
-  test(`E: a ${queue.name} turn whose read found the Project changed ends busy and takes nothing`, (t) => {
+  const discoveryRunner = queue.name === "discovery queue"
+    ? fakeGitHub({ labelled: [12], comments: { 12: [recordComment(100, 12, [record("waiting")])] } }).run
+    : undefined;
+
+  test(`E: a ${queue.name} turn with work waiting whose read found the Project changed ends busy`, (t) => {
     const { ran, reads } = changing(62, 63);
-    const { dir, collect } = collecting(t, queue, readsOf(reads));
+    const { dir, collect } = collecting(t, queue, readsOf(reads), discoveryRunner);
     const chosen = collect();
     assert.deepEqual([chosen.state, chosen.count], ["busy", 0]);
     assert.ok(chosen.reason.startsWith(PROJECT_CHANGED), chosen.reason);
@@ -64,10 +70,15 @@ for (const queue of QUEUES) {
     assert.deepEqual(ran, ["snapshot"]);
   });
 
-  test(`Keeps: a ${queue.name} turn whose API budget is short still ends busy`, (t) => {
+  test(`Keeps: a ${queue.name} turn with work waiting whose API budget is short still ends busy`, (t) => {
     const { ran, reads } = github();
     const short = { remaining: 10, limit: 5000, reset: 0 };
-    const { dir, collect } = collecting(t, queue, readsOf(reads, () => ({ core: short, graphql: short })));
+    const { dir, collect } = collecting(
+      t,
+      queue,
+      readsOf(reads, () => ({ core: short, graphql: short })),
+      discoveryRunner,
+    );
     const chosen = collect();
     assert.deepEqual([chosen.state, chosen.count], ["busy", 0]);
     assert.ok(chosen.reason.startsWith(LOW_BUDGET), chosen.reason);
@@ -75,9 +86,14 @@ for (const queue of QUEUES) {
     assert.deepEqual(ran, []);
   });
 
-  test(`Keeps: a ${queue.name} turn whose read is refused with a 403 still fails`, (t) => {
+  test(`Keeps: a ${queue.name} turn with work waiting whose read is refused with a 403 still fails`, (t) => {
     const line = `${READ}gh: Resource not accessible by personal access token (HTTP 403)`;
-    const { dir, collect } = collecting(t, queue, readsOf(failingSnapshot(line).reads));
+    const { dir, collect } = collecting(
+      t,
+      queue,
+      readsOf(failingSnapshot(line).reads),
+      discoveryRunner,
+    );
     assert.throws(collect, (error) => error.name !== "ProjectChanged" && error.stderr.includes("HTTP 403"));
     assert.equal(existsSync(join(dir, "collected.json")), false);
   });

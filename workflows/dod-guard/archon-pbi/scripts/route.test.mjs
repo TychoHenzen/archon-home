@@ -619,3 +619,10 @@ test("discoveryGate counts the roots both queues can take, and leaves held roots
   );
   assert.equal(discoveryGate(waitingQueue, 6), "");
 });
+
+test("the default discovery backlog limit blocks 16 eligible roots and allows 15", () => {
+  const eligible = (count) =>
+    queue(Array.from({ length: count }, (_, index) => group(index + 1, "eligible", "Todo")));
+  assert.match(discoveryGate(eligible(16), 16), /at or above waiting_limit 16/u);
+  assert.equal(discoveryGate(eligible(15), 16), "");
+});
