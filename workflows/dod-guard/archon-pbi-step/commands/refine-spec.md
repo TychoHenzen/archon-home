@@ -11,6 +11,15 @@ Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
 Issue: #$INPUTS.issue in $INPUTS.repository
 
+The queue has already selected the repository and issue. Use the `source`
+scope to read the prepared issue body, comments and labels, and the
+`other_issues` scope for the queue's snapshot of other open issues. Use
+`checkout` only for repository files needed to understand the request and
+`dod_guard` for the pinned refinement guidance. This session has no shell or
+GitHub credentials. Do not select or edit a GitHub issue, run a workflow
+script, or use a terminal command. Write the complete refined body to the
+`spec` scope with `write_text`, then report the design result.
+
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
 
@@ -385,10 +394,9 @@ Recommended: `<option-id>` (<low, medium or high> confidence), <why, in a senten
   cites that decision, or the question's id, as its source.
 - One acceptance line per example, in the same order, then the `Keeps:` and
   `Measured:` lines.
-- Write the body to a UTF-8 file, check it with
-  `node $INPUTS.dod_guard/lib/github-text-check.mjs --kind=issueBody --file=<path>`,
-  apply it with `gh issue edit $INPUTS.issue --repo $INPUTS.repository --body-file <path>`,
-  and read the body back.
+- Write the complete refined body to the declared `spec` output with
+  `write_text`. A workflow script validates it, applies it to the queue's
+  selected issue, and reads it back.
 
 For a result that requires real use after merge, read the measurement rules before setting criteria or filing a follow-up.
 Read `$PACK_DIR/archon-pbi-step/guidance/measurement.md`.

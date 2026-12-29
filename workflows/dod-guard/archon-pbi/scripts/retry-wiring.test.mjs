@@ -63,3 +63,27 @@ test("every stage a retried root can run follows the route's direction", () => {
   }
   assert.match(yamlNode(TDD, "tester"), /note: "\$INPUTS\.note"/u);
 });
+
+test("spec refinement uses the accessible tier and its failure-safe report binding", () => {
+  assert.match(yamlNode(STEP, "refine-spec"), /\n\s+model: medium\n/u);
+  assert.match(yamlNode(STEP, "refine-spec"), /mutates_checkout: false/u);
+  assert.match(yamlNode(STEP, "refine-spec"), /refine-files\.json/u);
+  const inputs = yamlNode(STEP, "refine-spec-inputs");
+  assert.ok(inputs.includes("issue=$pick.output.issue"));
+  assert.ok(inputs.includes('repository=$INPUTS.repository'));
+  assert.ok(inputs.includes('--issue="$issue"'));
+  assert.ok(inputs.includes('--repository="$repository"'));
+  const apply = yamlNode(STEP, "apply-spec");
+  assert.ok(apply.includes("issue=$pick.output.issue"));
+  assert.ok(apply.includes('repository=$INPUTS.repository'));
+  assert.ok(apply.includes('--issue="$issue"'));
+  assert.ok(apply.includes('--repository="$repository"'));
+  assert.match(yamlNode(STEP, "keep-spec"), /depends_on: \[apply-spec\]/u);
+  assert.match(yamlNode(STEP, "step"), /spec: \{ from: "\$keep-spec\.output", if_skipped: null \}/u);
+  const files = JSON.parse(read("archon-pbi/refine-files.json"));
+  assert.deepEqual(Object.keys(files), ["archon-restricted", "refine-files"]);
+  const script = read("archon-pbi/scripts/refine-spec.mjs");
+  assert.match(script, /validateSpec\(readFileSync\(file, "utf8"\)\)/u);
+  assert.match(script, /issue", "view", selectedIssue/u);
+  assert.match(script, /readback\.body !== body/u);
+});

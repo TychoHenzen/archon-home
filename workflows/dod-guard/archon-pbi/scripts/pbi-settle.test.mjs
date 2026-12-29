@@ -70,6 +70,32 @@ test("settle tells the resolver a stopped review has no reroutes left, even on i
   assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "0"]);
 });
 
+test("settle records a failed spec refinement and its original Archon error", (t) => {
+  const { repo } = taskRepo(t);
+  const dir = scratch(t, "pbi-settle-refine-failed-");
+  const logs = scratch(t, "pbi-settle-refine-failed-logs-");
+  const history = join(dir, "history.json");
+  const error = "provider rejected gpt-6.2-sol with model_not_found";
+  const events = [
+    { type: "workflow_start", workflow_name: "pbi-refine-work" },
+    { type: "node_error", step: "root__refine-spec", error },
+  ];
+  writeFileSync(join(logs, "run-1.jsonl"), events.map((event) => `${JSON.stringify(event)}\n`).join(""));
+  const joined = { pick: pick("refine"), spec: null, gate: null };
+  const step = stepFile(dir, joined);
+  const env = { ...process.env, LOG_DIR: logs, WORKFLOW_ID: "run-1" };
+  const result = pbiIn(
+    ["settle", "--queue=refine", `--step=${step}`, `--history=${history}`, "--repository=o/r", `--repo=${repo}`],
+    repo,
+    env,
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const settled = JSON.parse(result.stdout);
+  assert.deepEqual([settled.decision, settled.step.outcome], ["resolve", "blocked"]);
+  assert.equal(settled.step.blocked, `refine-spec failed: ${error}`);
+  assert.equal(JSON.parse(readFileSync(history, "utf8"))[0].blocked, `refine-spec failed: ${error}`);
+});
+
 // A stop report longer than a Windows command line, which is 32,767 characters.
 const longReport = () =>
   "The build stopped because the gate run failed on the render check. "

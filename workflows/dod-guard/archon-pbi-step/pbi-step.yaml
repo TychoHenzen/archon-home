@@ -339,15 +339,29 @@ nodes:
   # (commands/refine-spec.md). It never moves the Status; the gate does.
   # closed: refine-spec closed the root as done, a duplicate, obsolete, or
   # superseded by a newer open issue, and set it Done.
-  - id: refine-spec
+  - id: refine-spec-inputs
     depends_on: [pick]
+    when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
+    bash: |
+      set -euo pipefail
+      repository=$INPUTS.repository
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/refine-spec.mjs" prepare \
+        --repository="$repository" --issue="$issue" \
+        --dir="$ARTIFACTS_DIR" --repo="$(pwd)" --dod-guard="$INPUTS.dod_guard"
+      node "$PACK_DIR/archon-pbi/scripts/others.mjs" list \
+        --dir="$ARTIFACTS_DIR/pbi" --issue="$issue" > "$ARTIFACTS_DIR/refinement-others.json"
+
+  - id: refine-spec
+    depends_on: [pick, refine-spec-inputs]
     when: "$pick.output.owner == 'refine' && $pick.output.flow == 'spec'"
     command: refine-spec
     retry: { max_attempts: 5, delay_ms: 60000, on_error: transient }
     # The one stage that decides what gets built, run once per issue.
-    model: ['@sol-judgment', small]
+    model: medium
     context: fresh
-    mcp: { path: ../archon-shared/mcp/research-codex.json, optional: true }
+    mutates_checkout: false
+    mcp: { path: ../archon-pbi/refine-files.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
       issue: "$pick.output.issue"
@@ -364,6 +378,36 @@ nodes:
         summary: { type: string, pattern: '\S' }
       required: [outcome, blocked, unblocks_when, question, summary]
 
+  # Apply and read back the file written by the restricted refinement session.
+  - id: apply-spec
+    depends_on: [refine-spec]
+    when: "$refine-spec.output.outcome == 'advanced'"
+    bash: |
+      set -euo pipefail
+      repository=$INPUTS.repository
+      issue=$pick.output.issue
+      node "$PACK_DIR/archon-pbi/scripts/refine-spec.mjs" apply \
+        --repository="$repository" --issue="$issue" \
+        --dir="$ARTIFACTS_DIR" --dod-guard="$INPUTS.dod_guard"
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [advanced, blocked] }
+        blocked: { type: string }
+        unblocks_when: { type: string }
+        question: { type: string }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, blocked, unblocks_when, question, summary]
+
+  # A separate node carries the spec output only when it was applied and read back.
+  # Its skipped result lets the step report read the run log after a failure.
+  - id: keep-spec
+    depends_on: [apply-spec]
+    bash: |
+      set -euo pipefail
+      spec=$apply-spec.output
+      printf '%s' "$spec"
+
   # A spec with no open question goes to Todo; a spec with questions under
   # "Questions for the owner" puts them to the owner through pbi-ask and
   # parks, once per issue (questions.mjs). An issue refine-spec split
@@ -372,8 +416,8 @@ nodes:
   # and nobody is asked (ahead.mjs); route's snapshot in $ARTIFACTS_DIR/pbi
   # says what each blocker waits for.
   - id: gate
-    depends_on: [pick, refine-spec]
-    when: "$refine-spec.output.outcome == 'advanced'"
+    depends_on: [pick, keep-spec]
+    when: "$keep-spec.output.outcome == 'advanced'"
     # The move to Todo is tried up to five times, with 100 seconds of pauses
     # (retry-move.mjs), which can outlast the five-minute default.
     timeout: 900000
@@ -1079,7 +1123,7 @@ nodes:
   # tdd-state's guard: once pick has finished it runs whatever the stage
   # did, and it is skipped when pick was.
   - id: step
-    depends_on: [pick, refine, refine-spec, gate, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
+    depends_on: [pick, refine, keep-spec, gate, start, task-state, finish, tdd-start, tdd-state, tdd-finish, plain-start, implement, plain-finish, render-start, show, render-finish, build-submit, submit, review, fix, merge, complete, triage, repair]
     trigger_rule: one_success
     when: "$pick.output.owner != 'stop'"
     runtime: bun
@@ -1114,7 +1158,7 @@ nodes:
     with:
       pick: "$pick.output"
       refine: { from: "$refine.output", if_skipped: null }
-      spec: { from: "$refine-spec.output", if_skipped: null }
+      spec: { from: "$keep-spec.output", if_skipped: null }
       gate: { from: "$gate.output", if_skipped: null }
       start: { from: "$start.output", if_skipped: null }
       tasks: { from: "$task-state.output", if_skipped: null }
