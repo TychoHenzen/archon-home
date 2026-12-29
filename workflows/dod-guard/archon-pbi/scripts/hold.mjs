@@ -79,15 +79,20 @@ function spendRetries(deps, repository, comments) {
   return failed.length > 0 ? `a retry note still counts against it: ${failed.join("; ")}` : "";
 }
 
+function reviewPark(reason, comments, now, target) {
+  return reviewPlanReceipts(comments).length
+    ? stuckPark(reason)
+    : reviewPlanHold(reason, now() + REENTRY_DELAY, target);
+}
+
 // Holds the issue, asking no one. When the hold comment cuts the reason
 // short, the whole of it goes in a comment beside the hold. A failed write
 // of that comment leaves the issue held, with the failure as the problem.
 export function holdIssue({ repository, issue, reason, reviewPlan = false }, deps = DEPS) {
   const comments = reviewPlan ? deps.comments(repository, issue) : commentsOr(deps, repository, issue);
   const kind = holdKind(reason, comments);
-  const planHold = reviewPlanReceipts(comments).length ? stuckPark(reason) : reviewPlanHold(reason, (deps.now ?? Date.now)() + REENTRY_DELAY, reviewPlan);
   const park = reviewPlan
-    ? planHold
+    ? reviewPark(reason, comments, deps.now ?? Date.now, reviewPlan)
     : kind.stuck ? stuckPark(reason, kind) : heldPark(reason);
   const { blocked, unblocks_when: unblocksWhen } = park;
   const at = { repository, issue, blocked, unblocksWhen };

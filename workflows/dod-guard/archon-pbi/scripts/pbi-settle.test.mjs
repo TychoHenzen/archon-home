@@ -143,7 +143,7 @@ test("act carries out a hold on a 40,000-character stop in a file", (t) => {
   const words = { blocked: report, unblocks_when: "u", summary: report };
   const step = { issue: 3, owner: "next-ticket", outcome: "blocked", ...words };
   const stage = "next-ticket (the build)";
-  const stop = { decision: "resolve", step, parked: false, issue: 3, stage };
+  const stop = { decision: "resolve", reviewTarget: null, step, parked: false, issue: 3, stage };
   const rest = { note: "", owners: "refine", question: "" };
   const settled = JSON.stringify({ ...stop, ...words, ...rest });
   assert.ok(settled.length > 40_000);
@@ -170,5 +170,6 @@ test("act carries out a hold on a 40,000-character stop in a file", (t) => {
     parked.map(({ action, repository, issue }) => [action, repository, issue]),
     [["park", "o/r", 3]],
   );
+  assert.match(parked[0].blocked, /^The workflow held this issue without asking anyone/u);
   assert.ok(parked[0].blocked.endsWith(reason), parked[0].blocked);
 });
