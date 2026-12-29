@@ -14,11 +14,13 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { recordAside } from "./aside.mjs";
 import { changedPaths } from "./checkout.mjs";
+import { preserveForInspection } from "./conflict-checkout.mjs";
 import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
 import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
 import { liveHolder } from "./live-holder.mjs";
 import { issueOf } from "./pbi-io.mjs";
+import { guardedIdentity } from "./pack-identity.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
 import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
 import { refusal } from "./switch-refusal.mjs";
@@ -61,16 +63,23 @@ export function checkoutBranch(repo, { branch, issue, owner, dir, repository }, 
       throw new Error(refusal(branch, dirty));
     }
     try {
-      return switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository });
+      return switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository }, deps);
     } catch (error) {
       throw withSaveNote(error, interrupted);
     }
   });
 }
 
-function switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository }) {
+function switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository }, deps) {
+  const identity = deps.guardedIdentity ?? guardedIdentity;
+  const inspectOnly = owner === "conflict-triage" && identity(repo, { target: branch, repository });
+  if (inspectOnly && !branch.startsWith(`codex/${issue}-`)) {
+    throw new Error(`Cannot inspect ${branch}: it is not the selected issue #${issue}'s branch`);
+  }
   fetchBranch(repo, branch);
-  const published = publishBranch(repo, { branch, issue, repository });
+  const published = inspectOnly
+    ? preserveForInspection(repo, branch, issue)
+    : publishBranch(repo, { branch, issue, repository });
   levelWithGitHub(repo, branch, published);
   syncSubmodules(repo);
   const head = git(repo, ["rev-parse", "HEAD"]);
@@ -78,7 +87,9 @@ function switchTo(repo, { branch, issue, owner, dir, interrupted, lock, reposito
     throw new Error(`${branch} is not at origin/${branch}`);
   }
   // Named first: an install that stops the switch must not lose the kept/ branch.
-  const sent = publishNote(published, head);
+  const sent = published.localOnly
+    ? `Local-only commit ${published.sha} is preserved as ${published.kept}; no push made before conflict triage.`
+    : publishNote(published, head);
   const installed = withNote(sent, () => installAfterMove({ repo }));
   beginStep(dir, { issue, owner, branch });
   const note = [lock, interrupted && unsettledNote(interrupted), sent, installed];
