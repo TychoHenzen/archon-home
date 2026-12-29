@@ -40,6 +40,10 @@ export function prepare({ repository, issue, dir, repo, dodGuard }, runGh = gh) 
   return join(artifacts, INPUT_FILE);
 }
 
+export function prepareCommand(args, runGh = gh) {
+  return prepare({ ...args, dodGuard: args["dod-guard"] }, runGh);
+}
+
 export function validateSpec(body) {
   const text = String(body ?? "").replaceAll("\r\n", "\n");
   if (!/^<!-- archon:spec kind=(?:feature|design|bug|chore) -->$/mu.test(text)) {
@@ -87,7 +91,7 @@ runCli({
   url: import.meta.url,
   name: "refine-spec.mjs",
   commands: {
-    prepare: (args) => prepare(args),
+    prepare: prepareCommand,
     apply: (args) => apply({ ...args, dodGuard: args["dod-guard"] }),
   },
 });

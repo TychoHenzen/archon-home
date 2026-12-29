@@ -37,7 +37,7 @@ test("refinement validation rejects an unrefined body and implementation handoff
 });
 
 test("prepared refinement files expose tracked checkout and pinned guidance reads with run artifact writes", async () => {
-  const { prepare } = await import("./refine-spec.mjs");
+  const { prepareCommand } = await import("./refine-spec.mjs");
   const root = mkdtempSync(join(tmpdir(), "refine-spec-"));
   try {
     const checkout = join(root, "checkout");
@@ -51,8 +51,8 @@ test("prepared refinement files expose tracked checkout and pinned guidance read
     const { execFileSync } = await import("node:child_process");
     execFileSync("git", ["init", "-q", checkout]);
     execFileSync("git", ["add", "tracked.md"], { cwd: checkout });
-    const path = prepare(
-      { repository: "owner/repo", issue: "12", dir: artifacts, repo: checkout, dodGuard },
+    const path = prepareCommand(
+      { repository: "owner/repo", issue: "12", dir: artifacts, repo: checkout, "dod-guard": dodGuard },
       () => JSON.stringify({ body: "source", comments: [], labels: [] }),
     );
     const input = JSON.parse(readFileSync(path, "utf8"));
