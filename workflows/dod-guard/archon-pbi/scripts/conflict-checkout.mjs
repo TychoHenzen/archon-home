@@ -21,7 +21,9 @@ export function preserveForInspection(repo, branch, issue) {
   const ref = `refs/heads/${kept}`;
   if (commitOf(repo, ref) !== sha) git(repo, ["update-ref", ref, sha, ABSENT]);
   if (pending && pending !== sha) {
-    throw new Error(`Multiple local conflict candidates (${pending}, ${sha}); keep both and reconcile before continuing`);
+    throw new Error(
+      `Multiple local conflict candidates (${pending}, ${sha}); keep both and reconcile before continuing`,
+    );
   }
   if (!pending) git(repo, ["update-ref", pendingRef, sha, ABSENT]);
   return { branch, sha, pushed: 0, kept, localOnly: true, localCandidate: sha };

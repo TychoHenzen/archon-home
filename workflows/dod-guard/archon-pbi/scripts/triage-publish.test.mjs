@@ -16,10 +16,13 @@ test("the preserved local candidate requires evidence bound to that candidate an
   assert.doesNotThrow(() => requireCandidateReconciliation(state, ""));
   assert.throws(() => requireCandidateReconciliation(state, candidate), /must be reconciled/u);
   state.localCandidateReconciliation = {
-    candidate, merge: head, disposition: "incorporated", evidence: "Integrated spawn capture and verified all four shots.",
+    candidate, merge: head, disposition: "incorporated",
+    evidence: "Integrated spawn capture and verified all four shots.",
   };
   assert.doesNotThrow(() => requireCandidateReconciliation(state, candidate));
-  assert.throws(() => requireCandidateReconciliation({ ...state, mergeSha: candidate }, candidate), /must be reconciled/u);
+  assert.throws(
+    () => requireCandidateReconciliation({ ...state, mergeSha: candidate }, candidate), /must be reconciled/u,
+  );
   assert.throws(() => requireCandidateReconciliation(state, "c".repeat(40)), /must be reconciled/u);
 });
 
