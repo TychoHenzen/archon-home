@@ -531,6 +531,15 @@ test("settle parks the same stage advancing the same root twice in a row", () =>
   assert.equal(settle(step, [{ ...step, issue: 4 }]).park, false);
 });
 
+test("settle distinguishes a new failed PR head from repeating a repair at the same head", () => {
+  const prior = { issue: 37, owner: "repair-check", outcome: "advanced", pull_request: 68, head_sha: "a".repeat(40) };
+  const advanced = { ...prior, head_sha: "b".repeat(40) };
+  assert.equal(settle(advanced, [prior]).park, false);
+  assert.equal(settle(advanced, [prior, advanced]).park, true);
+  assert.equal(settle({ ...advanced, pull_request: 69 }, [prior]).park, true);
+  assert.equal(settle({ ...advanced, head_sha: "" }, [prior]).park, true);
+});
+
 test("settle lets a stage that ran with new direction advance after its own earlier advance", () => {
   const plain = { issue: 3, owner: "fix-pr-review", outcome: "advanced", note: "" };
   const directed = { ...plain, note: "Fix GH-2 by moving the guard into the loader." };
