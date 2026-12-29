@@ -3,15 +3,13 @@ import { once } from "node:events";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { configureThreadRequest, validateRequestedModel } from "./thread-policy.mjs";
 
 const DISABLED_FEATURES = [
   "goals", "multi_agent", "multi_agent_v2", "shell_tool", "unified_exec", "view_image", "image_generation",
   "sleep_tool", "tool_suggest", "apps", "plugins", "browser_use", "computer_use", "hooks",
 ];
 const THREAD_CREATION = new Set(["thread/start", "thread/resume", "thread/fork"]);
-const SHELL_GRANT = "archon-native-shell";
-const GUARDED_SHELL = "archon-command-guard";
-const RESTRICTED_GRANT = "archon-restricted";
 
 function catalogModels(file, patch = null, agents = null) {
   const { models } = JSON.parse(readFileSync(file, "utf8"));
@@ -86,61 +84,11 @@ export function invocation(
 
 export function checkRequest(
   request,
-  { models, catalog, editCatalog, researchCatalog, launcher, env, defaultShell, openai, contextModeRoot },
+  target,
 ) {
   if (request.method === "review/start") throw new Error("Review RPCs are not supported by this launcher");
-  if (THREAD_CREATION.has(request.method)) {
-    request.params ??= {};
-    request.params.model ??= models[0];
-    const config = request.params.config ??= {};
-    config.mcp_servers ??= {};
-    const servers = config.mcp_servers;
-    const shellGrant = Object.hasOwn(servers, SHELL_GRANT);
-    const restricted = Object.hasOwn(servers, RESTRICTED_GRANT);
-    const profile = servers[SHELL_GRANT]?.args?.[0] ?? "shell";
-    if (!["shell", "edit", "research", "capture"].includes(profile)) throw new Error("Unknown Archon tool profile");
-    if (profile === "edit" && !editCatalog) throw new Error("Missing Archon edit catalog");
-    if (shellGrant && restricted) throw new Error("An Archon node cannot request both shell and restricted tools");
-    for (const grant of [restricted && RESTRICTED_GRANT].filter(Boolean)) {
-      if (servers[grant]?.command !== grant) throw new Error(`Invalid Archon node tool declaration: ${grant}`);
-      config.mcp_servers[grant] = { command: launcher, args: ["--policy-marker"] };
-    }
-    const shellEnabled = !restricted && (shellGrant || defaultShell === true);
-    if (shellEnabled) {
-      if (shellGrant && servers[SHELL_GRANT]?.command !== SHELL_GRANT) {
-        throw new Error(`Invalid Archon node tool declaration: ${SHELL_GRANT}`);
-      }
-      delete config.mcp_servers[SHELL_GRANT];
-      config.mcp_servers[GUARDED_SHELL] = { command: launcher, args: ["--command-guard"] };
-    } else {
-      delete config.mcp_servers[GUARDED_SHELL];
-    }
-    const contextMode = config.mcp_servers?.["context-mode"];
-    if (contextMode?.args?.[0]?.endsWith("/context-mode-launch.mjs") && contextMode.args[1] === "codex") {
-      contextMode.env ??= {};
-      contextMode.env.CODEX_HOME = env.CODEX_HOME;
-      if (contextModeRoot) contextMode.env.ARCHON_CONTEXT_MODE_ROOT = contextModeRoot;
-    }
-    const research = profile === "research";
-    config.model_catalog_json = profile === "edit" ? editCatalog : catalog;
-    if (research && researchCatalog) config.model_catalog_json = researchCatalog;
-    config.features ??= {};
-    for (const feature of DISABLED_FEATURES) {
-      delete config[`features.${feature}`];
-      config.features[feature] = false;
-    }
-    config.features.shell_tool = false;
-    config.features.unified_exec = false;
-    if (openai) config.model_provider = "openai";
-    config.features.view_image = profile === "edit" || profile === "capture";
-    config.features.multi_agent_v2 = research && Boolean(researchCatalog);
-    config.features.multi_agent = config.features.multi_agent_v2;
-    config.web_search = research ? "live" : "disabled";
-  }
-  const model = request.params?.model;
-  if (model != null && !models.includes(model)) {
-    throw new Error(`Model is not in Archon's restricted catalog: ${model}`);
-  }
+  if (THREAD_CREATION.has(request.method)) configureThreadRequest(request, target);
+  validateRequestedModel(request, target.models);
   return request;
 }
 
