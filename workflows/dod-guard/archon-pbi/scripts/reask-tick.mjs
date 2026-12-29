@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
 import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
+import { shortOfRoom } from "./dispatch-room.mjs";
 import { askedIssues, liveRunsIn, mainCheckout } from "./ask.mjs";
 import { classify, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
@@ -131,16 +132,38 @@ export function reaskOf(args, { busy, take = snapshot }) {
     const { repository, dir, picked } = args;
     const taken = sweepSnapshot({ picked, repository, dir }, { take });
     const cwd = process.cwd();
-    const runs = liveRunsIn(mainCheckout(cwd));
-    const asking = askedIssues(runs, repository);
-    const check = (live, number) => holdsReviewReentry(live, repository, number);
+    const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
     const { groups } = classify(taken);
-    const planned = reaskPlan({ groups, issues: taken.issues, asking, reviewBlocked: (number) => check(runs, number) });
-    const plan = waitStates(planned, taken);
-    const swept = sweep({ plan, repository, cwd, deadline,
-      reviewBlocked: (_repo, number) => check(liveRunsIn(mainCheckout(cwd)), number),
-    });
-    return { ...report, ...swept };
+    const planned = reaskPlan({ groups, issues: taken.issues, asking })
+      .filter(({ act }) => act !== "retry-review");
+    return { ...report, ...sweep({ plan: waitStates(planned, taken), repository, cwd, deadline }) };
+  } catch (error) {
+    return stopped(report, error);
+  }
+}
+
+// The dispatch heartbeat runs this independently of build and merge
+// admission. It starts no worker. The next merge tick claims released roots.
+export function reviewReaskOf(args, { take = snapshot, runs = liveRunsIn, now = Date.now, runSweep = sweep } = {}) {
+  const report = { ...emptyReport(), due: [] };
+  const deadline = now() + BUDGET_MS;
+  try {
+    const { repository, dir, picked, dispatch, stages = "", "pick-only": preview = "false" } = args;
+    if (stages.trim() && !stages.split(/[,\s]+/u).includes("merge")) return { ...report, skipped: "merge stage not selected" };
+    const short = dispatch && shortOfRoom(dispatch);
+    if (short) return { ...report, skipped: short };
+    const taken = sweepSnapshot({ picked, repository, dir }, { take });
+    const cwd = process.cwd();
+    const home = mainCheckout(cwd);
+    const known = runs(home);
+    const { groups } = classify(taken);
+    const plan = reaskPlan({ groups, issues: taken.issues, asking: askedIssues(known, repository),
+      reviewBlocked: (issue) => holdsReviewReentry(known, repository, issue, now()),
+    }).filter(({ act, due }) => act === "retry-review" && due <= now());
+    report.due = plan.map(({ number }) => number);
+    if (preview === "true") return report;
+    const reviewBlocked = (_repo, issue) => holdsReviewReentry(runs(home), repository, issue, now());
+    return { ...report, ...runSweep({ plan, repository, cwd, deadline, reviewBlocked }) };
   } catch (error) {
     return stopped(report, error);
   }

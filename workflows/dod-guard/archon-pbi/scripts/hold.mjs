@@ -85,7 +85,7 @@ function spendRetries(deps, repository, comments) {
 export function holdIssue({ repository, issue, reason, reviewPlan = false }, deps = DEPS) {
   const comments = reviewPlan ? deps.comments(repository, issue) : commentsOr(deps, repository, issue);
   const kind = holdKind(reason, comments);
-  const planHold = reviewPlanReceipts(comments).length ? stuckPark(reason) : reviewPlanHold(reason, (deps.now ?? Date.now)() + REENTRY_DELAY);
+  const planHold = reviewPlanReceipts(comments).length ? stuckPark(reason) : reviewPlanHold(reason, (deps.now ?? Date.now)() + REENTRY_DELAY, reviewPlan);
   const park = reviewPlan
     ? planHold
     : kind.stuck ? stuckPark(reason, kind) : heldPark(reason);

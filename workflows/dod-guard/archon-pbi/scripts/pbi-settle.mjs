@@ -112,8 +112,11 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   // whatever Archon renders for an integer zero.
   const left = String(reroutesLeft(reroutesOf(dirname(history)), step.issue, step.owner));
   const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", "), reroutes_left: left };
+  const reviewTarget = queue === "merge" && retryableReviewPlan(step) && joined.pick?.pull_request > 0
+    ? { number: joined.pick.pull_request, head: run("git", ["rev-parse", "HEAD"], repo).trim() } : null;
   return print({
     decision: "resolve",
+    reviewTarget,
     blocked,
     unblocks_when: unblocksWhen,
     summary: step.summary,
@@ -174,7 +177,7 @@ export function actCommand({ queue, repository, dir, repo }, parks) {
   const reason = moved ? moved.failed : chosen.hold?.reason;
   if (reason) {
     const held = holdIssue({ repository, issue: stop.issue, reason,
-      reviewPlan: queue === "merge" && !moved && retryableReviewPlan(stop.step),
+      reviewPlan: queue === "merge" && !moved ? stop.reviewTarget : null,
     }, parks);
     const problem = [chosen.problem, moved?.problem ?? "", held.problem ?? ""].filter(Boolean).join("; ");
     return { out: JSON.stringify({ ...acted, parked: held.ok, problem }), code: held.ok ? 0 : 1 };

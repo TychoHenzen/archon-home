@@ -6,7 +6,7 @@
 // node is not here: it runs after a failed dod-guard pin, so it has a script
 // of its own that loads none of the modules these commands load (pbi-report.mjs).
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { reaskOf } from "./reask-tick.mjs";
+import { reaskOf, reviewReaskOf } from "./reask-tick.mjs";
 import { nextQuestion } from "./questions.mjs";
 import { answerCommand, gateCommand, questionCommand, recordAnswersCommand } from "./pbi-ask.mjs";
 import { closeCommand } from "./pbi-close.mjs";
@@ -27,6 +27,7 @@ runCli({
     preflight: (args) => JSON.stringify(queuePreflight(args)),
     pick: pickCommand,
     reask: (args) => JSON.stringify(reaskOf(args, { busy: busyReason })),
+    "review-reask": (args) => JSON.stringify(reviewReaskOf(args)),
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,

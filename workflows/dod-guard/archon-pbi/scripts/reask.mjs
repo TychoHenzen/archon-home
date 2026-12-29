@@ -31,7 +31,7 @@ import { adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
 import { UNASKED, WAITING, awaitedOf, holdOf, retryNote } from "./parks.mjs";
 import { issueComments, issueOpen, postComment, readAnswer } from "./answers.mjs";
 import { putQuestion } from "./ask.mjs";
-import { reviewPlanReentry, releaseReviewPlan } from "./review-plan-retry.mjs";
+import { reviewReentryBlock, reviewPlanReentry, releaseReviewPlan } from "./review-plan-retry.mjs";
 import { oneLine } from "./route.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
@@ -112,6 +112,7 @@ const DEPS = {
   drop: deleteComment,
   now: Date.now,
   comments: issueComments,
+  reviewReentryBlock,
 };
 
 function unpark(deps, repository, number) {
