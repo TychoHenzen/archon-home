@@ -10,6 +10,7 @@ const DISABLED_FEATURES = [
 ];
 const THREAD_CREATION = new Set(["thread/start", "thread/resume", "thread/fork"]);
 const SHELL_GRANT = "archon-native-shell";
+const GUARDED_SHELL = "archon-command-guard";
 const RESTRICTED_GRANT = "archon-restricted";
 
 function catalogModels(file, patch = null, agents = null) {
@@ -92,16 +93,27 @@ export function checkRequest(
     request.params ??= {};
     request.params.model ??= models[0];
     const config = request.params.config ??= {};
-    const servers = config.mcp_servers ?? {};
+    config.mcp_servers ??= {};
+    const servers = config.mcp_servers;
     const shellGrant = Object.hasOwn(servers, SHELL_GRANT);
     const restricted = Object.hasOwn(servers, RESTRICTED_GRANT);
     const profile = servers[SHELL_GRANT]?.args?.[0] ?? "shell";
     if (!["shell", "edit", "research", "capture"].includes(profile)) throw new Error("Unknown Archon tool profile");
     if (profile === "edit" && !editCatalog) throw new Error("Missing Archon edit catalog");
     if (shellGrant && restricted) throw new Error("An Archon node cannot request both shell and restricted tools");
-    for (const grant of [shellGrant && SHELL_GRANT, restricted && RESTRICTED_GRANT].filter(Boolean)) {
+    for (const grant of [restricted && RESTRICTED_GRANT].filter(Boolean)) {
       if (servers[grant]?.command !== grant) throw new Error(`Invalid Archon node tool declaration: ${grant}`);
       config.mcp_servers[grant] = { command: launcher, args: ["--policy-marker"] };
+    }
+    const shellEnabled = !restricted && (shellGrant || defaultShell === true);
+    if (shellEnabled) {
+      if (shellGrant && servers[SHELL_GRANT]?.command !== SHELL_GRANT) {
+        throw new Error(`Invalid Archon node tool declaration: ${SHELL_GRANT}`);
+      }
+      delete config.mcp_servers[SHELL_GRANT];
+      config.mcp_servers[GUARDED_SHELL] = { command: launcher, args: ["--command-guard"] };
+    } else {
+      delete config.mcp_servers[GUARDED_SHELL];
     }
     const contextMode = config.mcp_servers?.["context-mode"];
     if (contextMode?.args?.[0]?.endsWith("/context-mode-launch.mjs") && contextMode.args[1] === "codex") {
@@ -117,8 +129,8 @@ export function checkRequest(
       delete config[`features.${feature}`];
       config.features[feature] = false;
     }
-    config.features.shell_tool = shellGrant || (defaultShell === true && !restricted);
-    config.features.unified_exec = config.features.shell_tool;
+    config.features.shell_tool = false;
+    config.features.unified_exec = false;
     if (openai) config.model_provider = "openai";
     config.features.view_image = profile === "edit" || profile === "capture";
     config.features.multi_agent_v2 = research && Boolean(researchCatalog);
@@ -152,6 +164,40 @@ async function relay(child, target) {
 }
 
 if (import.meta.main) {
+  if (process.argv[2] === "--command-guard" && process.argv.length === 3) {
+    const { serveTools } = await import("../mcp/stdio.mjs");
+    const { DEFAULT_LIMIT_MS, runGuardedCommand } = await import("./command-guard.mjs");
+    await serveTools("archon-command-guard", [{
+      definition: {
+        name: "run_command",
+        description: "Run one Windows PowerShell command with a 10-minute time limit and a shared host memory limit.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            command: { type: "string", description: "One Windows shell command." },
+            cwd: { type: "string", description: "Working directory. Defaults to the workflow checkout." },
+          },
+          required: ["command"],
+          additionalProperties: false,
+        },
+      },
+      run: ({ command, cwd = process.cwd() }) => {
+        const result = runGuardedCommand(command, { cwd, limitMs: DEFAULT_LIMIT_MS });
+        const details = `Step: ${result.step}\nCommand: ${result.command}\nTime limit: 10 minutes\nMemory limit: ${result.memoryLimitMb} MiB`;
+        const output = `${result.stdout}${result.stderr}${result.error}`.slice(-64 * 1024);
+        const text = `${output}\n${details}\nExit status: ${result.status ?? "stopped"}`;
+        if (result.timedOut || result.memoryLimited || result.status !== 0) {
+          return {
+            type: "text",
+            isError: true,
+            text: `${details}\nThe command failed or reached its limit. Try a smaller command or retry the step.\n${output}`,
+          };
+        }
+        return { type: "text", text };
+      },
+    }]);
+    process.exit(0);
+  }
   if (process.argv[2] === "--policy-marker" && process.argv.length === 3) {
     const { serveTools } = await import("../mcp/stdio.mjs");
     await serveTools("archon-node-policy", []);
