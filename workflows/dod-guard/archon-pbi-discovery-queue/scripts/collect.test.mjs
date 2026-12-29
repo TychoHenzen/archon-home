@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { project } from "../../archon-pbi/scripts/testing/fake-project.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { collectCommand, gather } from "./collect.mjs";
 import { openHousekeeping } from "./housekeeping.mjs";
@@ -46,6 +47,36 @@ test("a tick with a waiting discovery reads the Project before picking records",
   );
   assert.equal(JSON.parse(output).state, "ready");
   assert.equal(projectReads, 1);
+});
+
+test("the default backlog limit leaves records waiting at 16 roots and picks them at 15", (t) => {
+  const dir = scratch(t);
+  const previousWorkflowId = process.env.WORKFLOW_ID;
+  process.env.WORKFLOW_ID = "tick-backlog-limit";
+  t.after(() => {
+    if (previousWorkflowId === undefined) delete process.env.WORKFLOW_ID;
+    else process.env.WORKFLOW_ID = previousWorkflowId;
+  });
+  const waitingRecord = recordComment(100, 12, [record("A")]);
+  const blockedGithub = fakeGitHub({ labelled: [12], comments: { 12: [waitingRecord] } });
+  const blocked = JSON.parse(collectCommand(
+    { repository: "o/r", dir, workflow: "pbi-discovery-queue", "waiting-limit": "16" },
+    { live: () => [], read: () => project(...Array.from({ length: 16 }, (_, index) => [index + 1, "Todo"])) },
+    blockedGithub.run,
+  ));
+  assert.equal(blocked.state, "idle");
+  assert.match(blocked.reason, /at or above waiting_limit 16/u);
+  assert.equal(blockedGithub.calls.some((call) => call.includes("--input")), false);
+
+  const readyDir = scratch(t);
+  const readyGithub = fakeGitHub({ labelled: [12], comments: { 12: [waitingRecord] } });
+  const ready = JSON.parse(collectCommand(
+    { repository: "o/r", dir: readyDir, workflow: "pbi-discovery-queue", "waiting-limit": "16" },
+    { live: () => [], read: () => project(...Array.from({ length: 15 }, (_, index) => [index + 1, "Todo"])) },
+    readyGithub.run,
+  ));
+  assert.equal(ready.state, "ready");
+  assert.equal(ready.count, 1);
 });
 
 test("an active discovery run makes the tick busy without checking GitHub", (t) => {
