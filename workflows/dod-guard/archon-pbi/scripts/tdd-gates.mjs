@@ -29,8 +29,11 @@ export const nameOf = ([program, args]) =>
 
 // Why a check stopped a command that ran past its limit, with the end of its
 // output, where dotnet and Godot say what they were doing.
-export const ranOutOfTime = (command, limit, output) =>
-  `${nameOf(command)} ran out of time after ${spanOf(limit)} and was ` +
+export const ranOutOfTime = (command, limit, output, step = "") =>
+  `${step ? `${step}: ` : ""}${nameOf(command)} ran out of time after ${spanOf(limit)} and was ` +
+  `stopped. Its last output: ${tail(output) || "none"}`;
+export const ranOutOfMemory = (command, limit, output, step = "") =>
+  `${step ? `${step}: ` : ""}${nameOf(command)} reached its ${limit} MiB shared command memory limit and was ` +
   `stopped. Its last output: ${tail(output) || "none"}`;
 
 // A command that ran past its limit. It is thrown, so no caller can miss it:
@@ -41,12 +44,12 @@ export class RanOut extends Error {
 }
 
 // The supervisor's report on `command` run in `repo` for at most `limit`
-// milliseconds: { status, timedOut, stdout, stderr, error }. The supervisor
+// milliseconds, under the host's shared command memory limit. The supervisor
 // (run-limited.mjs) ends a command that outlives its limit together with every
 // process the command started, which spawnSync's own timeout does not.
 // ASSUMPTION: a supervisor that has not reported a minute past the limit is
 // stuck itself, so its command counts as timed out.
-function supervised(repo, [program, args], limit) {
+function supervised(repo, [program, args], limit, memoryLimitMb) {
   const real = program === "node" ? process.execPath : program;
   const options = {
     cwd: repo,
@@ -58,7 +61,12 @@ function supervised(repo, [program, args], limit) {
   const started = spawnSync(
     process.execPath,
     [SUPERVISOR, String(limit), real, ...args],
-    options,
+    {
+      ...options,
+      env: memoryLimitMb === undefined
+        ? process.env
+        : { ...process.env, ARCHON_COMMAND_MEMORY_LIMIT_MB: String(memoryLimitMb) },
+    },
   );
   if (started.error?.code === "ETIMEDOUT") {
     return { timedOut: true, stdout: "", stderr: "", error: "" };
@@ -73,14 +81,17 @@ function supervised(repo, [program, args], limit) {
 // One profile command, `[program, args]`, run in `repo` and judged by its exit
 // code alone. A command still running at `limit` milliseconds is ended with
 // every process it started, and throws RanOut.
-export function exec(repo, command, limit) {
+export function exec(repo, command, limit, { memoryLimitMb } = {}) {
   if (!Number.isFinite(limit) || limit <= 0) {
     throw new Error(`${nameOf(command)} needs a limit above 0, not ${limit}`);
   }
-  const said = supervised(repo, command, limit);
+  const said = supervised(repo, command, limit, memoryLimitMb);
   const output = `${said.stdout}${said.stderr}${said.error}`;
   if (said.timedOut) {
-    throw new RanOut(ranOutOfTime(command, limit, output));
+    throw new RanOut(ranOutOfTime(command, limit, output, said.step));
+  }
+  if (said.memoryLimited) {
+    throw new RanOut(ranOutOfMemory(command, said.memoryLimitMb, output, said.step));
   }
   return { ok: said.status === 0, output };
 }
