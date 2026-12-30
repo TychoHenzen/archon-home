@@ -59,10 +59,16 @@ export function waitedFor(groups) {
 // 2026-12-11). The root started beside it is In Progress, which the queue
 // resumes before any Todo root, and once it waits too there are two roots
 // in flight and no third starts. So at most two branches are half built,
-// not the four of 2026-12-01 to 2026-12-03.
+// not the four of 2026-12-01 to 2026-12-03. An explicit wait on another
+// repository also allows one independent root when nothing in this queue can
+// satisfy it: archon-home #294 waited for an upstream runtime fix and all four
+// unrelated ready Todo roots stood idle. An in-repository blocker still gets
+// its existing priority, and the original wait stays parked.
 export function heldByFlight(groups) {
   const flights = inFlightRoots(groups);
-  return flights.length > 1 || flights.some((group) => group.asking !== true);
+  const canWaitBeside = (group) => group.asking === true ||
+    (group.externalWait === true && (group.awaits ?? []).length === 0);
+  return flights.length > 1 || flights.some((group) => !canWaitBeside(group));
 }
 
 // While roots in flight hold Todo roots back (heldByFlight), the build queue

@@ -66,6 +66,16 @@ export function flightFacts(root) {
 
 const WAITED = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 
+// An explicit wait for another repository cannot be advanced by this build
+// queue. Like an owner-only wait, it can leave room for one independent root.
+// No park is released here; reask still checks the named dependency.
+export function waitsElsewhere(root, repository) {
+  const park = parkedRecords(root?.issue?.comments ?? []).at(-1);
+  const external = WAITED.exec(awaitedOf(String(park?.blocked ?? ""))?.on ?? "")?.[1];
+  return Boolean(repository && external && external.toLowerCase() !== repository.toLowerCase());
+}
+
+
 // The issues of this repository that a root in flight waits for: its open
 // blockers, the issue its newest park waits for (ask.mjs waitPark), and in
 // turn everything those wait for (ahead.mjs waitsOn). The build and refine
