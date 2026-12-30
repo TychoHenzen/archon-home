@@ -18,7 +18,9 @@ Read `brief`. It names the pull
 request, its base and head, the slots file, the diff, the violations file, the
 PBI and its sub-issues, and the governing instruction files. Read those via
 `slots`, `diff`, `violations`, `pbi`, `sub_issues`, and, when present,
-`agents` and `claude`.
+`agents` and `claude`. Read all of `slots` using consecutive bounded line
+ranges (up to 500 lines per read) until the closing array bracket. Copy each
+slot name literally, without appending explanations to it.
 
 This workflow runs no investigators. Each question is assigned to a lens
 judge. That judge answers it from the checkout, using read-only Git where it
@@ -46,9 +48,14 @@ you need not count or copy them.
 The check's refusal of the plan the last planner returned (empty on the
 first try): $INPUTS.correction
 
-When it is not empty, read `previous_plan`, the plan that was refused. Fix
-what the refusal names and keep every entry it does not name as it is. Then
-return the whole corrected array, not only the entries you changed.
+When the correction is not empty and the reader declares a `previous_plan`
+scope, read that saved plan in consecutive bounded line ranges. Fix what the
+refusal names and keep every entry it does not name as it is. Then return the
+whole corrected array, not only the entries you changed.
+
+When there is no `previous_plan` scope, the last reply did not contain a
+parseable plan. Start a fresh whole plan from the fixed slots; use any
+correction as guidance. The absence of that scope is not a reason to block.
 
 Return the JSON array described in "### Plan" as a JSON string in `payload`
 with outcome `written`. The payload is the array itself, not an object that
