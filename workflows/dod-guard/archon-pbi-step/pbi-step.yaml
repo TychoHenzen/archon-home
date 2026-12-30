@@ -274,6 +274,7 @@ nodes:
   # Stages on an existing pull request work on its head branch, from
   # GitHub's copy of it. A local branch ahead of GitHub's, which an earlier
   # stage left when it stopped before its push, is pushed first, and one that
+  # Guarded Odd Assembly triage instead archives local-only commits and pushes nothing.
   # GitHub's copy has also moved past is kept on a pushed kept/ branch, which
   # the output names, before the switch (branch.mjs checkoutBranch).
   # ASSUMPTION: a submodule that differs from HEAD's record here holds no

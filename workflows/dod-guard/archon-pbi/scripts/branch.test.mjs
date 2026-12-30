@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
 import { checkoutBranch } from "./branch.mjs";
 import { verifyBeforePush } from "./pack-candidate.mjs";
-import { keptName } from "./publish.mjs";
+import { keptName, publishBranch } from "./publish.mjs";
 import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 
 const BRANCH = "codex/3-fix-the-queue";
@@ -47,7 +47,7 @@ test("Odd Assembly checks out the owned conflicting PR without publishing its st
   assert.equal(out.head, remote);
   assert.equal(out.localOnly, true);
   assert.equal(out.local_candidate, local);
-  assert.equal(git(repo, ["rev-parse", "refs/archon/conflict-candidates/3"]), local);
+  assert.equal(git(repo, ["rev-parse", `refs/archon/conflict-candidates/3/${local}`]), local);
   assert.equal(out.pushed, 0);
   assert.equal(git(repo, ["rev-parse", out.kept]), local);
   assert.equal(git(origin, ["for-each-ref", "--format=%(objectname)", `refs/heads/${out.kept}`]), "");
@@ -56,9 +56,12 @@ test("Odd Assembly checks out the owned conflicting PR without publishing its st
   assert.throws(() => git(repo, ["merge", "--no-commit", protectedHead]));
   assert.equal(git(repo, ["diff", "--name-only", "--diff-filter=U"]), "a.txt");
   git(repo, ["merge", "--abort"]);
+  const later = commitFile(repo, "later.txt", "Second unpublished repair");
+  assert.equal(publishBranch(repo, { branch: BRANCH, issue: 3 }).pendingConflict, true);
+  assert.equal(onGitHub(origin, BRANCH), remote);
   const resumed = checkoutBranch(repo, pick, deps);
   assert.equal(resumed.head, remote);
-  assert.equal(resumed.local_candidate, local);
+  assert.equal(resumed.local_candidate, [later, local].sort().join(","));
 
   // Publication still follows the exact-protected ancestry gate.
   git(repo, ["remote", "set-url", "origin", "https://github.com/TychoHenzen/odd-assembly.git"]);

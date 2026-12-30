@@ -16,16 +16,17 @@ Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
 
-A preserved local candidate SHA is available in `$INPUTS.local_candidate`
+A comma-separated list of preserved candidate SHAs is available in `$INPUTS.local_candidate`
 (empty when none was archived). This local ref has not been published. The
-PR's exact remote head is still the first parent you must use. Inspect any
+PR's exact remote head is still the first parent you must use. Inspect every
 local candidate before resolving: compare the candidate's issue-specific
 changes, separating its old base merge from issue work, and incorporate those
 fixes or demonstrate they already exist in the resolved tree. If you cannot
 reconcile it, report the exact stopping reason and do not push.
 
-If a candidate was supplied, add `localCandidateReconciliation` to the same
-state file after verifying the resolved commit. It must contain `candidate`
+If candidates were supplied, add a `localCandidateReconciliation` array to the
+same state file after verifying the resolved commit. Give each candidate a
+record containing `candidate`
 (the exact supplied SHA), `merge` (the resolved commit SHA), `disposition`
 (`incorporated` or `already-covered`), and nonempty `evidence` citing the
 changes and checks that demonstrate the reconciliation. This record never
