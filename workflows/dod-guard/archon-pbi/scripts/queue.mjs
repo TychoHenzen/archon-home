@@ -9,7 +9,7 @@ import { GITHUB, takeSnapshot } from "./closure-run.mjs";
 import { inTime } from "./deadline.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup } from "./epic.mjs";
-import { asksOwner, awaitedBy, flightFacts, inFlightBranch, ownBranch } from "./in-flight.mjs";
+import { asksOwner, awaitedBy, flightFacts, inFlightBranch, ownBranch, waitsElsewhere } from "./in-flight.mjs";
 import { readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
 import { replyGroup } from "./reply.mjs";
@@ -163,7 +163,8 @@ function aheadOf(group, members, line, freed, summarize) {
 // The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
 // marks a Todo root that nothing but its own unfinished branch holds,
 // `inFlight` names the branch of a root in flight, or is "", `asking`
-// says whether only a person ends a root in flight's wait (asksOwner), `title` and
+// says whether only a person ends a root in flight's wait (asksOwner),
+// `externalWait` marks an explicit wait on another repository, `title` and
 // `park` are what the queue alert says of a root in flight (flightFacts), and
 // `awaits` lists the issues a root in flight waits for (route.mjs). `members` lists
 // the group's issues, its root first. `ahead` says why the refine queue may
@@ -215,6 +216,7 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
         unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
         inFlight,
         asking: inFlight !== "" && asksOwner(root),
+        externalWait: inFlight !== "" && waitsElsewhere(root, taken.repository),
         ...(inFlight ? flightFacts(root) : {}),
         awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
         members,
