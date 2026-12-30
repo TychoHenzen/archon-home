@@ -11,6 +11,13 @@ sections and scripts needed for this stage, from that copy.
 
 Your scratch folder is `$ARTIFACTS_DIR/scratch`.
 
+Correction from the deterministic pre-apply checker (empty on first pass):
+$INPUTS.correction
+
+If this is a revision, read the saved verdicts and the original output again.
+Correct only invalid evidence by quoting whole tokens in source order. Never
+change a verdict just to satisfy the checker; reassess it only on factual grounds.
+
 A follow-up is an issue that changes no code. It holds one `Measured:` line
 that states a result only a merged fix can show, and a command that prints
 what shows it. A script has run each command in this checkout, which is
@@ -68,6 +75,13 @@ checks the file and closes the follow-up or asks the owner.
   alone does not mark a gap. The script refuses invented or reordered evidence.
   For `not-yet` leave it empty: nothing checks it, so
   no comment or question ever quotes it, and `reason` says what is missing.
+
+After writing, run the read-only validation command and correct any reported
+excerpt errors from the unchanged recorded output before declaring:
+
+```bash
+node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" validate --dir="$ARTIFACTS_DIR/follow-up"
+```
 
 Declare `outcome: written` once the file is written, with the counts of each
 verdict in `summary`. Declare `blocked` only when you could not read the queue

@@ -107,6 +107,39 @@ nodes:
     mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
     with:
       dod_guard: "$preflight.output.dod_guard"
+      correction: ""
+    output_format:
+      type: object
+      properties:
+        outcome: { type: string, enum: [written, blocked] }
+        summary: { type: string, pattern: '\S' }
+      required: [outcome, summary]
+
+  # Validate the judge's exact recorded evidence before the mutation stage.
+  # One bounded revision receives concrete diagnostics; apply still checks everything.
+  - id: validate
+    depends_on: [judge]
+    when: "$judge.output.outcome == 'written'"
+    bash: |
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" validate --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        valid: { type: boolean }
+        problems: { type: string }
+      required: [valid, problems]
+
+  - id: revise
+    depends_on: [preflight, validate]
+    when: "$validate.output.valid == false"
+    command: judge
+    model: medium
+    context: fresh
+    mutates_checkout: false
+    mcp: { path: ../archon-shared/mcp/native-shell-context-codex.json, optional: true }
+    with:
+      dod_guard: "$preflight.output.dod_guard"
+      correction: "$validate.output.problems"
     output_format:
       type: object
       properties:
@@ -117,8 +150,25 @@ nodes:
   # Checks every verdict, then closes, asks and records. A check that fails
   # writes nothing, and every follow-up is checked again on the next run.
   - id: apply
-    depends_on: [preflight, judge]
-    when: "$judge.output.outcome == 'written'"
+    depends_on: [preflight, validate]
+    when: "$validate.output.valid == true"
+    bash: |
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" apply \
+        --repository="$repository" --dir="$ARTIFACTS_DIR/follow-up"
+    output_format:
+      type: object
+      properties:
+        closed: { type: array }
+        asked: { type: array }
+        waiting: { type: array }
+        problems: { type: array }
+        summary: { type: string }
+      required: [closed, asked, waiting, problems, summary]
+
+  - id: apply-revised
+    depends_on: [preflight, revise]
+    when: "$revise.output.outcome == 'written'"
     bash: |
       repository=$preflight.output.repository
       node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" apply \
@@ -137,7 +187,7 @@ nodes:
   # refuses a reference to a failed node's output. The script loads no
   # dod-guard, so the report still runs when the run's pin failed.
   - id: report
-    depends_on: [collect, base, judge, apply]
+    depends_on: [collect, base, judge, apply, apply-revised]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check-report.mjs" report --dir="$ARTIFACTS_DIR/follow-up"

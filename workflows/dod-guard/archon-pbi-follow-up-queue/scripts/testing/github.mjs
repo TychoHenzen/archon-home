@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import process from "node:process";
+import { followUpBody } from "../../../archon-pbi/scripts/testing/follow-up-body.mjs";
 
 const ok = (stdout) => ({ status: 0, stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), stderr: "" });
 const PROJECT = { ownerLogin: "o", basePath: "users/o", number: 2, title: "p" };
@@ -14,7 +15,7 @@ export const comment = (id, body, association = "OWNER") => ({ id, author_associ
 // maps a follow-up's number to its comments. Every comment posted lands in
 // `posted` and in the issue's comments, so a later read sees it, and every
 // close lands in `closed`. `failProject` makes the Project writes fail.
-export function fakeGitHub({ followed = {}, comments = {}, failProject = false } = {}) {
+export function fakeGitHub({ followed = {}, comments = {}, current = {}, failProject = false } = {}) {
   const calls = [];
   const posted = [];
   const closed = [];
@@ -30,6 +31,10 @@ export function fakeGitHub({ followed = {}, comments = {}, failProject = false }
       }
       statuses.push(args.at(-2));
       return ok({});
+    }
+    const live = /^issue view (\d+) --repo (\S+) --json state,body$/u.exec(joined);
+    if (live) {
+      return ok(current[Number(live[1])] ?? { state: "OPEN", body: followUpBody({ first: "Follow-up of #200: the fix." }) });
     }
     const view = /^issue view (\d+) --repo (\S+) --json state,closedAt$/u.exec(joined);
     if (view) {

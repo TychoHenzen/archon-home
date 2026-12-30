@@ -21,6 +21,7 @@ import { applyCommand } from "./apply.mjs";
 import { collectCommand } from "./collect.mjs";
 import { executeCommand } from "./execute.mjs";
 import { collectedPath, queuePath, readJson, workPath, writeJson } from "./run-files.mjs";
+import { validateCommand } from "./verdict-files.mjs";
 
 // The repository, checked the way every pbi queue checks it, without push
 // access: this queue writes only issues and comments. The linked Project is
@@ -107,6 +108,7 @@ runCli({
     preflight: preflightCommand,
     collect: collectCommand,
     execute: executeCommand,
+    validate: validateCommand,
     apply: applyCommand,
     adopt: adoptCommand,
     base: baseCommand,
