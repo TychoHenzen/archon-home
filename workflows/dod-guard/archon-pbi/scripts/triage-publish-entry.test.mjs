@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { DOD_GUARD } from "../../archon-shared/scripts/dod-guard.mjs";
 import { git } from "../../archon-shared/scripts/testing.mjs";
-import { candidateRef, localCandidates } from "./conflict-candidates.mjs";
+import { candidateRef, localCandidates, migrateFlatCandidate } from "./conflict-candidates.mjs";
 import { publishTriage } from "./triage-publish.mjs";
 import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 
@@ -43,6 +43,20 @@ test("the triage entrypoint refuses unreconciled repairs and clears every exact 
     candidate, merge: mergeSha, disposition: "already-covered", evidence: "fixture",
   }));
   writeFileSync(file, JSON.stringify(state));
+  const backup = sha => `refs/archon/conflict-migrations/75/${sha}`;
+  git(repo, ["update-ref", backup(pending), pending]);
+  git(repo, ["update-ref", "-d", candidateRef(75, pending), pending]);
+  await assert.rejects(launch, /migration is incomplete/u);
+  assert.equal(onGitHub(origin, branch), trustedHead);
+  assert.equal(git(repo, ["rev-parse", backup(pending)]), pending);
+  git(repo, ["update-ref", backup(later), later]);
+  git(repo, ["update-ref", "-d", candidateRef(75, later), later]);
+  git(repo, ["update-ref", "refs/archon/conflict-candidates/75", pending]);
+  await assert.rejects(launch, /migration is incomplete/u);
+  assert.equal(onGitHub(origin, branch), trustedHead);
+  assert.equal(git(repo, ["rev-parse", "refs/archon/conflict-candidates/75"]), pending);
+  assert.deepEqual(writes, []);
+  migrateFlatCandidate(repo, 75);
   assert.equal((await launch()).remoteHead, mergeSha);
   assert.deepEqual(writes, ["verified"]);
   assert.deepEqual(localCandidates(repo, 75), []);

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { git } from "../../archon-shared/scripts/testing.mjs";
-import { candidateRef, localCandidates, migrateFlatCandidate, requireCanonicalCandidates } from "./conflict-candidates.mjs";
+import {
+  candidateRef, localCandidates, migrateFlatCandidate, requireCanonicalCandidates,
+} from "./conflict-candidates.mjs";
 import { preserveForInspection } from "./conflict-checkout.mjs";
 import { publishBranch } from "./publish.mjs";
 import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
@@ -52,3 +54,17 @@ test("conflicting migration backup leaves the original flat ref untouched", t =>
   assert.equal(git(repo, ["rev-parse", flat]), old);
   assert.equal(git(repo, ["rev-parse", backup(old)]), wrong);
 });
+
+for (const stage of ["flat", "canonical"]) {
+  test("resume an interrupted migration with backup and " + stage + " both present", t => {
+    const { repo } = issueBranch(t, branch);
+    const sha = commitFile(repo, "old.txt");
+    git(repo, ["update-ref", backup(sha), sha]);
+    git(repo, ["update-ref", stage === "flat" ? flat : candidateRef(53, sha), sha]);
+    migrateFlatCandidate(repo, 53);
+    assert.deepEqual(localCandidates(repo, 53), [sha]);
+    assert.equal(git(repo, ["rev-parse", candidateRef(53, sha)]), sha);
+    assert.throws(() => git(repo, ["rev-parse", "--verify", backup(sha)]));
+    assert.throws(() => git(repo, ["rev-parse", "--verify", flat]));
+  });
+}
