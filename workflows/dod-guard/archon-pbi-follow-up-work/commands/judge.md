@@ -80,7 +80,7 @@ After writing, run the read-only validation command and correct any reported
 excerpt errors from the unchanged recorded output before declaring:
 
 ```bash
-node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" validate --dir="$ARTIFACTS_DIR/follow-up"
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi-follow-up-queue/scripts/check.mjs" validate --dir="$ARTIFACTS_DIR/follow-up"
 ```
 
 Declare `outcome: written` once the file is written, with the counts of each
