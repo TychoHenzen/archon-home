@@ -2,6 +2,7 @@ export const WINDOWS_RUNNER = String.raw`
 $ErrorActionPreference = 'Stop'
 $source = @'
 using System;
+using System.Diagnostics;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class ArchonCommand {
@@ -75,8 +76,9 @@ public static class ArchonCommand {
     IntPtr mutex = shared ? CreateMutex(IntPtr.Zero, false, @"Local\Archon.CommandGuard.Mutex") : IntPtr.Zero;
     if (shared) Check(mutex != IntPtr.Zero, "CreateMutex");
     if (shared) WaitForSingleObject(mutex, 0xffffffff);
+    IntPtr job = IntPtr.Zero;
     try {
-      IntPtr job = CreateJobObject(IntPtr.Zero, name); Check(job != IntPtr.Zero, "CreateJobObject");
+      job = CreateJobObject(IntPtr.Zero, name); Check(job != IntPtr.Zero, "CreateJobObject");
       var limits = new EXTENDED_LIMIT();
       uint returned;
       bool existing = shared && Marshal.GetLastWin32Error() == 183;
@@ -93,6 +95,9 @@ public static class ArchonCommand {
         SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(EXTENDED_LIMIT))),
         "SetInformationJobObject");
       return job;
+    } catch {
+      if (job != IntPtr.Zero) CloseHandle(job);
+      throw;
     } finally {
       if (shared) { ReleaseMutex(mutex); CloseHandle(mutex); }
     }
@@ -115,29 +120,43 @@ public static class ArchonCommand {
   // Terminate only this exact process, before closing its handles.
   static void StopBeforeResume(IntPtr process) {
     if (WaitForSingleObject(process, 0) == 0) return;
-    bool stopped = TerminateProcess(process, 125);
-    int error = Marshal.GetLastWin32Error();
-    if (WaitForSingleObject(process, 5000) == 0) return;
-    if (!stopped) throw new System.ComponentModel.Win32Exception(error, "TerminateProcess(suspended command)");
-    throw new TimeoutException("Suspended command did not terminate within five seconds");
+    var cleanupWait = Stopwatch.StartNew();
+    int error = 0;
+    while (true) {
+      bool stopped = TerminateProcess(process, 125);
+      if (!stopped) error = Marshal.GetLastWin32Error();
+      int remaining = (int)Math.Max(0, 5000 - cleanupWait.ElapsedMilliseconds);
+      uint wait = stopped ? (uint)remaining : (uint)Math.Min(remaining, 100);
+      if (WaitForSingleObject(process, wait) == 0) return;
+      if (cleanupWait.ElapsedMilliseconds >= 5000) {
+        if (error != 0)
+          throw new System.ComponentModel.Win32Exception(error, "TerminateProcess(suspended command)");
+        throw new TimeoutException("Suspended command did not terminate within five seconds");
+      }
+    }
   }
 
   static int RunProcess(string program, StringBuilder line, string cwd, ulong bytes) {
-    IntPtr shared = Job(@"Local\Archon.CommandGuard", bytes, true);
-    IntPtr own = Job(null, bytes, false);
-    IntPtr port = CreateIoCompletionPort(new IntPtr(-1), IntPtr.Zero, UIntPtr.Zero, 1);
-    Check(port != IntPtr.Zero, "CreateIoCompletionPort");
-    var association = new COMPLETION_PORT { CompletionKey = IntPtr.Zero, CompletionPort = port };
-    Check(
-      SetJobCompletionPort(own, 7, ref association, (uint)Marshal.SizeOf(typeof(COMPLETION_PORT))),
-      "AssociateCompletionPort");
-    var startup = new STARTUPINFO(); startup.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+    IntPtr shared = IntPtr.Zero;
+    IntPtr own = IntPtr.Zero;
+    IntPtr port = IntPtr.Zero;
     var info = new PROCESS_INFORMATION();
-    Check(
-      CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, true, 0x4, IntPtr.Zero, cwd, ref startup, out info),
-      "CreateProcess");
+    bool processCreated = false;
     bool resumed = false;
     try {
+      shared = Job(@"Local\Archon.CommandGuard", bytes, true);
+      own = Job(null, bytes, false);
+      port = CreateIoCompletionPort(new IntPtr(-1), IntPtr.Zero, UIntPtr.Zero, 1);
+      Check(port != IntPtr.Zero, "CreateIoCompletionPort");
+      var association = new COMPLETION_PORT { CompletionKey = IntPtr.Zero, CompletionPort = port };
+      Check(
+        SetJobCompletionPort(own, 7, ref association, (uint)Marshal.SizeOf(typeof(COMPLETION_PORT))),
+        "AssociateCompletionPort");
+      var startup = new STARTUPINFO(); startup.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+      Check(
+        CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, true, 0x4, IntPtr.Zero, cwd, ref startup, out info),
+        "CreateProcess");
+      processCreated = true;
       Check(AssignProcessToJobObject(shared, info.hProcess), "AssignProcessToJobObject(shared)");
       Check(AssignProcessToJobObject(own, info.hProcess), "AssignProcessToJobObject(command)");
       Check(ResumeThread(info.hThread) != 0xffffffff, "ResumeThread");
@@ -156,7 +175,7 @@ public static class ArchonCommand {
         ? unchecked((int)0xC0000017)
         : unchecked((int)code);
     } catch {
-      if (!resumed) {
+      if (processCreated && !resumed) {
         try { StopBeforeResume(info.hProcess); }
         catch (Exception cleanupError) {
           // Report cleanup separately without losing the original setup error.
@@ -166,11 +185,11 @@ public static class ArchonCommand {
       }
       throw;
     } finally {
-      CloseHandle(info.hThread);
-      CloseHandle(info.hProcess);
-      CloseHandle(port);
-      CloseHandle(own);
-      CloseHandle(shared);
+      if (info.hThread != IntPtr.Zero) CloseHandle(info.hThread);
+      if (info.hProcess != IntPtr.Zero) CloseHandle(info.hProcess);
+      if (port != IntPtr.Zero) CloseHandle(port);
+      if (own != IntPtr.Zero) CloseHandle(own);
+      if (shared != IntPtr.Zero) CloseHandle(shared);
     }
   }
 }
