@@ -14,11 +14,15 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 // An error Archon prints for a worktree before it tries to remove it: its
-// merge check failed, or it could not list a project's worktrees. Any other
-// error is a removal failure.
+// merge check failed, or it could not list a project's worktrees. The age
+// pass can also report the exact branch-ref verification read directly,
+// without the merge-check prefix. Any other error is a removal failure.
 const CHECK_ERROR = /^(?:merge check failed: |Command failed: git -C .+? worktree list\b)/u;
 
-export const isCheckError = (error) => CHECK_ERROR.test(error);
+const BRANCH_CHECK =
+  /^Failed to verify local branch '([^']+)' at (.+?): Command failed: git -C \2 show-ref --verify --quiet refs\/heads\/\1(?:\r?\n|$)/u;
+
+export const isCheckError = (error) => CHECK_ERROR.test(error) || BRANCH_CHECK.test(error);
 
 // The reads a check error can name that this asks git again. Archon's merge
 // check catches git's error and keeps only the command, so git's answer is
