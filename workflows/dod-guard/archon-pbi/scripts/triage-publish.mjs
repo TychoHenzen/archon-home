@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isEntry } from "../../archon-shared/scripts/cli.mjs";
 import { git as repoGit } from "./refs.mjs";
-import { candidateRef, localCandidates } from "./conflict-candidates.mjs";
+import { candidateRef, localCandidates, requireCanonicalCandidates } from "./conflict-candidates.mjs";
 import { verifyBeforePush } from "./pack-candidate.mjs";
 
 export function guardedTriageRunner(git, { head, target }, receipt) {
@@ -73,6 +73,7 @@ export async function publishTriage([root, repository, pull, issue, stateFile, e
   const selection = selectionOf(state, { repository, pull, issue });
   const candidates = expectedCandidate.split(",").filter(Boolean);
   const confirmCandidate = () => {
+    requireCanonicalCandidates(repo, issue);
     if (localCandidates(repo, issue).join(",") !== expectedCandidate) {
       throw new Error("Local conflict candidate moved since checkout; no push made");
     }

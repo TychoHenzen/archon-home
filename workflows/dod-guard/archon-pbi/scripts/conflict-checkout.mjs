@@ -1,4 +1,4 @@
-import { candidateRef, localCandidates } from "./conflict-candidates.mjs";
+import { candidateRef, localCandidates, migrateFlatCandidate } from "./conflict-candidates.mjs";
 import { keptName } from "./publish.mjs";
 import { commitOf, count, git, tracking } from "./refs.mjs";
 
@@ -12,6 +12,7 @@ export function preserveForInspection(repo, branch, issue) {
   const sha = commitOf(repo, `refs/heads/${branch}`);
   const remote = commitOf(repo, tracking(branch));
   if (!remote) throw new Error(`Cannot inspect ${branch}: the fetched PR head is missing`);
+  migrateFlatCandidate(repo, issue);
   if (!sha || count(repo, `${remote}..${sha}`) === 0) {
     return { branch, sha, pushed: 0, kept: "", localCandidate: localCandidates(repo, issue).join(",") };
   }
