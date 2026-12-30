@@ -69,6 +69,10 @@ test("planOf reads the plan array out of the wrappers a model puts around it", (
   const two = { plan, other: [] };
   assert.deepEqual(planOf(JSON.stringify(two)), two, "two arrays are left for check-plan to refuse");
   assert.throws(() => planOf("not json"), SyntaxError);
+  assert.deepEqual(planOf(text.slice(0, -1)), plan, "only the final array delimiter is missing");
+  for (const broken of ['[{"slot":', '[{"slot":"x"} garbage', '[{"slot":"x"},']) {
+    assert.throws(() => planOf(broken), SyntaxError);
+  }
 });
 
 test("thrownMessage keeps the message of an uncaught error and drops its stack", () => {
@@ -132,11 +136,52 @@ test("a planner that returns no plan, or one that is not JSON, is asked again", 
   assert.equal(none.state, "redo");
   assert.equal(none.problem, "the planner returned no plan: I could not read GitHub to verify the hold.");
   assert.equal(existsSync(join(dir, REFUSED_PLAN)), false, "nothing to correct");
+  const options = { dir, artifacts: dir, pack: dir, plugin: dir };
+  const manifest = () => {
+    review(["scope", "--phase=plan", ...Object.entries(options).map(([name, value]) => `--${name}=${value}`)]);
+    return readJson(join(dir, "review-files.json"));
+  };
+  assert.equal(Object.hasOwn(manifest(), "previous_plan"), false);
   const broken = save(dir, { outcome: "written", summary: "planned", payload: "[{" });
   assert.match(broken.problem, /^the planner's payload is not JSON: /u);
+  assert.equal(Object.hasOwn(manifest(), "previous_plan"), false);
   const wrapped = save(dir, { outcome: "written", summary: "planned", payload: JSON.stringify({ plan: good }) });
   assert.deepEqual([wrapped.state, wrapped.round], ["ready", 3]);
   assert.deepEqual(readJson(join(dir, "plan.json")), good);
+});
+
+// Odd #55, run 4743ad84: all 136 rows returned with a missing final
+// bracket, one literal slot annotated by the planner; the next round had
+// no previous_plan scope, despite the prompt requiring it.
+test("a missing array delimiter still requires every exact slot", (t) => {
+  const { dir, good } = planDir(t);
+  const slotsPath = join(dir, "slots.json");
+  const slots = readJson(slotsPath);
+  const more = Array.from({ length: 136 - slots.length }, (_, i) => ({
+    slot: `file:quests/part-${i}.py`, kind: "file", text: `quests/part-${i}.py`,
+  }));
+  writeFileSync(slotsPath, JSON.stringify([...slots, ...more]));
+  const rows = more.map(({ slot }) => ({
+    slot, excluded: { lens: "review-pr-hygiene", reason: "Covered by a different question." },
+  }));
+  const full = [...good, ...rows];
+  const malformed = [...full.slice(0, -1), { ...full.at(-1), slot: full.at(-1).slot + " (only removes lines)" }];
+  const raw = written(malformed);
+  raw.payload = raw.payload.slice(0, -1);
+  assert.equal(full.length, 136);
+  const first = save(dir, raw);
+  assert.equal(first.state, "redo");
+  assert.match(first.problem, /only removes lines/u);
+  assert.equal(readJson(join(dir, REFUSED_PLAN)).length, 136);
+
+  const missing = written(full.slice(0, -1));
+  missing.payload = missing.payload.slice(0, -1);
+  const second = save(dir, missing);
+  assert.equal(second.state, "redo", "recovering punctuation never waives slot coverage");
+  assert.match(second.problem, /part-/u);
+  const third = save(dir, written(full));
+  assert.equal(third.state, "ready", third.problem);
+  assert.deepEqual(readJson(join(dir, "plan.json")), full);
 });
 
 // Run 6114bc9b: "question R7 omits S6" parked odd-assembly #42.
@@ -189,6 +234,8 @@ test("the planner block passes the hold's reason and the refusal to the planner'
   assert.match(prompt, /\$INPUTS\.note/u);
   assert.match(prompt, /\$INPUTS\.correction/u);
   assert.match(prompt, /`previous_plan`/u);
+  assert.match(prompt, /no `previous_plan` scope/u);
+  assert.match(prompt, /Start a fresh whole plan/u);
   assert.match(prompt, /never a reason to return `blocked`/u);
   const loop = yamlNode("archon-pbi-step/pbi-step.yaml", "review-plan");
   assert.match(loop, new RegExp(`max_iterations: ${PLAN_ROUNDS}\\n`, "u"), "one loop turn per planner round");

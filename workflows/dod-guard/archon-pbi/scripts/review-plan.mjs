@@ -35,13 +35,32 @@ export function planRound({ dir }) {
   return JSON.stringify({ state: run ? "run" : "halt", correction: run ? (planned?.problem ?? "") : "" });
 }
 
+// A reply can end after its last complete row but omit the array's closing
+// bracket. Recover only that delimiter, never an unfinished row or extra text.
+// All rows still go through the ordinary exact slot and scanner checks below.
+function parsePayload(text) {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const trimmed = text.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("}")) {
+      try {
+        return JSON.parse(trimmed + "]");
+      } catch {
+        // This was not just a missing outer delimiter; retain the real error.
+      }
+    }
+    throw error;
+  }
+}
+
 // The plan array of a planner's reply. A model sometimes wraps the array in
 // an object, such as {"plan": [...]} or PowerShell's {"value": [...], "Count": 2}.
 // An object with exactly one array is read as that array, and a payload that
 // is a JSON string holds the plan encoded twice. Anything else is returned as
 // it is, for check-plan to refuse by name.
 export function planOf(text) {
-  const parsed = JSON.parse(text);
+  const parsed = parsePayload(text);
   const value = typeof parsed === "string" ? JSON.parse(parsed) : parsed;
   if (Array.isArray(value) || value === null || typeof value !== "object") {
     return value;
