@@ -7,6 +7,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { commitAll, git, initRepo, scratch } from "../../../archon-shared/scripts/testing.mjs";
 import { PROFILES } from "../tdd.mjs";
+import { RUNNER, recorder, snapshotTests } from "./hauler-fixture-scripts.mjs";
+export { GALLEY_CASE } from "./hauler-fixture-scripts.mjs";
 
 export const ISSUE = 138;
 export const BRANCH = "codex/138-milestone-3-furnished-rooms-and-class-1-haulers";
@@ -44,64 +46,6 @@ export const WORDS = "Every hauler's quarters hold bunks and its galley holds a 
 export const generator = (galley) => `export const generate = (seed) => ({ seed, quarters: ["bunk", "bunk"], galley: ${JSON.stringify(galley)} });\n`;
 const savedShip = (galley) => `${JSON.stringify({ seed: 1234, quarters: ["bunk", "bunk"], galley }, null, 2)}\n`;
 
-// Reads each case from its .cs file: the method name, the example's trait,
-// and an `// expects:` line the runner checks against the generated ship.
-// It prints dotnet test's summary line, which the build's checks read.
-const RUNNER = `import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import process from "node:process";
-import { generate } from "../Core/Generation/ShipGenerator.mjs";
-
-const only = /^Example=(.+)$/u.exec(process.argv[3] ?? "")?.[1];
-const ship = generate(1234);
-let failed = 0;
-let passed = 0;
-for (const file of readdirSync("UnitTests", { recursive: true }).filter((path) => path.endsWith(".cs"))) {
-  const text = readFileSync(join("UnitTests", file), "utf8");
-  if (only && /Trait\\("Example", "(E\\d+)"\\)/u.exec(text)?.[1] !== only) {
-    continue;
-  }
-  const name = /void (\\w+)/u.exec(text)[1];
-  const [, kind, first, second] = /\\/\\/ expects: (\\w+) (\\S+)(?: (\\S+))?/u.exec(text);
-  const ok = kind === "snapshot" ? readFileSync(first, "utf8") === \`\${JSON.stringify(ship, null, 2)}\\n\` : ship[first].includes(second);
-  if (ok) {
-    passed += 1;
-  } else {
-    failed += 1;
-    console.log(\`  Failed \${name}\`);
-  }
-}
-console.log(\`\${failed ? "Failed!" : "Passed!"}  - Failed: \${failed}, Passed: \${passed}, Skipped: 0, Total: \${failed + passed}\`);
-process.exit(failed ? 1 : 0);
-`;
-
-// The command the profile names in `record`. write-off has no such tool yet
-// (2026-12-11), so this stand-in repository supplies one: the tests show what
-// the build does once write-off has one, not that write-off does.
-const RECORDER = `import { writeFileSync } from "node:fs";
-import { generate } from "../../Core/Generation/ShipGenerator.mjs";
-
-writeFileSync("${SAVED}", \`\${JSON.stringify(generate(1234), null, 2)}\\n\`);
-`;
-
-const SNAPSHOT_TESTS = `public sealed class GeneratedShipSnapshotTests
-{
-    [Fact]
-    public static void Define_Seed1234_GivesTheSnapshotsRooms() {}
-    // expects: snapshot ${SAVED}
-}
-`;
-
-// The tester's case for E4: the galley of seed 1234 holds a galley kit.
-export const GALLEY_CASE = `public sealed class ShipGeneratorKitsTests
-{
-    [Fact]
-    [Trait("Example", "E4")]
-    public static void Generate_Seed1234_PutsAGalleyKitInTheGalley() {}
-    // expects: holds galley galley-kit
-}
-`;
-
 const NOTHING = ["node", ["-e", ""]];
 const RUN = ["node", ["tools/test.mjs"]];
 
@@ -110,6 +54,9 @@ const RUN = ["node", ["tools/test.mjs"]];
 // are the profile's own.
 export const PROFILE = {
   ...PROFILES["TychoHenzen/write-off"],
+  // Every command in this stand-in is a tiny Node process, not a game
+  // build. A broken guard must not stall this fixture for 30 minutes.
+  limit: 60_000,
   format: NOTHING,
   compile: NOTHING,
   unit: RUN,
@@ -131,9 +78,9 @@ export function haulerRepo(t) {
   const repo = initRepo(t, "tdd-hauler-");
   put(repo, GENERATOR, generator([]));
   put(repo, SAVED, savedShip([]));
-  put(repo, "UnitTests/Generation/GeneratedShipSnapshotTests.cs", SNAPSHOT_TESTS);
+  put(repo, "UnitTests/Generation/GeneratedShipSnapshotTests.cs", snapshotTests(SAVED));
   put(repo, "tools/test.mjs", RUNNER);
-  put(repo, "tools/snapshots/record.mjs", RECORDER);
+  put(repo, "tools/snapshots/record.mjs", recorder(SAVED));
   commitAll(repo);
   git(repo, ["branch", "-M", "main"]);
   git(repo, ["remote", "add", "origin", origin]);
