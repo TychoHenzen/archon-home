@@ -331,7 +331,11 @@ five and six hours behind one such question. Since then, the queue starts
 one Todo root beside a root that waits for an answer. A root that the
 workflow stopped trying after two stops also holds no Todo root back, and the
 queue starts one Todo root beside it, because the workflow's hold comment on
-that root stays until someone deletes it. On 2026-12-12 write-off issue #142
+that root stays until someone deletes it. An explicit wait on another
+repository also lets one independent Todo root start if the queue has no
+in-repository blocker to advance. On 2026-12-30 archon-home #294 waited on
+an upstream runtime fix and kept four unrelated ready roots idle. That
+external wait stays parked until its dependency closes. On 2026-12-12 write-off issue #142
 stopped twice on timeouts, and eight ready Todo roots waited behind it
 overnight. If the Todo root the queue started beside a waiting root also
 comes to wait, two roots are in flight and no third starts, so at most two

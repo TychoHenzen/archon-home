@@ -137,6 +137,48 @@ test("the build queue still starts the Todo root that a root in flight waits for
   assert.deepEqual([blocked.groups[0].inFlight, blocked.groups[0].awaits], ["codex/5-boxes", [6]]);
   assert.equal(pickRoot("build", blocked, { readiness: new Map() }).issue, 6);
   const elsewhere = classify(taken("In Progress", { comments: [parkOn("o/other#6")] }));
-  assert.deepEqual(elsewhere.groups[0].awaits, [], "a wait on another repository's issue starts nothing here");
-  assert.equal(pickRoot("build", elsewhere, { readiness: new Map() }).issue, null);
+  assert.deepEqual(elsewhere.groups[0].awaits, [], "the upstream issue is not a local blocker");
+  assert.equal(elsewhere.groups[0].externalWait, true);
+  assert.equal(elsewhere.groups[0].kind, "hold", "the upstream wait itself stays parked");
+  assert.equal(pickRoot("build", elsewhere, { readiness: new Map() }).issue, 7);
+
+  const localQualified = classify(taken("In Progress", { comments: [parkOn("O/R#6")] }));
+  assert.equal(localQualified.groups[0].externalWait, false, "same repository regardless of case");
+  assert.equal(pickRoot("build", localQualified, { readiness: new Map() }).issue, 6);
+});
+
+// Archon Home #294 waited for coleam00/Archon#8690 while four independent Todo
+// roots sat ready. Admit one more branch, but never the waiting root, never
+// an issue that is blocked by it, and never bypass an existing queue gate.
+test("an external wait leaves room for one independent root under the original limits", () => {
+  const wait = waitPark("upstream/runtime#8690", "the runtime fix must land first");
+  const parked = { id: 70, body: renderParkedRecord({
+    blocked: wait.blocked, unblocksWhen: wait.unblocks_when,
+  }), author_association: "OWNER" };
+  const make = ({ another = false, independent = true, localBlocker = false } = {}) => ({
+    ...snapshot,
+    items: [item(5, "In Progress"), item(6, another ? "In Progress" : "Todo"), item(7, "Todo")],
+    issues: [
+      issue(5, { body: REFINED_BODY, comments: [parked],
+        blockedBy: localBlocker ? [{ repository: REPO, number: 7, state: "open" }] : [] }),
+      issue(6, { body: REFINED_BODY, comments: another ? [parked] : [],
+        blockedBy: independent ? [] : [{ repository: REPO, number: 5, state: "open" }] }),
+      issue(7, { body: REFINED_BODY,
+        blockedBy: independent ? [] : [{ repository: REPO, number: 5, state: "open" }] }),
+    ],
+    branches: [
+      { name: "codex/5-x", openPullRequest: false },
+      ...(another ? [{ name: "codex/6-x", openPullRequest: false }] : []),
+    ],
+  });
+  const pick = (source, options = {}) => pickRoot("build", classify(source), {
+    readiness: new Map(), ...options,
+  }).issue;
+  assert.equal(pick(make()), 6);
+  assert.equal(pick(make({ another: true })), null, "two parked branches still cap admission");
+  assert.equal(pick(make({ independent: false })), null, "no independent eligible issue");
+  assert.equal(pick(make({ localBlocker: true })), 7, "local dependency still comes first");
+  assert.equal(pick(make(), { wait: "merge_limit is full" }), null);
+  const held = new Map([["codex/6-x", "another worktree"]]);
+  assert.equal(pick(make(), { held }), 7, "the owner of #6 keeps its branch");
 });
