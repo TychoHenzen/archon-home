@@ -21,8 +21,8 @@ description: |
   main checkout's submodules are never touched. The report has one part per
   cleanup, `merged` and `stale`.
 
-  A worktree Archon could not check (its merge check failed, or listing its
-  project's worktrees failed) is not removed and is listed under `unchecked`
+  A worktree Archon could not check (its merge check, local branch
+  verification, or listing its project's worktrees failed) is not removed and is listed under `unchecked`
   with Archon's error and git's answer when the script asks git the same read
   again. Each run saves those errors to
   ~/.archon/worktree-cleanup/check-errors.json, and the next run, whichever
