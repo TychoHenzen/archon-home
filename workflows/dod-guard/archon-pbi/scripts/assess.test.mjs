@@ -46,13 +46,16 @@ const stepPlan = { id: 50, user: { login: "me" }, author_association: "OWNER", c
 
 // A fake gh: answers each read from `state`, records every call, and fails a
 // read whose answer is an Error. `pulls` may be a list of answers, one per read.
-function github({ refs = [branch()], pulls = [], checks = checksAt(), comments = [stepPlan, handoff()], fail = "" } = {}) {
+function github({ refs = [branch()], pulls = [], checks = checksAt(),
+  comments = [stepPlan, handoff()], linked = [], fail = "" } = {}) {
   const calls = [];
   const answers = Array.isArray(pulls[0]) ? [...pulls] : [pulls];
   const gh = (args) => {
     const [, what] = args;
     const query = args.find((arg) => arg.startsWith("query=")) ?? "";
-    const kind = what === "graphql" ? (query.includes("pullRequests(") ? "pulls" : "checks") : what;
+    const queryKind = query.includes("closedByPullRequestsReferences") ? "linked" :
+      query.includes("pullRequests(") ? "pulls" : "checks";
+    const kind = what === "graphql" ? queryKind : what;
     calls.push(kind);
     if (fail && kind.includes(fail)) {
       throw new Error(`gh ${fail} failed: HTTP 502`);
@@ -60,6 +63,11 @@ function github({ refs = [branch()], pulls = [], checks = checksAt(), comments =
     if (kind === "pulls") {
       const nodes = answers.length > 1 ? answers.shift() : answers[0];
       return JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
+    }
+    if (kind === "linked") {
+      const connection = Array.isArray(linked) ? { pageInfo: { hasNextPage: false }, nodes: linked } : linked;
+      const issue = { closedByPullRequestsReferences: connection };
+      return JSON.stringify({ data: { repository: { defaultBranchRef: { name: "main" }, issue } } });
     }
     if (kind === "checks") {
       return JSON.stringify({ data: { repository: { pullRequest: { commits: { nodes: [{ commit: checks }] } } } } });
@@ -196,6 +204,44 @@ test("a plan build with no step plan, handoff or structured record is left to th
   const result = run({ comments: [], pulls: [pull()] });
   assert.equal(result.by, "session");
   assert.match(result.reason, /carries no step plan, handoff or structured record/u);
+});
+
+const linkedPull = (extra = {}) => ({
+  number: 7, state: "OPEN", isCrossRepository: false,
+  headRefName: BRANCH, headRefOid: HEAD, baseRefName: "main",
+  repository: { nameWithOwner: "o/r" }, ...extra,
+});
+const legacy = (linked = [linkedPull()], extra = {}) => ({
+  comments: [], pulls: [pull({ body: ORDINARY })], linked, ...extra,
+});
+
+test("legacy unmarked ordinary work routes the actual linked PR, not guessed implementation", () => {
+  const result = run(legacy());
+  assert.equal(result.owner, "review-pr");
+  assert.equal(result.pull_request, 7);
+  assert.equal(result.branch, BRANCH);
+  assert.equal(result.by, "script");
+  const after = run(legacy(undefined, { pulls: [reviewed({ body: ORDINARY })] }));
+  assert.equal(after.owner, "complete-pr");
+  const withThreads = legacy(undefined, { pulls: [reviewed({ body: ORDINARY, threads: [thread(11)] })] });
+  assert.equal(run(withThreads).owner, "fix-pr-review");
+});
+
+test("legacy ordinary proof requires a unique exact open same-repo default-base closing link", () => {
+  for (const links of [[], [linkedPull(), linkedPull({ number: 8 })], [linkedPull({ state: "CLOSED" })],
+    [linkedPull({ isCrossRepository: true })], [linkedPull({ repository: { nameWithOwner: "other/r" } })],
+    [linkedPull({ headRefOid: OLD })], [linkedPull({ headRefName: "codex/5-other" })],
+    [linkedPull({ baseRefName: "other" })], { pageInfo: { hasNextPage: true }, nodes: [linkedPull()] }]) {
+    assert.equal(run(legacy(links)).by, "session");
+  }
+  assert.equal(run(legacy(undefined, { refs: [branch(), branch("codex/5-other")] })).by, "session");
+  assert.equal(run(legacy(undefined, { pulls: [pull({ body: ORDINARY }), { ...pull(), number: 8 }] })).by, "session");
+  assert.equal(run(legacy(undefined, { pulls: [pull()] })).by, "session");
+});
+
+test("linked ordinary declaration never overrides an actual structured handoff", () => {
+  const state = legacy(undefined, { comments: [stepPlan, handoff({ head: OLD })] });
+  assert.equal(run(state).owner, "next-ticket");
 });
 
 test("the owner's answer goes to the session before anything is read", () => {

@@ -137,6 +137,16 @@ function builtSpecOf(picked, { issue, build }) {
   return built ? builtSpec(issueOf(issue), picked.pull_request) : null;
 }
 
+// Readiness placed this root in merge because an open PR exists. A fallback
+// assess that loses that identity must not launch a new implementation.
+function lostMergePull(picked, { queue, issue }) {
+  if (queue !== "merge" || picked.owner !== "next-ticket" || picked.pull_request > 0) return null;
+  return {
+    blocked: `#${issue} entered merge with an open PR, but assess lost its identity: ${picked.reason}`,
+    unblocks_when: "Re-read the actual open PR and its branch; do not start a duplicate implementation.",
+  };
+}
+
 function misfitOf(picked, { queue, issue }) {
   const fits = picked.owner === "blocked" || ownersOf(queue).includes(picked.owner);
   return fits ? null : misfit(queue, issueOf(issue), picked);
@@ -150,6 +160,7 @@ function misfitOf(picked, { queue, issue }) {
 export function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
   const picked = readJson(assess);
   const asked = { queue, issue, reviewed, build };
-  const refusal = secondReviewOf(picked, asked) ?? builtSpecOf(picked, asked) ?? misfitOf(picked, asked);
+  const refusal = secondReviewOf(picked, asked) ?? builtSpecOf(picked, asked) ??
+    lostMergePull(picked, asked) ?? misfitOf(picked, asked);
   return JSON.stringify(refusal ? { ...picked, owner: "blocked", ...refusal } : picked);
 }

@@ -36,13 +36,15 @@ const NEEDS_PULL = new Set(["conflict-triage", "review-pr", "fix-pr-review", "re
 // route gives it only to a root with no structured record or comment; a
 // `plan` build is the structured path when the issue carries a structured
 // record, step plan or handoff. A plan build with none of them is a ticket
-// from before the paths split, which the rules do not settle.
-function pathOf({ issue, build, body, comments }) {
+// from before the paths split: only a verified linked, converged ordinary
+// pull request proves that its implementation already took the ordinary path.
+function pathOf({ issue, build, body, comments, linkedOrdinary }) {
   if (specBuild(build)) {
     return "ordinary";
   }
   const markers = structuredMarkers({ issueNumber: issue, issue: { body }, comments });
-  return markers.length > 0 ? "structured" : null;
+  if (markers.length > 0) return "structured";
+  return linkedOrdinary === true ? "ordinary" : null;
 }
 
 // Rule 1 on the structured path: the newest handoff by the login names the tip.
