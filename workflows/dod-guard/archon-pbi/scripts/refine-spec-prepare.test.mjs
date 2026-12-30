@@ -20,17 +20,30 @@ test("prepare exposes tracked checkout and pinned guidance reads with run artifa
   execFileSync("git", ["init", "-q", checkout]);
   execFileSync("git", ["add", "tracked.md"], { cwd: checkout });
 
+  const requestCalls = [];
   const path = prepareCommand(
     { repository: "owner/repo", issue: "12", dir: artifacts, repo: checkout, "dod-guard": dodGuard },
     () => JSON.stringify({ body: "source", comments: [], labels: [] }),
+    (request) => {
+      requestCalls.push(request);
+      return { ok: true, requests: [{ commentId: 7, reason: "clarify the scope" }] };
+    },
   );
   const input = JSON.parse(readFileSync(path, "utf8"));
   const manifest = JSON.parse(readFileSync(join(artifacts, "refine-files.json"), "utf8"));
 
   assert.equal(input.body, "source");
+  assert.deepEqual(input.refineRequests, [{ commentId: 7, reason: "clarify the scope" }]);
+  assert.deepEqual(requestCalls, [{
+    dodGuard,
+    repository: "owner/repo",
+    issue: "12",
+    action: "list",
+  }]);
   assert.deepEqual(manifest.read.checkout.tracked, ["tracked.md"]);
   assert.equal(manifest.read.dod_guard, dodGuard);
   assert.equal(manifest.read.other_issues, join(artifacts, "refinement-others.json"));
   assert.equal(manifest.read.source, path);
   assert.equal(manifest.write.spec, join(artifacts, "refined-spec.md"));
+  assert.equal(manifest.write.addressed_request, join(artifacts, "addressed-refine-request.json"));
 });
