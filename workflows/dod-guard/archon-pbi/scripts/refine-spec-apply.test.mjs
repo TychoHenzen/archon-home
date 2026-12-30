@@ -1,38 +1,31 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { apply } from "./refine-spec.mjs";
+import { valid, initialRequests, prepareArtifacts, setup } from "./testing/refine-spec-fixture.mjs";
 
-const valid = `<!-- archon:spec kind=chore -->
+test("E1: clearing the handled request lets the ordinary refinement check pass", (t) => {
+  const { artifacts, dodGuard, state, runGh, runRequestAction } = setup(t, {
+    requests: [initialRequests[0]],
+  });
+  const output = apply(
+    { repository: "owner/repo", issue: "12", dir: artifacts, dodGuard },
+    runGh,
+    runRequestAction,
+  );
 
-## Request
-
-> Keep the queue reliable.
-
-## Goal
-
-Maintainers can refine issues and read failures.
-
-## Acceptance criteria
-
-- [ ] The workflow records the original failure.
-
-## Out of scope
-
-- Other queues.
-`;
+  assert.deepEqual(state.calls, [
+    ["request", "list", undefined],
+    ["gh", "issue", "edit", "12", "--repo", "owner/repo", "--body-file", join(artifacts, "refined-spec.md")],
+    ["gh", "issue", "view", "12", "--repo", "owner/repo", "--json", "body"],
+    ["request", "clear", [7]],
+  ]);
+  assert.deepEqual(state.requests, []);
+  assert.match(JSON.parse(output).summary, /refine request 7 is clear/u);
+});
 
 test("apply validates the written spec, edits the selected issue and reads its body back", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "refine-spec-apply-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const artifacts = join(root, "artifacts");
-  const dodGuard = join(root, "dod-guard");
-  mkdirSync(artifacts);
-  mkdirSync(join(dodGuard, "lib"), { recursive: true });
-  writeFileSync(join(dodGuard, "lib", "github-text-check.mjs"), "process.exit(0);\n");
-  writeFileSync(join(artifacts, "refined-spec.md"), valid);
+  const { artifacts, dodGuard } = prepareArtifacts(t, []);
   const calls = [];
   const output = apply({ repository: "owner/repo", issue: "12", dir: artifacts, dodGuard }, (args) => {
     calls.push(args);
@@ -50,4 +43,15 @@ test("apply validates the written spec, edits the selected issue and reads its b
     question: "",
     summary: "Issue #12 has a validated refined spec, applied and read back.",
   });
+});
+
+test("E2: publishing one request leaves later and unanswered requests active", (t) => {
+  const { artifacts, dodGuard, state, runGh, runRequestAction } = setup(t);
+  apply(
+    { repository: "owner/repo", issue: "12", dir: artifacts, dodGuard },
+    runGh,
+    runRequestAction,
+  );
+
+  assert.deepEqual(state.requests, [initialRequests[1]]);
 });
