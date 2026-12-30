@@ -274,6 +274,7 @@ nodes:
   # Stages on an existing pull request work on its head branch, from
   # GitHub's copy of it. A local branch ahead of GitHub's, which an earlier
   # stage left when it stopped before its push, is pushed first, and one that
+  # Guarded Odd Assembly triage instead archives local-only commits and pushes nothing.
   # GitHub's copy has also moved past is kept on a pushed kept/ branch, which
   # the output names, before the switch (branch.mjs checkoutBranch).
   # ASSUMPTION: a submodule that differs from HEAD's record here holds no
@@ -305,6 +306,7 @@ nodes:
       type: object
       properties:
         aside: { type: string }
+        local_candidate: { type: string }
       required: [aside]
 
   # The plan path's refinement. In a spec queue a root that already has step
@@ -995,8 +997,11 @@ nodes:
     mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
+      repository: "$INPUTS.repository"
+      issue: "$pick.output.issue"
       pull_request: "$pick.output.pull_request"
       note: "$pick.output.note"
+      local_candidate: "$checkout.output.local_candidate"
     output_format: *stage
 
   - id: repair

@@ -7,6 +7,7 @@
 // to a new `kept/<issue>-<commit>` branch: the commits GitHub's copy has
 // moved past (it merged the base into the branch), and a red test, which
 // never reaches the branch.
+import { localCandidates } from "./conflict-candidates.mjs";
 import { pushChecked } from "./pack-candidate.mjs";
 import {
   commitOf, count, fetchBranch, git, greenTip, remoteHead, tracking,
@@ -70,6 +71,7 @@ function keepRest(repo, { branch, issue, sha }) {
 export function publishBranch(repo, { branch, issue, repository, create = false }, deps = {}) {
   const sha = commitOf(repo, `refs/heads/${branch}`);
   const none = { branch, sha, pushed: 0, kept: "" };
+  if (localCandidates(repo, issue).length) return { ...none, pendingConflict: true };
   if (!sha || !worthAsking(repo, branch, create)) {
     return none;
   }
@@ -87,7 +89,8 @@ export function publishBranch(repo, { branch, issue, repository, create = false 
 
 // What publishBranch did, in a sentence for the run's log. `head` is the
 // commit the branch starts from afterwards, when the caller moved it.
-export function publishNote({ branch, sha, pushed, kept }, head = "") {
+export function publishNote({ branch, sha, pushed, kept, pendingConflict }, head = "") {
+  if (pendingConflict) return "Unreconciled conflict candidates remain local; no issue-branch push made.";
   const notes = [];
   if (pushed > 0) {
     const some = `${pushed} commit${pushed === 1 ? "" : "s"}`;

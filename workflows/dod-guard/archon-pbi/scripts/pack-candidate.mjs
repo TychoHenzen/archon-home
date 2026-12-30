@@ -1,3 +1,4 @@
+import { localCandidates } from "./conflict-candidates.mjs";
 import { join } from "node:path";
 import {
   dodGuardRepo, GATE, packwizPath, runTool, verifyPackwiz, withTree,
@@ -73,8 +74,15 @@ export function verifyBeforePush(repo, selection, deps = {}) {
 }
 
 export function pushChecked(repo, selection, deps = {}) {
+  const issue = /^codex\/(\d+)-/u.exec(selection.target)?.[1];
+  const confirm = () => {
+    if (issue && localCandidates(repo, issue).length) {
+      throw new Error("Unreconciled conflict candidates require the triage publisher; no push made");
+    }
+  };
+  confirm();
   const checked = verifyBeforePush(repo, selection, deps);
   const push = deps.push ?? pushPrepared;
-  push(repo, { sha: selection.head, target: selection.target, confirm: checked?.confirm });
+  push(repo, { sha: selection.head, target: selection.target, confirm() { checked?.confirm(); confirm(); } });
   return checked;
 }

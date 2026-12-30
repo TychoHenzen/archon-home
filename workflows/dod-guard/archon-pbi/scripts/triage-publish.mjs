@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isEntry } from "../../archon-shared/scripts/cli.mjs";
+import { git as repoGit } from "./refs.mjs";
+import { candidateRef, localCandidates } from "./conflict-candidates.mjs";
 import { verifyBeforePush } from "./pack-candidate.mjs";
 
 export function guardedTriageRunner(git, { head, target }, receipt) {
@@ -44,8 +46,24 @@ export function selectionOf(state, inputs) {
   };
 }
 
-async function main([root, repository, pull, issue, stateFile]) {
-  const repo = process.cwd();
+// Local inspection never proves the archived change is part of the merge.
+// Require an explicit, exact reconciliation before invoking any push guard.
+export function requireCandidateReconciliation(state, pending) {
+  if (!pending) return;
+  const records = state.localCandidateReconciliation;
+  if (Array.isArray(records) && records.filter(record => record?.candidate === pending).length !== 1) {
+    throw new Error(`Local conflict candidate ${pending} requires exactly one reconciliation record`);
+  }
+  const evidence = Array.isArray(records) ? records.find(record => record.candidate === pending) : records;
+  if (evidence?.candidate !== pending || evidence?.merge !== state.mergeSha ||
+      !["incorporated", "already-covered"].includes(evidence?.disposition) ||
+      typeof evidence?.evidence !== "string" || !evidence.evidence.trim()) {
+    throw new Error(`Local conflict candidate ${pending} must be reconciled against this exact merge before push`);
+  }
+}
+
+export async function publishTriage([root, repository, pull, issue, stateFile, expectedCandidate = ""], deps = {}) {
+  const repo = deps.repo ?? process.cwd();
   const { createGitRunner } = await native(root, "git");
   const { outsideRepository } = await native(root, "inputs");
   const { runCommand } = await native(root, "command");
@@ -53,15 +71,29 @@ async function main([root, repository, pull, issue, stateFile]) {
   const statePath = outsideRepository(git, stateFile);
   const state = JSON.parse(readFileSync(statePath, "utf8"));
   const selection = selectionOf(state, { repository, pull, issue });
-  const receipt = verifyBeforePush(repo, selection);
+  const candidates = expectedCandidate.split(",").filter(Boolean);
+  const confirmCandidate = () => {
+    if (localCandidates(repo, issue).join(",") !== expectedCandidate) {
+      throw new Error("Local conflict candidate moved since checkout; no push made");
+    }
+  };
+  confirmCandidate();
+  for (const candidate of candidates) requireCandidateReconciliation(state, candidate);
+  const validated = (deps.verify ?? verifyBeforePush)(repo, selection);
+  if (expectedCandidate && !validated) throw new Error("Cannot publish a local conflict candidate without its guard");
+  const receipt = validated && { confirm() { confirmCandidate(); validated.confirm(); } };
   const runner = guardedTriageRunner(git, selection, receipt);
-  const result = await runCommand("push", { state: statePath }, { git: runner });
-  console.log(JSON.stringify(result, null, 2));
+  const result = await runCommand("push", { state: statePath }, { git: runner, createClient: deps.createClient });
+  if (expectedCandidate) {
+    // The exact approved merge is now published; the kept ref still preserves the original.
+    for (const candidate of candidates) repoGit(repo, ["update-ref", "-d", candidateRef(issue, candidate), candidate]);
+  }
+  return result;
 }
 
 if (isEntry(import.meta.url)) {
   try {
-    await main(process.argv.slice(2));
+    console.log(JSON.stringify(await publishTriage(process.argv.slice(2)), null, 2));
   } catch (error) {
     console.error(typeof error.toJSON === "function" ? JSON.stringify(error) : error.message);
     process.exitCode = 1;
