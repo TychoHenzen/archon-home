@@ -11,6 +11,7 @@ import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup } from "./epic.mjs";
 import { asksOwner, awaitedBy, flightFacts, inFlightBranch, ownBranch, waitsElsewhere } from "./in-flight.mjs";
 import { readiness } from "./ready.mjs";
+import { policyCandidate } from "./policy-pull.mjs";
 import { planOfPark } from "./reask.mjs";
 import { replyGroup } from "./reply.mjs";
 import { followUpOf } from "./result-follow-up.mjs";
@@ -207,6 +208,7 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
       const inFlight = inFlightBranch(group, taken.branches, closed);
       const others = (found.records ?? []).map(({ issueNumber }) => issueNumber);
       const members = [found.rootIssueNumber, ...others.filter((number) => number !== found.rootIssueNumber)];
+      const policy = group.kind === "in-progress" ? policyCandidate(taken, found.rootIssueNumber) : null;
       // The owner's replies are applied last, to the finished group:
       // onlyItsBranch and aheadOf read the plain summary, so a reply never
       // turns a root's own unfinished branch into a refinement hold, and a
@@ -220,6 +222,7 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
         ...(inFlight ? flightFacts(root) : {}),
         awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
         members,
+        ...(policy ? { policy } : {}),
         ahead: aheadOf(group, members, line, freed, summarize),
         leftOut: group.kind === "hold" ? leftOut(found.records, found.rootIssueNumber) : [],
       };
@@ -236,7 +239,7 @@ export function readinessOf(classified, readPulls, only = null) {
   for (const group of classified.groups) {
     const wanted = only === null || group.rootIssueNumber === only;
     if (wanted && group.kind === "in-progress") {
-      verdicts.set(group.rootIssueNumber, readiness(group.rootIssueNumber, classified.branches, readPulls));
+      verdicts.set(group.rootIssueNumber, readiness(group.rootIssueNumber, classified.branches, readPulls, group.policy));
     }
   }
   return verdicts;
@@ -252,9 +255,9 @@ export function readQueue(options, reads = {}) {
     const taken = takeSnapshot(options, github);
     const classified = classify(taken, { flow, repository });
     const pulls = github.pulls(repository);
-    const timed = (branch) => {
+    const timed = (branch, policyNumber) => {
       inTime(deadline);
-      return pulls(branch);
+      return pulls(branch, policyNumber);
     };
     return { classified, verdicts: readinessOf(classified, timed, only) };
   };
