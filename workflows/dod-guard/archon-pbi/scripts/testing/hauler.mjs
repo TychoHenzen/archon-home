@@ -110,6 +110,9 @@ const RUN = ["node", ["tools/test.mjs"]];
 // are the profile's own.
 export const PROFILE = {
   ...PROFILES["TychoHenzen/write-off"],
+  // Every command in this stand-in is a tiny Node process, not a game
+  // build. A broken guard must not stall this fixture for 30 minutes.
+  limit: 60_000,
   format: NOTHING,
   compile: NOTHING,
   unit: RUN,

@@ -64,6 +64,7 @@ public static class ArchonCommand {
     IntPtr port, out uint message, out UIntPtr key, out IntPtr overlapped, uint milliseconds);
   [DllImport("kernel32.dll", SetLastError=true)]
   static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateProcess(IntPtr process, uint exitCode);
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   static extern IntPtr CreateMutex(IntPtr attributes, bool owner, string name);
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool ReleaseMutex(IntPtr mutex);
@@ -109,6 +110,18 @@ public static class ArchonCommand {
   public static int RunNative(string program, string line, string cwd, ulong bytes) {
     return RunProcess(program, new StringBuilder(line), cwd, bytes);
   }
+  // A child created suspended may not yet be a member of its own job.
+  // Closing shared job handles cannot end it when another command is active.
+  // Terminate only this exact process, before closing its handles.
+  static void StopBeforeResume(IntPtr process) {
+    if (WaitForSingleObject(process, 0) == 0) return;
+    bool stopped = TerminateProcess(process, 125);
+    int error = Marshal.GetLastWin32Error();
+    if (WaitForSingleObject(process, 5000) == 0) return;
+    if (!stopped) throw new System.ComponentModel.Win32Exception(error, "TerminateProcess(suspended command)");
+    throw new TimeoutException("Suspended command did not terminate within five seconds");
+  }
+
   static int RunProcess(string program, StringBuilder line, string cwd, ulong bytes) {
     IntPtr shared = Job(@"Local\Archon.CommandGuard", bytes, true);
     IntPtr own = Job(null, bytes, false);
@@ -123,10 +136,12 @@ public static class ArchonCommand {
     Check(
       CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, true, 0x4, IntPtr.Zero, cwd, ref startup, out info),
       "CreateProcess");
+    bool resumed = false;
     try {
       Check(AssignProcessToJobObject(shared, info.hProcess), "AssignProcessToJobObject(shared)");
       Check(AssignProcessToJobObject(own, info.hProcess), "AssignProcessToJobObject(command)");
       Check(ResumeThread(info.hThread) != 0xffffffff, "ResumeThread");
+      resumed = true;
       bool memoryLimitReached = false;
       while (WaitForSingleObject(info.hProcess, 50) == 0x102) {
         uint message; UIntPtr key; IntPtr overlapped;
@@ -140,6 +155,16 @@ public static class ArchonCommand {
       return memoryLimitReached
         ? unchecked((int)0xC0000017)
         : unchecked((int)code);
+    } catch {
+      if (!resumed) {
+        try { StopBeforeResume(info.hProcess); }
+        catch (Exception cleanupError) {
+          // Report cleanup separately without losing the original setup error.
+          try { Console.Error.WriteLine("Suspended command cleanup failed: " + cleanupError); }
+          catch { }
+        }
+      }
+      throw;
     } finally {
       CloseHandle(info.hThread);
       CloseHandle(info.hProcess);
