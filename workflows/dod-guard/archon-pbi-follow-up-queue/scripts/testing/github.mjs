@@ -34,7 +34,8 @@ export function fakeGitHub({ followed = {}, comments = {}, current = {}, failPro
     }
     const live = /^issue view (\d+) --repo (\S+) --json state,body$/u.exec(joined);
     if (live) {
-      return ok(current[Number(live[1])] ?? { state: "OPEN", body: followUpBody({ first: "Follow-up of #200: the fix." }) });
+      const defaultIssue = { state: "OPEN", body: followUpBody({ first: "Follow-up of #200: the fix." }) };
+      return ok(current[Number(live[1])] ?? defaultIssue);
     }
     const view = /^issue view (\d+) --repo (\S+) --json state,closedAt$/u.exec(joined);
     if (view) {

@@ -26,7 +26,8 @@ const DAY_MS = 86_400_000;
 // (result-follow-up.mjs), oldest first.
 export const followUpGroups = ({ groups }) =>
   groups
-    .filter((group) => group.followUp && group.issueState === "open" && group.projectStatus !== "Done" && group.kind !== "complete")
+    .filter((group) => group.followUp && group.issueState === "open" && group.projectStatus !== "Done"
+      && group.kind !== "complete")
     .sort((a, b) => a.rootIssueNumber - b.rootIssueNumber);
 
 // Whole days from the followed issue's closing to `now`.

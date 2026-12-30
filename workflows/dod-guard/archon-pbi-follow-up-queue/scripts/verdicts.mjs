@@ -44,7 +44,7 @@ function cutsToken(text, at, json) {
     || (/(?:\p{N}[.,]|[-+−])$/u.test(before) && /^\p{N}/u.test(after));
 }
 
-function fragmentEnd(text, fragment, offset, json) {
+function fragmentEnd(text, fragment, { offset, json }) {
   for (let start = text.indexOf(fragment, offset); start >= 0; start = text.indexOf(fragment, start + 1)) {
     const end = start + fragment.length;
     if (!cutsToken(text, start, json) && !cutsToken(text, end, json)) return end;
@@ -57,12 +57,12 @@ function fragmentEnd(text, fragment, offset, json) {
 function quotesOutput(output, evidence) {
   const full = squeezed(output);
   const json = jsonOutput(output);
-  if (fragmentEnd(full, squeezed(evidence), 0, json) >= 0) return true;
+  if (fragmentEnd(full, squeezed(evidence), { offset: 0, json }) >= 0) return true;
   const fragments = evidence.split(/\r?\n[ \t]*\[\.\.\.\][ \t]*\r?\n/u).map(squeezed);
   let end = 0;
   return fragments.length > 1 && fragments.every((fragment) => {
     if (!fragment) return false;
-    end = fragmentEnd(full, fragment, end, json);
+    end = fragmentEnd(full, fragment, { offset: end, json });
     return end >= 0;
   });
 }
