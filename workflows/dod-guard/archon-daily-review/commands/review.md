@@ -22,6 +22,11 @@ before this session:
 
 - `window`: the hours reviewed. `complete: false` means only the newest
   `runsRead` runs were read.
+- `collectionRead.complete: false` means a read stopped at the collection
+  deadline. Use the completed entries the digest retains, say what coverage is
+  incomplete in `summary`, and recommend no action that depends on missing
+  evidence. The script refuses actions when their relevant coverage is
+  incomplete.
 - `limit` is the largest number of writes the script will make based on
   your decisions.
 - `writable` lists the repositories an issue may be filed on. One of them
@@ -90,6 +95,10 @@ before this session:
   newest `runsRead` open runs were read and older failed runs nothing picked
   up may exist that you cannot see. Do not take a run's absence from `open` to mean it was handled,
   and say in `summary` that the list was cut.
+- `parkRead`: how much of the parked issue search was read. `complete: false`
+  means a repository read stopped or reached its 100-issue ceiling. Retained
+  park evidence remains useful, but do not recommend an action that depends on
+  parks the digest could not inspect.
 - `parks`: every parked issue on the bound repositories. `comment` is the
   park comment's id. `after` lists every later comment by someone with
   write access; `record: true` means a workflow wrote it, not a person.

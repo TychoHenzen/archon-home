@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parksOn } from "./issues.mjs";
+import { parkedIn, parksOn } from "./issues.mjs";
 import { PARK } from "./testing/fakes.mjs";
 
 test("parksOn reads trusted parks and every later comment by someone with write access", () => {
@@ -22,5 +22,16 @@ test("parksOn reads trusted parks and every later comment by someone with write 
       [4, true],
     ],
   );
+});
+
+test("a park search at its 100-issue ceiling marks coverage incomplete", () => {
+  const found = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, title: "t" }));
+  const run = (_command, args) => ({
+    status: 0,
+    stdout: JSON.stringify(args[0] === "search" ? found : []),
+    stderr: "",
+  });
+
+  assert.deepEqual(parkedIn(run, "o/r", []), { parks: [], complete: false });
 });
 
