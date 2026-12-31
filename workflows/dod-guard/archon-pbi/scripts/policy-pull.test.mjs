@@ -1,41 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { issueStates } from "./ledger-issues.mjs";
-import { ghPulls } from "./open-pulls.mjs";
 import { independentPolicy } from "./policy-pull.mjs";
 import { policyCandidate } from "./policy-candidate.mjs";
-import { classify, readinessOf } from "./queue.mjs";
 import { readiness } from "./ready.mjs";
-import { pickRoot, routeRoot } from "./route.mjs";
-import { issue, item } from "./testing/fake-project.mjs";
+import { REPO, HEAD, BASE, BRANCH, snapshot, pull } from "./testing/policy-pull-fixture.mjs";
 
-const REPO = "TychoHenzen/odd-assembly";
-const HEAD = "a".repeat(40);
-const BASE = "b".repeat(40);
-const BRANCH = "codex/ci-bound-game-test-waits";
-const snapshot = {
-  repository: REPO, defaultBranch: "main",
-  items: [{
-    ...item(85, "In Progress", [{ repository: REPO, number: 86 }]),
-    repository: REPO, content: { repository: REPO, number: 85 },
-  }],
-  issues: [{ ...issue(85), repository: REPO, body: "<!-- archon:spec kind=feature -->" }],
-  branches: [{ name: BRANCH, openPullRequest: true }],
-  pullRequests: [{
-    number: 86, repository: REPO, state: "open",
-    head: { repository: REPO, ref: BRANCH, sha: HEAD }, base: { ref: "main", sha: BASE },
-  }],
-};
-const pull = {
-  number: 86, state: "OPEN", headRefName: BRANCH, headRefOid: HEAD,
-  isCrossRepository: false, headRepository: { nameWithOwner: REPO },
-  baseRefName: "main", baseRefOid: BASE,
-  closingIssuesReferences: { totalCount: 1, nodes: [{ number: 85, repository: { nameWithOwner: REPO } }] },
-  files: { totalCount: 2, nodes: [
-    { path: "scripts/common.ps1", changeType: "MODIFIED" },
-    { path: "scripts/test-server.ps1", changeType: "MODIFIED" },
-  ] },
-};
 const candidate = policyCandidate(snapshot, 85);
 const verify = (value) => independentPolicy(85, candidate, () => [value]);
 const changed = (change) => {
@@ -43,37 +12,6 @@ const changed = (change) => {
   change(copy);
   return policyCandidate(copy, 85);
 };
-
-test("the linked independent validation policy is held by both native queues and shown with its PR", () => {
-  const classified = classify(snapshot, { repository: REPO, flow: "spec" });
-  const calls = [];
-  const gh = (_command, args) => {
-    calls.push(args);
-    return { status: 0, stdout: JSON.stringify({ data: { repository: { pullRequest: pull } } }) };
-  };
-  const verdicts = readinessOf(classified, ghPulls(REPO, gh));
-  assert.equal(calls.length, 1);
-  assert.ok(calls[0].includes("number=86"));
-  const verdict = verdicts.get(85);
-  assert.equal(verdict.independentPolicy, true);
-  assert.equal(verdict.ready, false);
-  for (const queue of ["build", "merge"]) {
-    const picked = pickRoot(queue, classified, { readiness: verdicts });
-    assert.equal(picked.issue, null);
-    assert.match(picked.reason, /#86 is an independent protected validation-policy PR/u);
-    const routed = routeRoot(queue, classified, { readiness: verdicts, issue: 85, history: [] });
-    assert.equal(routed.action, "stop");
-    assert.equal(routed.at, "held");
-    assert.equal(routed.reason, verdict.reason);
-  }
-  const [row] = issueStates({
-    groups: classified.groups, readiness: verdicts, live: [], held: new Map(),
-    issues: new Map([[85, snapshot.issues[0]]]), pullRequests: snapshot.pullRequests,
-  });
-  assert.equal(row.pull, 86);
-  assert.equal(row.queue, null);
-  assert.equal(row.detail, verdict.reason);
-});
 
 test("a policy candidate requires a sole linked, same-repo open nonnumbered codex PR on main", () => {
   assert.deepEqual(candidate, { number: 86, branch: BRANCH, head: HEAD, base: BASE });
@@ -119,5 +57,5 @@ test("head/base/repository races defer; canonical numeric branches still use nor
     assert.equal(policyNumber, undefined);
     return [{ number: 90, isCrossRepository: false, reviews: { nodes: [], pageInfo: { hasNextPage: false } } }];
   };
-  assert.equal(readiness(85, branches, read, candidate).ready, true);
+  assert.equal(readiness(85, { branches, readPulls: read, policy: candidate }).ready, true);
 });
