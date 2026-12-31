@@ -1,6 +1,7 @@
 // Bounded GitHub reads used by the assessment stage.
 export const REVIEW_NODE_FIELDS = "databaseId body commit { oid } author { ... on User { databaseId } }";
-export const REVIEW_THREAD_NODE_FIELDS = "id isResolved comments(first: 1) { nodes { databaseId body path subjectType " +
+export const REVIEW_THREAD_NODE_FIELDS =
+  "id isResolved comments(first: 1) { nodes { databaseId body path subjectType " +
   "originalCommit { oid } author { ... on User { databaseId } } pullRequestReview { databaseId } } }";
 
 export const PULLS_QUERY = `
@@ -34,4 +35,3 @@ query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }`;
-

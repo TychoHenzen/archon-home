@@ -112,5 +112,3 @@ export function pullRules(state) {
   }
   return decided("complete-pr", state, `#${pull.number} is reviewed and has no unresolved review thread`);
 }
-
-

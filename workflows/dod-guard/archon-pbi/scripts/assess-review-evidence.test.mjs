@@ -20,7 +20,9 @@ test("assessment preserves exact original provider identity rather than the curr
 });
 
 test("missing original identity remains missing rather than inferred from the current head",()=>{
-  const evidence=reviewEvidence({...pull,reviews:{nodes:[{databaseId:55}]},reviewThreads:{nodes:[{comments:{nodes:[{}]}}]}});
+  const missing = { ...pull, reviews: { nodes: [{ databaseId: 55 }] },
+    reviewThreads: { nodes: [{ comments: { nodes: [{}] } }] } };
+  const evidence = reviewEvidence(missing);
   assert.equal(evidence.reviews[0].commit_id,undefined);
   assert.equal(evidence.reviews[0].user.id,undefined);
   assert.equal(evidence.comments[0].original_commit_id,undefined);

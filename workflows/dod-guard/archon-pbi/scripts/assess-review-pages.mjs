@@ -59,4 +59,3 @@ export function completePullReview(pull, readPage) {
     reviewThreads: fullConnection(pull, "reviewThreads", readPage),
   };
 }
-
