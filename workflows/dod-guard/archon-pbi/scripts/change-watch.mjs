@@ -45,6 +45,9 @@ function pullsOf({ openPulls }) {
 // The active items of every linked Project, sorted, or null when GitHub cut a Project's list.
 function itemsOf({ projectsV2 }) {
   const projects = projectsV2?.nodes ?? [];
+  if (projectsV2?.totalCount > projects.length) {
+    return null;
+  }
   if (!projects.every(({ active }) => listedWhole(active))) {
     return null;
   }
