@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
-import { routeOf } from "./pbi-route.mjs";
+import { routeOf, fitCommand } from "./pbi-route.mjs";
+import { writeFileSync } from "node:fs";
 import { gateQueue } from "./testing/gate-queue.mjs";
 import { pbiFit } from "./testing/pbi-cli.mjs";
 
@@ -35,6 +36,18 @@ test("fit refuses a spec build on a root whose pull request is open", (t) => {
     assert.match(again.blocked, /^#5 is a spec built from its branch, and its pull request #7 is open/u);
   }
   assert.equal(fit("plan").owner, "next-ticket");
+});
+
+test("an admitted merge root cannot restart implementation after assess loses its PR", (t) => {
+  const assess = join(scratch(t, "pbi-fit-"), "assessed.json");
+  const fit = (queue, pull_request) => {
+    writeFileSync(assess, JSON.stringify({ owner: "next-ticket", pull_request, reason: "branch not found" }));
+    return JSON.parse(fitCommand({ queue, issue: "84", assess, reviewed: "false" }));
+  };
+  assert.equal(fit("merge", 0).owner, "blocked");
+  assert.match(fit("merge", 0).blocked, /assess lost its identity/u);
+  assert.equal(fit("merge", 87).owner, "next-ticket", "structured handoff repair still allowed");
+  assert.equal(fit("build", 0).owner, "next-ticket", "new work still starts");
 });
 
 test("fit refuses a second review on a reviewed pull request and lets complete-pr through", (t) => {
