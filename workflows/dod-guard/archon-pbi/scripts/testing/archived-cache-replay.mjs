@@ -4,13 +4,19 @@ import { join } from "node:path";
 import { evidenceOf } from "../change-watch.mjs";
 import { pickFrom } from "../pick-read.mjs";
 import { probeReply, changedIssue } from "./archived-cache-wire.mjs";
-const budget = () => ({ core: { remaining: 4000, limit: 5000, reset: 0 }, graphql: { remaining: 5000, limit: 5000, reset: 0 } });
+const budget = () => ({
+  core: { remaining: 4000, limit: 5000, reset: 0 },
+  graphql: { remaining: 5000, limit: 5000, reset: 0 },
+});
 const decide = (read) => pickFrom("merge", { ...read, held: new Map(), preview: true });
 function archivedPull({ snapshot, watch, verdicts }, branch) {
   const [pr] = snapshot.pullRequests;
   assert.equal(branch, pr.head.ref);
   assert.equal(verdicts[0][1].reviewed, false);
-  return [{ number: pr.number, isCrossRepository: watch.pulls[0].cross, reviews: { nodes: [], pageInfo: { hasNextPage: false } } }];
+  return [{
+    number: pr.number, isCrossRepository: watch.pulls[0].cross,
+    reviews: { nodes: [], pageInfo: { hasNextPage: false } },
+  }];
 }
 function seams({ fixed, store, raw }, wholeRead) {
   return {
