@@ -34,4 +34,3 @@ test("a park search at its 100-issue ceiling marks coverage incomplete", () => {
 
   assert.deepEqual(parkedIn(run, "o/r", { runs: [] }), { parks: [], complete: false });
 });
-

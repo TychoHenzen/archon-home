@@ -74,4 +74,3 @@ export function unmarkIssue(run, { repository, issue }) {
   const args = ["issue", "edit", String(issue), "--repo", repository, "--remove-label", LABEL];
   labelCall(run, args, `removing the ${LABEL} label from #${issue}`);
 }
-

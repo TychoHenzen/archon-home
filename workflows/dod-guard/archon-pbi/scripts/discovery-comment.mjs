@@ -93,4 +93,3 @@ export function discoveriesOf(comment) {
   const problem = data === null ? "its records block is missing or is not JSON" : dataProblem(data);
   return { commentId: comment.id, data: problem ? null : data, problem };
 }
-

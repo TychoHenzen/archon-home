@@ -61,4 +61,3 @@ export function readRecordFiles(folder) {
     .sort()
     .map((name) => recordOf(name, readFileSync(join(folder, name), "utf8")));
 }
-

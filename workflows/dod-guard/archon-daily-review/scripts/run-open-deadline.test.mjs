@@ -27,4 +27,3 @@ test("an open-run lookup timeout keeps completed evidence and marks coverage inc
   assert.equal(result.entries.length, 1);
   assert.deepEqual(result.read, { complete: false, runsRead: 1 });
 });
-
