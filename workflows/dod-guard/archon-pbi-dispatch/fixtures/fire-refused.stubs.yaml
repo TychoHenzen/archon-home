@@ -6,4 +6,5 @@ fixture:
   fail-node: [fire]
 preflight: { repository: o/r }
 plan: { fire: [merge], reason: "merge fire: #10 waits for it" }
+review-reask: { due: [], retried: [], problems: [] }
 report: { state: idle, issue: null, reason: "started no stage (merge fire: #10 waits for it)", roots: [] }
