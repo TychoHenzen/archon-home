@@ -1,5 +1,6 @@
 // The failed runs nothing has picked up, as the digest lists them: each with
 // its issue's state, whether anybody still needs it, and its worktree.
+import { untilCollectionDeadline } from "./collection-budget.mjs";
 import { REPOSITORY } from "./decisions.mjs";
 import { itemState } from "./issues.mjs";
 import { runEntry, staleOf, worktreeState } from "./run-entries.mjs";
@@ -34,22 +35,14 @@ function openEntry(r, { run, git, now, known, repositoryOfRun }) {
 // `listing(limit)` lists the newest `limit` open runs; `context` is what an
 // entry is built from.
 export function readOpen(listing, context, inTime) {
-  let runs;
-  try {
-    runs = listing(OPEN_LIMIT);
-  } catch (error) {
-    if (!error?.collectionDeadline) throw error;
-    return { runs: [], entries: [], read: { complete: false, runsRead: 0 } };
-  }
+  const runs = untilCollectionDeadline(() => listing(OPEN_LIMIT));
+  if (runs === null) return { runs: [], entries: [], read: { complete: false, runsRead: 0 } };
   const entries = [];
   for (const r of runs) {
     if (!inTime()) break;
-    try {
-      entries.push(openEntry(r, context));
-    } catch (error) {
-      if (!error?.collectionDeadline) throw error;
-      break;
-    }
+    const entry = untilCollectionDeadline(() => openEntry(r, context));
+    if (entry === null) break;
+    entries.push(entry);
   }
   const complete = runs.length < OPEN_LIMIT && entries.length === runs.length;
   return { runs, entries, read: { complete, runsRead: entries.length } };
