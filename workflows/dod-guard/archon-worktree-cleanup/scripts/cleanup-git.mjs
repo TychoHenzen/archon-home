@@ -32,10 +32,10 @@ const RETRY_MS = 500;
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // One run of the command, and what it printed.
-function runOnce(command, args, { cwd, spawn }) {
-  const result = spawn(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+function runOnce(command, args, { cwd, spawn, timeout }) {
+  const result = spawn(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...(timeout === undefined ? {} : { timeout }) });
   if (result.error) {
-    throw new Error(`${command} did not start: ${result.error.message}`);
+    throw Object.assign(new Error(`${command} did not start: ${result.error.message}`), { code: result.error.code });
   }
   return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
@@ -44,9 +44,9 @@ const isFinal = ({ status, stderr }, attemptsLeft) => status === 0 || attemptsLe
 
 // Runs the command, and again after a pause, up to `attempts` times in all,
 // while it fails because the global git config could not be opened.
-function runProcess(command, args, { cwd, attempts = 1, spawn = spawnSync, sleep = sleepSync }) {
+function runProcess(command, args, { cwd, attempts = 1, spawn = spawnSync, sleep = sleepSync, timeout }) {
   for (let attempt = 1; ; attempt += 1) {
-    const done = runOnce(command, args, { cwd, spawn });
+    const done = runOnce(command, args, { cwd, spawn, timeout });
     if (isFinal(done, attempts - attempt)) return done;
     sleep(RETRY_MS);
   }

@@ -34,11 +34,22 @@ function openEntry(r, { run, git, now, known, repositoryOfRun }) {
 // `listing(limit)` lists the newest `limit` open runs; `context` is what an
 // entry is built from.
 export function readOpen(listing, context, inTime) {
-  const runs = listing(OPEN_LIMIT);
+  let runs;
+  try {
+    runs = listing(OPEN_LIMIT);
+  } catch (error) {
+    if (!error?.collectionDeadline) throw error;
+    return { runs: [], entries: [], read: { complete: false, runsRead: 0 } };
+  }
   const entries = [];
   for (const r of runs) {
     if (!inTime()) break;
-    entries.push(openEntry(r, context));
+    try {
+      entries.push(openEntry(r, context));
+    } catch (error) {
+      if (!error?.collectionDeadline) throw error;
+      break;
+    }
   }
   const complete = runs.length < OPEN_LIMIT && entries.length === runs.length;
   return { runs, entries, read: { complete, runsRead: entries.length } };
