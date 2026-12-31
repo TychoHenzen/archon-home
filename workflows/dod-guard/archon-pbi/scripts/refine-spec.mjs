@@ -20,6 +20,16 @@ function summary(issue, addressed) {
   return `${intro}; refine request ${addressed.commentId} is clear.`;
 }
 
+function advancedResult(issue, addressed) {
+  return JSON.stringify({
+    outcome: "advanced",
+    blocked: "",
+    unblocks_when: "",
+    question: "",
+    summary: summary(issue, addressed),
+  });
+}
+
 export function apply({ repository, issue, dir, dodGuard }, runGh = gh, runRequestAction = refineRequestAction) {
   const selectedIssue = selection(repository, issue);
   const artifacts = realpathSync(dir);
@@ -44,13 +54,7 @@ export function apply({ repository, issue, dir, dodGuard }, runGh = gh, runReque
     runGh,
   });
   clearAddressedRequest({ addressed, runRequestAction, requestContext });
-  return JSON.stringify({
-    outcome: "advanced",
-    blocked: "",
-    unblocks_when: "",
-    question: "",
-    summary: summary(selectedIssue, addressed),
-  });
+  return advancedResult(selectedIssue, addressed);
 }
 
 runCli({
