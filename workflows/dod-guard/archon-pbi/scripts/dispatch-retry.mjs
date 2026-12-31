@@ -15,7 +15,8 @@ const live = (runs) => runs.filter(({ status }) => LIVE.has(status));
 // already left its tick and holds only its own root. Unknown owner data is
 // conservatively held back rather than guessed.
 function canSweep(active, self, mode) {
-  const own = planningDispatch(active.filter(({ id }) => id === self));
+  const own = active.some((run) => run.id === self && LIVE.has(run.status)
+    && run.workflow_name === "pbi-dispatch" && run.active_nodes?.includes("plan"));
   const queueTick = ({ workflow_name }) => /^pbi-(?:build|refine)-queue$/u.test(workflow_name);
   const another = planningDispatch(active, self) || active.some(queueTick);
   const worker = active.some(({ workflow_name }) => workflow_name === "pbi-build-work");
