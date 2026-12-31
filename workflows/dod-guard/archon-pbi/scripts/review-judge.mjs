@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { settleCheckout } from "./review-checkout.mjs";
 import { answerList, batchAnswers, normalizeRulingPaths } from "./review-answers.mjs";
 import { citeFlags } from "./review-facts.mjs";
+import { requireLensResult } from "./review-result-validation.mjs";
 import { at, findings, headOf, inputs, readJson, readStage, stage, step, writeJson } from "./review-io.mjs";
 import {
   LENSES,
@@ -83,7 +84,7 @@ function problemList() {
   };
 }
 
-function judgeResults(dir, problems) {
+function judgeResults(dir, plan, problems) {
   const results = [];
   for (const lens of LENSES) {
     const file = at(dir, `judge-${lens}.json`);
@@ -94,6 +95,7 @@ function judgeResults(dir, problems) {
         throw new Error(`reviewer is ${JSON.stringify(result?.reviewer ?? null)}, not ${reviewer(lens)}`);
       }
       normalizeRulingPaths(result);
+      requireLensResult(result, lensBrief(plan, lens));
       results.push(result);
     } catch (error) {
       problems.add(lens, `${reviewer(lens)}: ${file}: ${oneLine(error.message)}`);
@@ -191,8 +193,8 @@ export function judged({ dir }) {
     const round = (readStage(dir, "judge")?.round ?? 0) + 1;
     settleCheckout(dir);
     const problems = problemList();
-    const results = judgeResults(dir, problems);
     const plan = readJson(at(dir, "plan.json"));
+    const results = judgeResults(dir, plan, problems);
     const flags = checkAnswers(dir, plan, problems);
     if (problems.byLens.size === 0) {
       try {

@@ -9,17 +9,19 @@
 //   and leaves a record so no later run asks again;
 // - not yet shown, inside the days: writes nothing, and the next day's run
 //   checks again.
-import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { askOwner } from "../../archon-pbi/scripts/ask.mjs";
+import { followUpOf, referenceOf } from "../../archon-pbi/scripts/result-follow-up.mjs";
 import { listComments, postComment, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
-import { inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
+import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { checkVerdicts } from "./verdicts.mjs";
-import { appliedPath, outputPath, queuePath, ranPath, readJson, verdictsPath, writeJson } from "./run-files.mjs";
+import { appliedPath, writeJson } from "./run-files.mjs";
+import { readVerdictInputs } from "./verdict-files.mjs";
 import { ASKED, askedComment, oneLine, question, SHOWN, shownComment } from "./texts.mjs";
 
 const { trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
+const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
 // What a verdict does to its follow-up: "close", "ask" (with why it asks:
 // "missed" or "overdue"), or "wait".
@@ -84,10 +86,31 @@ function askOne(run, { repository, issue, ask, cwd, texts, scratch }) {
   return { recorded: true, problem: result.problem };
 }
 
+// A measurement can outlive the issue or its request. Recheck exact live state
+// and the measured line before taking any action on a recorded verdict.
+function staleReason(run, repository, followUp) {
+  const { issue } = followUp;
+  const current = ghJson(run, ["issue", "view", String(issue), "--repo", repository, "--json", "state,body"],
+    `reading current follow-up #${issue}`);
+  if (current.state === "CLOSED") return `#${issue}: already closed; skipped stale verdict`;
+  if (current.state !== "OPEN") throw new Error("current follow-up state is unreadable");
+  const spec = followUpOf(current.body);
+  if (!spec || spec.line !== followUp.line || referenceOf(spec.follows) !== followUp.follows) {
+    return `#${issue}: measured result changed; skipped stale verdict`;
+  }
+  const comments = listComments(run, repository, issue);
+  if (trustedRecords(comments, ASKED).length || parkedRecords(comments).length) {
+    return `#${issue}: now waits for the owner; skipped stale verdict`;
+  }
+  return "";
+}
+
 // What one follow-up's verdict did, as the one list of `written` it joins and
 // the problem to report with it, if any.
 function applyOne(run, { repository, queue, ran, scratch, ask, cwd, date, followUp, verdict }) {
   const { issue } = followUp;
+  const stale = staleReason(run, repository, followUp);
+  if (stale) return { problem: stale };
   const action = actionOf(followUp, verdict, queue.askAfterDays);
   const common = { followUp, ran: ran.get(issue), verdict, date, base: queue.base };
   if (action.kind === "close") {
@@ -140,11 +163,6 @@ export function applyVerdicts(
   return { ...written, runId };
 }
 
-const outputOf = (dir, issue) => {
-  const file = outputPath(dir, issue);
-  return existsSync(file) ? readFileSync(file, "utf8") : "";
-};
-const readOutputs = (dir, queue) => new Map(queue.followUps.map(({ issue }) => [issue, outputOf(dir, issue)]));
 
 function summaryOf({ closed, asked, waiting }) {
   const parts = [
@@ -156,19 +174,11 @@ function summaryOf({ closed, asked, waiting }) {
 }
 
 export function applyCommand({ repository, dir }) {
-  if (!existsSync(verdictsPath(dir))) {
-    throw new Error("the judging session wrote no verdicts.json");
-  }
-  const queue = readJson(queuePath(dir));
-  const ran = readJson(ranPath(dir));
-  const { verdicts } = readJson(verdictsPath(dir));
+  const evidence = readVerdictInputs(dir);
   const runId = process.env.WORKFLOW_ID ?? "unknown";
   const written = applyVerdicts(runProcess, {
     repository,
-    queue,
-    ran: new Map(Object.entries(ran).map(([issue, one]) => [Number(issue), one])),
-    outputs: readOutputs(dir, queue),
-    verdicts,
+    ...evidence,
     runId,
     scratch: dir,
   });
