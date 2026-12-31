@@ -1,40 +1,16 @@
 // Settle a run's root, release its branch and post stage discoveries.
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { isNetworkFailure, reachGitHub, waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { letGo } from "./checkout.mjs";
-import { publishDiscoveries, runProcess } from "./discoveries.mjs";
 import { runFailedStep, runLimitStop } from "./limit.mjs";
 import { historyOf, readJson } from "./pbi-io.mjs";
+import { shareDiscoveries } from "./pbi-close-discoveries.mjs";
 import { recordRoot } from "./roots.mjs";
 import { settleRoot } from "./pbi-settle-root.mjs";
 export { continuingReview, reviewProgress } from "./review-progress.mjs";
+export { setAside } from "./pbi-close-discoveries.mjs";
 export { settleRoot } from "./pbi-settle-root.mjs";
-
-// Keep discovery records for a later close when posting cannot complete.
-function share({ queue, repository, dir, number, limit }) {
-  if (limit) {
-    return { discoveries: 0, problem: "" };
-  }
-  const folder = join(dir, "discoveries");
-  const runId = process.env.WORKFLOW_ID ?? "unknown";
-  try {
-    const shared = publishDiscoveries(runProcess, { repository, issue: number, queue, runId, folder, scratch: dir });
-    setAside(folder, number);
-    return { discoveries: shared.discoveries, problem: "" };
-  } catch (error) {
-    return { discoveries: 0, problem: `the discoveries stayed in ${folder}: ${error.message.trim()}` };
-  }
-}
-
-// Moves a root's posted discoveries folder out of the stages' way. A folder
-// already set aside for this root, from a close Archon ran again, is kept.
-export function setAside(folder, number) {
-  const aside = `${folder}-${number}`;
-  if (existsSync(folder) && !existsSync(aside)) {
-    renameSync(folder, aside);
-  }
-}
 
 // After the step loop: settle the root, then let its branch go and post its
 // discoveries, even when settling throws. Prints this root's steps. It reads
@@ -99,7 +75,7 @@ function closePicked({ queue, repository, state, dir, past, number, max }, done)
     settled = settleAfterOutage({ queue, repository, dir, past, number, limit, max });
   } finally {
     freed = letGo(process.cwd(), dir);
-    shared = share({ queue, repository, dir, number, limit });
+    shared = shareDiscoveries({ queue, repository, dir, number, limit });
   }
   const problem = [settled.fields.problem, freed.problem, shared.problem].filter(Boolean).join("; ");
   const fields = { state, ...settled.fields, discoveries: shared.discoveries, ...(problem ? { problem } : {}) };
