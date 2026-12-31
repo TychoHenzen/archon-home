@@ -10,7 +10,9 @@ import { exec, RanOut } from "./tdd-gates.mjs";
 
 const GATE = fileURLToPath(new URL("./testing/slow-gate.mjs", import.meta.url));
 const MINUTE = 60 * 1000;
-const HANG_LIMIT_MS = 5_000;
+// The real Windows Job Object starts a shell and two Node processes under CI load.
+// Allow startup, while still forcing the intentionally hour-long gate to time out.
+const HANG_LIMIT_MS = 30_000;
 const QUICK_LIMIT_MS = 5 * MINUTE;
 
 const thrown = (call) => {
@@ -37,7 +39,7 @@ const viaShell = (args) =>
     : ["sh", ["-c", 'node "$@"; true', "sh", ...args]];
 
 test(
-  "E1: a command and helper stop at five seconds, then the step retries and completes",
+  "E1: a command and helper stop at the test deadline, then the step retries and completes",
   { skip: process.platform !== "win32" },
   (t) => {
     const repo = scratch(t, "tdd-exec-");
@@ -46,7 +48,7 @@ test(
     const stopped = thrown(() => exec(repo, hang, HANG_LIMIT_MS));
     assert.ok(stopped instanceof RanOut, `exec threw ${stopped}`);
     assert.match(stopped.message, /^active workflow node: cmd \/c node/u);
-    assert.match(stopped.message, /ran out of time after 5 seconds and was stopped\./u);
+    assert.match(stopped.message, /ran out of time after 30 seconds and was stopped\./u);
     assert.match(stopped.message, /Its last output: unit-tests started$/u);
     const descendant = Number(readFileSync(pidFile, "utf8"));
     t.after(() => {
