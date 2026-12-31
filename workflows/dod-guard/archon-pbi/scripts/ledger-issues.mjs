@@ -155,12 +155,16 @@ function rootState(group, context) {
   if (run) {
     return runState(run, now, "took it");
   }
-  const at = queueOf(group, readiness.get(issue)?.ready === true);
+  const verdict = readiness.get(issue);
+  const at = queueOf(group, verdict?.ready === true, verdict?.independentPolicy);
   // A closed root needs nothing from any queue, even while the classifier
   // still holds it for missing delivery evidence (write-off #64 and dod-guard
   // #1270, both closed as completed, read as stuck before 2026-12-05).
   if (at === "done" || stateOf(issues.get(issue)) === "closed") {
     return { state: "done" };
+  }
+  if (at === "held" && verdict?.independentPolicy) {
+    return { state: "stuck", queue: null, detail: verdict.reason };
   }
   return stateAt(at, group, context);
 }
@@ -196,13 +200,14 @@ function holdBehind(states, groups) {
   }
 }
 
-function rootRow(group, state, { issues, pullRequests }) {
+function rootRow(group, state, { issues, pullRequests, readiness }) {
   const { awaits, ...shown } = state;
   return {
     issue: group.rootIssueNumber,
     title: issues.get(group.rootIssueNumber)?.title ?? "",
     status: group.status,
-    pull: openPullOf(pullRequests, group.rootIssueNumber),
+    pull: readiness.get(group.rootIssueNumber)?.independentPolicy
+      ? readiness.get(group.rootIssueNumber).pullRequest : openPullOf(pullRequests, group.rootIssueNumber),
     run: null,
     ...shown,
   };

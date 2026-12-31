@@ -226,7 +226,8 @@ export function routeRoot(queue, { groups, missingEvidence }, look) {
     return notARoot(issue, missingEvidence);
   }
   const verdict = readiness.get(issue);
-  const at = queueOf(group, verdict?.ready === true);
+  const at = queueOf(group, verdict?.ready === true, verdict?.independentPolicy);
+  if (at === "held" && verdict?.independentPolicy) return stop(issue, verdict.reason, at);
   return at === queue
     ? stepRoot(queue, group, { issue, history, reroute, handoffOf, verdict })
     : stop(issue, leftReason(issue, at, group), at);

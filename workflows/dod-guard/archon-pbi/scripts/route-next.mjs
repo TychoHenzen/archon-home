@@ -190,10 +190,13 @@ function holdingOf(groups) {
 // held back behind a root in flight, so idle.mjs can tell such a tick from one
 // with nothing to do. The merge gate alone sets none: it opens when the merge
 // queue merges a root, which takes hours on an ordinary day.
-function idlePick(queue, classified, { mine, wait }) {
+function idlePick(queue, classified, { mine, wait, readiness }) {
   const { groups } = classified;
   const withheld = queue === "build" ? withheldReason(mine, groups, wait) : wait;
-  const idle = { issue: null, reason: idleReason(queue, classified, withheld) };
+  const policy = [...readiness.values()]
+    .filter(verdict => verdict.independentPolicy).map(verdict => verdict.reason);
+  const reason = [idleReason(queue, classified, withheld), ...policy].join(". ");
+  const idle = { issue: null, reason };
   const behind = queue === "build" && withheld !== "" && heldByFlight(groups);
   if (!behind) {
     return idle;
@@ -211,12 +214,15 @@ function idlePick(queue, classified, { mine, wait }) {
 export function pickRoot(queue, classified, { readiness, held = new Map(), wait = "" }) {
   ownersOf(queue);
   const { groups } = classified;
-  const mine = groups.filter((group) => queueOf(group, readyOf(readiness, group)) === queue);
+  const mine = groups.filter((group) => {
+    const verdict = readiness.get(group.rootIssueNumber);
+    return queueOf(group, verdict?.ready === true, verdict?.independentPolicy) === queue;
+  });
   const allowed = mine.filter(startable(queue, groups, wait !== ""));
   const free = allowed.filter((group) => !holderOf(held, group));
   const first = bestOf(queue, free, groups);
   if (first) {
     return { issue: first.rootIssueNumber, reason: readiness.get(first.rootIssueNumber)?.reason ?? whyOf(first) };
   }
-  return takenPick(allowed, held) ?? idlePick(queue, classified, { mine, wait });
+  return takenPick(allowed, held) ?? idlePick(queue, classified, { mine, wait, readiness });
 }

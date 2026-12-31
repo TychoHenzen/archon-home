@@ -9,15 +9,16 @@ import { GITHUB, takeSnapshot } from "./closure-run.mjs";
 import { inTime } from "./deadline.mjs";
 import { discoveryFiled } from "./discoveries.mjs";
 import { epicGroup } from "./epic.mjs";
-import { asksOwner, awaitedBy, flightFacts, inFlightBranch, ownBranch, waitsElsewhere } from "./in-flight.mjs";
+import { ownBranch } from "./in-flight.mjs";
 import { readiness } from "./ready.mjs";
 import { planOfPark } from "./reask.mjs";
-import { replyGroup } from "./reply.mjs";
+import { queueGroup } from "./queue-group.mjs";
 import { followUpOf } from "./result-follow-up.mjs";
 import { buildOf, flowOf, isSpecQuestion, rootFlow, specGroup } from "./spec.mjs";
 import { unreleased } from "./slices-text.mjs";
 import { detachDelivered, leftOut } from "./split.mjs";
 import { TEST_FIRST } from "./tdd.mjs";
+
 
 const { classifyQueue } = await importDodGuard("lib", "queue-classifier.mjs");
 const { localDate } = await importDodGuard("lib", "friction-log.mjs");
@@ -159,24 +160,6 @@ function aheadOf(group, members, line, freed, summarize) {
     "so it is refined now, one step ahead of the build"
   );
 }
-
-// The classifier's groups, cut to what route.mjs reads. `unfinishedTodo`
-// marks a Todo root that nothing but its own unfinished branch holds,
-// `inFlight` names the branch of a root in flight, or is "", `asking`
-// says whether only a person ends a root in flight's wait (asksOwner),
-// `externalWait` marks an explicit wait on another repository, `title` and
-// `park` are what the queue alert says of a root in flight (flightFacts), and
-// `awaits` lists the issues a root in flight waits for (route.mjs). `members` lists
-// the group's issues, its root first. `ahead` says why the refine queue may
-// take a held Backlog root (aheadOf), or is "". `leftOut` lists the open
-// sub-issues of a held group that have an open pull request of their own
-// (split.mjs), which route-next.mjs says when a queue takes nothing. A
-// sub-issue that delivers on its own under an In Progress parent is cut from
-// the parent first (split.mjs detachDelivered), so it is a root of its own.
-// `repository` decides whether a spec is built test first or plain; a
-// caller that leaves it out reads every spec as plain. The input's `epics`
-// lists the open issues labelled Effort 13, which go to refinement
-// (epic.mjs epicGroup); a snapshot taken before that list existed has none.
 export function classify(input, { flow = "plan", repository = "" } = {}) {
   const taken = detachDelivered({ items: [], issues: [], pullRequests: [], branches: [], ...input });
   const today = taken.today ?? localDate(new Date());
@@ -199,31 +182,9 @@ export function classify(input, { flow = "plan", repository = "" } = {}) {
     return unblocked;
   };
   return {
-    groups: groups.map((found) => {
-      const root = (found.records ?? []).find(({ issueNumber }) => issueNumber === found.rootIssueNumber);
-      const group = summarize(found);
-      const todo = group.unfinishedBranch && group.projectStatus === "Todo";
-      const closed = String(root?.issue?.state ?? "").toLowerCase() === "closed";
-      const inFlight = inFlightBranch(group, taken.branches, closed);
-      const others = (found.records ?? []).map(({ issueNumber }) => issueNumber);
-      const members = [found.rootIssueNumber, ...others.filter((number) => number !== found.rootIssueNumber)];
-      // The owner's replies are applied last, to the finished group:
-      // onlyItsBranch and aheadOf read the plain summary, so a reply never
-      // turns a root's own unfinished branch into a refinement hold, and a
-      // build that already started is left alone (reply.mjs replyGroup).
-      return {
-        ...replyGroup(group, root?.issue?.comments ?? []),
-        unfinishedTodo: todo && onlyItsBranch(taken, today, group.rootIssueNumber, summarize),
-        inFlight,
-        asking: inFlight !== "" && asksOwner(root),
-        externalWait: inFlight !== "" && waitsElsewhere(root, taken.repository),
-        ...(inFlight ? flightFacts(root) : {}),
-        awaits: inFlight ? awaitedBy(root ?? { issueNumber: found.rootIssueNumber }, line, taken.repository) : [],
-        members,
-        ahead: aheadOf(group, members, line, freed, summarize),
-        leftOut: group.kind === "hold" ? leftOut(found.records, found.rootIssueNumber) : [],
-      };
-    }),
+    groups: groups.map(found => queueGroup(found, {
+      taken, today, summarize, line, freed, onlyItsBranch, aheadOf, leftOut,
+    })),
     missingEvidence,
     branches: taken.branches,
   };
@@ -236,7 +197,10 @@ export function readinessOf(classified, readPulls, only = null) {
   for (const group of classified.groups) {
     const wanted = only === null || group.rootIssueNumber === only;
     if (wanted && group.kind === "in-progress") {
-      verdicts.set(group.rootIssueNumber, readiness(group.rootIssueNumber, classified.branches, readPulls));
+      verdicts.set(
+        group.rootIssueNumber,
+        readiness(group.rootIssueNumber, classified.branches, readPulls, group.policy),
+      );
     }
   }
   return verdicts;
@@ -252,9 +216,9 @@ export function readQueue(options, reads = {}) {
     const taken = takeSnapshot(options, github);
     const classified = classify(taken, { flow, repository });
     const pulls = github.pulls(repository);
-    const timed = (branch) => {
+    const timed = (branch, policyNumber) => {
       inTime(deadline);
-      return pulls(branch);
+      return pulls(branch, policyNumber);
     };
     return { classified, verdicts: readinessOf(classified, timed, only) };
   };
