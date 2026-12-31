@@ -268,7 +268,12 @@ Read `$PACK_DIR/archon-pbi-step/guidance/split.md`.
 Replace the issue body with this shape, keeping the issue's original text
 word for word under `## Request` as a quote, every line prefixed with `> `,
 so its own headings never read as this body's sections (on a body that is
-already a spec, keep its `## Request` as it is). If the original text has
+already a spec, keep its `## Request` as it is; if a preseeded spec has no
+Request section, quote the entire original issue there just as for a new
+request). Never omit the heading. Preserve every supplied behavior and bound
+in the Examples and Acceptance criteria, including actual visual acceptance,
+input/focus requirements and negative examples; the Request quote alone is
+not delivery criteria. If the original text has
 `<!-- pbi-discovery <ref> -->` lines, keep them in that quote, because the
 build queue reads them to start the owner's issues before the ones
 pbi-discovery-queue filed. A chore's body has the same shape without
