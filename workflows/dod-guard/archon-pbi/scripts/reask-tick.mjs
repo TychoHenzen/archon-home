@@ -2,14 +2,18 @@
 // as one tick of the queue runs it after its pick (pbi.mjs reask).
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isBudgetShort } from "../../archon-shared/scripts/gh-budget.mjs";
-import { LOW_MEMORY } from "../../archon-shared/scripts/memory.mjs";
 import { askedIssues, liveRunsIn, mainCheckout } from "./ask.mjs";
 import { classify, snapshot } from "./queue.mjs";
 import { BUDGET_MS, reaskPlan, sweep } from "./reask.mjs";
+import { skipOf } from "./reask-tick-support.mjs";
 import { waitStates } from "./waited.mjs";
+import { holdsReviewReentry } from "./review-reentry-holds.mjs";
+
+export { lateSweep } from "./reask-tick-support.mjs";
+export { holdsReviewReentry } from "./review-reentry-holds.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-const emptyReport = () => ({
+export const emptyReport = () => ({
   asked: [], unparked: [], released: [], retried: [], stuck: [],
   waiting: [], problems: [], later: [], skipped: "",
 });
@@ -47,52 +51,9 @@ export function sweepSnapshot(
 
 // What the pick wrote to pick.json at `chosen`, or null when it wrote none
 // (a pick that failed before its write).
-function pickWritten(chosen) {
-  return chosen && existsSync(chosen) ? readJson(chosen) : null;
-}
-
-const SKIPS = "the sweep skips this tick too, rather than read the Project";
-
-// Why reask skips a tick whose pick lost its connection (`offline`), found the
-// Project changed (`changed`) or ran out of time (pick-read.mjs pickRead's
-// `ranOut`), or "". None saved a whole snapshot, so a read of the Project of
-// reask's own would be a second one in the tick, or load on the machine that
-// made the pick run out. The next tick sweeps again. `chosen` is the pick.json
-// that pick wrote.
-export function lateSweep(chosen) {
-  const { offline, changed, ranOut, reason } = pickWritten(chosen) ?? {};
-  if (offline || changed) {
-    return reason;
-  }
-  return ranOut ? `${reason}; ${SKIPS} on a machine this slow` : "";
-}
-
-// Why reask skips a tick whose pick found the machine low on memory
-// (memory.mjs memoryShortfall, which pick-choice.mjs choose checks before any
-// read), or "". That pick saved no snapshot either, and the read of the
-// Project that reask would take instead is the one the pick skipped to
-// spare a machine that short. Every such reason starts with LOW_MEMORY (the
-// pick writes no field beside it), and the next tick checks again, since its
-// pick writes its own pick.json.
-export function memorySweep(chosen) {
-  const { reason } = pickWritten(chosen) ?? {};
-  const low = typeof reason === "string" && reason.startsWith(LOW_MEMORY);
-  return low ? `${reason}; ${SKIPS}` : "";
-}
-
-// Why this tick sweeps nothing, or "": a pick-only run writes nothing, and
-// reask leaves the sweep to a live run of the queue, as pick leaves it the
-// root.
-function skipOf({ workflow, chosen, "pick-only": pickOnly = "false" }, busy) {
-  if (pickOnly === "true") {
-    return "a pick-only run writes nothing";
-  }
-  return lateSweep(chosen) || memorySweep(chosen) || busy(workflow);
-}
-
 // Nothing goes wrong for the run when the sweep does: the problem is in its
 // report, and the next run sweeps again.
-function stopped(report, error) {
+export function stopped(report, error) {
   if (isBudgetShort(error)) {
     return { ...report, skipped: error.message };
   }
@@ -116,10 +77,9 @@ export function reaskOf(args, { busy, take = snapshot }) {
     const cwd = process.cwd();
     const asking = askedIssues(liveRunsIn(mainCheckout(cwd)), repository);
     const { groups } = classify(taken);
-    const planned = reaskPlan({ groups, issues: taken.issues, asking });
-    const plan = waitStates(planned, taken);
-    const swept = sweep({ plan, repository, cwd, deadline });
-    return { ...report, ...swept };
+    const planned = reaskPlan({ groups, issues: taken.issues, asking })
+      .filter(({ act }) => act !== "retry-review");
+    return { ...report, ...sweep({ plan: waitStates(planned, taken), repository, cwd, deadline }) };
   } catch (error) {
     return stopped(report, error);
   }

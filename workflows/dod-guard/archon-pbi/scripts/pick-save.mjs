@@ -15,9 +15,9 @@ const inProgress = (classified) =>
 // snapshot. ASSUMPTION: a verdict changes only with the open pull requests, which the change query's watch
 // shows and a patch never takes (changes.mjs diffWatch), so the verdicts stand while the same roots are in
 // progress.
-function coversRoots({ repository, flow = "plan" }, { saved }, snapshot) {
-  const roots = saved.verdicts.map(([root]) => root).sort((left, right) => left - right);
-  return JSON.stringify(roots) === JSON.stringify(inProgress(classify(snapshot, { flow, repository })));
+export function coversRoots(classified, verdicts) {
+  const roots = verdicts.map(([root]) => root).sort((left, right) => left - right);
+  return JSON.stringify(roots) === JSON.stringify(inProgress(classified));
 }
 
 // Save only a complete shared watch; retain the age unless all active issues
@@ -27,7 +27,7 @@ export function savePatched(options, fire, patched) {
   // A build/merge-only patch can ignore Backlog membership changes. Saving
   // that watch would hide those changes from refine, which shares this cache.
   const incomplete = diffWatch(saved.watch, looked.watch, { queue: "refine" }).whole;
-  if (incomplete || patched.reread === 0 || !coversRoots(options, fire, patched.snapshot)) {
+  if (incomplete || patched.reread === 0 || !coversRoots(classify(patched.snapshot, options), saved.verdicts)) {
     return;
   }
   const { fingerprint, watch } = looked;

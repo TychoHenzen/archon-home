@@ -1,7 +1,7 @@
 // The runs a window holds, read from Archon's run listing. The listing has no
 // date filter, only a row count, and every read lists the newest runs again
 // from the top, so a long window costs the rows of all its reads together.
-import { processRunner } from "../../archon-pbi/scripts/discoveries.mjs";
+import { untilCollectionDeadline } from "./collection-budget.mjs";
 
 const FIRST_READ = 400;
 // ASSUMPTION: a day holds well under RUN_CEILING runs (515 on this machine,
@@ -17,10 +17,6 @@ const READ_BUDGET = FIRST_READ + RUN_CEILING;
 // stretch earlier in the window, and always grows by at least GROWTH.
 const ROOM = 1.2;
 const GROWTH = 1.25;
-
-// RUN_CEILING verbose runs print about 150 MB, past processRunner's usual
-// 64 MiB, and a reply cut off at the buffer is not JSON.
-export const listingRun = processRunner({ maxBuffer: 1024 * 1024 * 1024 });
 
 // A listing shorter than its limit holds every run Archon has, and one whose
 // oldest run began before `since` holds the whole window.
@@ -49,8 +45,11 @@ function nextLimit(runs, spent, { now, since }) {
 export function runsOfWindow(read, window) {
   let limit = FIRST_READ;
   let spent = 0;
+  let latest = [];
   for (;;) {
-    const runs = read(limit);
+    const runs = untilCollectionDeadline(() => read(limit));
+    if (runs === null) return { runs: latest, complete: false };
+    latest = runs;
     spent += runs.length;
     if (holdsWindow(runs, limit, window.since)) return { runs, complete: true };
     const next = nextLimit(runs, spent, window);
