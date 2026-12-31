@@ -265,12 +265,18 @@ Read `$PACK_DIR/archon-pbi-step/guidance/split.md`.
 
 ## The body
 
-Replace the issue body with this shape, keeping the issue's original text
-word for word under `## Request` as a quote, every line prefixed with `> `,
-so its own headings never read as this body's sections (on a body that is
-already a spec, keep its `## Request` as it is; if a preseeded spec has no
-Request section, quote the entire original issue there just as for a new
-request). Never omit the heading. Preserve every supplied behavior and bound
+Replace the issue body with this shape. When `requestQuote` in the
+prepared `source` is non-null, copy it exactly, including its `## Request` heading. The full
+original body is still in `source.body`: when it already has an explicit
+Request section, the prepared quote contains that section alone, whether
+or not a spec marker has been added. Do not duplicate the whole structured
+body under Request. When `requestQuote` is null, quote the entire original `source.body`
+word for word, prefixing each line with `> `. Preserve the remaining
+original evidence, constraints, examples, acceptance criteria and scope
+in their proper sections, stating each point once; the quote is not a
+substitute for delivery criteria. Keep the final issue body within the
+8,000-character text cap; if it would not fit, report the concrete conflict
+rather than silently dropping a requirement. Never omit the heading. Preserve every supplied behavior and bound
 in the Examples and Acceptance criteria, including actual visual acceptance,
 input/focus requirements and negative examples; the Request quote alone is
 not delivery criteria. If the original text has
@@ -284,7 +290,7 @@ pbi-discovery-queue filed. A chore's body has the same shape without
 
 ## Request
 
-> <the original issue text, every line quoted>
+> <the prepared requestQuote content, or the complete original issue if null>
 
 ## Goal
 
