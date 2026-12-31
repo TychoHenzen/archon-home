@@ -34,22 +34,24 @@ export const NO_READ = "Archon's error names no git read this run can repeat, so
 
 // Git's answer now to the read the error names: what git printed, or that the
 // read succeeds now.
+function readAnswer(git, read, match) {
+  const args = ["-C", match[1], ...read.args(match)];
+  try {
+    const result = git(undefined, args);
+    if (result.status === 0) return read.passed(match);
+    return `git ${args.join(" ")} exited with code ${result.status}: ${result.stderr.trim() || "it printed nothing"}`;
+  } catch (failure) {
+    return failure.message;
+  }
+}
+
 export function gitAnswer(git, error) {
   for (const read of READS) {
     const match = read.pattern.exec(error);
-    if (!match) continue;
-    const args = ["-C", match[1], ...read.args(match)];
-    try {
-      const result = git(undefined, args);
-      if (result.status === 0) return read.passed(match);
-      return `git ${args.join(" ")} exited with code ${result.status}: ${result.stderr.trim() || "it printed nothing"}`;
-    } catch (failure) {
-      return failure.message;
-    }
+    if (match) return readAnswer(git, read, match);
   }
   return NO_READ;
 }
-
 export const createGitAnswer = (git) => remoteCheckReader(git, (error) => gitAnswer(git, error));
 
 // Every run on this machine reads and writes the same file, because every run

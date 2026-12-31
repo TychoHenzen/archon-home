@@ -11,23 +11,30 @@ const entries = (repo, count) => Array.from({ length: count }, (_, i) => ({
   branch: `archon/task-${i}`, error: errorOf(repo),
 }));
 
+function mergedProject(errors) {
+  return { kind: "swept", result: {
+    removed: [], skipped: [], errors: errors.map(({ branch, error }) => ({ branchName: branch, error })),
+  } };
+}
+
+function staleProject(errors) {
+  return {
+    worktrees: errors.map(({ branch, error }) => ({ branchName: branch, outcome: "failed", reason: error })),
+    unknownPlatform: [], containers: { errors: [] },
+  };
+}
+
 function provider(errors, merged = []) {
   const calls = [];
   const archon = (args) => {
     calls.push(args);
     const isMerged = args.includes("--merged");
     const source = isMerged ? merged : errors;
-    const projects = isMerged ? [{ kind: "swept", result: {
-      removed: [], skipped: [], errors: source.map(({ branch, error }) => ({ branchName: branch, error })),
-    } }] : [{
-      worktrees: source.map(({ branch, error }) => ({ branchName: branch, outcome: "failed", reason: error })),
-      unknownPlatform: [], containers: { errors: [] },
-    }];
+    const projects = [isMerged ? mergedProject(source) : staleProject(source)];
     return { status: 1, stdout: JSON.stringify({ ok: true, projects, totals: { failed: source.length } }), stderr: "" };
   };
   return { calls, archon };
 }
-
 function readOnly(calls, result) {
   return (cwd, args, options) => {
     assert.equal(cwd, undefined);

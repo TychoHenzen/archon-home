@@ -11,7 +11,8 @@ function readRemote(git, repo) {
     if (result.status === 0) {
       return `git lists the refs of origin in ${repo} now; cleanup eligibility was not checked`;
     }
-    return `git ls-remote in ${repo} exited with code ${result.status}: ${result.stderr.trim() || "it printed nothing"}`;
+    const detail = result.stderr.trim() || "it printed nothing";
+    return `git ls-remote in ${repo} exited with code ${result.status}: ${detail}`;
   } catch (failure) {
     return failure.message;
   }
