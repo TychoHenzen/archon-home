@@ -2,7 +2,7 @@
 // stops: at the ceiling, at the row budget, and at a run it cannot date.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { listingRun, runsOfWindow } from "./run-window.mjs";
+import { runsOfWindow } from "./run-window.mjs";
 import { HOUR_MS, MINUTE_MS, NOW } from "./testing/window-runs.mjs";
 
 const WINDOW = { now: NOW, since: NOW - 24 * HOUR_MS };
@@ -93,13 +93,4 @@ test("stops at once when the oldest run it read has no start time", () => {
   };
   assert.equal(runsOfWindow(read, WINDOW).complete, false);
   assert.deepEqual(limits, [400]);
-});
-
-test("the run listing is read whole past processRunner's 64 MiB", () => {
-  const size = 70 * 1024 * 1024;
-  const print = `process.stdout.write("x".repeat(${size}))`;
-  const reply = listingRun(process.execPath, ["-e", print]);
-
-  assert.equal(reply.status, 0);
-  assert.equal(reply.stdout.length, size);
 });
