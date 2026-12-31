@@ -1,16 +1,18 @@
 // The route and fit nodes of pbi-step: which stage the root the run holds
 // goes to next, and whether the queue runs the owner that assess picked.
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { waitOutOutage } from "../../archon-shared/scripts/network.mjs";
 import { unlessDeferred } from "../../archon-shared/scripts/project-changed.mjs";
 import { asideRoute } from "./aside.mjs";
 import { readHandoff } from "./handoff.mjs";
-import { historyOf, issueOf, readJson, writeJson } from "./pbi-io.mjs";
-import { STAGE_ACTIONS, noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
+import { historyOf, issueOf, writeJson } from "./pbi-io.mjs";
+import { noteOf, pendingFor, readPending, reviewNoteOf } from "./pending.mjs";
 import { readQueue } from "./queue.mjs";
-import { REROUTE_FILE, pendingReroute } from "./resolve.mjs";
-import { builtSpec, misfit, oneLine, ownersOf, routeRoot, secondReview, specBuild } from "./route.mjs";
+import { pendingReroute } from "./resolve.mjs";
+import { reroutedOf, reroutesOf } from "./pbi-reroutes.mjs";
+export { reroutesOf, markFollowed } from "./pbi-reroutes.mjs";
+export { fitCommand } from "./pbi-fit.mjs";
+import { routeRoot } from "./route.mjs";
 import { flowOf } from "./spec.mjs";
 
 // What routeRoot calls to read the root's handoff verdict. A read that fails
@@ -77,40 +79,6 @@ export function routeOf(options, seams = {}) {
   return { ...routed, ...noteOf(directions, routed.note), review_note: review, ...facts, chose, rerouted };
 }
 
-// The reroute a route that runs a stage hands that stage, as its place among
-// the run's reroutes counted from 1, or 0 for none. Only the resolver's own
-// `note` says whether a direction waits: the routed note adds the workflow's
-// sentence naming its choice. With no direction, or a route that runs no
-// stage, the reroute counts as followed now.
-function reroutedOf({ dir, reroutes, pending }, action) {
-  if (!pending) {
-    return 0;
-  }
-  if (STAGE_ACTIONS.has(action) && oneLine(pending.note)) {
-    return reroutes.indexOf(pending) + 1;
-  }
-  // A route that stops leaves the reroute unfollowed; the run ends anyway.
-  if (action !== "stop") {
-    pending.followed = true;
-    writeJson(join(dir, REROUTE_FILE), reroutes);
-  }
-  return 0;
-}
-
-// Records that the step which carried reroute number `rerouted` (see
-// reroutedOf) ran, whatever it ended with: a stage that read the direction
-// and then stopped did read it. A step that a usage limit cut off never
-// reaches this, so the next route hands the direction over again.
-export function markFollowed(dir, rerouted) {
-  const reroutes = reroutesOf(dir);
-  const sent = reroutes[Number(rerouted) - 1];
-  if (!sent || sent.followed) {
-    return;
-  }
-  sent.followed = true;
-  writeJson(join(dir, REROUTE_FILE), reroutes);
-}
-
 // A route reads GitHub and repairs it only as the closure plan says, so it runs
 // again once a lost connection is back, and the worker loses no work to it.
 // ASSUMPTION: the next read of the Project shows whatever the cut-off try
@@ -120,47 +88,4 @@ export function routeCommand(options) {
   const out = asideRoute(options) ?? waitOutOutage(() => routeOf(options));
   writeJson(join(options.dir, "route.json"), out);
   return JSON.stringify(out);
-}
-
-export function reroutesOf(dir) {
-  const file = join(dir, REROUTE_FILE);
-  return existsSync(file) ? readJson(file) : [];
-}
-
-function secondReviewOf(picked, { issue, reviewed }) {
-  const again = picked.owner === "review-pr" && String(reviewed) === "true";
-  return again ? secondReview(issueOf(issue), picked.pull_request) : null;
-}
-
-function builtSpecOf(picked, { issue, build }) {
-  const built = picked.owner === "next-ticket" && specBuild(build) && picked.pull_request > 0;
-  return built ? builtSpec(issueOf(issue), picked.pull_request) : null;
-}
-
-// Readiness placed this root in merge because an open PR exists. A fallback
-// assess that loses that identity must not launch a new implementation.
-function lostMergePull(picked, { queue, issue }) {
-  if (queue !== "merge" || picked.owner !== "next-ticket" || picked.pull_request > 0) return null;
-  return {
-    blocked: `#${issue} entered merge with an open PR, but assess lost its identity: ${picked.reason}`,
-    unblocks_when: "Re-read the actual open PR and its branch; do not start a duplicate implementation.",
-  };
-}
-
-function misfitOf(picked, { queue, issue }) {
-  const fits = picked.owner === "blocked" || ownersOf(queue).includes(picked.owner);
-  return fits ? null : misfit(queue, issueOf(issue), picked);
-}
-
-// assess picks among every In Progress owner; the queue runs only its own.
-// A pull request gets one review: `reviewed` is route's word that it has it,
-// and then review-pr is refused in every queue, whatever assess read.
-// `assess` names the file that holds assess's choice, not the choice: a long
-// one outgrows a Windows command line (32,767 characters).
-export function fitCommand({ queue, issue, assess, reviewed, build = "plan" }) {
-  const picked = readJson(assess);
-  const asked = { queue, issue, reviewed, build };
-  const refusal = secondReviewOf(picked, asked) ?? builtSpecOf(picked, asked) ??
-    lostMergePull(picked, asked) ?? misfitOf(picked, asked);
-  return JSON.stringify(refusal ? { ...picked, owner: "blocked", ...refusal } : picked);
 }

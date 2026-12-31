@@ -2,6 +2,7 @@
 // it the saved entry stays as the last whole read left it, and every later fire reads the same changed issues
 // again, and after two hours every active issue, until a fire reads the whole Project (#168).
 import { classify } from "./queue.mjs";
+import { diffWatch } from "./changes.mjs";
 import { storeEntry } from "./unchanged.mjs";
 
 const inProgress = (classified) =>
@@ -19,14 +20,14 @@ function coversRoots({ repository, flow = "plan" }, { saved }, snapshot) {
   return JSON.stringify(roots) === JSON.stringify(inProgress(classify(snapshot, { flow, repository })));
 }
 
-// Saves the patched snapshot with the fingerprint and watch the fire looked at, so the next fire compares
-// against them and reads nothing of what this one read. It keeps the entry's `at` unless the fire read every
-// active issue again because the entry was aged: otherwise the issues it did not read are no newer than before,
-// and a sub-issue or blocker linked since must still be seen within two hours. A fire that read no issue
-// saves nothing, because the next fire patches nothing either.
+// Save only a complete shared watch; retain the age unless all active issues
+// were read, so later fires still detect changes the watch cannot show.
 export function savePatched(options, fire, patched) {
   const { saved, looked, at, store, aged } = fire;
-  if (patched.reread === 0 || !coversRoots(options, fire, patched.snapshot)) {
+  // A build/merge-only patch can ignore Backlog membership changes. Saving
+  // that watch would hide those changes from refine, which shares this cache.
+  const incomplete = diffWatch(saved.watch, looked.watch, { queue: "refine" }).whole;
+  if (incomplete || patched.reread === 0 || !coversRoots(options, fire, patched.snapshot)) {
     return;
   }
   const { fingerprint, watch } = looked;

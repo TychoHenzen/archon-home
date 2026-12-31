@@ -13,7 +13,7 @@ description: |
   No new Todo root starts while merge_limit roots or more wait for
   pbi-merge-queue, and a
   Todo root with work already on its own branch is resumed like an In
-  Progress one. An independently reviewed protected validation-policy PR
+  Progress one. A verified independent protected validation-policy PR
   linked to an Odd Assembly issue stays with its independent guarded review
   and merge rather than starting a duplicate numbered branch.
   Each step runs one owner as a fresh session on its model-routing

@@ -60,13 +60,13 @@ function statusQueue(status, ready) {
   return "none";
 }
 
+// A verified independent policy is held even when the ordinary status would refine.
+function specialQueue({ kind, status }, independent) {
+  if (status === "In Progress" && independent) return "held";
+  return kind === "needs-refinement" || status === "Backlog" ? "refine" : "";
+}
+
 // `ready` is ready.mjs's verdict, read only for In Progress roots.
 export function queueOf(group, ready = false, independent = false) {
-  const settled = groupQueue(group);
-  if (settled) {
-    return settled;
-  }
-  const { kind, status } = group;
-  if (status === "In Progress" && independent) return "held";
-  return kind === "needs-refinement" || status === "Backlog" ? "refine" : statusQueue(status, ready);
+  return groupQueue(group) || specialQueue(group, independent) || statusQueue(group.status, ready);
 }

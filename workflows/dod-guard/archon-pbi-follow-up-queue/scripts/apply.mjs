@@ -1,27 +1,13 @@
-// pbi-follow-up-queue's apply node: carries out what the judging session
-// decided. It checks every verdict first (verdicts.mjs), then, for each
-// follow-up:
-//
-// - shown (E4): comments with the command and the output that shows the
-//   result, closes the issue as completed and sets it Done on the Project;
-// - missed (E5), or not yet shown after `askAfterDays` days (design decision
-//   4): asks the owner, in a question that quotes the line and the output,
-//   and leaves a record so no later run asks again;
-// - not yet shown, inside the days: writes nothing, and the next day's run
-//   checks again.
+// Check all verdicts before any writes; re-read live issue before each action.
 import process from "node:process";
 import { askOwner } from "../../archon-pbi/scripts/ask.mjs";
-import { followUpOf, referenceOf } from "../../archon-pbi/scripts/result-follow-up.mjs";
-import { listComments, postComment, runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
-import { ghJson, inStatus, linkedProject, replyLine } from "../../archon-shared/scripts/backlog.mjs";
-import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { runProcess } from "../../archon-pbi/scripts/discoveries.mjs";
 import { checkVerdicts } from "./verdicts.mjs";
 import { appliedPath, writeJson } from "./run-files.mjs";
 import { readVerdictInputs } from "./verdict-files.mjs";
-import { ASKED, askedComment, oneLine, question, SHOWN, shownComment } from "./texts.mjs";
-
-const { trustedRecords } = await importDodGuard("lib", "comment-record.mjs");
-const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
+import { askedComment, oneLine, question, shownComment } from "./texts.mjs";
+import { askOne, closeOne } from "./apply-actions.mjs";
+import { staleReason } from "./apply-stale.mjs";
 
 // What a verdict does to its follow-up: "close", "ask" (with why it asks:
 // "missed" or "overdue"), or "wait".
@@ -33,76 +19,6 @@ export function actionOf(followUp, { verdict }, askAfterDays) {
     return { kind: "ask", why: "missed" };
   }
   return followUp.days >= askAfterDays ? { kind: "ask", why: "overdue" } : { kind: "wait" };
-}
-
-function call(run, args, what) {
-  const reply = run("gh", args);
-  if (reply.status !== 0) {
-    throw new Error(`${what} failed: ${replyLine(reply)}`);
-  }
-}
-
-// A Project write that fails leaves the close standing: the issue is closed
-// either way, and the problem says what a person should finish.
-function setDone(run, { repository, issue }) {
-  try {
-    inStatus(run, { repository, issue, project: linkedProject(run, repository), name: "Done" });
-    return "";
-  } catch (error) {
-    return `#${issue} was not set to Done on its Project: ${oneLine(error.message)}`;
-  }
-}
-
-const hasRecord = (run, repository, issue, kind) =>
-  trustedRecords(listComments(run, repository, issue), kind).length > 0;
-
-function closeOne(run, { repository, issue, text, scratch }) {
-  if (!hasRecord(run, repository, issue, SHOWN)) {
-    postComment(run, { repository, issue, body: text, scratch });
-  }
-  const close = ["api", "--method", "PATCH", `repos/${repository}/issues/${issue}`];
-  call(run, [...close, "-f", "state=closed", "-f", "state_reason=completed"], `closing #${issue}`);
-  return setDone(run, { repository, issue });
-}
-
-// The question goes first: it parks the issue, so a run that stops before the
-// record lands finds the park next time and asks nothing twice. An issue the
-// owner could not be asked about gets no record, so the next run asks again.
-function askOne(run, { repository, issue, ask, cwd, texts, scratch }) {
-  const result = ask({ repository, issue, question: texts.question, cwd });
-  if (!result.asked && !result.parked) {
-    return { recorded: false, problem: result.problem };
-  }
-  // The question is out by now, so a record that cannot be posted is a problem
-  // to report and not a reason to say nobody was asked.
-  try {
-    if (!hasRecord(run, repository, issue, ASKED)) {
-      postComment(run, { repository, issue, body: texts.comment, scratch });
-    }
-  } catch (error) {
-    const problem = `the owner was asked, but the record was not posted: ${oneLine(error.message)}`;
-    return { recorded: false, problem: [result.problem, problem].filter(Boolean).join("; ") };
-  }
-  return { recorded: true, problem: result.problem };
-}
-
-// A measurement can outlive the issue or its request. Recheck exact live state
-// and the measured line before taking any action on a recorded verdict.
-function staleReason(run, repository, followUp) {
-  const { issue } = followUp;
-  const current = ghJson(run, ["issue", "view", String(issue), "--repo", repository, "--json", "state,body"],
-    `reading current follow-up #${issue}`);
-  if (current.state === "CLOSED") return `#${issue}: already closed; skipped stale verdict`;
-  if (current.state !== "OPEN") throw new Error("current follow-up state is unreadable");
-  const spec = followUpOf(current.body);
-  if (!spec || spec.line !== followUp.line || referenceOf(spec.follows) !== followUp.follows) {
-    return `#${issue}: measured result changed; skipped stale verdict`;
-  }
-  const comments = listComments(run, repository, issue);
-  if (trustedRecords(comments, ASKED).length || parkedRecords(comments).length) {
-    return `#${issue}: now waits for the owner; skipped stale verdict`;
-  }
-  return "";
 }
 
 // What one follow-up's verdict did, as the one list of `written` it joins and
@@ -138,10 +54,7 @@ function tryOne(run, args) {
   }
 }
 
-// Every check runs before the first write. `ran` and `outputs` are maps from
-// issue number to what execute.mjs wrote. `ask`, `cwd`, `now` and `base` are
-// the worker's: the question seam, its worktree, the time and the commit its
-// commands ran at.
+// Every check runs before the first write.
 export function applyVerdicts(
   run,
   { repository, queue, ran, outputs, verdicts, runId, scratch, ask = askOwner, cwd = process.cwd(), now = Date.now() },
@@ -162,7 +75,6 @@ export function applyVerdicts(
   }
   return { ...written, runId };
 }
-
 
 function summaryOf({ closed, asked, waiting }) {
   const parts = [
