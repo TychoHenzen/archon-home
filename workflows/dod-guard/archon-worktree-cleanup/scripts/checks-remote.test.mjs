@@ -5,45 +5,7 @@ import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { isCheckError, REPEATED } from "./checks.mjs";
 import { cleanup, exitCode } from "./cleanup.mjs";
 
-const REPO = "C:\\fixture repo\\dod-guard";
-const errorOf = (repo) => `Command failed: git -C ${repo} ls-remote --quiet -- origin\ntimed out after 10000 ms`;
-const entries = (repo, count) => Array.from({ length: count }, (_, i) => ({
-  branch: `archon/task-${i}`, error: errorOf(repo),
-}));
-
-function mergedProject(errors) {
-  return { kind: "swept", result: {
-    removed: [], skipped: [], errors: errors.map(({ branch, error }) => ({ branchName: branch, error })),
-  } };
-}
-
-function staleProject(errors) {
-  return {
-    worktrees: errors.map(({ branch, error }) => ({ branchName: branch, outcome: "failed", reason: error })),
-    unknownPlatform: [], containers: { errors: [] },
-  };
-}
-
-function provider(errors, merged = []) {
-  const calls = [];
-  const archon = (args) => {
-    calls.push(args);
-    const isMerged = args.includes("--merged");
-    const source = isMerged ? merged : errors;
-    const projects = [isMerged ? mergedProject(source) : staleProject(source)];
-    return { status: 1, stdout: JSON.stringify({ ok: true, projects, totals: { failed: source.length } }), stderr: "" };
-  };
-  return { calls, archon };
-}
-function readOnly(calls, result) {
-  return (cwd, args, options) => {
-    assert.equal(cwd, undefined);
-    assert.deepEqual(args.slice(2), ["ls-remote", "--quiet", "--", "origin"]);
-    assert.deepEqual(options, { timeout: 10000, attempts: 1 });
-    calls.push(args[1]);
-    return result;
-  };
-}
+import { REPO, entries, errorOf, provider, readOnly } from "./testing/remote-check.mjs";
 
 test("remote check timeout uses one bounded read per repo across both passes, never retries cleanup", (t) => {
   const history = join(scratch(t, "remote-check-"), "history.json");
