@@ -54,4 +54,3 @@ export function probe(repository, options = {}) {
   }
   return evidenceOf(found);
 }
-
