@@ -1,7 +1,8 @@
 // A single first-review result can have hundreds of comments and replies.
 const PAGE_SELECTION = {
   reviews: "nodes { databaseId body }",
-  reviewThreads: "nodes { id isResolved comments(first: 1) { nodes { databaseId body pullRequestReview { databaseId } } } }",
+  reviewThreads: "nodes { id isResolved comments(first: 1) { nodes { databaseId body " +
+    "pullRequestReview { databaseId } } } }",
 };
 
 function connectionQuery(kind) {
@@ -25,7 +26,14 @@ function nextPage({ pull, kind, after }, readPage) {
 
 function requireIdentities(kind, nodes) {
   const ids = nodes.map((node) => kind === "reviews" ? node.databaseId : node.id);
-  if (ids.some((id) => !id) || new Set(ids).size !== nodes.length) throw new Error(`Duplicate or missing ${kind} identity`);
+  if (ids.some((id) => !id) || new Set(ids).size !== nodes.length) {
+    throw new Error(`Duplicate or missing ${kind} identity`);
+  }
+}
+
+function requireCursor(kind, after, cursors) {
+  if (typeof after !== "string" || !after || cursors.has(after)) throw new Error(`Incomplete ${kind} pagination`);
+  cursors.add(after);
 }
 
 function fullConnection(pull, kind, readPage) {
@@ -35,8 +43,7 @@ function fullConnection(pull, kind, readPage) {
   const cursors = new Set();
   while (page.pageInfo.hasNextPage) {
     const after = page.pageInfo.endCursor;
-    if (typeof after !== "string" || !after || cursors.has(after)) throw new Error(`Incomplete ${kind} pagination`);
-    cursors.add(after);
+    requireCursor(kind, after, cursors);
     page = nextPage({ pull, kind, after }, readPage);
     nodes.push(...page.nodes);
   }

@@ -1,11 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { at, findings, gh, readJson, writeJson } from "./review-io.mjs";
-
-function postFile(dir, name, body) {
-  const file = at(dir, name);
-  writeJson(file, body);
-  return file;
-}
+import { at, findings, gh, readJson } from "./review-io.mjs";
 
 function validReviewRecord(record, found, repository, pr) {
   const prefix = `https://github.com/${repository}/pull/${pr}#pullrequestreview-`;
@@ -61,7 +55,9 @@ export function postReview(dir, repository, pr, head) {
     } catch (error) {
       const found = readback();
       if (found.found) {
-        return { reviewId: found.reviewId, url: found.url, recommendation: found.recommendation, reviewHead: found.headSha };
+        return {
+          reviewId: found.reviewId, url: found.url, recommendation: found.recommendation, reviewHead: found.headSha,
+        };
       }
       if (attempt === 2) {
         throw error;

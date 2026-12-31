@@ -33,9 +33,13 @@ function newFixProgress(step, previous) {
   return step.owner === "fix-pr-review" && Number.isInteger(step.pull_request) && step.pull_request > 0 &&
     step.pull_request === previous.pull_request && fewerReviewFindings(previous.finding_ids, step.finding_ids);
 }
+function newProgress(step, previous) {
+  return newRepairHead(step, previous) || newFixProgress(step, previous);
+}
+
 function repeated(step, previous) {
   return previous !== undefined && !step.note && advancedTwice(step, previous)
-    && sameStage(step, previous) && !newRepairHead(step, previous) && !newFixProgress(step, previous);
+    && sameStage(step, previous) && !newProgress(step, previous);
 }
 
 const hold = (blocked, unblocksWhen) => ({ park: true, blocked, unblocks_when: unblocksWhen });

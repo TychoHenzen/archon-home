@@ -166,6 +166,11 @@ function resultOf(raw) {
   return raw[node];
 }
 
+function findingContext(pick) {
+  return pick.owner === "fix-pr-review" && pick.finding_ids
+    ? { pull_request: pick.pull_request, finding_ids: pick.finding_ids } : {};
+}
+
 export function stepOf(raw, failed = null) {
   const { owner, issue } = raw.pick;
   const failedRefine =
@@ -192,7 +197,6 @@ export function stepOf(raw, failed = null) {
     question: outcome.question ?? "",
     note: raw.pick.note ?? "",
     ...(raw.pick.head_sha ? { pull_request: raw.pick.pull_request, head_sha: raw.pick.head_sha } : {}),
-    ...(owner === "fix-pr-review" && raw.pick.finding_ids ?
-      { pull_request: raw.pick.pull_request, finding_ids: raw.pick.finding_ids } : {}),
+    ...findingContext(raw.pick),
   };
 }
