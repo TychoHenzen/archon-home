@@ -163,6 +163,10 @@ export function storeDir(env = process.env) {
   return join(base, "archon-pbi", "snapshots");
 }
 
+// Earlier entries could pair a new watch with missing Backlog snapshot rows.
+// A cache version change costs one fresh read per repository, not a mutation.
+const CACHE_VERSION = 1;
+
 const fileOf = (dir, repository) => join(dir, `${String(repository).toLowerCase().replace("/", "__")}.json`);
 
 // The saved entry for the repository, or null. One that is missing or does not read only costs a full
@@ -170,7 +174,8 @@ const fileOf = (dir, repository) => join(dir, `${String(repository).toLowerCase(
 export function readStored(dir, repository) {
   try {
     const entry = JSON.parse(readFileSync(fileOf(dir, repository), "utf8"));
-    return entry?.repository === repository && entry.snapshot && Array.isArray(entry.verdicts) ? entry : null;
+    const current = entry?.version === CACHE_VERSION && entry.repository === repository;
+    return current && entry.snapshot && Array.isArray(entry.verdicts) ? entry : null;
   } catch {
     return null;
   }
@@ -184,7 +189,7 @@ export function storeEntry(dir, entry) {
   const partial = `${file}.${process.pid}.partial`;
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(partial, JSON.stringify(entry));
+    writeFileSync(partial, JSON.stringify({ ...entry, version: CACHE_VERSION }));
     renameSync(partial, file);
   } catch (error) {
     rmSync(partial, { force: true });

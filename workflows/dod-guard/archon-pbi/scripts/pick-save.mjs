@@ -2,6 +2,7 @@
 // it the saved entry stays as the last whole read left it, and every later fire reads the same changed issues
 // again, and after two hours every active issue, until a fire reads the whole Project (#168).
 import { classify } from "./queue.mjs";
+import { diffWatch } from "./changes.mjs";
 import { storeEntry } from "./unchanged.mjs";
 
 const inProgress = (classified) =>
@@ -26,7 +27,10 @@ function coversRoots({ repository, flow = "plan" }, { saved }, snapshot) {
 // saves nothing, because the next fire patches nothing either.
 export function savePatched(options, fire, patched) {
   const { saved, looked, at, store, aged } = fire;
-  if (patched.reread === 0 || !coversRoots(options, fire, patched.snapshot)) {
+  // A build/merge-only patch can ignore Backlog membership changes. Saving
+  // that watch would hide those changes from refine, which shares this cache.
+  const incomplete = diffWatch(saved.watch, looked.watch, { queue: "refine" }).whole;
+  if (incomplete || patched.reread === 0 || !coversRoots(options, fire, patched.snapshot)) {
     return;
   }
   const { fingerprint, watch } = looked;
