@@ -27,12 +27,23 @@ function sameDelivery(candidate, { branch, pull }) {
     candidate.headRefOid === branch.sha && candidate.headRefOid === pull.headRefOid;
 }
 
+function isOpenLocal(candidate) {
+  return candidate.state === "OPEN" && candidate.isCrossRepository === false;
+}
+
+function sameRepository(candidate, repository) {
+  return candidate.repository?.nameWithOwner?.toLowerCase() === repository.toLowerCase();
+}
+
+function defaultBase(candidate, linked) {
+  return candidate.baseRefName === linked.defaultBranchRef?.name && Boolean(candidate.baseRefName);
+}
+
 // Require one complete open closing-link read, including the repository,
 // default base, actual branch and exact current head already read by assess.
 export function linkedOrdinaryPull(linked, target) {
   const candidate = uniqueLink(linked);
-  return candidate !== null && candidate.state === "OPEN" && candidate.isCrossRepository === false &&
-    candidate.repository?.nameWithOwner?.toLowerCase() === target.repository.toLowerCase() &&
-    candidate.baseRefName === linked.defaultBranchRef?.name && Boolean(candidate.baseRefName) &&
+  return candidate !== null && isOpenLocal(candidate) &&
+    sameRepository(candidate, target.repository) && defaultBase(candidate, linked) &&
     sameDelivery(candidate, target);
 }

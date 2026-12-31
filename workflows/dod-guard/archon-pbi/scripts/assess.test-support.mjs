@@ -6,7 +6,8 @@ export const ORDINARY = "## Convergence\n\n- Handoff: none, ordinary path\n";
 export const branch = (name = BRANCH, sha = HEAD) => ({ ref: `refs/heads/${name}`, object: { sha } });
 export const review = { databaseId: 1, body: `<!-- dod-guard:review-pr head=${HEAD} recommendation=APPROVE -->` };
 export const thread = (id, isResolved = false) => ({ isResolved, comments: { nodes: [{ databaseId: id }] } });
-export const pull = ({ mergeable = "MERGEABLE", head = HEAD, body = "", reviews = [], threads = [], more = false } = {}) => ({
+export const pull = ({ mergeable = "MERGEABLE", head = HEAD, body = "",
+  reviews = [], threads = [], more = false } = {}) => ({
   number: 7,
   isCrossRepository: false,
   mergeable,
@@ -38,7 +39,10 @@ export function handoff({ head = HEAD, checkpoint = [row(HEAD)], at = "2026-12-0
   }
   return { id, user: { login: "me" }, author_association: "OWNER", created_at: at, body: lines.join("\n") };
 }
-export const stepPlan = { id: 50, user: { login: "me" }, author_association: "OWNER", created_at: "2026-11-30T00:00:00Z", body: "## Step plan: T1\n\nDo it." };
+export const stepPlan = {
+  id: 50, user: { login: "me" }, author_association: "OWNER",
+  created_at: "2026-11-30T00:00:00Z", body: "## Step plan: T1\n\nDo it.",
+};
 
 const queryKind = (query) => query.includes("closedByPullRequestsReferences") ? "linked" :
   query.includes("pullRequests(") ? "pulls" : "checks";
@@ -48,16 +52,19 @@ const requestKind = (args) => {
   if (what.includes("matching-refs")) return "matching-refs";
   return what;
 };
+const repositoryResponse = (repository) => JSON.stringify({ data: { repository } });
 const responseHandlers = ({ refs, answers, checks, linked, comments }) => ({
   pulls: () => {
     const nodes = answers.length > 1 ? answers.shift() : answers[0];
-    return JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
+    return repositoryResponse({ pullRequests: { nodes } });
   },
   linked: () => {
     const connection = Array.isArray(linked) ? { pageInfo: { hasNextPage: false }, nodes: linked } : linked;
-    return JSON.stringify({ data: { repository: { defaultBranchRef: { name: "main" }, issue: { closedByPullRequestsReferences: connection } } } });
+    return repositoryResponse({
+      defaultBranchRef: { name: "main" }, issue: { closedByPullRequestsReferences: connection },
+    });
   },
-  checks: () => JSON.stringify({ data: { repository: { pullRequest: { commits: { nodes: [{ commit: checks }] } } } } }),
+  checks: () => repositoryResponse({ pullRequest: { commits: { nodes: [{ commit: checks }] } } }),
   "matching-refs": () => JSON.stringify(refs),
   user: () => "me\n",
   "--paginate": () => JSON.stringify([comments]),
@@ -75,7 +82,8 @@ export function github({ refs = [branch()], pulls = [], checks = checksAt(),
     const kind = requestKind(args);
     calls.push(kind === "matching-refs" ? args.find((arg) => arg.includes("matching-refs")) : kind);
     if (fail && kind.includes(fail)) throw new Error(`gh ${fail} failed: HTTP 502`);
-    const response = responses[kind] ?? (kind.startsWith("repos/") && kind.includes("/issues/") ? responses.issue : null);
+    const issueRead = kind.startsWith("repos/") && kind.includes("/issues/");
+    const response = responses[kind] ?? (issueRead ? responses.issue : null);
     if (!response) throw new Error(`unexpected gh ${args.join(" ")}`);
     return response();
   };
