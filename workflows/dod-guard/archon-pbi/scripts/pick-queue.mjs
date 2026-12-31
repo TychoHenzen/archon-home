@@ -17,7 +17,7 @@ import { ghLimits, withinBudget } from "../../archon-shared/scripts/gh-budget.mj
 import { fullSnapshot } from "./closure-run.mjs";
 import { inTime, isOutOfTime, timeoutFor, waitingFor } from "./deadline.mjs";
 import { patchedSnapshot, reads } from "./pick-changes.mjs";
-import { savePatched } from "./pick-save.mjs";
+import { coversRoots, savePatched } from "./pick-save.mjs";
 import { classify, readinessOf } from "./queue.mjs";
 import { ghPulls } from "./open-pulls.mjs";
 import { comparable, isAged, probe, readStored, storeDir, storeEntry, unchanged } from "./unchanged.mjs";
@@ -80,6 +80,12 @@ function trusted({ queue, apply = true }, { saved, at, today, looked }) {
 // The pick on `snapshot` when it finds nothing to do there, or null.
 function idleOn({ repository, flow = "plan", decide }, snapshot, saved) {
   const classified = classify(snapshot, { flow, repository });
+  // Unparking can create an in-progress root even when all open PRs stayed
+  // the same. Missing readiness would wrongly route it to the build queue.
+  if (!coversRoots(classified, saved.verdicts)) {
+    reads("the in-progress roots changed; their merge readiness must be read");
+    return null;
+  }
   const picked = decide({ classified, verdicts: new Map(saved.verdicts) });
   return picked.state === "idle" ? picked : null;
 }
