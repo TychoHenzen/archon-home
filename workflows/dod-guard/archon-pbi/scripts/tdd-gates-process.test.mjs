@@ -26,7 +26,14 @@ const viaShell = (args) =>
 const afterStartupDelay = (args) => {
   const delayedStart = [
     "-e",
-    "const { spawnSync } = require('node:child_process'); const [gate, delay, ...args] = process.argv.slice(1); setTimeout(() => { const result = spawnSync(process.execPath, [gate, ...args], { stdio: 'inherit' }); process.exit(result.status ?? 1); }, Number(delay));",
+    [
+      "const { spawnSync } = require('node:child_process');",
+      "const [gate, delay, ...args] = process.argv.slice(1);",
+      "setTimeout(() => {",
+      "const result = spawnSync(process.execPath, [gate, ...args], { stdio: 'inherit' });",
+      "process.exit(result.status ?? 1);",
+      "}, Number(delay));",
+    ].join(" "),
     GATE,
     String(STARTUP_DELAY_MS),
     ...args,
