@@ -33,10 +33,22 @@ function findingProblem(finding, assigned, seen) {
     return `finding names slot ${JSON.stringify(slot ?? null)}, which is not assigned to this lens`;
   }
   if (seen.get(slot) !== "FINDING") return `finding names slot ${slot}, which was not ruled FINDING`;
+  const missing = missingFindingFields(finding);
+  return missing.length ? `finding for slot ${slot} needs ${missing.join(", ")}` : null;
+}
+
+function missingFindingFields(finding) {
   const missing = findingFields.filter((field) => !text(finding[field]));
   if (!severities.has(finding.severity)) missing.push("valid severity");
   if (!Number.isInteger(finding.line) || finding.line <= 0) missing.push("line");
-  return missing.length ? `finding for slot ${slot} needs ${missing.join(", ")}` : null;
+  return missing;
+}
+
+function checkFindings(findings, assigned, seen) {
+  const cited = new Set(findings.map((finding) => finding?.slot));
+  const invalid = findings.map((finding) => findingProblem(finding, assigned, seen)).filter(Boolean);
+  const missing = [...seen].filter(([slot, status]) => status === "FINDING" && !cited.has(slot));
+  return [...invalid, ...missing.map(([slot]) => `FINDING ruling for slot ${slot} has no finding naming that slot`)];
 }
 
 export function requireLensResult(result, slots) {
@@ -45,15 +57,6 @@ export function requireLensResult(result, slots) {
   }
   const assigned = new Set(slots.map(({ slot }) => slot));
   const { seen, problems } = checkRulings(result.rulings, assigned);
-  const cited = new Set(result.findings.map((finding) => finding?.slot));
-  for (const finding of result.findings) {
-    const problem = findingProblem(finding, assigned, seen);
-    if (problem) problems.push(problem);
-  }
-  for (const [slot, status] of seen) {
-    if (status === "FINDING" && !cited.has(slot)) {
-      problems.push(`FINDING ruling for slot ${slot} has no finding naming that slot`);
-    }
-  }
+  problems.push(...checkFindings(result.findings, assigned, seen));
   if (problems.length) throw new Error(problems.join("; "));
 }
