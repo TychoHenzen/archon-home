@@ -11,9 +11,11 @@ import { memoryGateTest } from "./testing/tdd-gates-memory-process.mjs";
 
 const GATE = fileURLToPath(new URL("./testing/slow-gate.mjs", import.meta.url));
 const MINUTE = 60 * 1000;
+const STARTUP_DELAY_MS = 7_000;
 // The real Windows Job Object starts a shell and two Node processes under CI load.
 // Allow startup, while still forcing the intentionally hour-long gate to time out.
 const HANG_LIMIT_MS = 30_000;
+const OLD_HANG_LIMIT_MS = 5_000;
 const QUICK_LIMIT_MS = 5 * MINUTE;
 
 const viaShell = (args) =>
@@ -21,13 +23,32 @@ const viaShell = (args) =>
     ? ["cmd", ["/c", "node", ...args]]
     : ["sh", ["-c", 'node "$@"; true', "sh", ...args]];
 
+const afterStartupDelay = (args) => {
+  const delayedStart = [
+    "-e",
+    "const { spawnSync } = require('node:child_process'); const [gate, delay, ...args] = process.argv.slice(1); setTimeout(() => { const result = spawnSync(process.execPath, [gate, ...args], { stdio: 'inherit' }); process.exit(result.status ?? 1); }, Number(delay));",
+    GATE,
+    String(STARTUP_DELAY_MS),
+    ...args,
+  ];
+  return viaShell(delayedStart);
+};
+
 test(
   "E1: a command and helper stop at the test deadline, then the step retries and completes",
   { skip: process.platform !== "win32" },
   (t) => {
     const repo = scratch(t, "tdd-exec-");
     const pidFile = join(repo, "descendant.pid");
-    const hang = viaShell([GATE, "unit-tests", String(60 * MINUTE), "0", pidFile]);
+    const hangArgs = ["unit-tests", String(60 * MINUTE), "0", pidFile];
+    const oldLimitStopped = thrown(() =>
+      exec(repo, afterStartupDelay(hangArgs), OLD_HANG_LIMIT_MS),
+    );
+    assert.ok(oldLimitStopped instanceof RanOut, `exec threw ${oldLimitStopped}`);
+    assert.match(oldLimitStopped.message, /ran out of time after 5 seconds and was stopped\./u);
+    assert.match(oldLimitStopped.message, /Its last output: none$/u);
+
+    const hang = afterStartupDelay(hangArgs);
     const stopped = thrown(() => exec(repo, hang, HANG_LIMIT_MS));
     assert.ok(stopped instanceof RanOut, `exec threw ${stopped}`);
     assert.match(stopped.message, /^active workflow node: cmd \/c node/u);
