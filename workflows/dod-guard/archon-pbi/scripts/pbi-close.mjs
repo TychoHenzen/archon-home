@@ -14,6 +14,9 @@ import { handoffReader } from "./pbi-route.mjs";
 import { readQueue } from "./queue.mjs";
 import { recordRoot } from "./roots.mjs";
 import { capped, routeRoot } from "./route.mjs";
+import { assessGh, read, sleep } from "./assess-reads.mjs";
+import { partly, unresolvedThreads } from "./assess-reading.mjs";
+import { fewerReviewFindings } from "./route-settle.mjs";
 
 // The id every pbi-*-work workflow gives the node that checks the worker's
 // worktree before its first step; a run log names a failed node by it.
@@ -76,7 +79,7 @@ function freshRoute({ classified, verdicts }, { queue, repository, number, past 
 // tests' seams for the Project read, holdIssue's GitHub calls and the run
 // log's failed step; close passes none.
 export function settleRoot(root, seams = {}) {
-  const { queueOf = readQueue, parks, failedOf = runFailedStep } = seams;
+  const { queueOf = readQueue, parks, failedOf = runFailedStep, reviewProgressOf = reviewProgress } = seams;
   const { queue, repository, dir, number, limit } = root;
   const failed = failedOf();
   const stays = staysReason({ dir, limit, failed, number });
@@ -89,7 +92,7 @@ export function settleRoot(root, seams = {}) {
   const unread = (reason) => left(number, `${reason}; the root stays unparked`);
   const read = () => queueOf({ queue, repository, dir, only: number });
   const queued = unlessDeferred(read, unread);
-  return queued.fields ? queued : holdOrLeave(root, { queued, failed, parks });
+  return queued.fields ? queued : holdOrLeave(root, { queued, failed, parks, reviewProgressOf });
 }
 
 const left = (number, reason) => ({ fields: { parked: false, issue: number, reason }, code: 0 });
@@ -100,9 +103,37 @@ function staysReason({ dir, limit, failed, number }) {
 
 // The fresh route and the step cap decide whether the root is held for its
 // next run or left as it is.
-function holdOrLeave(root, { queued, failed, parks }) {
+// A bounded worker may yield to the next tick, but only on fresh GitHub
+// evidence that an original finding was resolved. No-progress failures keep
+// the existing hold; never run another formal review to obtain progress.
+export function reviewProgress({ repository, number, last }, readFacts = (input) => read(input, assessGh(), sleep)) {
+  try {
+    const facts = readFacts({ repository, issue: number, build: "plain", chose: "fix-pr-review" });
+    const pull = facts.pulls[0];
+    if (facts.pulls.length !== 1 || facts.branches.length !== 1 || pull.number !== last.pull_request ||
+      pull.headRefOid !== facts.branches[0].sha || partly(pull, facts.checks)) return false;
+    const open = unresolvedThreads(pull);
+    return open !== null && fewerReviewFindings(last.finding_ids, open.join(" "));
+  } catch {
+    return false;
+  }
+}
+
+export function continuingReview(root, failed, fresh, reviewProgressOf) {
+  const { queue, repository, past, number, max } = root;
+  const steps = past.filter((step) => step.issue === number);
+  const last = steps.at(-1);
+  return queue === "merge" && !failed && steps.length >= max && fresh.action === "assess" &&
+    last?.owner === "fix-pr-review" && last.outcome === "advanced" && last.finding_ids &&
+    reviewProgressOf({ repository, number, last });
+}
+
+function holdOrLeave(root, { queued, failed, parks, reviewProgressOf }) {
   const { queue, repository, past, number, max } = root;
   const fresh = freshRoute(queued, { queue, repository, number, past });
+  if (continuingReview(root, failed, fresh, reviewProgressOf)) {
+    return left(number, "Original review findings made verified progress; the next merge tick continues the same review.");
+  }
   const decision = capped(queue, fresh, { steps: past.filter((step) => step.issue === number).length, max, failed });
   if (!decision.park) {
     return left(number, fresh.reason);

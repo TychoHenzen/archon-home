@@ -20,9 +20,22 @@ function newRepairHead(step, previous) {
     && fullHead(previous.head_sha) && step.head_sha !== previous.head_sha;
 }
 
+// A smaller provider-read unresolved set is genuine remediation progress,
+// even while the next stage is still fix-pr-review. Same/no set is not proof.
+export function fewerReviewFindings(before, after) {
+  const old = String(before ?? "").trim().split(/\s+/u).filter(Boolean);
+  const next = String(after ?? "").trim().split(/\s+/u).filter(Boolean);
+  const valid = (ids) => ids.every((id) => /^GH-[1-9]\d*$/u.test(id)) && new Set(ids).size === ids.length;
+  return valid(old) && valid(next) && next.length < old.length && next.every((id) => old.includes(id));
+}
+
+function newFixProgress(step, previous) {
+  return step.owner === "fix-pr-review" && Number.isInteger(step.pull_request) && step.pull_request > 0 &&
+    step.pull_request === previous.pull_request && fewerReviewFindings(previous.finding_ids, step.finding_ids);
+}
 function repeated(step, previous) {
   return previous !== undefined && !step.note && advancedTwice(step, previous)
-    && sameStage(step, previous) && !newRepairHead(step, previous);
+    && sameStage(step, previous) && !newRepairHead(step, previous) && !newFixProgress(step, previous);
 }
 
 const hold = (blocked, unblocksWhen) => ({ park: true, blocked, unblocks_when: unblocksWhen });

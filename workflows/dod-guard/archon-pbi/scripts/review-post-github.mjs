@@ -46,6 +46,7 @@ export function postReview(dir, repository, pr, head) {
       reviewId: existing.reviewId,
       url: existing.url,
       recommendation: existing.recommendation,
+      reviewHead: existing.headSha,
     };
   }
   const current = JSON.parse(gh(["api", page])).head.sha;
@@ -56,11 +57,11 @@ export function postReview(dir, repository, pr, head) {
     try {
       const payload = at(dir, "payload.json");
       const posted = JSON.parse(gh(["api", "--method", "POST", `${page}/reviews`, "--input", payload]));
-      return { reviewId: posted.id, url: posted.html_url };
+      return { reviewId: posted.id, url: posted.html_url, reviewHead: head };
     } catch (error) {
       const found = readback();
       if (found.found) {
-        return { reviewId: found.reviewId, url: found.url, recommendation: found.recommendation };
+        return { reviewId: found.reviewId, url: found.url, recommendation: found.recommendation, reviewHead: found.headSha };
       }
       if (attempt === 2) {
         throw error;

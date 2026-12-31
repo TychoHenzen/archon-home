@@ -3,7 +3,7 @@
 // into one stage result.
 import { readFileSync } from "node:fs";
 import { at, findings, readJson, readStage } from "./review-io.mjs";
-import { labelComments, reviewComments } from "./review-post-comments.mjs";
+import { labelComments, postWholeFileComments, requirePostedCoverage, reviewComments } from "./review-post-comments.mjs";
 import { postReview } from "./review-post-github.mjs";
 import { oneLine, STAGES, stoppedAt } from "./review-steps.mjs";
 
@@ -47,12 +47,21 @@ export function post({ prep, repository, pr }) {
   }
   const stands = `review ${posted.url} stands`;
   try {
-    labelComments(dir, repository, pr, posted.reviewId);
+    if (posted.reviewHead === head) postWholeFileComments(dir, repository, pr, head);
+    labelComments(dir, repository, pr, posted.reviewId, posted.reviewHead ?? head);
   } catch (error) {
     return result("blocked", stands, `${stands}; ${oneLine(error.message)}`);
   }
   const comments = reviewComments(dir, repository, pr);
-  const reported = findings(["report", `--review-id=${posted.reviewId}`, `--comments=${comments}`]);
+  const payload = readJson(at(dir, "payload.json"));
+  try {
+    if (posted.reviewHead === head && String(payload.body).includes("dod-guard:review-pr all-findings=")) {
+      requirePostedCoverage(dir, repository, pr, comments);
+    }
+  } catch (error) {
+    return result("blocked", stands, `${stands}; ${oneLine(error.message)}`);
+  }
+  const reported = findings(["report", `--review-id=${posted.reviewId}`, `--head=${posted.reviewHead ?? head}`, `--comments=${comments}`]);
   const ids = reported.map((finding) => `${finding.id} ${finding.severity} ${finding.file}:${finding.line}`);
   const recommendation = posted.recommendation ?? states.build.recommendation;
   return result(

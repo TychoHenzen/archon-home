@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { git } from "../../archon-shared/scripts/testing.mjs";
 import { fakeGh } from "./testing/fake-gh.mjs";
 import { prepFile, review } from "./testing/review-cli.mjs";
-import { HEAD, judgeDir, stageOf } from "./testing/review-judge-fixture.mjs";
+import { HEAD, judgeDir, readJson, stageOf } from "./testing/review-judge-fixture.mjs";
 
 const POSTED = "https://github.com/o/r/pull/7#pullrequestreview-55";
 
@@ -18,10 +18,14 @@ test("E1: the review posts once a judge's scratch file has left the checkout", (
   assert.notEqual(review(["merge-plan", `--dir=${dir}`]).state, "halt");
   review(["build", `--dir=${dir}`, "--merged=run"]);
   assert.equal(stageOf(dir, "build").state, "ready");
+  const payload = readJson(join(dir, "payload.json"));
+  const formal = { id: 55, html_url: POSTED, commit_id: HEAD, author_association: "OWNER", body: payload.body };
+  const comments = payload.comments.map((comment, index) => ({ ...comment, id: index + 10,
+    pull_request_review_id: 55, body: `${comment.body}\n\nGH-${index + 10}` }));
   const gh = fakeGh(dir, [
-    ["--method POST repos/o/r/pulls/7/reviews", JSON.stringify({ id: 55, html_url: POSTED })],
-    ["pulls/7/reviews", "[[]]"],
-    ["pulls/7/comments", "[[]]"],
+    ["--method POST repos/o/r/pulls/7/reviews", JSON.stringify(formal)],
+    ["pulls/7/reviews", ["[[]]", JSON.stringify([[formal]])]],
+    ["pulls/7/comments", JSON.stringify([comments])],
     ["pulls/7", JSON.stringify({ head: { sha: HEAD } })],
   ]);
   const prep = prepFile(dir, { state: "ready", dir, head: HEAD, summary: "" });

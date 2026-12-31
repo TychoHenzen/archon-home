@@ -6,7 +6,7 @@
 //
 // `replies` is a list of [text, stdout]. The first one whose text is in a
 // call's arguments, joined by spaces, answers it, and a call no reply names
-// gets empty output with exit 0.
+// gets empty output with exit 0. A response array is consumed in order, then repeats its last response.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";

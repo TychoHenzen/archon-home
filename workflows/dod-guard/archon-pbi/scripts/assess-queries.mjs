@@ -5,10 +5,10 @@ query($owner: String!, $name: String!, $branch: String!) {
     pullRequests(states: OPEN, headRefName: $branch, first: 5) {
       nodes {
         number isDraft isCrossRepository mergeable headRefOid body
-        reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId body } }
+        reviews(first: 100) { pageInfo { hasNextPage endCursor } nodes { databaseId body } }
         reviewThreads(first: 100) {
-          pageInfo { hasNextPage }
-          nodes { isResolved comments(first: 1) { nodes { databaseId } } }
+          pageInfo { hasNextPage endCursor }
+          nodes { id isResolved comments(first: 1) { nodes { databaseId body pullRequestReview { databaseId } } } }
         }
       }
     }

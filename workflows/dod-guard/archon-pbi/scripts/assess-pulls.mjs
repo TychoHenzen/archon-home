@@ -13,6 +13,9 @@ import { decided, short, undecided } from "./assess-verdicts.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
 const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
+const { reviewCoverage, verifyReviewCoverage } = await importDodGuard(
+  "skills", "review-pr", "scripts", "lib", "review-coverage.mjs",
+);
 
 // Each rule of assess.md on an open pull request takes what was read and the
 // path, and returns its decision, or null when the next rule decides.
@@ -62,7 +65,14 @@ function reviewRule(state) {
   const { pull } = state;
   const reviews = pull.reviews.nodes.map((review) => ({ id: review.databaseId, body: review.body }));
   const reason = `#${pull.number} converged at ${short(pull.headRefOid)} and has no review-pr review`;
-  return existingReview(reviews).found ? null : decided("review-pr", state, reason);
+  if (!existingReview(reviews).found) return decided("review-pr", state, reason);
+  const contract = reviewCoverage(reviews);
+  const comments = pull.reviewThreads.nodes.map((thread) => {
+    const root = thread.comments.nodes[0];
+    return { id: root?.databaseId, body: root?.body, pull_request_review_id: root?.pullRequestReview?.databaseId };
+  });
+  const coverage = verifyReviewCoverage(contract, comments);
+  return coverage.state === "blocked" ? undecided(coverage.reason) : null;
 }
 
 function threadRule(state) {

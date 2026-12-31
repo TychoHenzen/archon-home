@@ -192,5 +192,7 @@ export function stepOf(raw, failed = null) {
     question: outcome.question ?? "",
     note: raw.pick.note ?? "",
     ...(raw.pick.head_sha ? { pull_request: raw.pick.pull_request, head_sha: raw.pick.head_sha } : {}),
+    ...(owner === "fix-pr-review" && raw.pick.finding_ids ?
+      { pull_request: raw.pick.pull_request, finding_ids: raw.pick.finding_ids } : {}),
   };
 }

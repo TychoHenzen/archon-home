@@ -79,7 +79,7 @@ const checksCut = (pull, checks) =>
 
 export function partly(pull, checks) {
   if (reviewsCut(pull)) {
-    return `#${pull.number} has more than 100 reviews or review threads`;
+    return `#${pull.number} has an incomplete review or review-thread read`;
   }
   if (checksCut(pull, checks)) {
     return `the required checks at #${pull.number}'s head could not be read whole`;
