@@ -48,8 +48,10 @@ test("a previous Request is retained exactly rather than requoting the whole ref
 
 test("lost original acceptance or moved issue body stops before any publication", async (t) => {
   for (const [name, over, pattern] of [
-    ["scope", { original: original.replace("## Out of scope", `${scope}\n\n## Out of scope`) }, /lost prepared acceptance/u],
+    ["scope", { original: original.replace("## Out of scope", `${scope}\n\n## Out of scope`) },
+      /lost prepared acceptance/u],
     ["moved", { live: "Owner changed the request" }, /issue body changed/u],
+    ["missing source", { original: "" }, /prepared body is absent/u],
     ["other heading", { candidate: withoutRequest.replace("## Out of scope", "## Other") }, /needs ## Out of scope/u],
   ]) {
     await t.test(name, (subtest) => {
@@ -58,4 +60,12 @@ test("lost original acceptance or moved issue body stops before any publication"
       assert.deepEqual(state.writes, []);
     });
   }
+});
+
+test("retry after the exact repaired body reached GitHub safely reuses the same result", (t) => {
+  const { state, publish } = prepared(t);
+  publish();
+  const first = state.body;
+  assert.equal(JSON.parse(publish()).outcome, "advanced");
+  assert.equal(state.body, first);
 });

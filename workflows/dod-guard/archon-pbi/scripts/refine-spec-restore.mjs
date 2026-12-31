@@ -11,8 +11,8 @@ const normalized = (text) => String(text ?? "").replaceAll("\r\n", "\n");
 
 function originalRequest(original) {
   const request = sectionOf(original, REQUEST);
-  const quoted = request.split("\n").slice(1).every((line) => !line.trim() || line.startsWith(">"));
-  if (request && quoted) return request;
+  const lines = request.split("\n").slice(1).filter((line) => line.trim());
+  if (lines.length > 0 && lines.every((line) => line.startsWith(">"))) return request;
   return `${REQUEST}\n\n${original.split("\n").map((line) => `> ${line}`).join("\n")}`;
 }
 
