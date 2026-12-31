@@ -128,9 +128,9 @@ function fromWhole(options, seams, { at, today, looked, store }) {
   const plan = Boolean(store);
   const { read, pending } = take({ queue, repository, dir, apply, plan, deadline });
   const classified = classify(read, { flow, repository });
-  const timed = (branch) => {
+  const timed = (branch, policyNumber) => {
     inTime(deadline);
-    return readPulls(branch);
+    return readPulls(branch, policyNumber);
   };
   const verdicts = readinessOf(classified, timed);
   if (looked) {

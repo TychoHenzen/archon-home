@@ -11,6 +11,7 @@
 // pushes after the review, and a moved head needs fresh checks, never a
 // second review.
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
+import { independentPolicy } from "./policy-pull.mjs";
 
 const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
 
@@ -35,10 +36,11 @@ export function deliveryBranches(issue, branches) {
 }
 
 // `readPulls(branch)` returns the open pull requests whose head is that branch.
-export function readiness(issue, branches, readPulls) {
+export function readiness(issue, branches, readPulls, policy = null) {
   const open = deliveryBranches(issue, branches);
   if (open.length === 0) {
-    return notReady(`#${issue} has no codex/${issue}- branch with an open pull request`);
+    return independentPolicy(issue, policy, readPulls) ??
+      notReady(`#${issue} has no codex/${issue}- branch with an open pull request`);
   }
   if (open.length > 1) {
     return notReady(`#${issue} has several open delivery branches: ${open.map(({ name }) => name).join(", ")}`);

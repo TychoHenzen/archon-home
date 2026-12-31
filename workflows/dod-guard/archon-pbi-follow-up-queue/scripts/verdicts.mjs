@@ -24,7 +24,19 @@ const WORD_START = /^[\p{L}\p{M}\p{N}_]/u;
 
 // A substring that cuts a token can change its meaning (12 into 1, for
 // example). Check both edges, including signs and decimal/group separators.
-function cutsToken(text, at) {
+function escapedSpace(text, at) {
+  if (!/[nrt]/u.test(text[at - 1] ?? "")) return false;
+  let start = at - 2;
+  while (start >= 0 && text[start] === "\\") start -= 1;
+  return (at - 2 - start) % 2 === 1;
+}
+
+function jsonOutput(output) {
+  try { JSON.parse(output); return true; } catch { return false; }
+}
+
+function cutsToken(text, at, json) {
+  if (json && escapedSpace(text, at)) return false;
   const before = text.slice(Math.max(0, at - 4), at);
   const after = text.slice(at, at + 4);
   return (WORD_END.test(before) && WORD_START.test(after))
@@ -32,10 +44,10 @@ function cutsToken(text, at) {
     || (/(?:\p{N}[.,]|[-+−])$/u.test(before) && /^\p{N}/u.test(after));
 }
 
-function fragmentEnd(text, fragment, offset) {
+function fragmentEnd(text, fragment, { offset, json }) {
   for (let start = text.indexOf(fragment, offset); start >= 0; start = text.indexOf(fragment, start + 1)) {
     const end = start + fragment.length;
-    if (!cutsToken(text, start) && !cutsToken(text, end)) return end;
+    if (!cutsToken(text, start, json) && !cutsToken(text, end, json)) return end;
   }
   return -1;
 }
@@ -44,12 +56,13 @@ function fragmentEnd(text, fragment, offset) {
 // to appear out of order or be quoted again from the same position.
 function quotesOutput(output, evidence) {
   const full = squeezed(output);
-  if (fragmentEnd(full, squeezed(evidence), 0) >= 0) return true;
+  const json = jsonOutput(output);
+  if (fragmentEnd(full, squeezed(evidence), { offset: 0, json }) >= 0) return true;
   const fragments = evidence.split(/\r?\n[ \t]*\[\.\.\.\][ \t]*\r?\n/u).map(squeezed);
   let end = 0;
   return fragments.length > 1 && fragments.every((fragment) => {
     if (!fragment) return false;
-    end = fragmentEnd(full, fragment, end);
+    end = fragmentEnd(full, fragment, { offset: end, json });
     return end >= 0;
   });
 }

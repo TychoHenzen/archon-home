@@ -1,6 +1,6 @@
 import { git } from "./refs.mjs";
 
-const TRUSTED_FILES = [
+export const TRUSTED_FILES = [
   ".github/workflows/ci.yml", ".quality-guard.json", ".packwizignore", ".gitattributes",
   "scripts/common.ps1", "scripts/test-server.ps1",
 ];
