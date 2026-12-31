@@ -4,6 +4,8 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { followUpBody } from "../../archon-pbi/scripts/testing/follow-up-body.mjs";
+import { classify } from "../../archon-pbi/scripts/queue.mjs";
+import { issue, item, REPO } from "../../archon-pbi/scripts/testing/fake-project.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 import { scratch } from "../../archon-shared/scripts/testing.mjs";
 import { daysSince, followUpGroups, gather } from "./collect.mjs";
@@ -15,6 +17,16 @@ const { renderParkedRecord } = await importDodGuard("lib", "parked-record.mjs");
 
 test("the follow-ups are the open roots that say they follow an issue, oldest first", () => {
   assert.deepEqual(followUpGroups(board()).map(({ rootIssueNumber }) => rootIssueNumber), [7, 8]);
+});
+
+test("closed measured follow-ups remain terminal even when the code-delivery classifier holds them", () => {
+  const closed = [197, 208, 255, 256];
+  const classified = classify({ repository: REPO, defaultBranch: "main",
+    items: [...closed.map((n) => item(n, "Done")), item(275, "Backlog")],
+    issues: [...closed.map((n) => issue(n, { state: "closed", state_reason: "completed", body: followUpBody() })),
+      issue(275, { body: followUpBody() })], pullRequests: [], branches: [] });
+  assert.ok(classified.groups.filter((g) => closed.includes(g.rootIssueNumber)).every((g) => g.kind === "hold"));
+  assert.deepEqual(followUpGroups(classified).map((g) => g.rootIssueNumber), [275]);
 });
 
 test("daysSince counts whole days from the followed issue's closing", () => {
