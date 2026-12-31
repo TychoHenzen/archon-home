@@ -31,7 +31,9 @@ test("verifiedReviewTarget refuses incomplete pull request heads", () => {
 test("verifiedReviewTarget refuses malformed selection before any GitHub read", () => {
   let calls = 0;
   const read = () => { calls++; };
-  for (const repository of [undefined, "", "only-owner", "o/r/extra", "o/../", "o/..", "o/.", "../r", "o/r?query", "o/r\n"]) {
+  const malformed = [undefined, "", "only-owner", "o/r/extra", "o/../", "o/..", "o/.",
+    "../r", "o/r?query", "o/r\n"];
+  for (const repository of malformed) {
     assert.throws(() => verifiedReviewTarget(repository, 367, read), /Expected selected review repository/u);
   }
   for (const pr of [undefined, NaN, 0, -1, 1.5, "367"]) {

@@ -23,7 +23,7 @@ function checkout(run, repo, env) {
   });
 }
 
-test("archived first-review checkout renders the selected repository and verifies its actual local remote head", (t) => {
+test("archived first-review checkout binds the repository and verifies the local remote head", (t) => {
   const run = issueBranch(t, branch);
   const head = onGitHub(run.origin, branch);
   git(run.repo, ["switch", "-q", run.base]);
