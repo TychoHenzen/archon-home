@@ -295,8 +295,10 @@ nodes:
       branch=$pick.output.branch
       issue=$pick.output.issue
       owner=$pick.output.owner
+      pull_request=$pick.output.pull_request
       node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch="$branch" \
-        --issue="$issue" --owner="$owner" --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)" --repository="$repository"
+        --issue="$issue" --owner="$owner" --pull_request="$pull_request" \
+        --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)" --repository="$repository"
     # `aside` is the id of another live run of the issue that holds the branch,
     # and "" for a switch that was made. A run that stepped aside switched
     # nothing, so the stage nodes below wait for it to be "". It ends without

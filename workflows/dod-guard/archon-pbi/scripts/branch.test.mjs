@@ -7,13 +7,68 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
-import { checkoutBranch } from "./branch.mjs";
+import { checkoutBranch, verifiedReviewTarget } from "./branch.mjs";
 import { verifyBeforePush } from "./pack-candidate.mjs";
 import { keptName, publishBranch } from "./publish.mjs";
 import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 
 const BRANCH = "codex/3-fix-the-queue";
 const headOf = (repo) => git(repo, ["rev-parse", "HEAD"]);
+
+test("E1: review checkout resolves the selected pull request's exact head branch", (t) => {
+  const shortened = "codex/320-a-correctable-review-plan-stop-gets-no-an";
+  const actual = "codex/320-a-correctable-review-plan-stop-gets-no-retry-after-an";
+  const { repo, origin, base, dir } = issueBranch(t, shortened);
+  git(repo, ["branch", actual, shortened]);
+  git(repo, ["push", "-q", "origin", `${actual}:refs/heads/${actual}`]);
+  const head = onGitHub(origin, actual);
+  git(repo, ["switch", "-q", base]);
+
+  const result = checkoutBranch(repo, {
+    branch: shortened, issue: 320, owner: "review-pr", dir, repository: "o/r", pullRequest: 325,
+  }, {
+    worktree: () => null,
+    verifiedReviewTarget: (repository, number) => {
+      assert.equal(repository, "o/r");
+      assert.equal(number, 325);
+      return { branch: actual, head };
+    },
+  });
+
+  assert.equal(result.head, head);
+  assert.equal(git(repo, ["branch", "--show-current"]), actual);
+  assert.equal(git(repo, ["rev-parse", "HEAD"]), head);
+  assert.equal(onGitHub(origin, actual), head);
+});
+
+test("E2: closed or unverified review pull requests stop before branch publication", (t) => {
+  const { repo, origin, dir } = issueBranch(t, BRANCH);
+  const remote = onGitHub(origin, BRANCH);
+  commitFile(repo, "local-only.txt", "Local review branch commit");
+
+  assert.throws(() => checkoutBranch(repo, {
+    branch: BRANCH, issue: 3, owner: "review-pr", dir, repository: "o/r", pullRequest: 7,
+  }, {
+    verifiedReviewTarget: () => { throw new Error("pull request #7 is not open"); },
+  }), /pull request #7 is not open/u);
+
+  assert.equal(onGitHub(origin, BRANCH), remote);
+});
+
+test("verifiedReviewTarget refuses closed, forked, and incomplete pull requests", () => {
+  const valid = {
+    state: "open",
+    head: { repo: { full_name: "o/r" }, ref: "actual", sha: "a".repeat(40) },
+  };
+  assert.deepEqual(verifiedReviewTarget("o/r", 325, () => valid), { branch: "actual", head: "a".repeat(40) });
+  assert.throws(() => verifiedReviewTarget("o/r", 325, () => ({ ...valid, state: "closed" })), /not open/u);
+  assert.throws(() => verifiedReviewTarget("o/r", 325, () => ({
+    ...valid, head: { ...valid.head, repo: { full_name: "fork/r" } },
+  })), /same-repository head/u);
+  assert.throws(() => verifiedReviewTarget("o/r", 325, () => ({
+    ...valid, head: { ...valid.head, sha: "short" },
+  })), /same-repository head/u);
+});
 
 test("E2: branch recovery pushes its exact verified commit once to the intended issue ref", (t) => {
   const { repo, origin, switched } = issueBranch(t, BRANCH);
@@ -139,7 +194,7 @@ test("pbi-step's checkout node switches through branch.mjs", () => {
   assert.match(node, /\n\s+issue=\$pick\.output\.issue\n/u);
   assert.match(node, /\n\s+owner=\$pick\.output\.owner\n/u);
   // The node records the step in the same pbi folder settle reads.
-  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)" /u;
+  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --pull_request="\$pull_request" \\\n\s+--dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)" /u;
   assert.match(node, rest);
   assert.match(node, /--repository="\$repository"\n/u);
 });
