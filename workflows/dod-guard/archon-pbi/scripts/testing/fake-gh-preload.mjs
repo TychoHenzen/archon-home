@@ -1,17 +1,18 @@
 // Preloaded into a node process by fake-gh.mjs (NODE_OPTIONS --import). It
-// swaps child_process.spawnSync for one that answers `gh` itself and passes
+// intercepts child_process.spawnSync and execFileSync calls to `gh` and passes
 // every other command on, so a script run as a child process posts to this
 // file's log instead of GitHub.
 //
-// ASSUMPTION: the scripts reach gh through child_process.spawnSync, as
-// review-io.mjs and discoveries.mjs do. A fake `gh` on PATH cannot stand in
-// on Windows, where spawnSync("gh") finds only a gh.exe.
+// A fake `gh` on PATH cannot stand in on Windows, where a child process
+// invocation of gh finds only a gh.exe. The synchronous APIs share the same
+// fake responses and log.
 import childProcess from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import process from "node:process";
 
 const real = childProcess.spawnSync;
+const realExec = childProcess.execFileSync;
 // The flags whose value is a file gh reads, kept whole at the call because a
 // script may rewrite the file later.
 const FILE_FLAGS = new Set(["--input", "--body-file"]);
@@ -33,4 +34,9 @@ function fake(args) {
 
 childProcess.spawnSync = (command, args, ...rest) =>
   command === "gh" ? fake(args) : real(command, args, ...rest);
+childProcess.execFileSync = (command, args, options) => {
+  if (command !== "gh") return realExec(command, args, options);
+  const { stdout } = fake(args);
+  return options?.encoding ? stdout : Buffer.from(stdout);
+};
 syncBuiltinESMExports();

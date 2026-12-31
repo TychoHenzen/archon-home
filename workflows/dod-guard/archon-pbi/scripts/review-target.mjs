@@ -2,6 +2,13 @@ import { execFileSync } from "node:child_process";
 
 export function verifiedReviewTarget(repository, pullRequest, readPull = (repo, number) =>
   JSON.parse(execFileSync("gh", ["api", `repos/${repo}/pulls/${number}`], { encoding: "utf8" }))) {
+  if (typeof repository !== "string" ||
+      !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/(?!\.{1,2}$)[\w.-]+$/u.test(repository)) {
+    throw new Error("Expected selected review repository owner/name");
+  }
+  if (!Number.isSafeInteger(pullRequest) || pullRequest < 1) {
+    throw new Error("Expected selected review pull request number");
+  }
   const pull = readPull(repository, pullRequest);
   if (pull.state !== "open") {
     throw new Error(`pull request #${pullRequest} is not open`);
