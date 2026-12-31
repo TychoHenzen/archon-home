@@ -1,93 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assess, assessGh } from "./assess.mjs";
-
-const HEAD = "a".repeat(40);
-const OLD = "b".repeat(40);
-const BRANCH = "codex/5-thing";
-const ORDINARY = "## Convergence\n\n- Handoff: none, ordinary path\n";
-
-const branch = (name = BRANCH, sha = HEAD) => ({ ref: `refs/heads/${name}`, object: { sha } });
-const review = { databaseId: 1, body: `<!-- dod-guard:review-pr head=${HEAD} recommendation=APPROVE -->` };
-const thread = (id, isResolved = false) => ({ isResolved, comments: { nodes: [{ databaseId: id }] } });
-const pull = ({ mergeable = "MERGEABLE", head = HEAD, body = "", reviews = [], threads = [], more = false } = {}) => ({
-  number: 7,
-  isCrossRepository: false,
-  mergeable,
-  headRefOid: head,
-  body,
-  reviews: { pageInfo: { hasNextPage: more }, nodes: reviews },
-  reviewThreads: { pageInfo: { hasNextPage: false }, nodes: threads },
-});
-const reviewed = (extra = {}) => pull({ reviews: [review], ...extra });
-const check = (name, conclusion, { isRequired = true, startedAt = "2026-12-01T00:00:00Z" } = {}) => ({
-  __typename: "CheckRun",
-  name,
-  status: conclusion ? "COMPLETED" : "IN_PROGRESS",
-  conclusion,
-  startedAt,
-  isRequired,
-});
-const checksAt = (nodes = [check("ci", "SUCCESS")], oid = HEAD) => ({
-  oid,
-  statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } },
-});
-
-const row = (headSha, state = "present") => ({ context: "ci", provider: "github-actions", workflow: "ci", runId: 1, ref: "x", headSha, state });
-const fenced = (value) => ["```json", JSON.stringify(value), "```"];
-function handoff({ head = HEAD, checkpoint = [row(HEAD)], at = "2026-12-01T00:00:00Z", id = 100 } = {}) {
-  const lines = ["## Implementation handoff", "", "## Acceptance matrix", "", ...fenced({ headSha: head, rows: [] })];
-  if (checkpoint) {
-    lines.push("", "## Preflight checkpoint", "", ...fenced(checkpoint));
-  }
-  return { id, user: { login: "me" }, author_association: "OWNER", created_at: at, body: lines.join("\n") };
-}
-const stepPlan = { id: 50, user: { login: "me" }, author_association: "OWNER", created_at: "2026-11-30T00:00:00Z", body: "## Step plan: T1\n\nDo it." };
-
-// A fake gh: answers each read from `state`, records every call, and fails a
-// read whose answer is an Error. `pulls` may be a list of answers, one per read.
-function github({ refs = [branch()], pulls = [], checks = checksAt(),
-  comments = [stepPlan, handoff()], linked = [], fail = "" } = {}) {
-  const calls = [];
-  const answers = Array.isArray(pulls[0]) ? [...pulls] : [pulls];
-  const gh = (args) => {
-    const [, what] = args;
-    const query = args.find((arg) => arg.startsWith("query=")) ?? "";
-    const queryKind = query.includes("closedByPullRequestsReferences") ? "linked" :
-      query.includes("pullRequests(") ? "pulls" : "checks";
-    const kind = what === "graphql" ? queryKind : what;
-    calls.push(kind);
-    if (fail && kind.includes(fail)) {
-      throw new Error(`gh ${fail} failed: HTTP 502`);
-    }
-    if (kind === "pulls") {
-      const nodes = answers.length > 1 ? answers.shift() : answers[0];
-      return JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
-    }
-    if (kind === "linked") {
-      const connection = Array.isArray(linked) ? { pageInfo: { hasNextPage: false }, nodes: linked } : linked;
-      const issue = { closedByPullRequestsReferences: connection };
-      return JSON.stringify({ data: { repository: { defaultBranchRef: { name: "main" }, issue } } });
-    }
-    if (kind === "checks") {
-      return JSON.stringify({ data: { repository: { pullRequest: { commits: { nodes: [{ commit: checks }] } } } } });
-    }
-    if (kind.includes("matching-refs")) {
-      return JSON.stringify(refs);
-    }
-    if (kind === "user") {
-      return "me\n";
-    }
-    if (kind === "--paginate") {
-      return JSON.stringify([comments]);
-    }
-    if (kind === "repos/o/r/issues/5") {
-      return JSON.stringify({ body: "## Acceptance criteria\n\n- [ ] it works\n" });
-    }
-    throw new Error(`unexpected gh ${args.join(" ")}`);
-  };
-  return { gh, calls };
-}
+import {
+  BRANCH, HEAD, OLD, ORDINARY, branch, check, checksAt, github, handoff, legacy, linkedPull, pull,
+  reviewed, row, stepPlan, thread,
+} from "./assess.test-support.mjs";
 
 function run(state = {}, inputs = {}) {
   const { gh, calls } = github(state);
@@ -206,15 +123,6 @@ test("a plan build with no step plan, handoff or structured record is left to th
   assert.match(result.reason, /carries no step plan, handoff or structured record/u);
 });
 
-const linkedPull = (extra = {}) => ({
-  number: 7, state: "OPEN", isCrossRepository: false,
-  headRefName: BRANCH, headRefOid: HEAD, baseRefName: "main",
-  repository: { nameWithOwner: "o/r" }, ...extra,
-});
-const legacy = (linked = [linkedPull()], extra = {}) => ({
-  comments: [], pulls: [pull({ body: ORDINARY })], linked, ...extra,
-});
-
 test("legacy unmarked ordinary work routes the actual linked PR, not guessed implementation", () => {
   const result = run(legacy());
   assert.equal(result.owner, "review-pr");
@@ -225,6 +133,26 @@ test("legacy unmarked ordinary work routes the actual linked PR, not guessed imp
   assert.equal(after.owner, "complete-pr");
   const withThreads = legacy(undefined, { pulls: [reviewed({ body: ORDINARY, threads: [thread(11)] })] });
   assert.equal(run(withThreads).owner, "fix-pr-review");
+});
+
+test("Odd Assembly issue 84 routes PR 87 at its recorded branch and head to the first review", () => {
+  const actualBranch = "codex/84-restore-ev-spawn-boundary";
+  const actualHead = "56418e119e4acdb2b8e1d2acade6adaf116ddab2";
+  const result = run({
+    comments: [],
+    refs: [branch(actualBranch, actualHead)],
+    pulls: [{ ...pull({ head: actualHead, body: ORDINARY }), number: 87 }],
+    checks: checksAt(undefined, actualHead),
+    linked: [linkedPull({
+      number: 87,
+      headRefName: actualBranch,
+      headRefOid: actualHead,
+      repository: { nameWithOwner: "TychoHenzen/odd-assembly" },
+    })],
+  }, { repository: "TychoHenzen/odd-assembly", issue: "84" });
+  assert.equal(result.owner, "review-pr", JSON.stringify(result));
+  assert.equal(result.pull_request, 87);
+  assert.equal(result.branch, actualBranch);
 });
 
 test("legacy ordinary proof requires a unique exact open same-repo default-base closing link", () => {
