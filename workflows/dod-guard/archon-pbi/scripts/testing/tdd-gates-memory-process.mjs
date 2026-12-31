@@ -9,8 +9,7 @@ import { alive, thrown } from "./tdd-process.mjs";
 
 const QUICK_LIMIT_MS = 5 * 60 * 1000;
 
-export function memoryGateTest(t) {
-  const repo = scratch(t, "tdd-memory-");
+function writeMemoryFixture(repo) {
   const helper = join(repo, "memory-helper.mjs");
   const commandFile = join(repo, "memory-command.cmd");
   writeFileSync(helper, [
@@ -26,6 +25,12 @@ export function memoryGateTest(t) {
     "ping -n 60 127.0.0.1 >nul",
     "",
   ].join("\r\n"));
+  return commandFile;
+}
+
+export function memoryGateTest(t) {
+  const repo = scratch(t, "tdd-memory-");
+  const commandFile = writeMemoryFixture(repo);
   const provider = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
     stdio: "ignore",
     windowsHide: true,
