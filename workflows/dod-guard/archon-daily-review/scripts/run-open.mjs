@@ -28,6 +28,17 @@ function openEntry(r, { run, git, now, known, repositoryOfRun }) {
   };
 }
 
+function openEntries(runs, context, inTime) {
+  const entries = [];
+  for (const r of runs) {
+    if (!inTime()) break;
+    const entry = untilCollectionDeadline(() => openEntry(r, context));
+    if (entry === null) break;
+    entries.push(entry);
+  }
+  return entries;
+}
+
 // The newest open runs, up to OPEN_LIMIT, as Archon listed them (`runs`) and as
 // the digest lists them (`entries`), which stop once `inTime()` is false. A
 // listing as long as its limit may have left runs out and cannot tell, so
@@ -37,13 +48,7 @@ function openEntry(r, { run, git, now, known, repositoryOfRun }) {
 export function readOpen(listing, context, inTime) {
   const runs = untilCollectionDeadline(() => listing(OPEN_LIMIT));
   if (runs === null) return { runs: [], entries: [], read: { complete: false, runsRead: 0 } };
-  const entries = [];
-  for (const r of runs) {
-    if (!inTime()) break;
-    const entry = untilCollectionDeadline(() => openEntry(r, context));
-    if (entry === null) break;
-    entries.push(entry);
-  }
+  const entries = openEntries(runs, context, inTime);
   const complete = runs.length < OPEN_LIMIT && entries.length === runs.length;
   return { runs, entries, read: { complete, runsRead: entries.length } };
 }
