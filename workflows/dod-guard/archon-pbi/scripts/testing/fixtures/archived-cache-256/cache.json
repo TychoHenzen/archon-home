@@ -1,0 +1,321 @@
+{
+  "old": {
+    "repository": "TychoHenzen/write-off",
+    "at": "2026-12-31T09:54:10.497Z",
+    "on": "2026-12-31",
+    "fingerprint": {
+      "pushedAt": "2026-12-31T09:33:40Z",
+      "branches": 14,
+      "issues": {
+        "count": 137,
+        "newest": {
+          "number": 250,
+          "updatedAt": "2026-12-31T10:04:51Z"
+        }
+      },
+      "pullRequests": {
+        "count": 115,
+        "newest": {
+          "number": 257,
+          "updatedAt": "2026-12-31T09:46:31Z"
+        }
+      },
+      "projects": [
+        {
+          "number": 15,
+          "updatedAt": "2026-12-31T09:33:54Z",
+          "items": 132
+        }
+      ]
+    },
+    "watch": {
+      "branches": 14,
+      "pulls": [
+        {
+          "number": 257,
+          "head": "codex/256-bound-capture-subprocesses",
+          "cross": false
+        }
+      ],
+      "items": [
+        {
+          "project": 15,
+          "number": 256,
+          "kind": "Issue",
+          "status": "In Progress",
+          "state": "OPEN",
+          "updatedAt": "2026-12-31T09:50:30Z",
+          "comments": 2,
+          "parent": null,
+          "children": 0,
+          "blockedBy": 0,
+          "blockers": 0
+        }
+      ]
+    },
+    "pending": 0,
+    "snapshot": {
+      "repository": "TychoHenzen/write-off",
+      "defaultBranch": "main",
+      "project": {
+        "owner": "TychoHenzen",
+        "number": 15,
+        "statusFieldId": "PVTSSF_lAHOAFboXs4Bt4_-zhsAHVc",
+        "doneOptionId": "c6d5fd36"
+      },
+      "items": [
+        {
+          "id": "PVTI_lAHOAFboXs4Bt4_-zhWyPWQ",
+          "databaseId": 364002660,
+          "contentType": "Issue",
+          "repository": "TychoHenzen/write-off",
+          "content": {
+            "number": 256,
+            "repository": "TychoHenzen/write-off"
+          },
+          "fields": [
+            {
+              "name": "Status",
+              "value": "In Progress"
+            },
+            {
+              "name": "Repository",
+              "value": "TychoHenzen/write-off"
+            },
+            {
+              "name": "Parent issue",
+              "value": null
+            },
+            {
+              "name": "Linked pull requests",
+              "value": [
+                {
+                  "repository": "TychoHenzen/write-off",
+                  "number": 257
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "number": 256,
+          "repository": "TychoHenzen/write-off",
+          "state": "open",
+          "state_reason": null,
+          "title": "Bound Godot capture subprocesses and forward profiling diagnostics",
+          "body": "<!-- archon:spec kind=bug -->\n\n## Request\n\nPrevent the Godot capture harness from waiting indefinitely when a build, import or render command fails to exit. In Write-Off #250's native run, an invalid capture-scene enum stopped useful rendering while the child remained alive for about 43 minutes. This issue is limited to capture tooling. Do not change gameplay, #250's performance targets, #249's explicit owner playtest gate, or the feature dependency graph.\n\n## Acceptance criteria\n\n- [ ] Every capture build, import and render subprocess has an independent 600-second default wall-clock deadline, configurable with a whole-number `--timeout-seconds` from 1 through 3600.\n- [ ] A timed-out owned command and its child process tree end, the command and last actual output are reported, temporary capture material is cleaned up, and no success is claimed. Existing Ctrl-C and ordinary successful paths still work.\n- [ ] Capture output forwards real `CAPTURE profile` and `CAPTURE input` diagnostics as well as existing state, tool and miss output, without inventing performance measurements or relaxing error handling.\n- [ ] Capture and smoke fake-process fixtures exercise success, invalid options, each hung command phase, diagnostics, child shutdown and Ctrl-C. The pinned quality gate and required repository checks pass on the final head; no gameplay or acceptance-gate changes.\n\n## Verification\n\nRun the capture and smoke fixture suites through the actual Node CLI against fake hung child trees and diagnostics. Verify exact final head with hosted CI. This issue does not claim #250's real graphical benchmark or M5 recovery completed.",
+          "parent": null,
+          "children": [],
+          "blockedBy": [],
+          "comments": [
+            {
+              "id": 8250573737,
+              "body": "## Parked\n\n<!-- dod-guard-parked -->\n\nBlocked: The workflow held this issue without asking anyone and tries it again on the next run: Hold Write-Off’s Godot capture timeout issue #256 because checkout omitted the repository name, so `gh api repos//pulls/257` returned HTTP 404 before review could start and no retries remain this run. The next run should pass `$INPUTS.repository` to checkout in `archon-pbi-step/pbi-step.yaml`, ... (the run's log has the rest)\nUnblocks when: The build queue's next run releases it once, and its queue tries it again. No question is asked. Deleting this comment by hand releases it sooner.",
+              "author_association": "OWNER"
+            },
+            {
+              "id": 8250574324,
+              "body": "## Why the workflow held this issue\n\n<!-- pbi-hold advice -->\n\nThe hold comment quotes only the start of this. The next run that tries this issue reads all of it.\n\nHold Write-Off’s Godot capture timeout issue #256 because checkout omitted the repository name, so `gh api repos//pulls/257` returned HTTP 404 before review could start and no retries remain this run. The next run should pass `$INPUTS.repository` to checkout in `archon-pbi-step/pbi-step.yaml`, verify the head again, and post the first independent review before merging draft PR #257, whose verified head `0eeaaac` already has all 10 required checks passing and a convergence record.\n",
+              "author_association": "OWNER"
+            }
+          ]
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 257,
+          "repository": "TychoHenzen/write-off",
+          "state": "open",
+          "mergedAt": null,
+          "head": {
+            "repository": "TychoHenzen/write-off",
+            "ref": "codex/256-bound-capture-subprocesses",
+            "sha": "0eeaaac9b01dabfa400106cde472778a7e9aa84f"
+          },
+          "base": {
+            "ref": "main",
+            "sha": "4e218d17309408fc52c3179a7a35be5247889c9c"
+          },
+          "mergeCommit": null,
+          "requiredChecks": null
+        }
+      ],
+      "branches": [
+        {
+          "name": "codex/256-bound-capture-subprocesses",
+          "openPullRequest": true
+        }
+      ],
+      "unlinkedPullRequests": [],
+      "epics": []
+    },
+    "verdicts": [],
+    "version": 1
+  },
+  "fixed": {
+    "repository": "TychoHenzen/write-off",
+    "at": "2026-12-31T10:14:10.497Z",
+    "on": "2026-12-31",
+    "fingerprint": {
+      "pushedAt": "2026-12-31T09:33:40Z",
+      "branches": 14,
+      "issues": {
+        "count": 137,
+        "newest": {
+          "number": 256,
+          "updatedAt": "2026-12-31T10:10:37Z"
+        }
+      },
+      "pullRequests": {
+        "count": 115,
+        "newest": {
+          "number": 257,
+          "updatedAt": "2026-12-31T09:46:31Z"
+        }
+      },
+      "projects": [
+        {
+          "number": 15,
+          "updatedAt": "2026-12-31T09:33:54Z",
+          "items": 132
+        }
+      ]
+    },
+    "watch": {
+      "branches": 14,
+      "pulls": [
+        {
+          "number": 257,
+          "head": "codex/256-bound-capture-subprocesses",
+          "cross": false
+        }
+      ],
+      "items": [
+        {
+          "project": 15,
+          "number": 256,
+          "kind": "Issue",
+          "status": "In Progress",
+          "state": "OPEN",
+          "updatedAt": "2026-12-31T10:10:37Z",
+          "comments": 1,
+          "parent": null,
+          "children": 0,
+          "blockedBy": 0,
+          "blockers": 0
+        }
+      ]
+    },
+    "pending": 0,
+    "snapshot": {
+      "repository": "TychoHenzen/write-off",
+      "defaultBranch": "main",
+      "project": {
+        "owner": "TychoHenzen",
+        "number": 15,
+        "statusFieldId": "PVTSSF_lAHOAFboXs4Bt4_-zhsAHVc",
+        "doneOptionId": "c6d5fd36"
+      },
+      "items": [
+        {
+          "id": "PVTI_lAHOAFboXs4Bt4_-zhWyPWQ",
+          "databaseId": 364002660,
+          "contentType": "Issue",
+          "repository": "TychoHenzen/write-off",
+          "content": {
+            "number": 256,
+            "repository": "TychoHenzen/write-off"
+          },
+          "fields": [
+            {
+              "name": "Status",
+              "value": "In Progress"
+            },
+            {
+              "name": "Repository",
+              "value": "TychoHenzen/write-off"
+            },
+            {
+              "name": "Parent issue",
+              "value": null
+            },
+            {
+              "name": "Linked pull requests",
+              "value": [
+                {
+                  "repository": "TychoHenzen/write-off",
+                  "number": 257
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "number": 256,
+          "repository": "TychoHenzen/write-off",
+          "state": "open",
+          "state_reason": null,
+          "title": "Bound Godot capture subprocesses and forward profiling diagnostics",
+          "body": "<!-- archon:spec kind=bug -->\n\n## Request\n\nPrevent the Godot capture harness from waiting indefinitely when a build, import or render command fails to exit. In Write-Off #250's native run, an invalid capture-scene enum stopped useful rendering while the child remained alive for about 43 minutes. This issue is limited to capture tooling. Do not change gameplay, #250's performance targets, #249's explicit owner playtest gate, or the feature dependency graph.\n\n## Acceptance criteria\n\n- [ ] Every capture build, import and render subprocess has an independent 600-second default wall-clock deadline, configurable with a whole-number `--timeout-seconds` from 1 through 3600.\n- [ ] A timed-out owned command and its child process tree end, the command and last actual output are reported, temporary capture material is cleaned up, and no success is claimed. Existing Ctrl-C and ordinary successful paths still work.\n- [ ] Capture output forwards real `CAPTURE profile` and `CAPTURE input` diagnostics as well as existing state, tool and miss output, without inventing performance measurements or relaxing error handling.\n- [ ] Capture and smoke fake-process fixtures exercise success, invalid options, each hung command phase, diagnostics, child shutdown and Ctrl-C. The pinned quality gate and required repository checks pass on the final head; no gameplay or acceptance-gate changes.\n\n## Verification\n\nRun the capture and smoke fixture suites through the actual Node CLI against fake hung child trees and diagnostics. Verify exact final head with hosted CI. This issue does not claim #250's real graphical benchmark or M5 recovery completed.",
+          "parent": null,
+          "children": [],
+          "blockedBy": [],
+          "comments": [
+            {
+              "id": 8250574324,
+              "body": "## Why the workflow held this issue\n\n<!-- pbi-hold advice -->\n\nThe hold comment quotes only the start of this. The next run that tries this issue reads all of it.\n\nHold Write-Off’s Godot capture timeout issue #256 because checkout omitted the repository name, so `gh api repos//pulls/257` returned HTTP 404 before review could start and no retries remain this run. The next run should pass `$INPUTS.repository` to checkout in `archon-pbi-step/pbi-step.yaml`, verify the head again, and post the first independent review before merging draft PR #257, whose verified head `0eeaaac` already has all 10 required checks passing and a convergence record.\n",
+              "author_association": "OWNER"
+            }
+          ]
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 257,
+          "repository": "TychoHenzen/write-off",
+          "state": "open",
+          "mergedAt": null,
+          "head": {
+            "repository": "TychoHenzen/write-off",
+            "ref": "codex/256-bound-capture-subprocesses",
+            "sha": "0eeaaac9b01dabfa400106cde472778a7e9aa84f"
+          },
+          "base": {
+            "ref": "main",
+            "sha": "4e218d17309408fc52c3179a7a35be5247889c9c"
+          },
+          "mergeCommit": null,
+          "requiredChecks": null
+        }
+      ],
+      "branches": [
+        {
+          "name": "codex/256-bound-capture-subprocesses",
+          "openPullRequest": true
+        }
+      ],
+      "unlinkedPullRequests": [],
+      "epics": []
+    },
+    "verdicts": [
+      [
+        256,
+        {
+          "ready": true,
+          "pullRequest": 257,
+          "reason": "#257 is open and has no review-pr review yet",
+          "reviewed": false
+        }
+      ]
+    ],
+    "version": 1
+  },
+  "sha256": {
+    "old": "98b19533daac8199cafed72f18f39188f8b94b2afc429e23219c02e64331a736",
+    "fixed": "5aad9874ae0e34c3e33f58daa01921a1836cb4ccfc7f50a8c6a8f6d115064d84"
+  }
+}
