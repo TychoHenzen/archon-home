@@ -2,9 +2,12 @@
 import { archonJson } from "../../archon-shared/scripts/archon.mjs";
 
 // The newest `limit` runs Archon lists, narrowed by the options in `extra`.
+// RUN_CEILING verbose runs print about 150 MB, past the usual 64 MiB limit.
+const LISTING_BUFFER = 1024 * 1024 * 1024;
 export function runsListed(run, extra, limit) {
   const args = ["workflow", "runs", "--all", "--json", "--verbose", ...extra, "--limit", String(limit)];
-  return archonJson(run, args).runs;
+  return archonJson((command, commandArgs) =>
+    run(command, commandArgs, { maxBuffer: LISTING_BUFFER }), args).runs;
 }
 
 // The pending and running runs Archon lists, whenever they began, up to a limit

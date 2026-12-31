@@ -12,6 +12,7 @@ const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 export const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
+const PARK_LIMIT = 100;
 
 export function itemState(run, repository, number) {
   const reply = run("gh", ["api", `repos/${repository}/issues/${number}`]);
@@ -43,16 +44,31 @@ function referencesOf({ issue, blocked, unblocksWhen }) {
   return [...new Set(numbers)].filter((number) => positive(number) && number !== issue).slice(0, 6);
 }
 
-export function parkedIn(run, repository, runs) {
-  const args = ["search", "issues", "--repo", repository, "--state", "open", "dod-guard-parked", "--json", "number,title", "--limit", "100"];
+function collectionFor(park, runs) {
+  const { repository, issue } = park;
+  const asks = runs.filter((r) =>
+    r.workflow_name === "pbi-ask" && r.metadata?.inputs?.repository === repository &&
+    Number(r.metadata?.inputs?.issue) === issue,
+  ).map((r) => ({ id: r.id, status: r.status, startedAt: r.started_at }));
+  return { ...park, references: [], referencesComplete: false, asks };
+}
+
+function collectPark(run, park, { runs, parks, onPark }) {
+  const collected = collectionFor(park, runs);
+  parks.push(collected);
+  onPark(collected);
+  collected.references = referencesOf(park).map((reference) => itemState(run, park.repository, reference));
+  collected.referencesComplete = true;
+}
+
+export function parkedIn(run, repository, { runs, onPark = () => {} }) {
+  const args = ["search", "issues", "--repo", repository, "--state", "open", "dod-guard-parked",
+    "--json", "number,title", "--limit", String(PARK_LIMIT)];
   const found = ghJson(run, args, `searching ${repository} for parked issues`);
-  return found.flatMap(({ number, title }) =>
-    parksOn(listComments(run, repository, number), { repository, issue: number, title }).map((park) => ({
-      ...park,
-      references: referencesOf(park).map((reference) => itemState(run, repository, reference)),
-      asks: runs
-        .filter((r) => r.workflow_name === "pbi-ask" && r.metadata?.inputs?.repository === repository && Number(r.metadata?.inputs?.issue) === number)
-        .map((r) => ({ id: r.id, status: r.status, startedAt: r.started_at })),
-    })),
-  );
+  const parks = [];
+  for (const { number, title } of found) {
+    const issueParks = parksOn(listComments(run, repository, number), { repository, issue: number, title });
+    for (const park of issueParks) collectPark(run, park, { runs, parks, onPark });
+  }
+  return { parks, complete: found.length < PARK_LIMIT };
 }

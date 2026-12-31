@@ -85,6 +85,29 @@ nodes:
         repository: { type: string }
       required: [repository]
 
+  # Retry planning parks even if build and merge picks are both busy. A
+  # preview reports due roots without releasing them; a real run never
+  # starts workers here, so ordinary merge admission still serializes launches.
+  - id: review-reask
+    depends_on: [preflight]
+    timeout: 600000
+    bash: |
+      set -euo pipefail
+      repository=$preflight.output.repository
+      node "$PACK_DIR/archon-pbi/scripts/dispatch-room.mjs" check --repository="$repository" \
+        --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
+      node "$PACK_DIR/archon-pbi/scripts/pbi.mjs" review-reask --repository="$repository" \
+        --dir="$ARTIFACTS_DIR/review-reask" \
+        --dispatch="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}" \
+        --pick-only="${INPUTS_DRY_RUN:-false}"
+    output_format:
+      type: object
+      properties:
+        due: { type: array, items: { type: integer } }
+        retried: { type: array, items: { type: integer } }
+        problems: { type: array, items: { type: string } }
+      required: [due, retried, problems]
+
   # Which stages to start and why. First it reads the answers of earlier runs'
   # fires that Archon was still preparing when those runs stopped waiting, so a
   # stage whose start was refused or skipped is due again (dispatch-late.mjs).
@@ -95,13 +118,18 @@ nodes:
   # is short of memory or disk the run starts nothing (dispatch-room.mjs).
   # The independent deferred-build maintenance can use up to 9 further minutes.
   - id: plan
-    depends_on: [preflight]
+    depends_on: [preflight, review-reask]
+    trigger_rule: one_success
     timeout: 2400000
     bash: |
       set -euo pipefail
       repository=$preflight.output.repository
-      node "$PACK_DIR/archon-pbi/scripts/dispatch-room.mjs" check --repository="$repository" \
-        --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
+      # If recovery failed before saving the resource check, preserve plan's
+      # original resource gate before any queue could start.
+      if [ ! -f "$ARTIFACTS_DIR/dispatch/room.json" ]; then
+        node "$PACK_DIR/archon-pbi/scripts/dispatch-room.mjs" check --repository="$repository" \
+          --dir="$ARTIFACTS_DIR" --dry-run="${INPUTS_DRY_RUN:-false}"
+      fi
       # Runs whose process died are resumed or abandoned before the picks count
       # them as live work (dead-runs.mjs). A sweep that fails says why in the
       # node's log and stops no stage.
@@ -142,7 +170,7 @@ nodes:
   # Archon withholds the output of a failed fire. It has the shape of a queue's
   # report with no root, so daily-review reads it as it reads theirs.
   - id: report
-    depends_on: [preflight, plan, fire]
+    depends_on: [preflight, plan, fire, review-reask]
     trigger_rule: all_done
     bash: |
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" report --dir="$ARTIFACTS_DIR"
