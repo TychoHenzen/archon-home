@@ -82,8 +82,9 @@ test("spec refinement uses the accessible tier and its failure-safe report bindi
   assert.match(yamlNode(STEP, "step"), /spec: \{ from: "\$keep-spec\.output", if_skipped: null \}/u);
   const files = JSON.parse(read("archon-pbi/refine-files.json"));
   assert.deepEqual(Object.keys(files), ["archon-restricted", "refine-files"]);
-  const script = read("archon-pbi/scripts/refine-spec.mjs");
-  assert.match(script, /validateSpec\(readFileSync\(file, "utf8"\)\)/u);
-  assert.match(script, /issue", "view", selectedIssue/u);
-  assert.match(script, /readback\.body !== body/u);
+  const prepare = read("archon-pbi/scripts/refine-spec-prepare.mjs");
+  assert.match(prepare, /"issue",\s+"view",\s+context\.issue/u);
+  const publish = read("archon-pbi/scripts/refine-spec-publish.mjs");
+  assert.match(publish, /validateSpec\(readFileSync\(file, "utf8"\)\)/u);
+  assert.match(publish, /readback\.body !== body/u);
 });
