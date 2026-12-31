@@ -14,9 +14,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { git, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
+import { git, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
 import { changedPaths } from "./checkout.mjs";
 import { issueOf } from "./pbi-io.mjs";
+import { publishPlain } from "./plain-publish.mjs";
 import { criteriaOf } from "./spec.mjs";
 
 const statePath = (dir) => join(dir, "state.json");
@@ -80,7 +81,7 @@ function pushWork(repo, state) {
     return print("blocked", ...stop);
   }
   const { branch, base } = state;
-  const head = pushed(repo, branch);
+  const head = publishPlain(repo, state);
   const summary = `${branch} is pushed at ${head.slice(0, 8)}, ${commits(ahead)} ahead of ${base}.`;
   return print("ready", "", "", summary, branch);
 }

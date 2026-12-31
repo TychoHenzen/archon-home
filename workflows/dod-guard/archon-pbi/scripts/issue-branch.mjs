@@ -7,6 +7,7 @@ import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
 import { undoKept } from "./kept-undo.mjs";
 import { publishBranch, publishNote } from "./publish.mjs";
+import { localQualityRepair, qualityRepairNote } from "./pack-quality-failure.mjs";
 import { git } from "./refs.mjs";
 
 // codex/<n>-<slug>, as next-ticket's "Prepare and start" names a branch: under
@@ -21,25 +22,33 @@ export function branchName(issue, title) {
   return `${prefix}${slug.slice(0, room).replace(/-+$/u, "") || "spec"}`;
 }
 
-// Puts the checkout on the issue's `branch` at GitHub's copy of it. Returns
-// the note for the run's log: where the commits that only the local branch
-// held went, and what became of a kept commit at the branch's tip, or "".
-// -C resets the branch to origin's copy. The test-first build wants that,
-// because the only commit its scripts leave unpushed is a red test, which
-// settle has kept on a kept/ branch (publish.mjs) and never pushes to the
-// issue branch. The plain build first puts the commits a stopped session
-// made on GitHub (keep): its session commits as it works and only finish
-// pushes. They go to the branch, or to a kept/ branch when GitHub's copy
-// moved too (publish.mjs), and every later error still names that branch.
-// A kept commit that a run before #88 left at the branch's tip is undone, so
-// the build redoes the cut-off work from the start (kept-undo.mjs).
-export function resumeBranch(repo, { branch, issue, keep }) {
-  const published = keep ? publishBranch(repo, { branch, issue }) : null;
-  git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);
-  const sent = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
+// A clean verified rejection stays on its exact local branch for repair.
+// Do not reset it or publish it before the pinned gate passes.
+function retainPlainBranch(repo, { branch, issue, keep, failure }, deps) {
+  if (!keep || !(deps.repair ?? localQualityRepair)(repo, { branch, issue, failure })) throw failure;
+  git(repo, ["switch", "-q", branch]);
+  if (git(repo, ["rev-parse", "HEAD"]) !== failure.head) throw failure;
+  return { sent: qualityRepairNote(failure), retained: true };
+}
+
+// Ordinary resume publishes recoverable commits, then starts at origin.
+function placePlainBranch(repo, { branch, issue, keep }, deps) {
+  try {
+    const published = keep ? (deps.publish ?? publishBranch)(repo, { branch, issue }) : null;
+    git(repo, ["switch", "-q", "-C", branch, `origin/${branch}`]);
+    const sent = published ? publishNote(published, git(repo, ["rev-parse", "HEAD"])) : "";
+    return { sent, retained: false };
+  } catch (failure) {
+    return retainPlainBranch(repo, { branch, issue, keep, failure }, deps);
+  }
+}
+
+export function resumeBranch(repo, options, deps = {}) {
+  const { branch, issue } = options;
+  const { sent, retained } = placePlainBranch(repo, options, deps);
   return withNote(sent, () => {
     syncSubmodules(repo);
-    const undone = undoKept(repo, { branch, issue });
+    const undone = retained ? { undone: false, note: "" } : undoKept(repo, { branch, issue });
     // An undo has installed what it left, and its note says how that went.
     const installed = undone.undone ? "" : installAfterMove({ repo });
     return [sent, undone.note, installed].filter(Boolean).join(" ");
