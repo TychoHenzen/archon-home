@@ -3,4 +3,5 @@
 preflight: { repository: o/r }
 plan: { fire: [], reason: "merge skip: idle: no root waits for the merge queue; build skip: idle: no root waits for the build queue" }
 fire: { fired: [] }
+review-reask: { due: [42], retried: [42], problems: [] }
 report: { state: idle, issue: null, reason: "started no stage (merge skip: idle: no root waits for the merge queue)", roots: [] }
