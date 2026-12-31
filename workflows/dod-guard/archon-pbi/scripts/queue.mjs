@@ -25,7 +25,9 @@ export function readinessOf(classified, readPulls, only = null) {
     if (wanted && group.kind === "in-progress") {
       verdicts.set(
         group.rootIssueNumber,
-        readiness(group.rootIssueNumber, classified.branches, readPulls, group.policy),
+        readiness(group.rootIssueNumber, {
+          branches: classified.branches, readPulls, policy: group.policy,
+        }),
       );
     }
   }
