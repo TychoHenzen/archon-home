@@ -71,9 +71,9 @@ test("readiness reads only the root's own codex branch with an open pull request
     asked.push(branch);
     return [pull({ fork: true, number: 99 }), pull()];
   };
-  assert.equal(readiness(5, branches, read).ready, true);
+  assert.equal(readiness(5, { branches, readPulls: read }).ready, true);
   assert.deepEqual(asked, ["codex/5-a"]);
-  assert.match(readiness(6, branches, read).reason, /no codex\/6- branch with an open pull request/u);
-  assert.match(readiness(7, branches, read).reason, /several open delivery branches: codex\/7-a, codex\/7-b/u);
-  assert.match(readiness(5, branches, () => []).reason, /0 open pull requests from this repository \(none\)/u);
+  assert.match(readiness(6, { branches, readPulls: read }).reason, /no codex\/6- branch with an open pull request/u);
+  assert.match(readiness(7, { branches, readPulls: read }).reason, /several open delivery branches: codex\/7-a, codex\/7-b/u);
+  assert.match(readiness(5, { branches, readPulls: () => [] }).reason, /0 open pull requests from this repository \(none\)/u);
 });
