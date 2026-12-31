@@ -8,7 +8,8 @@ test("a plain issue keeps the original whole-body quote rule without duplicating
 
 test("an explicit Request in a long preseeded body is quoted once, not as the whole body", () => {
   const evidence = "Evidence. ".repeat(680);
-  const source = `## Request\n\nKeep every graph link.\n\n## Evidence\n\n${evidence}\n\n## Acceptance\n\n- [ ] Keep links.`;
+  const source = `## Request\n\nKeep every graph link.\n\n## Evidence\n\n${evidence}` +
+    "\n\n## Acceptance\n\n- [ ] Keep links.";
   assert.ok(source.length > 6500);
   assert.equal(requestQuoteOf(source), "## Request\n\n> Keep every graph link.");
   assert.ok(!requestQuoteOf(source).includes(evidence));
