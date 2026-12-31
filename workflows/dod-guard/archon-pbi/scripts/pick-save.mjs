@@ -20,11 +20,8 @@ function coversRoots({ repository, flow = "plan" }, { saved }, snapshot) {
   return JSON.stringify(roots) === JSON.stringify(inProgress(classify(snapshot, { flow, repository })));
 }
 
-// Saves the patched snapshot with the fingerprint and watch the fire looked at, so the next fire compares
-// against them and reads nothing of what this one read. It keeps the entry's `at` unless the fire read every
-// active issue again because the entry was aged: otherwise the issues it did not read are no newer than before,
-// and a sub-issue or blocker linked since must still be seen within two hours. A fire that read no issue
-// saves nothing, because the next fire patches nothing either.
+// Save only a complete shared watch; retain the age unless all active issues
+// were read, so later fires still detect changes the watch cannot show.
 export function savePatched(options, fire, patched) {
   const { saved, looked, at, store, aged } = fire;
   // A build/merge-only patch can ignore Backlog membership changes. Saving
