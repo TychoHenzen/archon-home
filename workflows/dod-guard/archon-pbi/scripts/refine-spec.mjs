@@ -4,6 +4,7 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { addressedRequest, clearAddressedRequest } from "./refine-spec-request.mjs";
 import { prepareCommand, selection } from "./refine-spec-prepare.mjs";
 import { publishSpec } from "./refine-spec-publish.mjs";
+import { requestRestoredFile } from "./refine-spec-restore.mjs";
 import { gh, refineRequestAction } from "./refine-spec-runtime.mjs";
 import { validateSpec } from "./refine-spec-validation.mjs";
 
@@ -30,8 +31,12 @@ export function apply({ repository, issue, dir, dodGuard }, runGh = gh, runReque
     runRequestAction,
     requestContext,
   });
+  const file = requestRestoredFile({
+    file: join(artifacts, SPEC_FILE), original: input.body, artifacts,
+    repository, issue: selectedIssue, runGh,
+  });
   publishSpec({
-    file: join(artifacts, SPEC_FILE),
+    file,
     dodGuard,
     issue: selectedIssue,
     repository,
