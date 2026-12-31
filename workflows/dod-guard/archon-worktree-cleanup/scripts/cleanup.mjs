@@ -20,7 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { countOption, flagOption, runCli } from "../../archon-shared/scripts/cli.mjs";
-import { CHECK_HISTORY, gitAnswer, judgeRepeats, readHistory, writeHistory } from "./checks.mjs";
+import { CHECK_HISTORY, createGitAnswer, judgeRepeats, readHistory, writeHistory } from "./checks.mjs";
 import { failureSentence } from "./failures.mjs";
 import { runArchon, runGit } from "./cleanup-git.mjs";
 import { readMergedPass, readStalePass } from "./cleanup-passes.mjs";
@@ -65,9 +65,10 @@ const emptyReport = () => ({
 // the report of what both passes did is still returned.
 export function cleanup({ includeClosed, staleDays = STALE_DAYS, archon = runArchon, git = runGit, history = null }) {
   const report = {};
+  const answer = createGitAnswer(git);
   for (const [name, pass] of Object.entries(PASSES)) {
     try {
-      report[name] = sweep(pass, { includeClosed, staleDays }, { archon, git });
+      report[name] = sweep(pass, { includeClosed, staleDays }, { archon, git, answer });
     } catch (error) {
       report[name] = { ...emptyReport(), failed: [{ branch: null, error: error.message }] };
     }
@@ -116,34 +117,34 @@ function emptyRefused(refused, git) {
 // The report when the cleanup could not run a second time. The worktrees
 // already emptied stay listed: Archon removes them on its next pass, as
 // nothing in them is initialized any more.
-function withoutRerun(first, { deinitialized, kept, failed }, git) {
+function withoutRerun(first, { deinitialized, kept, failed }, answer) {
   const { cleaned, skipped, orphans } = first;
-  return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, first), orphans, failed };
+  return { cleaned, deinitialized, kept, skipped, unchecked: answered(answer, first), orphans, failed };
 }
 
 // One of Archon's cleanups, with each worktree git refused for its submodules
 // checked, deinitialized when that loses nothing, and the cleanup run once
 // more so Archon removes it.
-export function sweep(pass, options, { archon = runArchon, git = runGit } = {}) {
+export function sweep(pass, options, { archon = runArchon, git = runGit, answer = createGitAnswer(git) } = {}) {
   const args = pass.args(options);
   const first = pass.read(archon(args));
   const emptied = emptyRefused(first.refused, git);
   if (emptied.deinitialized.length === 0) {
-    return finish({ first, last: first }, emptied, git);
+    return finish({ first, last: first }, emptied, answer);
   }
   let last;
   try {
     last = pass.read(archon(args));
   } catch (error) {
     emptied.failed.push({ branch: null, error: error.message });
-    return withoutRerun(first, emptied, git);
+    return withoutRerun(first, emptied, answer);
   }
-  return finish({ first, last }, emptied, git);
+  return finish({ first, last }, emptied, answer);
 }
 
 // Each worktree Archon could not check, with git's answer now to the read
 // that failed.
-const answered = (git, pass) => pass.unchecked.map((entry) => ({ ...entry, git: gitAnswer(git, entry.error) }));
+const answered = (answer, pass) => pass.unchecked.map((entry) => ({ ...entry, git: answer(entry.error) }));
 
 const branches = (entries) => new Set(entries.map((entry) => entry.branch));
 
@@ -152,7 +153,7 @@ const branches = (entries) => new Set(entries.map((entry) => entry.branch));
 // emptied its submodules. One refused on the last pass only was not eligible
 // on the first (its run or its pull request ended in between), so nothing here
 // checked or emptied it: it is skipped, and the next run takes it.
-function finish({ first, last }, { deinitialized, kept, failed }, git) {
+function finish({ first, last }, { deinitialized, kept, failed }, answer) {
   const settled = new Set([...branches(kept), ...branches(failed)]);
   const emptied = branches(deinitialized);
   const unsettled = (entries) => entries.filter((entry) => !settled.has(entry.branch));
@@ -165,7 +166,7 @@ function finish({ first, last }, { deinitialized, kept, failed }, git) {
   failed.push(...stillFailed, ...again);
   const cleaned = [...new Set([...first.cleaned, ...(last === first ? [] : last.cleaned)])];
   const skipped = [...last.skipped, ...late];
-  return { cleaned, deinitialized, kept, skipped, unchecked: answered(git, last), orphans: last.orphans, failed };
+  return { cleaned, deinitialized, kept, skipped, unchecked: answered(answer, last), orphans: last.orphans, failed };
 }
 
 // The run fails for a failed entry in either pass and for nothing else: a

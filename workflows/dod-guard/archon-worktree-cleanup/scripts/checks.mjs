@@ -3,8 +3,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isRemoteTimeout, remoteCheckReader } from "./remote-check.mjs";
 
-// Only merge, worktree-list and direct local-ref read errors are retryable.
+// Only merge, worktree-list, direct local-ref and exact remote timeout errors are retryable.
 const CHECK_ERROR = /^(?:merge check failed: |Command failed: git -C .+? worktree list\b)/u;
 
 const BRANCH_CHECK = new RegExp(
@@ -13,7 +14,7 @@ const BRANCH_CHECK = new RegExp(
   "u",
 );
 
-export const isCheckError = (error) => CHECK_ERROR.test(error) || BRANCH_CHECK.test(error);
+export const isCheckError = (error) => CHECK_ERROR.test(error) || BRANCH_CHECK.test(error) || isRemoteTimeout(error);
 
 // Repeat only named reads; show-ref drops --quiet so git reports what it found.
 const READS = [
@@ -48,6 +49,8 @@ export function gitAnswer(git, error) {
   }
   return NO_READ;
 }
+
+export const createGitAnswer = (git) => remoteCheckReader(git, (error) => gitAnswer(git, error));
 
 // Every run on this machine reads and writes the same file, because every run
 // checks every registered project's worktrees.
