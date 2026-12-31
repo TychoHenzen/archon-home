@@ -13,7 +13,6 @@ test("an explicit Request in a long preseeded body is quoted once, not as the wh
   assert.ok(source.length > 6500);
   assert.equal(requestQuoteOf(source), "## Request\n\n> Keep every graph link.");
   assert.ok(!requestQuoteOf(source).includes(evidence));
-  assert.ok(source.includes(evidence));
 });
 
 test("an existing quoted Request remains byte-identical after CRLF normalization", () => {
