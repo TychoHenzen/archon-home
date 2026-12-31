@@ -6,11 +6,12 @@ import { dirname, join } from "node:path";
 import { runFailedStep, runLimitStop, waitReason } from "./limit.mjs";
 import { endStep } from "./open-step.mjs";
 import { historyOf, readJson, writeJson } from "./pbi-io.mjs";
-import { markFollowed, reroutesOf } from "./pbi-route.mjs";
+import { markFollowed } from "./pbi-route.mjs";
+import { resolverStop } from "./pbi-settle-actions.mjs";
 import { settleMarks } from "./pending.mjs";
 import { keepWork, qualityStopped, settlementNote, SETTLED_FILE } from "./settle-work.mjs";
-import { RESOLVED_FILE, reroutesLeft } from "./resolve.mjs";
-import { ownersOf, settle, stageName } from "./route.mjs";
+import { RESOLVED_FILE } from "./resolve.mjs";
+import { settle } from "./route.mjs";
 import { stepOf } from "./step.mjs";
 
 
@@ -57,7 +58,7 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   if (!decision.park) {
     return print({ problem: used });
   }
-  return print(resolverStop({ decision, step, queue, dir, used }));
+  return print(resolverStop({ decision, step, queue, dir, used, joined, repo }));
 }
 
 function settledPrinter(dir, step, pushed) {
@@ -65,27 +66,5 @@ function settledPrinter(dir, step, pushed) {
     const out = JSON.stringify({ decision: "none", step, parked: false, published: pushed, ...fields });
     writeFileSync(join(dir, SETTLED_FILE), out);
     return { out, code };
-  };
-}
-
-function resolverStop({ decision, step, queue, dir, used }) {
-  // Every stop goes to the resolver, a stage's own question included: a
-  // skill written for a person asks at judgment calls the workflow must make
-  // itself. The resolver is told how many reroutes this run has left for the
-  // root, so with none left it holds or waits instead.
-  const { blocked, unblocks_when: unblocksWhen } = decision;
-  const stage = `${step.owner} (${stageName(step.owner)})`;
-  // ASSUMPTION: a string, so the resolver's prompt shows "0" rather than
-  // whatever Archon renders for an integer zero.
-  const left = String(reroutesLeft(reroutesOf(dir), step.issue, step.owner));
-  const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", "), reroutes_left: left };
-  return {
-    decision: "resolve",
-    blocked,
-    unblocks_when: unblocksWhen,
-    summary: step.summary,
-    question: step.question,
-    ...stop,
-    problem: used,
   };
 }
