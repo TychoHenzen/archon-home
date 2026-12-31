@@ -19,8 +19,9 @@ import { OPEN_UNTIL_MS, readOpen } from "./run-open.mjs";
 import { quietOf, withStates } from "./quiet-report.mjs";
 import { githubReads, quietStats, readsOf, workflowStats } from "./run-stats.mjs";
 import { liveRuns, runsListed } from "./run-reads.mjs";
-import { listingRun, runsOfWindow } from "./run-window.mjs";
+import { runsOfWindow } from "./run-window.mjs";
 import { readTasks } from "./scheduled-tasks.mjs";
+import { collectionBudget } from "./collection-budget.mjs";
 
 export { collected };
 
@@ -34,38 +35,85 @@ const PACK_DIR = fileURLToPath(new URL("../..", import.meta.url));
 export function gather(options) {
   const { run, git, triggersDir, packDir, now, hours, self } = options;
   const { read = readsOf, clock = Date.now, tasks = () => null } = options;
+  const budget = options.budget ?? collectionBudget({ clock: options.budgetClock ?? Date.now });
+  const budgetedRun = budget.run(run);
+  const budgetedGit = (cwd, args, options = {}) => {
+    const runWithBudget = (_command, commandArgs, timeoutOptions) =>
+      git(cwd, commandArgs, { ...options, ...timeoutOptions });
+    return budget.run(runWithBudget)("git", args);
+  };
+  const readPart = (fallback, action) => {
+    if (budget.expired()) return fallback;
+    try {
+      return action();
+    } catch (error) {
+      if (!error?.collectionDeadline) throw error;
+      return fallback;
+    }
+  };
   const openUntil = clock() + OPEN_UNTIL_MS;
   const since = now - hours * HOUR_MS;
-  const { runs: newest, complete } = runsOfWindow((limit) => runsListed(run, [], limit), { now, since });
+  const windowRuns = readPart({ runs: [], complete: false }, () =>
+    runsOfWindow((limit) => runsListed(budgetedRun, [], limit), { now, since }),
+  );
+  const { runs: newest, complete } = windowRuns;
   const listed = newest.filter(({ id }) => id !== self);
   const recent = listed.filter((r) => Date.parse(r.started_at) >= since);
-  const bindings = readBindings(git, triggersDir);
+  const bindings = readPart([], () => readBindings(budgetedGit, triggersDir));
   const bound = [...new Set(bindings.map(({ repository }) => repository).filter(Boolean))];
-  const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed: installedOf(run) };
-  const repositoryOfRun = runRepository(projectRepositories(run, git), bindings);
+  const installed = readPart([], () => installedOf(budgetedRun));
+  const projects = readPart(new Map(), () => projectRepositories(budgetedRun, budgetedGit));
+  const known = { runs: listed, bindings: bindings.map(({ id }) => id), installed };
+  const repositoryOfRun = runRepository(projects, bindings);
   const failures = recent
     .filter((r) => r.status === "failed" && !gaveUpForWorktree(r))
     .map((r) => runEntry(r, now, repositoryOfRun));
   // Every fire a trigger binding started, the queues' included.
   const fired = githubReads(recent.filter((r) => bindingOf(r) !== null), read);
-  const live = liveRuns(run, self);
+  const live = readPart([], () => liveRuns(budgetedRun, self));
   const readSince = (from) =>
-    runsOfWindow((limit) => runsListed(run, [], limit), { now, since: from }).runs.filter(({ id }) => id !== self);
+    runsOfWindow((limit) => runsListed(budgetedRun, [], limit), { now, since: from }).runs.filter(({ id }) => id !== self);
   const timing = { now, since, readSince };
-  const quiet = quietOf({ bindings, runs: listed, recent, live, timing, tasks: tasks(), repositoryOfRun });
+  const taskState = readPart(null, () => tasks(budget.run(run)));
+  const quiet = readPart(
+    { silent: [], states: [], stuck: [], tasksRead: false },
+    () => quietOf({ bindings, runs: listed, recent, live, timing, tasks: taskState, repositoryOfRun }),
+  );
   const rows = [...workflowStats(recent, read, fired.hour), ...quietStats(quiet.silent, read, fired.hour)];
-  const parks = bound.flatMap((repository) => parkedIn(run, repository, listed));
+  const parks = [];
+  let parksRepositoriesRead = 0;
+  let parksComplete = true;
+  for (const repository of bound) {
+    if (budget.expired()) break;
+    const finished = readPart(false, () => {
+      const result = parkedIn(budgetedRun, repository, listed, (park) => parks.push(park));
+      parksComplete &&= result.complete;
+      return true;
+    });
+    if (!finished) {
+      parksComplete = false;
+      break;
+    }
+    parksRepositoriesRead += 1;
+  }
+  const parkRead = {
+    complete: !budget.expired() && parksComplete && parksRepositoriesRead === bound.length,
+    repositoriesRead: parksRepositoriesRead,
+    repositoriesTotal: bound.length,
+    parksRead: parks.length,
+  };
   // Read last: it is the read that can run long, so it gets the time left.
   const open = readOpen(
-    (limit) => runsListed(run, ["--open"], limit),
-    { run, git, now, known, repositoryOfRun },
-    () => clock() < openUntil,
+    (limit) => runsListed(budgetedRun, ["--open"], limit),
+    { run: budgetedRun, git: budgetedGit, now, known, repositoryOfRun },
+    () => !budget.expired() && clock() < openUntil,
   );
   const gaveUp = new Set(open.runs.filter(gaveUpForWorktree).map((r) => r.id));
   const stillOpen = open.entries.filter(({ id }) => !gaveUp.has(id));
+  const packRepository = readPart(null, () => repositoryOf(budgetedGit, packDir));
   return {
     window: windowOf({ since, now, hours }, { runs: newest, complete }),
-    writable: [...new Set([...bound, repositoryOf(git, packDir)].filter(Boolean))],
+    writable: [...new Set([...bound, packRepository].filter(Boolean))],
     bindings,
     workflows: withStates(rows, quiet.states),
     stuck: quiet.stuck,
@@ -75,6 +123,8 @@ export function gather(options) {
     failureGroups: failureGroups([...failures, ...stillOpen]),
     open: open.entries,
     openRead: open.read,
+    parkRead,
+    collectionRead: { complete: !budget.expired() },
     parks,
   };
 }
@@ -87,7 +137,17 @@ function whole(value, name, { min, max }) {
   return number;
 }
 
-export function collectCommand({ dir, hours = "24", limit = "10", "pick-only": pickOnly = "false" }) {
+export function collectCommand(
+  { dir, hours = "24", limit = "10", "pick-only": pickOnly = "false" },
+  {
+    run = runProcess,
+    git = runGit,
+    triggersDir = TRIGGERS,
+    packDir = PACK_DIR,
+    now = Date.now(),
+    tasks = readTasks,
+  } = {},
+) {
   const span = whole(hours, "hours", { min: 1, max: 168 });
   const max = whole(limit, "limit", { min: 0, max: 50 });
   const preview = flagOption(pickOnly, "pick_only");
@@ -96,17 +156,44 @@ export function collectCommand({ dir, hours = "24", limit = "10", "pick-only": p
     throw new Error("WORKFLOW_ID is not set; Archon sets it for every node of a run");
   }
   mkdirSync(dir, { recursive: true });
-  const busy = busyWith(archonJson(runProcess, ["workflow", "status", "--all", "--json"]).runs, WORKFLOW, self);
+  const budget = collectionBudget();
+  const budgetedRun = budget.run(run);
+  const busy = readPartForCollect(budget, () =>
+    busyWith(archonJson(budgetedRun, ["workflow", "status", "--all", "--json"]).runs, WORKFLOW, self),
+  );
   let chosen;
-  if (busy.length > 0) {
+  if (busy?.length > 0) {
     const reason = `${WORKFLOW} is already running (${busy.map(({ id }) => id).join(", ")})`;
     chosen = { state: "busy", reason, runs: 0, failed: 0, open: 0, parks: 0 };
   } else {
-    const read = { run: listingRun, git: runGit, triggersDir: TRIGGERS, packDir: PACK_DIR, now: Date.now() };
-    const digest = { ...gather({ ...read, hours: span, self, tasks: readTasks }), limit: max };
+    const read = { run, git, triggersDir, packDir, now };
+    const digest = {
+      ...gather({
+        ...read,
+        budget,
+        hours: span,
+        self,
+        tasks: (runWithBudget) =>
+          tasks({
+            spawn: (command, args, options) =>
+              runWithBudget(command, args, options),
+          }),
+      }),
+      limit: max,
+    };
     writeJson(files.digest(dir), digest);
     chosen = collected(digest, preview);
   }
   writeJson(files.collected(dir), chosen);
   return JSON.stringify(chosen);
+}
+
+function readPartForCollect(budget, action) {
+  if (budget.expired()) return null;
+  try {
+    return action();
+  } catch (error) {
+    if (!error?.collectionDeadline) throw error;
+    return null;
+  }
 }
