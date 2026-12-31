@@ -6,7 +6,8 @@
 // node is not here: it runs after a failed dod-guard pin, so it has a script
 // of its own that loads none of the modules these commands load (pbi-report.mjs).
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { reaskOf, reviewReaskOf } from "./reask-tick.mjs";
+import { reaskOf } from "./reask-tick.mjs";
+import { reviewReaskOf } from "./review-reask-tick.mjs";
 import { nextQuestion } from "./questions.mjs";
 import { answerCommand, gateCommand, questionCommand, recordAnswersCommand } from "./pbi-ask.mjs";
 import { closeCommand } from "./pbi-close.mjs";

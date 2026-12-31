@@ -1,8 +1,6 @@
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { askGh } from "./answers.mjs";
 import { clipped, retryNote, RETRIED, TIMED_OUT, SPENT, STUCK } from "./parks.mjs";
 
-const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
 const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 const { trustedRecords, recordPrefix } = await importDodGuard("lib", "comment-record.mjs");
 
@@ -21,7 +19,9 @@ export const reviewPlanReceipts = (comments) => trustedRecords(comments, RECEIPT
 export function reviewPlanHold(reason, due, target) {
   return {
     blocked: `${PREFIX}${due} #${target.number} at ${target.head}: ${clipped(reason)}`,
-    unblocks_when: "The queue retries review planning once after a short cooldown. No required check or review is skipped.",
+    unblocks_when:
+      "The queue retries review planning once after a short cooldown. " +
+      "No required check or review is skipped.",
   };
 }
 
@@ -32,47 +32,68 @@ export function reviewPlanReentry(park, comments) {
   const receipts = reviewPlanReceipts(comments);
   const own = receipts.find(({ body }) => body.includes(`<!-- park:${park.commentId} -->`));
   if (receipts.length && !own) return { act: "keep" };
-  return { act: "retry-review", due: Number(match[1]), target: { number: Number(match[2]), head: match[3] }, reason: match[4], noted: Boolean(own) };
+  return {
+    act: "retry-review",
+    due: Number(match[1]),
+    target: { number: Number(match[2]), head: match[3] },
+    reason: match[4],
+    noted: Boolean(own),
+  };
 }
 
 // Reserve the one extra attempt before deleting that exact park. If deletion
 // fails, the same receipt permits finishing it, not posting another note.
 export function releaseReviewPlan(step, repository, deps) {
-  if (deps.now() < step.due) return { key: "later" };
-  if (deps.reviewBlocked(repository, step.number)) return { key: "later" };
-  const read = () => {
-    const comments = deps.comments(repository, step.number);
-    const park = parkedRecords(comments).at(-1);
-    return park?.commentId === step.parkId ? reviewPlanReentry(park, comments) : null;
-  };
-  const current = read();
-  if (current?.act !== "retry-review" || deps.now() < current.due) return { key: "later" };
-  const blocked = () => deps.reviewReentryBlock(repository, step.number, current.target);
-  const problem = blocked();
-  if (problem) return { key: "stuck", problem };
-  if (!current.noted) {
-    const body = `${recordPrefix(RECEIPT)}\n\n<!-- park:${step.parkId} -->\n\n${retryNote(step.reason).replaceAll(RETRIED, SPENT).replaceAll(TIMED_OUT, SPENT)}`;
-    deps.note(repository, step.number, body);
-  }
-  if (deps.reviewBlocked(repository, step.number)) return { key: "later" };
-  const finalProblem = blocked();
-  if (finalProblem) return { key: "stuck", problem: finalProblem };
-  if (!read()?.noted) return { key: "later", problem: "the exact park or its retry receipt was not confirmed" };
-  deps.drop(repository, step.parkId);
-  return { key: "retried" };
+  const ready = readyReviewPlan(step, repository, deps);
+  if (ready.key) return ready;
+  return finishReviewPlan({ step, repository, current: ready.current, deps });
 }
 
-// Verify the same exact PR is still open, same-repository, at the parked
-// head, and has no canonical formal review. Malformed reads fail closed.
-export function reviewReentryBlock(repository, issue, target, gh = askGh()) {
-  const root = `repos/${repository}/pulls/${target.number}`;
-  const pull = JSON.parse(gh(["api", root]));
-  if (pull.state !== "open" || pull.number !== target.number ||
-      pull.head?.repo?.full_name !== repository || pull.base?.repo?.full_name !== repository ||
-      !pull.head.ref.startsWith(`codex/${issue}-`)) return `PR #${target.number} is no longer the same open delivery PR; leaving its hold intact`;
-  if (pull.head.sha !== target.head) return `PR #${target.number} moved off the parked head; leaving its hold intact`;
-  const pages = JSON.parse(gh(["api", "--paginate", "--slurp", `${root}/reviews?per_page=100`]));
-  if (!Array.isArray(pages) || !pages.every(Array.isArray)) throw new Error("could not read all formal reviews");
-  return existingReview(pages.flat()).found
-    ? `PR #${target.number} already has its formal review; keep the hold and address the original review` : "";
+function readyReviewPlan(step, repository, deps) {
+  if (deps.now() < step.due) return { key: "later" };
+  if (deps.reviewBlocked(repository, step.number)) return { key: "later" };
+  const current = currentReviewPlan(step, repository, deps);
+  if (current?.act !== "retry-review" || deps.now() < current.due) return { key: "later" };
+  return { current };
+}
+
+function finishReviewPlan({ step, repository, current, deps }) {
+  const problem = reentryProblem({ step, current, repository, deps });
+  if (problem) return { key: "stuck", problem };
+  if (!current.noted) noteReviewRetry(step, repository, deps);
+  if (deps.reviewBlocked(repository, step.number)) return { key: "later" };
+  const finalProblem = reentryProblem({ step, current, repository, deps });
+  if (finalProblem) return { key: "stuck", problem: finalProblem };
+  return dropConfirmedReviewPlan({ step, repository, current, deps });
+}
+
+function currentReviewPlan(step, repository, deps) {
+  const comments = deps.comments(repository, step.number);
+  const park = parkedRecords(comments).at(-1);
+  return park?.commentId === step.parkId ? reviewPlanReentry(park, comments) : null;
+}
+
+function reentryProblem({ step, current, repository, deps }) {
+  return deps.reviewReentryBlock({
+    repository,
+    issue: step.number,
+    target: current.target,
+  });
+}
+
+function noteReviewRetry(step, repository, deps) {
+  const spentReason = retryNote(step.reason)
+    .replaceAll(RETRIED, SPENT)
+    .replaceAll(TIMED_OUT, SPENT);
+  const body =
+    `${recordPrefix(RECEIPT)}\n\n<!-- park:${step.parkId} -->\n\n${spentReason}`;
+  deps.note(repository, step.number, body);
+}
+
+function dropConfirmedReviewPlan({ step, repository, current, deps }) {
+  if (!currentReviewPlan(step, repository, deps)?.noted) {
+    return { key: "later", problem: "the exact park or its retry receipt was not confirmed" };
+  }
+  deps.drop(repository, step.parkId);
+  return { key: "retried" };
 }
