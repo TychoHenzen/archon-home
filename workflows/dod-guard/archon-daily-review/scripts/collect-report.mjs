@@ -14,11 +14,20 @@ const cutNote = ({ complete, runsRead }) =>
 
 // What collect says of an open list it did not read whole.
 const openCutNote = ({ complete, runsRead }) =>
-  complete ? "" : `; only ${runsRead} of the failed runs nothing picked up were read`;
-const parksCutNote = ({ complete, repositoriesRead, repositoriesTotal, parksRead }) =>
   complete
     ? ""
-    : `; park coverage is incomplete (${repositoriesRead} of ${repositoriesTotal} repositories, ${parksRead} parks read)`;
+    : `; only ${runsRead} of the failed runs nothing picked up were read`;
+const parksCutNote = ({ complete, repositoriesRead, repositoriesTotal, parksRead }) => {
+  if (complete) return "";
+  return (
+    `; park coverage is incomplete (${repositoriesRead} of ${repositoriesTotal} repositories, ` +
+    `${parksRead} parks read)`
+  );
+};
+const collectionCutNote = ({ parts = [] }) =>
+  parts
+    .map(({ part, itemsRead }) => `; ${part} coverage is incomplete (${itemsRead} items read)`)
+    .join("");
 
 // The bindings that stopped and the runs that are stuck, which a quiet day
 // still reports.
@@ -30,25 +39,40 @@ const quietCounts = (digest) => ({
 // What collect tells the workflow about a digest: whether a session should go
 // on, and the counts its one-line reason reports.
 export function collected(digest, preview = false) {
-  const counts = {
+  const counts = countsOf(digest);
+  const { stopped, stuck } = quietCounts(digest);
+  const nothing = counts.runs + counts.open + counts.parks + stopped + stuck === 0;
+  const incomplete = hasIncompleteCoverage(digest);
+  const reason = collectionReason(digest, counts, stopped, stuck);
+  const state = nothing && !incomplete ? "quiet" : preview ? "preview" : "ready";
+  return { state, reason, ...counts };
+}
+
+function countsOf(digest) {
+  return {
     runs: digest.workflows.reduce((sum, row) => sum + row.runs, 0),
     failed: digest.failures.length,
     open: digest.open.length,
     parks: digest.parks.length,
   };
-  const { stopped, stuck } = quietCounts(digest);
-  const nothing = counts.runs + counts.open + counts.parks + stopped + stuck === 0;
-  const incomplete =
-    !digest.window.complete ||
-    !digest.openRead.complete ||
-    digest.parkRead?.complete === false ||
-    digest.collectionRead?.complete === false;
+}
+
+function collectionReason(digest, counts, stopped, stuck) {
   const quietNote = stopped + stuck === 0 ? "" : `, ${stopped} stopped bindings, ${stuck} stuck runs`;
-  const reason =
+  return (
     `${counts.runs} runs in the last ${digest.window.hours} hours ` +
     `(${counts.failed} failed), ${counts.open} failed runs nothing ` +
     `picked up, ${counts.parks} parked issues${quietNote}${cutNote(digest.window)}` +
-    `${openCutNote(digest.openRead)}${parksCutNote(digest.parkRead ?? { complete: true })}`;
-  const state = nothing && !incomplete ? "quiet" : preview ? "preview" : "ready";
-  return { state, reason, ...counts };
+    `${openCutNote(digest.openRead)}${parksCutNote(digest.parkRead ?? { complete: true })}` +
+    `${collectionCutNote(digest.collectionRead ?? {})}`
+  );
+}
+
+function hasIncompleteCoverage(digest) {
+  return (
+    !digest.window.complete ||
+    !digest.openRead.complete ||
+    digest.parkRead?.complete === false ||
+    digest.collectionRead?.complete === false
+  );
 }
