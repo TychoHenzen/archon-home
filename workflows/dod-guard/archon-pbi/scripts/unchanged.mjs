@@ -33,13 +33,14 @@ const CACHE_VERSION = 1;
 
 const fileOf = (dir, repository) => join(dir, `${String(repository).toLowerCase().replace("/", "__")}.json`);
 
+const currentEntry = (entry, repository) => entry?.version === CACHE_VERSION && entry.repository === repository;
+
 // The saved entry for the repository, or null. One that is missing or does not read only costs a full
 // read, so every failure reads as none.
 export function readStored(dir, repository) {
   try {
     const entry = JSON.parse(readFileSync(fileOf(dir, repository), "utf8"));
-    const current = entry?.version === CACHE_VERSION && entry.repository === repository;
-    return current && entry.snapshot && Array.isArray(entry.verdicts) ? entry : null;
+    return currentEntry(entry, repository) && entry.snapshot && Array.isArray(entry.verdicts) ? entry : null;
   } catch {
     return null;
   }
