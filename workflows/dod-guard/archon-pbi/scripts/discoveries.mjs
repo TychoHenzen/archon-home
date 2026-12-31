@@ -198,9 +198,11 @@ export function processRunner({
   maxBuffer = 64 * 1024 * 1024,
   ...retry
 } = {}) {
-  const once = (command, args) =>
-    spawn(command, args, { encoding: "utf8", windowsHide: true, maxBuffer });
-  return retryingGhReads(once, retry);
+  const once = (command, args, options = {}) =>
+    spawn(command, args, { encoding: "utf8", windowsHide: true, maxBuffer, ...options });
+  const retrying = retryingGhReads(once, retry);
+  return (command, args, options = {}) =>
+    options.timeout === undefined ? retrying(command, args) : once(command, args, options);
 }
 
 export const runProcess = processRunner();

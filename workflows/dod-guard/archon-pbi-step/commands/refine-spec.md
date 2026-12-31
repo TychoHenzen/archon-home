@@ -18,7 +18,12 @@ scope to read the prepared issue body, comments and labels, and the
 `dod_guard` for the pinned refinement guidance. This session has no shell or
 GitHub credentials. Do not select or edit a GitHub issue, run a workflow
 script, or use a terminal command. Write the complete refined body to the
-`spec` scope with `write_text`, then report the design result.
+`spec` scope with `write_text`. When the prepared input lists a refine request
+that this spec addresses, write `{"commentId": <numeric id>}` to the
+`addressed_request` scope with `write_text`. Name only the exact request this
+spec addresses; leave later or unanswered requests unnamed. If no listed
+request is addressed, leave that scope unwritten. Then report the design
+result.
 
 Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
@@ -263,7 +268,12 @@ Read `$PACK_DIR/archon-pbi-step/guidance/split.md`.
 Replace the issue body with this shape, keeping the issue's original text
 word for word under `## Request` as a quote, every line prefixed with `> `,
 so its own headings never read as this body's sections (on a body that is
-already a spec, keep its `## Request` as it is). If the original text has
+already a spec, keep its `## Request` as it is; if a preseeded spec has no
+Request section, quote the entire original issue there just as for a new
+request). Never omit the heading. Preserve every supplied behavior and bound
+in the Examples and Acceptance criteria, including actual visual acceptance,
+input/focus requirements and negative examples; the Request quote alone is
+not delivery criteria. If the original text has
 `<!-- pbi-discovery <ref> -->` lines, keep them in that quote, because the
 build queue reads them to start the owner's issues before the ones
 pbi-discovery-queue filed. A chore's body has the same shape without
@@ -492,8 +502,10 @@ Read `$PACK_DIR/archon-pbi-step/guidance/existing-spec.md`.
 - Follow the "Refine requests" section of
   `$INPUTS.dod_guard/skills/refine-backlog-item/SKILL.md`:
   list the refine requests on the issue, treat the reason given for each as
-  direction, and clear the ones you listed once you have read the body back
-  and it says what you wrote.
+  direction. Identify the exact request this spec addresses in the
+  `addressed_request` output. The publisher validates that id against the
+  prepared input and live comment, then clears it only after the new body has
+  been read back successfully.
 - Follow that skill's "Choose labels" section and steps 1 and 2 of "Apply
   labels and verify". Then read the labels back and check that the issue has
   exactly one priority label, one effort label and at least one standard

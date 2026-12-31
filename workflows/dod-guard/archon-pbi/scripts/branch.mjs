@@ -14,28 +14,13 @@ import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { recordAside } from "./aside.mjs";
 import { changedPaths } from "./checkout.mjs";
-import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
-import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
+import { keepUnsettled, withSaveNote } from "./open-step.mjs";
 import { liveHolder } from "./live-holder.mjs";
 import { issueOf } from "./pbi-io.mjs";
-import { publishBranch, publishNote } from "./publish.mjs";
-import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
+import { verifiedReviewTarget } from "./review-target.mjs";
 import { refusal } from "./switch-refusal.mjs";
-
-// Puts the local `branch` level with GitHub's copy of it, which is already
-// fetched and holds everything the local branch's commits can go to.
-function levelWithGitHub(repo, branch, { sha, kept }) {
-  const remote = `origin/${branch}`;
-  if (!sha) {
-    return git(repo, ["switch", "-q", "--track", remote]);
-  }
-  if (kept) {
-    return git(repo, ["switch", "-q", "-C", branch, remote]);
-  }
-  git(repo, ["switch", "-q", branch]);
-  return git(repo, ["merge", "-q", "--ff-only", remote]);
-}
+import { switchBranch } from "./switch-branch.mjs";
 
 // An empty leftover index.lock goes first (index-lock.mjs), and any later
 // error names the removed file. The first submodule update puts back a
@@ -46,7 +31,13 @@ function levelWithGitHub(repo, branch, { sha, kept }) {
 // refuses the switch. The step this switch begins is recorded once it is done.
 // First, a branch another live run of the issue holds ends it as `aside`
 // (aside.mjs); every other result has `aside` "". `deps` are liveHolder's seams.
-export function checkoutBranch(repo, { branch, issue, owner, dir }, deps = {}) {
+export function checkoutBranch(repo, { branch, issue, owner, dir, repository, pullRequest }, deps = {}) {
+  let reviewHead = "";
+  if (owner === "review-pr") {
+    const target = (deps.verifiedReviewTarget ?? verifiedReviewTarget)(repository, pullRequest);
+    branch = target.branch;
+    reviewHead = target.head;
+  }
   const holder = liveHolder({ repo, branch, issue }, deps);
   if (holder) {
     const note = recordAside(dir, { issue, branch, ...holder });
@@ -61,28 +52,11 @@ export function checkoutBranch(repo, { branch, issue, owner, dir }, deps = {}) {
       throw new Error(refusal(branch, dirty));
     }
     try {
-      return switchTo(repo, { branch, issue, owner, dir, interrupted, lock });
+      return switchBranch(repo, { branch, issue, owner, dir, interrupted, lock, repository, reviewHead }, deps);
     } catch (error) {
       throw withSaveNote(error, interrupted);
     }
   });
-}
-
-function switchTo(repo, { branch, issue, owner, dir, interrupted, lock }) {
-  fetchBranch(repo, branch);
-  const published = publishBranch(repo, { branch, issue });
-  levelWithGitHub(repo, branch, published);
-  syncSubmodules(repo);
-  const head = git(repo, ["rev-parse", "HEAD"]);
-  if (head !== commitOf(repo, tracking(branch))) {
-    throw new Error(`${branch} is not at origin/${branch}`);
-  }
-  // Named first: an install that stops the switch must not lose the kept/ branch.
-  const sent = publishNote(published, head);
-  const installed = withNote(sent, () => installAfterMove({ repo }));
-  beginStep(dir, { issue, owner, branch });
-  const note = [lock, interrupted && unsettledNote(interrupted), sent, installed];
-  return { ...published, head, interrupted, aside: "", note: note.filter(Boolean).join(" ") };
 }
 
 runCli({
@@ -90,7 +64,9 @@ runCli({
   name: "branch.mjs",
   required: ["branch", "dir", "issue", "owner", "repo"],
   commands: {
-    checkout: ({ branch, dir, issue, owner, repo }) =>
-      JSON.stringify(checkoutBranch(repo, { branch, issue: issueOf(issue), owner, dir })),
+    checkout: ({ branch, dir, issue, owner, repo, repository, pull_request }) =>
+      JSON.stringify(checkoutBranch(repo, {
+        branch, issue: issueOf(issue), owner, dir, repository, pullRequest: Number(pull_request),
+      })),
   },
 });

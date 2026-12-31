@@ -30,6 +30,21 @@ test("stops at once when Archon has no run at all", () => {
   assert.deepEqual(limits, [400]);
 });
 
+test("a later run-list timeout keeps the last runs and marks window coverage incomplete", () => {
+  const expected = Array.from({ length: 400 }, () => ({
+    started_at: new Date(NOW - MINUTE_MS).toISOString(),
+  }));
+  let calls = 0;
+  const result = runsOfWindow(() => {
+    calls += 1;
+    if (calls === 1) return expected;
+    throw Object.assign(new Error("collection deadline"), { collectionDeadline: true });
+  }, WINDOW);
+
+  assert.deepEqual(result, { runs: expected, complete: false });
+  assert.equal(calls, 2);
+});
+
 test("sizes its next read to the last one's rate, and reads on", () => {
   // One run every three minutes for the first 20 hours, 400 runs, then one a
   // minute: the first estimate falls short of the window's start.

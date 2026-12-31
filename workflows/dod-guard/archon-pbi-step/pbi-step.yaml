@@ -274,6 +274,7 @@ nodes:
   # Stages on an existing pull request work on its head branch, from
   # GitHub's copy of it. A local branch ahead of GitHub's, which an earlier
   # stage left when it stopped before its push, is pushed first, and one that
+  # Guarded Odd Assembly triage instead archives local-only commits and pushes nothing.
   # GitHub's copy has also moved past is kept on a pushed kept/ branch, which
   # the output names, before the switch (branch.mjs checkoutBranch).
   # ASSUMPTION: a submodule that differs from HEAD's record here holds no
@@ -291,11 +292,14 @@ nodes:
     # (deps.mjs), which can wait out a network outage.
     timeout: 1800000
     bash: |
+      repository=$INPUTS.repository
       branch=$pick.output.branch
       issue=$pick.output.issue
       owner=$pick.output.owner
+      pull_request=$pick.output.pull_request
       node "$PACK_DIR/archon-pbi/scripts/branch.mjs" checkout --branch="$branch" \
-        --issue="$issue" --owner="$owner" --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)"
+        --issue="$issue" --owner="$owner" --pull_request="$pull_request" \
+        --dir="$ARTIFACTS_DIR/pbi" --repo="$(pwd)" --repository="$repository"
     # `aside` is the id of another live run of the issue that holds the branch,
     # and "" for a switch that was made. A run that stepped aside switched
     # nothing, so the stage nodes below wait for it to be "". It ends without
@@ -305,6 +309,7 @@ nodes:
       type: object
       properties:
         aside: { type: string }
+        local_candidate: { type: string }
       required: [aside]
 
   # The plan path's refinement. In a spec queue a root that already has step
@@ -995,8 +1000,11 @@ nodes:
     mcp: { path: ../archon-shared/mcp/edit-codex.json, optional: true }
     with:
       dod_guard: "$INPUTS.dod_guard"
+      repository: "$INPUTS.repository"
+      issue: "$pick.output.issue"
       pull_request: "$pick.output.pull_request"
       note: "$pick.output.note"
+      local_candidate: "$checkout.output.local_candidate"
     output_format: *stage
 
   - id: repair

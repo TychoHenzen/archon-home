@@ -11,7 +11,10 @@ const check = (verdicts, over = {}) =>
     { ran: new Map([[121, good], [130, good]]), outputs: new Map([[121, OUTPUT], [130, OUTPUT]]), ...over },
     verdicts,
   );
-const shown = { issue: 121, verdict: "shown", evidence: "working runs: 6 pick timeouts: 0", reason: "six working runs and no pick timeouts" };
+const shown = {
+  issue: 121, verdict: "shown", evidence: "working runs: 6 pick timeouts: 0",
+  reason: "six working runs and no pick timeouts",
+};
 const waiting = { issue: 130, verdict: "not-yet", evidence: "", reason: "a quiet evening" };
 
 test("verdicts that cover every follow-up and quote the output pass, even across line breaks", () => {
@@ -33,13 +36,14 @@ test("explicit omissions allow literal pieces only in their original order", () 
 });
 
 test("evidence cannot truncate words or numbers, including at a marked gap", () => {
-  const output = "preflight gates: -4\nmean time: 1.25\npick timeouts: 12\nfinal pick timeouts: 1";
+  const output = "preflight gates: -4\nunicode gates: −4\nmean time: 1.25\npick timeouts: 12\nfinal pick timeouts: 1";
   const excerpts = (evidence) => check([{ ...shown, evidence }, waiting], {
     outputs: new Map([[121, output]]),
   });
   for (const evidence of [
     "flight gates",
     "gates: 4",
+    "unicode gates: 4",
     "mean time: 1",
     "timeouts: 2",
     "pick timeouts: 1\n[...]\nfinal",
@@ -48,6 +52,7 @@ test("evidence cannot truncate words or numbers, including at a marked gap", () 
     assert.match(excerpts(evidence)[0], /not in its command's output word for word/u);
   }
   assert.deepEqual(excerpts("pick timeouts: 1"), []);
+  assert.deepEqual(excerpts("unicode gates: −4"), []);
   assert.deepEqual(excerpts("preflight gates: -4\n[...]\npick timeouts: 1"), []);
 });
 

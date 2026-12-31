@@ -53,6 +53,29 @@ function readAll(gh, repository) {
   return found;
 }
 
+// Only a candidate independent policy PR needs this extra query. Read exact
+// head/base, sole closing issue and all paths (at most six policy files).
+export const POLICY_PULL_QUERY = `
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number state headRefName headRefOid baseRefName baseRefOid isCrossRepository
+      headRepository { nameWithOwner }
+      closingIssuesReferences(first: 2) { totalCount nodes { number repository { nameWithOwner } } }
+      files(first: 7) { totalCount nodes { path changeType } }
+    }
+  }
+}`;
+
+function readPolicy(gh, { owner, name }, number) {
+  const args = ["api", "graphql", "-f", `query=${POLICY_PULL_QUERY}`,
+    "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+  const result = gh("gh", args, { encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`gh could not read policy pull #${number}: ${result.stderr.trim()}`);
+  const pull = JSON.parse(result.stdout).data?.repository?.pullRequest;
+  return pull ? [pull] : [];
+}
+
 // `readPulls(branch)` for readiness. The first call reads every open pull
 // request, 100 to a page, and each call after it answers from that list, so
 // the requests of a whole read depend on the open pull requests and never on
@@ -62,7 +85,8 @@ function readAll(gh, repository) {
 export function ghPulls(repository, gh = readGh) {
   const [owner, name] = repository.split("/");
   let byBranch = null;
-  return (branch) => {
+  return (branch, policyNumber) => {
+    if (policyNumber) return readPolicy(gh, { owner, name }, policyNumber);
     byBranch ??= readAll(gh, { owner, name });
     return byBranch.get(branch) ?? [];
   };

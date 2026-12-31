@@ -26,6 +26,15 @@ state and required checks, the posted review that carries the
 unresolved review threads. A thread's `GH-<id>` is its first comment's
 database id, whoever wrote it.
 
+List actual remote refs with the `codex/<issue>-` prefix; never regenerate or
+assume the slug from the issue title. Confirm the open PR's exact remote head,
+closing issue link, same repository and default base. If the branch or PR
+identity is ambiguous, block with the actual candidates rather than starting
+implementation or creating another branch. An older issue with no structured
+record may already have a unique linked PR declaring ordinary convergence;
+for that verified PR use the ordinary rules below without requiring a handoff.
+Do not override an existing structured record or its handoff requirements.
+
 complete-pr refuses to merge while any review thread is unresolved, whatever
 its author, severity or outdated state. So in the rules below, treat every
 unresolved thread as blocking: a person's remark, a CodeQL or bot alert and a

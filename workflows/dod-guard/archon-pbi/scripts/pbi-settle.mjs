@@ -40,7 +40,7 @@ const SETTLED_FILE = "settled.json";
 // Returns `kept`, the commit that saved the leftovers and the branch that
 // holds it on GitHub, or null, and `published`, what publishBranch did, or
 // null when the checkout is not on the issue's branch.
-function keepWork(repo, step) {
+function keepWork(repo, step, repository) {
   const dirty = changedPaths(repo).length > 0;
   const branch = run("git", ["branch", "--show-current"], repo);
   if (!branch.startsWith(`codex/${step.issue}-`)) {
@@ -54,7 +54,7 @@ function keepWork(repo, step) {
   // The leftovers go first: the kept commit sits on the stage's own commits,
   // so they reach GitHub with it even when the push of the branch fails.
   const kept = dirty ? keepLeftovers(repo, { issue: step.issue, owner: step.owner }) : null;
-  const published = publishBranch(repo, { branch, issue: step.issue });
+  const published = publishBranch(repo, { branch, issue: step.issue, repository });
   return { kept, published };
 }
 
@@ -80,7 +80,7 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   rmSync(join(dir, SETTLED_FILE), { force: true });
   const joined = readJson(stepFile);
   const step = stepOf(joined, runFailedStep());
-  const { kept, published } = keepWork(repo, step);
+  const { kept, published } = keepWork(repo, step, repository);
   endStep(dir);
   const limit = runLimitStop();
   // `published` says in the run's log where the branch's local commits went.
@@ -102,6 +102,10 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   if (!decision.park) {
     return print({ problem: used });
   }
+  return print(resolverStop({ decision, step, queue, dir, used, joined, repo }));
+}
+
+function resolverStop({ decision, step, queue, dir, used, joined, repo }) {
   // Every stop goes to the resolver, a stage's own question included: a
   // skill written for a person asks at judgment calls the workflow must make
   // itself. The resolver is told how many reroutes this run has left for the
@@ -110,11 +114,11 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
   const stage = `${step.owner} (${stageName(step.owner)})`;
   // ASSUMPTION: a string, so the resolver's prompt shows "0" rather than
   // whatever Archon renders for an integer zero.
-  const left = String(reroutesLeft(reroutesOf(dirname(history)), step.issue, step.owner));
+  const left = String(reroutesLeft(reroutesOf(dir), step.issue, step.owner));
   const stop = { issue: step.issue, stage, note: step.note, owners: ownersOf(queue).join(", "), reroutes_left: left };
   const reviewTarget = queue === "merge" && retryableReviewPlan(step) && joined.pick?.pull_request > 0
     ? { number: joined.pick.pull_request, head: run("git", ["rev-parse", "HEAD"], repo).trim() } : null;
-  return print({
+  return {
     decision: "resolve",
     reviewTarget,
     blocked,
@@ -123,7 +127,7 @@ export function settleCommand({ step: stepFile, queue, history, repository, repo
     question: step.question,
     ...stop,
     problem: used,
-  });
+  };
 }
 
 // The resolver's move, done: the root is filed where its fix belongs and

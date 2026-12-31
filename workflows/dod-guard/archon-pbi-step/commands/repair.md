@@ -18,7 +18,15 @@ Direction for this step (empty means none; follow it as the stage rules'
 "Direction" says): $INPUTS.note
 
 Read the failing job, fix its cause on this branch with a normal commit, and
-push. Never weaken, skip or delete a test just to make the job pass. If a
+publish it with the checked-head helper below, not raw git push. For Odd Assembly
+run Packwiz refresh after the last source edit, commit pack.toml and index.toml
+if changed, then let the helper verify the final committed bytes and push:
+
+```text
+ARTIFACTS_DIR="$ARTIFACTS_DIR" node "$PACK_DIR/archon-pbi/scripts/checked-head.mjs" push "$INPUTS.issue" "$INPUTS.repository"
+```
+
+Never weaken, skip or delete a test just to make the job pass. If a
 test expects behavior that the issue changes or removes, the test is out of
 date. Rewrite it to match what the issue asks for, or delete it if the issue
 removes the behavior. In your summary, name the test and quote the part of
