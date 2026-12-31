@@ -102,6 +102,7 @@ function summarizer({ flow, repository, epics, states }) {
       kind: decision.kind,
       status: decision.status ?? null,
       projectStatus: root?.projectStatus ?? null,
+      issueState: String(root?.issue?.state ?? "").toLowerCase(),
       reasons: decision.reasons,
       unfinishedBranch: decision.unfinishedBranch === true,
       openPullRequest: decision.openPullRequest === true,
