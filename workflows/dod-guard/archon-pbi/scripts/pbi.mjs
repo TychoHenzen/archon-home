@@ -12,7 +12,7 @@ import { answerCommand, gateCommand, questionCommand, recordAnswersCommand } fro
 import { closeCommand } from "./pbi-close.mjs";
 import { pickCommand } from "./pbi-pick.mjs";
 import { queuePreflight } from "./pick-checks.mjs";
-import { busyReason } from "./runs.mjs";
+import { reaskBusy } from "./runs.mjs";
 import { fitCommand, routeCommand } from "./pbi-route.mjs";
 import { actCommand, settleCommand } from "./pbi-settle.mjs";
 import { leftCommand, nextCommand, recordCommand, statusCommand, tasksCommand } from "./pbi-tasks.mjs";
@@ -26,7 +26,7 @@ runCli({
   commands: {
     preflight: (args) => JSON.stringify(queuePreflight(args)),
     pick: pickCommand,
-    reask: (args) => JSON.stringify(reaskOf(args, { busy: busyReason })),
+    reask: (args) => JSON.stringify(reaskOf(args, { busy: reaskBusy })),
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,

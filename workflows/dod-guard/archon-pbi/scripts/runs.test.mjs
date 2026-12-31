@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { commitAll, git, initRepo, scratch } from "../../archon-shared/scripts/testing.mjs";
-import { busyWith } from "./runs.mjs";
+import { busyWith, reaskBusy } from "./runs.mjs";
 import { heldElsewhere, worktreeBranches } from "./worktrees.mjs";
 
 test("worktreeBranches maps each other worktree's branch to its path", () => {
@@ -72,4 +72,18 @@ test("busyWith counts a queue's live worker run, and no other queue's", () => {
     busyWith(runs, "pbi-merge-queue", "me").map(({ id }) => id),
     ["other"],
   );
+});
+
+// An already-running manual build tick and dispatch plan never both sweep.
+test("ordinary reask leaves a live dispatch plan alone, but not dispatch fire", (t) => {
+  const before = process.env.WORKFLOW_ID;
+  process.env.WORKFLOW_ID = "build-tick";
+  t.after(() => {
+    if (before === undefined) delete process.env.WORKFLOW_ID;
+    else process.env.WORKFLOW_ID = before;
+  });
+  const dispatch = { id: "dispatch", workflow_name: "pbi-dispatch", status: "running" };
+  const status = (node) => () => [{ ...dispatch, active_nodes: [node] }];
+  assert.match(reaskBusy("pbi-build-queue", status("plan")), /dispatch plan/u);
+  assert.equal(reaskBusy("pbi-build-queue", status("fire")), "");
 });
