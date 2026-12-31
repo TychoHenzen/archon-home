@@ -43,4 +43,3 @@ export function readOnly(calls, result) {
     return result;
   };
 }
-
