@@ -64,6 +64,10 @@ function whenProblems(action, digest) {
 
 function unparkProblems(action, digest) {
   const { repository, issue, comment } = action;
+  const coverage =
+    digest.parkRead?.complete === false || digest.collectionRead?.complete === false
+      ? ["park coverage is incomplete, so an unpark action cannot rely on the parks read"]
+      : [];
   const known = digest.parks.some(
     (park) =>
       park.repository === repository &&
@@ -72,10 +76,13 @@ function unparkProblems(action, digest) {
   );
   const park = `${repository}#${issue} comment ${comment}`;
   const unknown = known ? [] : [`no park in the digest matches ${park}`];
-  return [...unknown, ...whenProblems(action, digest)];
+  return [...coverage, ...unknown, ...whenProblems(action, digest)];
 }
 
 function abandonProblems(action, digest) {
+  if (digest.openRead?.complete === false || digest.collectionRead?.complete === false) {
+    return ["open-run coverage is incomplete, so an abandon action cannot rely on the open runs read"];
+  }
   return digest.open.some(({ id }) => id === action.run)
     ? []
     : [`run ${action.run} is not a failed run in the digest`];
@@ -114,9 +121,17 @@ const FILE_CHECKS = [
 ];
 
 const fileProblems = (action, digest, keys) =>
-  FILE_CHECKS.filter(({ ok }) => !ok(action, { digest, keys })).map(
-    ({ why }) => why(action),
-  );
+  [
+    ...(digest.window?.complete === false
+      ? ["run-window coverage is incomplete, so a file action cannot rely on the runs read"]
+      : []),
+    ...(digest.collectionRead?.complete === false
+      ? ["collection coverage is incomplete, so a file action cannot rely on all collected evidence"]
+      : []),
+    ...FILE_CHECKS.filter(({ ok }) => !ok(action, { digest, keys })).map(
+      ({ why }) => why(action),
+    ),
+  ];
 
 const KIND_PROBLEMS = {
   unpark: unparkProblems,
@@ -155,6 +170,9 @@ const areaProblems = (findings) =>
 // cannot place on its issue cannot be acted on.
 const ownerProblems = (owner, digest) =>
   (Array.isArray(owner) ? owner : []).flatMap((entry, index) => {
+    if (digest.parkRead?.complete === false || digest.collectionRead?.complete === false) {
+      return [`owner[${index}]: park coverage is incomplete, so the owner action cannot rely on the parks read`];
+    }
     const parked = digest.parks.some(
       ({ repository, issue }) =>
         repository === entry?.repository && issue === entry?.issue,

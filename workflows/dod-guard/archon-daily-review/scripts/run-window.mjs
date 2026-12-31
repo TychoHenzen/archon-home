@@ -49,8 +49,16 @@ function nextLimit(runs, spent, { now, since }) {
 export function runsOfWindow(read, window) {
   let limit = FIRST_READ;
   let spent = 0;
+  let latest = [];
   for (;;) {
-    const runs = read(limit);
+    let runs;
+    try {
+      runs = read(limit);
+    } catch (error) {
+      if (!error?.collectionDeadline) throw error;
+      return { runs: latest, complete: false };
+    }
+    latest = runs;
     spent += runs.length;
     if (holdsWindow(runs, limit, window.since)) return { runs, complete: true };
     const next = nextLimit(runs, spent, window);
