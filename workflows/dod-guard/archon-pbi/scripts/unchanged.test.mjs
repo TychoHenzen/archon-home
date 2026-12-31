@@ -205,9 +205,9 @@ test("the watch reads the open pull requests and active items sorted, and reads 
     status: { name: status },
     content: { __typename: "Issue", number, state: "OPEN", updatedAt: "2026-12-10T13:00:00Z", ...extra },
   });
-  const project = (active) => ({ number: 3, updatedAt: "x", items: { totalCount: 9 }, active });
-  const read = (active, openPulls) => {
-    const repository = { projectsV2: { nodes: [project(active)] }, openPulls };
+  const project = (active, number = 3) => ({ number, updatedAt: "x", items: { totalCount: 9 }, active });
+  const read = (active, openPulls, projectsV2 = { totalCount: 1, nodes: [project(active)] }) => {
+    const repository = { projectsV2, openPulls };
     return probe(REPO, { gh: () => JSON.stringify({ data: { repository } }) }).watch;
   };
   const pull = (number) => ({ number, headRefName: `codex/${number}-x`, isCrossRepository: false });
@@ -221,4 +221,11 @@ test("the watch reads the open pull requests and active items sorted, and reads 
 
   const cut = read({ totalCount: 101, nodes: [issue(1, "Todo")] }, { totalCount: 101, nodes: [pull(1)] });
   assert.deepEqual([cut.items, cut.pulls], [null, null]);
+
+  const truncatedProjects = {
+    totalCount: 11,
+    nodes: Array.from({ length: 10 }, (_, index) => project(listed, index + 1)),
+  };
+  const cutProjects = read(listed, { totalCount: 0, nodes: [] }, truncatedProjects);
+  assert.equal(cutProjects.items, null);
 });
