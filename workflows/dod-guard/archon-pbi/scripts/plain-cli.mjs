@@ -14,9 +14,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { git, pushed, readIssue, someOf, takeIssue, withBranchNote } from "./build-start.mjs";
-import { changedPaths } from "./checkout.mjs";
+import { git, readIssue, takeIssue, withBranchNote } from "./build-start.mjs";
 import { issueOf } from "./pbi-io.mjs";
+import { leftBehind, publishPlain } from "./plain-publish.mjs";
 import { criteriaOf } from "./spec.mjs";
 
 const statePath = (dir) => join(dir, "state.json");
@@ -57,30 +57,13 @@ function startCommand({ repository, issue, dir, repo }) {
 
 const AGAIN = "Someone fixes what the message names, then the queue runs the build again.";
 
-// The commits the branch has ahead of its base, when the implementation left
-// it fit to push, or else `stop`, the blocked result's two lines.
-function leftBehind(repo, { issue, branch, base }) {
-  const current = git(repo, ["branch", "--show-current"]);
-  if (current !== branch) {
-    const found = current || "a detached HEAD";
-    return { stop: [`#${issue}'s implementation left the checkout on ${found}, not ${branch}.`, AGAIN] };
-  }
-  const dirty = changedPaths(repo);
-  if (dirty.length > 0) {
-    const paths = `#${issue}'s implementation left uncommitted paths: ${someOf(dirty)}.`;
-    return { stop: [paths, "Someone reads the kept edits that the stop's report names, if any of them is wanted."] };
-  }
-  const ahead = Number(git(repo, ["rev-list", "--count", `origin/${base}..HEAD`]));
-  return ahead === 0 ? { stop: [`#${issue}'s implementation committed nothing on ${branch}.`, AGAIN] } : { ahead };
-}
-
 function pushWork(repo, state) {
   const { stop, ahead } = leftBehind(repo, state);
   if (stop) {
     return print("blocked", ...stop);
   }
   const { branch, base } = state;
-  const head = pushed(repo, branch);
+  const head = publishPlain(repo, state);
   const summary = `${branch} is pushed at ${head.slice(0, 8)}, ${commits(ahead)} ahead of ${base}.`;
   return print("ready", "", "", summary, branch);
 }

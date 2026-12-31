@@ -68,17 +68,17 @@ test("settle hands a stop to the resolver with the reroutes this run has left fo
   assert.equal("ask" in settled, false);
 });
 
-test("settle tells the resolver a stopped review has no reroutes left, even on its first stop", (t) => {
+test("settle gives the resolver a retry target when review planning stops with no reroutes left", (t) => {
   const { repo } = taskRepo(t);
   const dir = scratch(t, "pbi-settle-review-");
   const history = join(dir, "history.json");
   const review = {
     outcome: "blocked",
-    blocked: "review-pr stopped at verify",
+    blocked: "the plan was refused 2 times: The review plan's scanner lists are refused;",
     unblocks_when: "u",
     summary: "s",
   };
-  const step = stepFile(dir, { pick: pick("review-pr"), review });
+  const step = stepFile(dir, { pick: { ...pick("review-pr"), pull_request: 88 }, review });
   const args = [
     "settle",
     "--queue=merge",
@@ -92,6 +92,7 @@ test("settle tells the resolver a stopped review has no reroutes left, even on i
   assert.equal(result.status, 0, result.stderr);
   const settled = JSON.parse(result.stdout);
   assert.deepEqual([settled.decision, settled.issue, settled.reroutes_left], ["resolve", 3, "0"]);
+  assert.deepEqual(settled.reviewTarget, { number: 88, head: git(repo, ["rev-parse", "HEAD"]) });
 });
 
 test("settle records a failed spec refinement and its original Archon error", (t) => {

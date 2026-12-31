@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { askOwner } from "./ask.mjs";
 import { issueOpen } from "./answers.mjs";
 import { run } from "./checkout.mjs";
+import { runProcess } from "./discoveries.mjs";
 import { holdWithFollowUp } from "./follow-up.mjs";
 import { holdIssue } from "./hold.mjs";
 import { takesIssues } from "./move.mjs";

@@ -1,8 +1,8 @@
 import { localCandidates } from "./conflict-candidates.mjs";
-import { join } from "node:path";
 import {
-  dodGuardRepo, GATE, packwizPath, runTool, verifyPackwiz, withTree,
+  dodGuardRepo, packwizPath, runTool, verifyPackwiz, withTree,
 } from "./pack-candidate-tools.mjs";
+import { CandidateQualityFailure, verifyQuality } from "./pack-quality-failure.mjs";
 import { guardedIdentity, sameIdentity } from "./pack-identity.mjs";
 import {
   assertLocalSource, assertRemoteHead, currentMain, requireBase, requireTrustedConfig,
@@ -39,7 +39,7 @@ function verify({ repo, head, base, qualityRepo, tools }) {
     tools.run(tree, binary, ["refresh"]);
     requireUntouched(tree);
     tools.tree(qualityRepo, pin.quality, scanner =>
-      tools.run(tree, process.execPath, [join(scanner, GATE), `--base=${base}`]));
+      verifyQuality({ tree, scanner, base, tools }));
     requireUntouched(tree);
     return { base, head };
   });
@@ -65,10 +65,19 @@ export function verifyBeforePush(repo, selection, deps = {}) {
     tree: withTree, packwiz: packwizPath, version: verifyPackwiz, run: runTool,
   };
   const qualityRepo = dodGuardRepo(deps.env);
-  const result = verify({ repo, head: selection.head, base, qualityRepo, tools });
   const confirm = () => beforeWrite(repo, selection, {
     base, identity, liveHead, readRemoteHead: deps.remoteHead,
   });
+  let result;
+  try {
+    result = verify({ repo, head: selection.head, base, qualityRepo, tools });
+  } catch (error) {
+    if (!(error instanceof CandidateQualityFailure)) throw error;
+    confirm();
+    throw new CandidateQualityFailure(error, {
+      head: selection.head, base, branch: selection.target, remote: selection.trustedHead,
+    });
+  }
   confirm();
   return { ...result, confirm };
 }
