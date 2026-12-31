@@ -36,7 +36,7 @@ export function deliveryBranches(issue, branches) {
 }
 
 // `readPulls(branch)` returns the open pull requests whose head is that branch.
-export function readiness(issue, branches, readPulls, policy = null) {
+export function readiness(issue, { branches, readPulls, policy = null }) {
   const open = deliveryBranches(issue, branches);
   if (open.length === 0) {
     return independentPolicy(issue, policy, readPulls) ??

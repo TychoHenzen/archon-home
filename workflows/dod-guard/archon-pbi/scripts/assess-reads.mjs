@@ -4,43 +4,13 @@
 import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 import { declaresOrdinary } from "./assess-reading.mjs";
 import { LINKED_PULL_QUERY, linkedOrdinaryPull } from "./assess-linked.mjs";
+import { PULLS_QUERY, CHECKS_QUERY } from "./assess-queries.mjs";
+export { PULLS_QUERY, CHECKS_QUERY } from "./assess-queries.mjs";
 
 // ASSUMPTION: GitHub works out a new head's mergeability within a few seconds;
 // past these reads the session reads it again rather than the script guess.
 const MERGEABLE_READS = 4;
 const MERGEABLE_WAIT_MS = 3000;
-
-export const PULLS_QUERY = `
-query($owner: String!, $name: String!, $branch: String!) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, headRefName: $branch, first: 5) {
-      nodes {
-        number isDraft isCrossRepository mergeable headRefOid body
-        reviews(first: 100) { pageInfo { hasNextPage } nodes { databaseId body } }
-        reviewThreads(first: 100) {
-          pageInfo { hasNextPage }
-          nodes { isResolved comments(first: 1) { nodes { databaseId } } }
-        }
-      }
-    }
-  }
-}`;
-
-export const CHECKS_QUERY = `
-query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
-        pageInfo { hasNextPage }
-        nodes {
-          __typename
-          ... on CheckRun { name status conclusion startedAt isRequired(pullRequestNumber: $number) }
-          ... on StatusContext { context state createdAt isRequired(pullRequestNumber: $number) }
-        }
-      } } } } }
-    }
-  }
-}`;
 
 function graphql(gh, query, fields) {
   const args = ["api", "graphql", "-f", `query=${query}`];
@@ -84,6 +54,12 @@ export function read({ repository, issue, build, chose = "" }, gh, wait) {
   if (build !== "plan" || chose) {
     return facts;
   }
+  readPlanEvidence(gh, facts, { repository, issue });
+  return facts;
+}
+
+function readPlanEvidence(gh, facts, { repository, issue }) {
+  const { pulls, branches } = facts;
   facts.login = gh(["api", "user", "--jq", ".login"]).trim();
   facts.body = JSON.parse(gh(["api", `repos/${repository}/issues/${issue}`])).body ?? "";
   const commentsPath = `repos/${repository}/issues/${issue}/comments?per_page=100`;
@@ -93,7 +69,6 @@ export function read({ repository, issue, build, chose = "" }, gh, wait) {
     const linked = graphql(gh, LINKED_PULL_QUERY, { owner, name, number: issue });
     facts.linkedOrdinary = linkedOrdinaryPull(linked, { repository, branch: branches[0], pull: pulls[0] });
   }
-  return facts;
 }
 
 // gh for assess's reads, each asked again after a failure that passes on its
