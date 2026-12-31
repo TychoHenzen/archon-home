@@ -36,15 +36,8 @@ function probed(repository, deadline, { gh, probeSpawn: spawn }) {
   }
 }
 
-// The pick's decision. `decide({ classified, verdicts })` is pickFrom's. The
-// pick's `deadline` (deadline.mjs) bounds the whole read, as it does in
-// queue.mjs readQueue: no read starts after it, and it throws OutOfTime.
-// `seams` are the tests': `gh` answers the change query and the read of the
-// changed issues, `details` and `annotate` stand in for details.mjs
-// readDetails and closure-run.mjs reannotate, `take` takes the whole
-// snapshot as closure-run.mjs fullSnapshot does, `readPulls` is ghPulls's,
-// `store` the folder the snapshots are saved in ("" for none), `now` the
-// clock, and `limits` gh-budget.mjs's.
+// Apply one deadline and GitHub budget to the cached or whole Project read.
+// The test seams substitute reads, the cache store and the clock.
 export function pickQueue(options, seams = {}) {
   return withPickBudget(options, seams, () => pickRead(options, seams));
 }
