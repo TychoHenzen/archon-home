@@ -3,43 +3,14 @@
 
 import { stageName, openingStageName } from "./route-stages.mjs";
 import { park, oneLine } from "./route-text.mjs";
+import { hasReviewProgress } from "./review-progress-rules.mjs";
 
 const advancedTwice = (step, previous) => step.outcome === "advanced" && previous.outcome === "advanced";
 const sameStage = (step, previous) => previous.issue === step.issue && previous.owner === step.owner;
 
-// The same stage advancing the same root twice in a row moved nothing the
-// queue can see, so a third run would only repeat it. A step that ran with a
-// note (the resolver's fix or the owner's answer) was a new attempt, not a
-// repeat: the next route judges from GitHub whether it landed.
-const fullHead = (sha) => typeof sha === "string" && /^[0-9a-f]{40}$/u.test(sha);
-
-// A new failed head still needs repair, but the prior stage changed something.
-function newRepairHead(step, previous) {
-  return step.owner === "repair-check" && Number.isInteger(step.pull_request) && step.pull_request > 0
-    && step.pull_request === previous.pull_request && fullHead(step.head_sha)
-    && fullHead(previous.head_sha) && step.head_sha !== previous.head_sha;
-}
-
-// A smaller provider-read unresolved set is genuine remediation progress,
-// even while the next stage is still fix-pr-review. Same/no set is not proof.
-export function fewerReviewFindings(before, after) {
-  const old = String(before ?? "").trim().split(/\s+/u).filter(Boolean);
-  const next = String(after ?? "").trim().split(/\s+/u).filter(Boolean);
-  const valid = (ids) => ids.every((id) => /^GH-[1-9]\d*$/u.test(id)) && new Set(ids).size === ids.length;
-  return valid(old) && valid(next) && next.length < old.length && next.every((id) => old.includes(id));
-}
-
-function newFixProgress(step, previous) {
-  return step.owner === "fix-pr-review" && Number.isInteger(step.pull_request) && step.pull_request > 0 &&
-    step.pull_request === previous.pull_request && fewerReviewFindings(previous.finding_ids, step.finding_ids);
-}
-function newProgress(step, previous) {
-  return newRepairHead(step, previous) || newFixProgress(step, previous);
-}
-
 function repeated(step, previous) {
   return previous !== undefined && !step.note && advancedTwice(step, previous)
-    && sameStage(step, previous) && !newProgress(step, previous);
+    && sameStage(step, previous) && !hasReviewProgress(step, previous);
 }
 
 const hold = (blocked, unblocksWhen) => ({ park: true, blocked, unblocks_when: unblocksWhen });
@@ -95,14 +66,7 @@ function cutShortHold(queue, last, { steps, waits, failed }) {
   );
 }
 
-// A run that ended still holding its root, out of steps or on a failed one,
-// could not finish it, and the next run would start the same way. `last` is
-// the fresh route after the loop; `steps` counts the finished steps and `max`
-// is the queue's step limit. A failed step records nothing, so fewer finished
-// steps than the limit means the run ended on a failure. `failed` is that
-// step and Archon's error for it (limit.mjs failedStep), or null when the
-// run's log names none; the hold then says the step and the error first,
-// and `named` tells close that the hold needs no pointer to the log.
+// A capped run either names its failed step or points to Archon's run log.
 export function capped(queue, last, { steps, max, failed = null }) {
   if (last.action === "stop") {
     return { park: false };

@@ -1,6 +1,6 @@
 import { assessGh, read, sleep } from "./assess-reads.mjs";
 import { partly, unresolvedThreads } from "./assess-reading.mjs";
-import { fewerReviewFindings } from "./route-settle.mjs";
+import { fewerReviewFindings } from "./review-progress-rules.mjs";
 
 function readProgressFacts(input) {
   return read(input, assessGh(), sleep);

@@ -61,7 +61,7 @@ export function post({ prep, repository, pr }) {
   }
   let posted;
   try {
-    posted = postReview(dir, repository, pr, head);
+    posted = postReview({ dir, repository, pr, head });
   } catch (error) {
     // ASSUMPTION: a readback that itself fails leaves the post's fate unknown,
     // so the summary says the post failed rather than that nothing was posted.

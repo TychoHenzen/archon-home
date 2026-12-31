@@ -9,14 +9,9 @@ import {
   threadWithoutComment,
   unresolvedThreads,
 } from "./assess-reading.mjs";
-import { reviewEvidence } from "./assess-review-evidence.mjs";
+import { reviewAssessment } from "./assess-review-evidence.mjs";
 import { decided, short, undecided } from "./assess-verdicts.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-
-const { existingReview } = await importDodGuard("skills", "review-pr", "scripts", "lib", "posted-review.mjs");
-const { reviewCoverage, verifyReviewCoverage } = await importDodGuard(
-  "skills", "review-pr", "scripts", "lib", "review-coverage.mjs",
-);
 
 // Each rule of assess.md on an open pull request takes what was read and the
 // path, and returns its decision, or null when the next rule decides.
@@ -63,13 +58,12 @@ function wholeReadRule({ facts, pull }) {
 }
 
 function reviewRule(state) {
-  const { pull } = state;
-  const { reviews, comments } = reviewEvidence(pull);
-  const reason = `#${pull.number} converged at ${short(pull.headRefOid)} and has no review-pr review`;
-  if (!existingReview(reviews).found) return decided("review-pr", state, reason);
-  const contract = reviewCoverage(reviews);
-  const coverage = verifyReviewCoverage(contract, comments);
-  return coverage.state === "blocked" ? undecided(coverage.reason) : null;
+  const assessment = reviewAssessment(state.pull);
+  if (!assessment.found) {
+    const reason = `#${state.pull.number} converged at ${short(state.pull.headRefOid)} and has no review-pr review`;
+    return decided("review-pr", state, reason);
+  }
+  return assessment.reason ? undecided(assessment.reason) : null;
 }
 
 function threadRule(state) {

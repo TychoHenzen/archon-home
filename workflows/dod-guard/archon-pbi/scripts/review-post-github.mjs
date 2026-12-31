@@ -30,39 +30,48 @@ function readExistingReview(file, page, repository, pr) {
   return found;
 }
 
-export function postReview(dir, repository, pr, head) {
-  const page = `repos/${repository}/pulls/${pr}`;
-  const file = at(dir, "reviews.json");
-  const readback = () => readExistingReview(file, page, repository, pr);
-  const existing = readback();
-  if (existing.found) {
-    return {
-      reviewId: existing.reviewId,
-      url: existing.url,
-      recommendation: existing.recommendation,
-      reviewHead: existing.headSha,
-    };
+function existingReviewResult(found) {
+  return {
+    reviewId: found.reviewId,
+    url: found.url,
+    recommendation: found.recommendation,
+    reviewHead: found.headSha,
+  };
+}
+
+function currentHead(page, expected) {
+  const actual = JSON.parse(gh(["api", page])).head.sha;
+  if (actual !== expected) {
+    throw new Error(`the head moved from ${expected} to ${actual} during the review`);
   }
-  const current = JSON.parse(gh(["api", page])).head.sha;
-  if (current !== head) {
-    throw new Error(`the head moved from ${head} to ${current} during the review`);
+}
+
+function attemptReviewPost({ page, dir, head, readback }) {
+  try {
+    const payload = at(dir, "payload.json");
+    const posted = JSON.parse(gh(["api", "--method", "POST", `${page}/reviews`, "--input", payload]));
+    return { result: { reviewId: posted.id, url: posted.html_url, reviewHead: head } };
+  } catch (error) {
+    const found = readback();
+    return found.found ? { result: existingReviewResult(found) } : { error };
   }
+}
+
+function postNewReview({ page, dir, head, readback }) {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    try {
-      const payload = at(dir, "payload.json");
-      const posted = JSON.parse(gh(["api", "--method", "POST", `${page}/reviews`, "--input", payload]));
-      return { reviewId: posted.id, url: posted.html_url, reviewHead: head };
-    } catch (error) {
-      const found = readback();
-      if (found.found) {
-        return {
-          reviewId: found.reviewId, url: found.url, recommendation: found.recommendation, reviewHead: found.headSha,
-        };
-      }
-      if (attempt === 2) {
-        throw error;
-      }
-    }
+    const posted = attemptReviewPost({ page, dir, head, readback });
+    if (posted.result) return posted.result;
+    if (attempt === 2) throw posted.error;
   }
   throw new Error("unreachable");
+}
+
+export function postReview({ dir, repository, pr, head }) {
+  const page = `repos/${repository}/pulls/${pr}`;
+  const reviewsFile = at(dir, "reviews.json");
+  const readback = () => readExistingReview(reviewsFile, page, repository, pr);
+  const existing = readback();
+  if (existing.found) return existingReviewResult(existing);
+  currentHead(page, head);
+  return postNewReview({ page, dir, head, readback });
 }
