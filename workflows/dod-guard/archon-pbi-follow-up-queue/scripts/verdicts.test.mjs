@@ -11,7 +11,10 @@ const check = (verdicts, over = {}) =>
     { ran: new Map([[121, good], [130, good]]), outputs: new Map([[121, OUTPUT], [130, OUTPUT]]), ...over },
     verdicts,
   );
-const shown = { issue: 121, verdict: "shown", evidence: "working runs: 6 pick timeouts: 0", reason: "six working runs and no pick timeouts" };
+const shown = {
+  issue: 121, verdict: "shown", evidence: "working runs: 6 pick timeouts: 0",
+  reason: "six working runs and no pick timeouts",
+};
 const waiting = { issue: 130, verdict: "not-yet", evidence: "", reason: "a quiet evening" };
 
 test("verdicts that cover every follow-up and quote the output pass, even across line breaks", () => {
