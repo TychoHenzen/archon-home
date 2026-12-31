@@ -1,0 +1,108 @@
+{
+  "source": "Odd Assembly issue 85 and linked pull request 86, archived before merge",
+  "snapshot": {
+    "repository": "TychoHenzen/odd-assembly",
+    "defaultBranch": "main",
+    "items": [
+      {
+        "contentType": "Issue",
+        "repository": "TychoHenzen/odd-assembly",
+        "content": {
+          "number": 85,
+          "repository": "TychoHenzen/odd-assembly"
+        },
+        "fields": [
+          {
+            "name": "Status",
+            "value": "In Progress"
+          },
+          {
+            "name": "Parent issue",
+            "value": null
+          },
+          {
+            "name": "Linked pull requests",
+            "value": [
+              {
+                "repository": "TychoHenzen/odd-assembly",
+                "number": 86
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "issues": [
+      {
+        "number": 85,
+        "repository": "TychoHenzen/odd-assembly",
+        "state": "open",
+        "state_reason": null,
+        "title": "Bound game-test lock, server boot and disposable watchdog",
+        "body": "<!-- archon:spec kind=feature -->\n\n## Request\nSeparate the protected test-runner timing changes from #55 / #77. Slow real server boots and a live owner of the shared lock must not be mistaken for failed tests; neither may wait indefinitely.\n\n## Goal\nUse bounded timing for the disposable Odd Assembly test server without weakening any test or modifying player worlds.\n\n## Acceptance criteria\n- [ ] E1: An available shared game mutex is acquired immediately. If held, wait at most 30 minutes and report BUSY with no test result when that budget expires.\n- [ ] E2: The normal server boot deadline defaults to 900 seconds, and a process that exits before readiness still fails.\n- [ ] E3: The disposable server alone uses a 300-second tick watchdog. Applying the setting again preserves other properties and leaves one effective watchdog entry.\n- [ ] Keeps: The existing test selectors, recipes, CI, gameplay and production world behavior remain unchanged.\n\n## Scope\nOnly scripts/common.ps1 and scripts/test-server.ps1. This is a prerequisite for #55; do not close #55 here. The owner explicitly approved publishing and the normal guarded merge on Dec 30.",
+        "parent": null,
+        "children": [],
+        "blockedBy": [],
+        "comments": []
+      }
+    ],
+    "branches": [
+      {
+        "name": "codex/ci-bound-game-test-waits",
+        "openPullRequest": true
+      }
+    ],
+    "pullRequests": [
+      {
+        "number": 86,
+        "repository": "TychoHenzen/odd-assembly",
+        "state": "open",
+        "head": {
+          "repository": "TychoHenzen/odd-assembly",
+          "ref": "codex/ci-bound-game-test-waits",
+          "sha": "a9ce0b12e7518afca09f10178ea9807ed65dd55e"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "0633fc2ed7d9ce1946bf54330b74d769672466db"
+        }
+      }
+    ]
+  },
+  "livePull": {
+    "number": 86,
+    "state": "OPEN",
+    "headRefName": "codex/ci-bound-game-test-waits",
+    "headRefOid": "a9ce0b12e7518afca09f10178ea9807ed65dd55e",
+    "isCrossRepository": false,
+    "headRepository": {
+      "nameWithOwner": "TychoHenzen/odd-assembly"
+    },
+    "baseRefName": "main",
+    "baseRefOid": "0633fc2ed7d9ce1946bf54330b74d769672466db",
+    "closingIssuesReferences": {
+      "totalCount": 1,
+      "nodes": [
+        {
+          "number": 85,
+          "repository": {
+            "nameWithOwner": "TychoHenzen/odd-assembly"
+          }
+        }
+      ]
+    },
+    "files": {
+      "totalCount": 2,
+      "nodes": [
+        {
+          "path": "scripts/common.ps1",
+          "changeType": "MODIFIED"
+        },
+        {
+          "path": "scripts/test-server.ps1",
+          "changeType": "MODIFIED"
+        }
+      ]
+    }
+  }
+}
