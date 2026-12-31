@@ -4,6 +4,19 @@ The rules daily-review decides by. The review clears what the facts settle
 and reports the rest. A park, a failed run or a slow binding is never "fine
 as it is" without a reason, and "it was already like that" is never one.
 
+## Coverage
+
+- Read each coverage field before making a decision. When `window.complete`
+  is false, do not file an issue based on missing run evidence. When
+  `openRead.complete` is false, do not abandon a run. When `parkRead.complete`
+  is false, do not release a park or make an owner recommendation based on
+  parks the digest did not inspect.
+- When `collectionRead.complete` is false, do not take any action that could
+  depend on the read that stopped.
+- Keep any completed evidence in the digest available for reporting. Name
+  each incomplete part and its recorded counts in `summary`. Never treat an
+  item missing from an incomplete list as absent from the repository.
+
 ## Failures
 
 - Group failures by cause, not by run. `failureGroups` in the digest is a
