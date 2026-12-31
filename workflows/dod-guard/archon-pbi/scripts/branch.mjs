@@ -11,49 +11,16 @@
 // this run steps aside and ends without failing, which counts no stop on the
 // issue (#267).
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
-import { execFileSync } from "node:child_process";
 import { syncSubmodules } from "../../archon-shared/scripts/submodules.mjs";
 import { recordAside } from "./aside.mjs";
 import { changedPaths } from "./checkout.mjs";
-import { preserveForInspection } from "./conflict-checkout.mjs";
-import { installAfterMove } from "./deps.mjs";
 import { clearLeftoverLock, withNote } from "./index-lock.mjs";
-import { beginStep, keepUnsettled, unsettledNote, withSaveNote } from "./open-step.mjs";
+import { keepUnsettled, withSaveNote } from "./open-step.mjs";
 import { liveHolder } from "./live-holder.mjs";
 import { issueOf } from "./pbi-io.mjs";
-import { guardedIdentity } from "./pack-identity.mjs";
-import { publishBranch, publishNote } from "./publish.mjs";
-import { commitOf, fetchBranch, git, tracking } from "./refs.mjs";
+import { verifiedReviewTarget } from "./review-target.mjs";
 import { refusal } from "./switch-refusal.mjs";
-
-export function verifiedReviewTarget(repository, pullRequest, readPull = (repo, number) =>
-  JSON.parse(execFileSync("gh", ["api", `repos/${repo}/pulls/${number}`], { encoding: "utf8" }))) {
-  const pull = readPull(repository, pullRequest);
-  if (pull.state !== "open") {
-    throw new Error(`pull request #${pullRequest} is not open`);
-  }
-  if (pull.head?.repo?.full_name?.toLowerCase() !== repository.toLowerCase()) {
-    throw new Error(`pull request #${pullRequest} does not have a verifiable same-repository head`);
-  }
-  if (!pull.head.ref || !/^[0-9a-f]{40}$/iu.test(pull.head.sha ?? "")) {
-    throw new Error(`pull request #${pullRequest} does not have a verifiable same-repository head`);
-  }
-  return { branch: pull.head.ref, head: pull.head.sha };
-}
-
-// Puts the local `branch` level with GitHub's copy of it, which is already
-// fetched and holds everything the local branch's commits can go to.
-function levelWithGitHub(repo, branch, { sha, kept }) {
-  const remote = `origin/${branch}`;
-  if (!sha) {
-    return git(repo, ["switch", "-q", "--track", remote]);
-  }
-  if (kept) {
-    return git(repo, ["switch", "-q", "-C", branch, remote]);
-  }
-  git(repo, ["switch", "-q", branch]);
-  return git(repo, ["merge", "-q", "--ff-only", remote]);
-}
+import { switchBranch } from "./switch-branch.mjs";
 
 // An empty leftover index.lock goes first (index-lock.mjs), and any later
 // error names the removed file. The first submodule update puts back a
@@ -85,49 +52,11 @@ export function checkoutBranch(repo, { branch, issue, owner, dir, repository, pu
       throw new Error(refusal(branch, dirty));
     }
     try {
-      return switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository, reviewHead }, deps);
+      return switchBranch(repo, { branch, issue, owner, dir, interrupted, lock, repository, reviewHead }, deps);
     } catch (error) {
       throw withSaveNote(error, interrupted);
     }
   });
-}
-
-function switchTo(repo, { branch, issue, owner, dir, interrupted, lock, repository, reviewHead }, deps) {
-  const identity = deps.guardedIdentity ?? guardedIdentity;
-  const inspectOnly = owner === "conflict-triage" && identity(repo, { target: branch, repository });
-  if (inspectOnly && !branch.startsWith(`codex/${issue}-`)) {
-    throw new Error(`Cannot inspect ${branch}: it is not the selected issue #${issue}'s branch`);
-  }
-  (deps.fetchBranch ?? fetchBranch)(repo, branch);
-  if (reviewHead && commitOf(repo, tracking(branch)) !== reviewHead) {
-    throw new Error(`pull request head moved before checkout: expected ${reviewHead}, found ${commitOf(repo, tracking(branch)) || "no branch"}`);
-  }
-  let published;
-  if (owner === "review-pr") {
-    published = { branch, sha: reviewHead, pushed: 0, kept: "" };
-  } else if (inspectOnly) {
-    published = preserveForInspection(repo, branch, issue);
-  } else {
-    published = publishBranch(repo, { branch, issue, repository });
-  }
-  levelWithGitHub(repo, branch, published);
-  syncSubmodules(repo);
-  const head = git(repo, ["rev-parse", "HEAD"]);
-  if (reviewHead && head !== reviewHead) {
-    throw new Error(`pull request head changed before review: expected ${reviewHead}, checked out ${head}`);
-  }
-  if (head !== commitOf(repo, tracking(branch))) {
-    throw new Error(`${branch} is not at origin/${branch}`);
-  }
-  // Named first: an install that stops the switch must not lose the kept/ branch.
-  const sent = published.localOnly
-    ? `Local-only commit ${published.sha} is preserved as ${published.kept}; no push made before conflict triage.`
-    : publishNote(published, head);
-  const installed = withNote(sent, () => installAfterMove({ repo }));
-  beginStep(dir, { issue, owner, branch });
-  const note = [lock, interrupted && unsettledNote(interrupted), sent, installed];
-  const local_candidate = published.localCandidate ?? "";
-  return { ...published, head, interrupted, aside: "", local_candidate, note: note.filter(Boolean).join(" ") };
 }
 
 runCli({

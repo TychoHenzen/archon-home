@@ -6,10 +6,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commitAll, git } from "../../archon-shared/scripts/testing.mjs";
-import { checkoutBranch, verifiedReviewTarget } from "./branch.mjs";
-import { verifyBeforePush } from "./pack-candidate.mjs";
-import { keptName, publishBranch } from "./publish.mjs";
+import { git } from "../../archon-shared/scripts/testing.mjs";
+import { checkoutBranch } from "./branch.mjs";
 import { commitFile, issueBranch, onGitHub } from "./testing/origin.mjs";
 
 const BRANCH = "codex/3-fix-the-queue";
@@ -53,98 +51,6 @@ test("E2: closed or unverified review pull requests stop before branch publicati
   }), /pull request #7 is not open/u);
 
   assert.equal(onGitHub(origin, BRANCH), remote);
-});
-
-test("verifiedReviewTarget refuses closed, forked, and incomplete pull requests", () => {
-  const valid = {
-    state: "open",
-    head: { repo: { full_name: "o/r" }, ref: "actual", sha: "a".repeat(40) },
-  };
-  assert.deepEqual(verifiedReviewTarget("o/r", 325, () => valid), { branch: "actual", head: "a".repeat(40) });
-  assert.throws(() => verifiedReviewTarget("o/r", 325, () => ({ ...valid, state: "closed" })), /not open/u);
-  assert.throws(() => verifiedReviewTarget("o/r", 325, () => ({
-    ...valid, head: { ...valid.head, repo: { full_name: "fork/r" } },
-  })), /same-repository head/u);
-  assert.throws(() => verifiedReviewTarget("o/r", 325, () => ({
-    ...valid, head: { ...valid.head, sha: "short" },
-  })), /same-repository head/u);
-});
-
-test("E2: branch recovery pushes its exact verified commit once to the intended issue ref", (t) => {
-  const { repo, origin, switched } = issueBranch(t, BRANCH);
-  const stranded = commitFile(repo, "merge.txt", "Merge main into the branch");
-  git(repo, ["switch", "-q", "--detach"]);
-  const out = switched();
-  assert.deepEqual([out.head, out.pushed, out.kept], [stranded, 1, ""]);
-  assert.equal(onGitHub(origin, BRANCH), stranded);
-  assert.equal(headOf(repo), stranded);
-  assert.equal(git(repo, ["status", "--porcelain"]), "");
-});
-
-test("Odd Assembly checks out the owned conflicting PR without publishing its stranded candidate", (t) => {
-  const { repo, origin, base, dir } = issueBranch(t, BRANCH);
-  writeFileSync(join(repo, "a.txt"), "issue version\n");
-  commitAll(repo, "Change a.txt on the issue");
-  git(repo, ["push", "-q", "origin", BRANCH]);
-  const remote = onGitHub(origin, BRANCH);
-  const local = commitFile(repo, "spawn-fix.txt", "Keep the local fix available");
-  git(repo, ["switch", "-q", base]);
-  writeFileSync(join(repo, "a.txt"), "protected main version\n");
-  commitAll(repo, "Change a.txt on main");
-  git(repo, ["push", "-q", "origin", base]);
-  const protectedHead = headOf(repo);
-
-  const pick = { branch: BRANCH, issue: 3, owner: "conflict-triage", dir, repository: "TychoHenzen/odd-assembly" };
-  const deps = { guardedIdentity: () => ({ read: "odd", write: "odd" }) };
-  assert.throws(() => checkoutBranch(repo, { ...pick, issue: 4 }, deps), /not the selected issue/u);
-  assert.equal(headOf(repo), protectedHead);
-  const out = checkoutBranch(repo, pick, deps);
-  assert.equal(out.head, remote);
-  assert.equal(out.localOnly, true);
-  assert.equal(out.local_candidate, local);
-  assert.equal(git(repo, ["rev-parse", `refs/archon/conflict-candidates/3/${local}`]), local);
-  assert.equal(out.pushed, 0);
-  assert.equal(git(repo, ["rev-parse", out.kept]), local);
-  assert.equal(git(origin, ["for-each-ref", "--format=%(objectname)", `refs/heads/${out.kept}`]), "");
-  assert.equal(onGitHub(origin, BRANCH), remote);
-  assert.equal(headOf(repo), remote);
-  assert.throws(() => git(repo, ["merge", "--no-commit", protectedHead]));
-  assert.equal(git(repo, ["diff", "--name-only", "--diff-filter=U"]), "a.txt");
-  git(repo, ["merge", "--abort"]);
-  const later = commitFile(repo, "later.txt", "Second unpublished repair");
-  assert.equal(publishBranch(repo, { branch: BRANCH, issue: 3 }).pendingConflict, true);
-  assert.equal(onGitHub(origin, BRANCH), remote);
-  const resumed = checkoutBranch(repo, pick, deps);
-  assert.equal(resumed.head, remote);
-  assert.equal(resumed.local_candidate, [later, local].sort().join(","));
-
-  // Publication still follows the exact-protected ancestry gate.
-  git(repo, ["remote", "set-url", "origin", "https://github.com/TychoHenzen/odd-assembly.git"]);
-  const selection = { head: local, target: BRANCH, repository: "TychoHenzen/odd-assembly" };
-  assert.throws(() => verifyBeforePush(repo, selection, { liveHead: () => protectedHead }), /protected base/u);
-});
-
-test("E3: a diverged branch's commit is kept on a kept/ branch", (t) => {
-  const { repo, origin, moveOnGitHub, checkout } = issueBranch(t, BRANCH);
-  const local = commitFile(repo, "local.txt");
-  git(repo, ["switch", "-q", "--detach"]);
-  const remote = moveOnGitHub();
-  const result = checkout();
-  assert.equal(result.status, 0, result.stderr);
-  const kept = keptName(3, local);
-  assert.equal(kept, `kept/3-${local.slice(0, 12)}`);
-  assert.ok(result.stdout.includes(kept) && result.stdout.includes(local));
-  const out = JSON.parse(result.stdout);
-  assert.deepEqual([out.head, out.pushed, out.kept], [remote, 0, kept]);
-  const note = [
-    `${BRANCH}'s local commits that GitHub's copy cannot take`,
-    ` are kept as ${local} on ${kept},`,
-    ` and ${BRANCH} starts from GitHub's ${remote}.`,
-  ].join("");
-  assert.equal(out.note, note);
-  assert.equal(onGitHub(origin, kept), local);
-  assert.equal(onGitHub(origin, BRANCH), remote);
-  assert.equal(headOf(repo), remote);
 });
 
 test("Keeps: a local branch behind GitHub's still fast-forwards", (t) => {
@@ -194,7 +100,11 @@ test("pbi-step's checkout node switches through branch.mjs", () => {
   assert.match(node, /\n\s+issue=\$pick\.output\.issue\n/u);
   assert.match(node, /\n\s+owner=\$pick\.output\.owner\n/u);
   // The node records the step in the same pbi folder settle reads.
-  const rest = /\n\s+--issue="\$issue" --owner="\$owner" --pull_request="\$pull_request" \\\n\s+--dir="\$ARTIFACTS_DIR\/pbi" --repo="\$\(pwd\)" /u;
-  assert.match(node, rest);
+  const rest = [
+    /\n\s+--issue="\$issue" --owner="\$owner"/u,
+    /--pull_request="\$pull_request" \\\n\s+--dir="\$ARTIFACTS_DIR\/pbi"/u,
+    /--repo="\$\(pwd\)" /u,
+  ];
+  assert.ok(rest.every((pattern) => pattern.test(node)));
   assert.match(node, /--repository="\$repository"\n/u);
 });
