@@ -1,8 +1,9 @@
 // A single first-review result can have hundreds of comments and replies.
+import { REVIEW_NODE_FIELDS, REVIEW_THREAD_NODE_FIELDS } from "./assess-queries.mjs";
+
 const PAGE_SELECTION = {
-  reviews: "nodes { databaseId body }",
-  reviewThreads: "nodes { id isResolved comments(first: 1) { nodes { databaseId body " +
-    "pullRequestReview { databaseId } } } }",
+  reviews: `nodes { ${REVIEW_NODE_FIELDS} }`,
+  reviewThreads: `nodes { ${REVIEW_THREAD_NODE_FIELDS} }`,
 };
 
 function connectionQuery(kind) {
@@ -58,3 +59,4 @@ export function completePullReview(pull, readPage) {
     reviewThreads: fullConnection(pull, "reviewThreads", readPage),
   };
 }
+

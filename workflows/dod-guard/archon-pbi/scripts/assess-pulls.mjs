@@ -9,6 +9,7 @@ import {
   threadWithoutComment,
   unresolvedThreads,
 } from "./assess-reading.mjs";
+import { reviewEvidence } from "./assess-review-evidence.mjs";
 import { decided, short, undecided } from "./assess-verdicts.mjs";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
 
@@ -63,14 +64,10 @@ function wholeReadRule({ facts, pull }) {
 
 function reviewRule(state) {
   const { pull } = state;
-  const reviews = pull.reviews.nodes.map((review) => ({ id: review.databaseId, body: review.body }));
+  const { reviews, comments } = reviewEvidence(pull);
   const reason = `#${pull.number} converged at ${short(pull.headRefOid)} and has no review-pr review`;
   if (!existingReview(reviews).found) return decided("review-pr", state, reason);
   const contract = reviewCoverage(reviews);
-  const comments = pull.reviewThreads.nodes.map((thread) => {
-    const root = thread.comments.nodes[0];
-    return { id: root?.databaseId, body: root?.body, pull_request_review_id: root?.pullRequestReview?.databaseId };
-  });
   const coverage = verifyReviewCoverage(contract, comments);
   return coverage.state === "blocked" ? undecided(coverage.reason) : null;
 }
@@ -115,4 +112,5 @@ export function pullRules(state) {
   }
   return decided("complete-pr", state, `#${pull.number} is reviewed and has no unresolved review thread`);
 }
+
 
