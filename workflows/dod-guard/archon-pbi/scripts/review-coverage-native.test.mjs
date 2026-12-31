@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assess } from "./assess.mjs";
-import { HEAD, BRANCH, marker, formal, root, connection, tail, checks, pull } from "./testing/review-coverage-fixture.mjs";
+import {
+  HEAD, BRANCH, marker, formal, root, connection, tail, checks, pull,
+} from "./testing/review-coverage-fixture.mjs";
 
 const wrapped = (value) => JSON.stringify({ data: { repository: value } });
 function prPage(headRefOid, page) {

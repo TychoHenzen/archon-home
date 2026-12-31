@@ -6,10 +6,14 @@ function readProgressFacts(input) {
   return read(input, assessGh(), sleep);
 }
 
+function samePull(pull, branch, last) {
+  return pull.number === last.pull_request && pull.headRefOid === branch.sha;
+}
+
 function exactPull(facts, last) {
   if (facts.pulls.length !== 1 || facts.branches.length !== 1) return null;
   const [pull] = facts.pulls;
-  if (pull.number !== last.pull_request || pull.headRefOid !== facts.branches[0].sha || partly(pull, facts.checks)) {
+  if (!samePull(pull, facts.branches[0], last) || partly(pull, facts.checks)) {
     return null;
   }
   return pull;

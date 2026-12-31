@@ -21,9 +21,13 @@ function postedFile(context, item, marker) {
   return matches.length === 1;
 }
 
+function requirePayload(item, head) {
+  if (item.commit_id !== head || item.subject_type !== "file") throw new Error("Stale whole-file finding payload");
+}
+
 function postOne(context, item) {
   const { dir, repository, pr, head } = context;
-  if (item.commit_id !== head || item.subject_type !== "file") throw new Error("Stale whole-file finding payload");
+  requirePayload(item, head);
   const marker = findingMarker(item.body, head);
   if (postedFile(context, item, marker)) return;
   const input = at(dir, "whole-file-comment.json");
