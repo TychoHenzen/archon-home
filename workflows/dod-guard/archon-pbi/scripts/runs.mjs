@@ -58,3 +58,18 @@ export function busyReason(workflow, status = timedRuns, deadline = null) {
   const busy = busyWith(runs, workflow, runId());
   return busy.length === 0 ? "" : `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
 }
+
+// The dispatch plan may perform the independent first-hold retry sweep.
+// A manual build tick must leave that sweep alone while the plan is active.
+export const planningDispatch = (runs, self) => runs.some((run) =>
+  run.id !== self && LIVE.has(run.status) && run.workflow_name === "pbi-dispatch"
+  && run.active_nodes?.includes("plan"));
+
+export function reaskBusy(workflow, status = timedRuns) {
+  const { runs, silent } = listRuns(status);
+  if (silent) return `${silent}, so this tick cannot tell whether another sweep is running`;
+  const self = runId();
+  const busy = busyWith(runs, workflow, self);
+  if (busy.length > 0) return `${workflow} is already running (${busy.map(({ id }) => id).join(", ")})`;
+  return planningDispatch(runs, self) ? "the dispatch plan is checking automatic holds" : "";
+}

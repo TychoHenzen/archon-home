@@ -116,10 +116,11 @@ nodes:
   # may read the whole Project, which stops at 8 minutes of its own
   # (deadline.mjs), so the node has room for three of them. While the machine
   # is short of memory or disk the run starts nothing (dispatch-room.mjs).
+  # The independent deferred-build maintenance can use up to 9 further minutes.
   - id: plan
     depends_on: [preflight, review-reask]
     trigger_rule: one_success
-    timeout: 1800000
+    timeout: 2400000
     bash: |
       set -euo pipefail
       repository=$preflight.output.repository
@@ -135,7 +136,7 @@ nodes:
       node "$PACK_DIR/archon-pbi/scripts/dead-runs.mjs" sweep --dir="$ARTIFACTS_DIR" \
         --dry-run="${INPUTS_DRY_RUN:-false}" || true
       node "$PACK_DIR/archon-pbi/scripts/dispatch.mjs" plan --repository="$repository" \
-        --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}"
+        --dir="$ARTIFACTS_DIR" --stages="${INPUTS_STAGES:-}" --dry-run="${INPUTS_DRY_RUN:-false}"
     output_format:
       type: object
       properties:
