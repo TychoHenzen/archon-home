@@ -2,7 +2,7 @@
 // and return the collected result to Archon.
 export const COLLECTION_BUDGET_MS = 8 * 60 * 1000;
 
-function invoke(run, command, args, options) {
+function invoke(run, { command, args, options }) {
   try {
     return run(command, args, options);
   } catch (error) {
@@ -16,7 +16,7 @@ function withinBudget(run, { clock, deadline, expire }) {
     const remaining = deadline - clock();
     if (remaining <= 0) expire();
     const timeout = Math.min(remaining, options.timeout ?? remaining);
-    const reply = invoke(run, command, args, { ...options, timeout: Math.max(1, Math.floor(timeout)) });
+    const reply = invoke(run, { command, args, options: { ...options, timeout: Math.max(1, Math.floor(timeout)) } });
     if (reply?.error?.code === "ETIMEDOUT" || clock() >= deadline) expire();
     return reply;
   };
