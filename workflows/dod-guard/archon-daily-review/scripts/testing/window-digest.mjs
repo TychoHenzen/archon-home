@@ -37,6 +37,7 @@ function archonWith({ runs, open, limits, live, projects }) {
     [`${RUNS} --limit`, newest(runs, limits)],
     ["archon workflow list --json", ok(WORKFLOWS)],
     ["archon project list --json", ok({ projects })],
+    ["gh search issues --repo o/r --state open dod-guard-parked --json number,title --limit 100", ok([])],
   ]);
 }
 
