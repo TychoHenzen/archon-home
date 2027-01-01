@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { closure } from "./closure-run.mjs";
+import { closure, takeSnapshot } from "./closure-run.mjs";
 import { fake, say } from "./testing/closure-fake.mjs";
 
 test(
@@ -48,4 +51,25 @@ test("a closure command that writes keeps its own failure, 502 or not", () => {
 test("a closure command that succeeds returns its stdout", () => {
   const plan = closure(["plan", "--snapshot=s.json"], fake);
   assert.equal(plan, '{"closes":[]}\n');
+});
+
+test("the first queue snapshot creates its artifact subdirectory", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "archon-snapshot-dir-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "pbi");
+  const calls = [];
+  const seams = {
+    epics: () => [],
+    run: (_node, [_script, verb, ...args]) => {
+      calls.push(verb);
+      const output = args.find((arg) => arg.startsWith("--output=")).slice(9);
+      const temporary = `${output}.partial-${process.pid}`;
+      writeFileSync(temporary, "{}");
+      renameSync(temporary, output);
+      return "{}\n";
+    },
+  };
+  assert.deepEqual(takeSnapshot({ queue: "refine", repository: "o/r", dir }, seams), { epics: [] });
+  assert.deepEqual(takeSnapshot({ queue: "refine", repository: "o/r", dir }, seams), { epics: [] });
+  assert.deepEqual(calls, ["snapshot", "annotate", "snapshot", "annotate"]);
 });
