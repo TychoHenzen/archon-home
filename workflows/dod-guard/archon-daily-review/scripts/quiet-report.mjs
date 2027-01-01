@@ -33,7 +33,7 @@ export function quietOf({ bindings, runs, recent, live, timing, tasks, repositor
   const listing = listingOf({ bindings, runs, live, ...timing });
   return {
     silent: bindings.filter(({ id, problem }) => !problem && !recent.some((run) => bindingOf(run) === id)),
-    states: bindingStates({ bindings, runs: listing, live, now, tasks }),
+    states: bindingStates({ bindings, runs: listing, live, now, tasks, repositoryOfRun }),
     stuck: stuckRuns(live, now, repositoryOfRun),
     tasksRead: tasks !== null,
   };
