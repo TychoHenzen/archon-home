@@ -25,6 +25,7 @@ import { failureSentence } from "./failures.mjs";
 import { runArchon, runGit } from "./cleanup-git.mjs";
 import { readMergedPass, readStalePass } from "./cleanup-passes.mjs";
 import { LATE, keepReason, checkWorktree, deinitialize } from "./cleanup-worktree.mjs";
+import { emptyReport, finish, withoutRerun } from "./cleanup-report.mjs";
 export { gitEnv, GIT_ATTEMPTS, runArchon, runGit, samePath } from "./cleanup-git.mjs";
 export { readMergedPass, readStalePass } from "./cleanup-passes.mjs";
 export { worktreeList, NO_GIT_ENTRY, LATE, keepReason, checkWorktree, deinitialize } from "./cleanup-worktree.mjs";
@@ -46,16 +47,6 @@ export const PASSES = {
     read: readStalePass,
   },
 };
-
-const emptyReport = () => ({
-  cleaned: [],
-  deinitialized: [],
-  kept: [],
-  skipped: [],
-  unchecked: [],
-  orphans: [],
-  failed: [],
-});
 
 // Each pass runs even when the other could not, and a pass that stops reports
 // why under its own failed. With a history file, a check error the previous
@@ -114,14 +105,6 @@ function emptyRefused(refused, git) {
   return report;
 }
 
-// The report when the cleanup could not run a second time. The worktrees
-// already emptied stay listed: Archon removes them on its next pass, as
-// nothing in them is initialized any more.
-function withoutRerun(first, { deinitialized, kept, failed }, answer) {
-  const { cleaned, skipped, orphans } = first;
-  return { cleaned, deinitialized, kept, skipped, unchecked: answered(answer, first), orphans, failed };
-}
-
 // One of Archon's cleanups, with each worktree git refused for its submodules
 // checked, deinitialized when that loses nothing, and the cleanup run once
 // more so Archon removes it.
@@ -142,33 +125,11 @@ export function sweep(pass, options, { archon = runArchon, git = runGit, answer 
   return finish({ first, last }, emptied, answer);
 }
 
-// Each worktree Archon could not check, with git's answer now to the read
-// that failed.
-const answered = (answer, pass) => pass.unchecked.map((entry) => ({ ...entry, git: answer(entry.error) }));
-
-const branches = (entries) => new Set(entries.map((entry) => entry.branch));
-
 // The sweep's report from its first pass and its last. A worktree still
 // failed at the end is a failure, and so is one still refused after this
 // emptied its submodules. One refused on the last pass only was not eligible
 // on the first (its run or its pull request ended in between), so nothing here
 // checked or emptied it: it is skipped, and the next run takes it.
-function finish({ first, last }, { deinitialized, kept, failed }, answer) {
-  const settled = new Set([...branches(kept), ...branches(failed)]);
-  const emptied = branches(deinitialized);
-  const unsettled = (entries) => entries.filter((entry) => !settled.has(entry.branch));
-  const refused = unsettled(last.refused);
-  const late = refused.filter((entry) => !emptied.has(entry.branch)).map(({ branch }) => ({ branch, reason: LATE }));
-  const stillFailed = unsettled(last.failed).map(({ branch, error }) => ({ branch, error }));
-  const again = refused
-    .filter((entry) => emptied.has(entry.branch))
-    .map(({ branch }) => ({ branch, error: "git still refused it after its submodules were emptied" }));
-  failed.push(...stillFailed, ...again);
-  const cleaned = [...new Set([...first.cleaned, ...(last === first ? [] : last.cleaned)])];
-  const skipped = [...last.skipped, ...late];
-  return { cleaned, deinitialized, kept, skipped, unchecked: answered(answer, last), orphans: last.orphans, failed };
-}
-
 // The run fails for a failed entry in either pass and for nothing else: a
 // worktree kept, skipped or not checked, or an orphan folder, is reported and
 // passes. A check error the previous run also reported is a failed entry.
