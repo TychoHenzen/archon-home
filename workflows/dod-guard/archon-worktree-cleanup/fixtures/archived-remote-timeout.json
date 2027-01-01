@@ -1,0 +1,127 @@
+{
+  "provenance": "Sanitized provider response reconstructed from the preserved native failure after restoring its truncated prefix; repository path and 11 run IDs are aliased. The original report was overwritten by the supported resume, and the five failures were observed before that overwrite.",
+  "rawReportSha256": "8ce237bc4ee5f67b553d4bb21e54c2d7a40b716e63214209632fb44d81d514b8",
+  "reconstructedStaleSha256": "02dccb440dbb74bb0a042df7c66ea26595942863764534ebc7aa79aea0c19cde",
+  "nativeNodeOutcomeSha256": "eb4e39fec480b1e5617b44662d23c26cb37b8c462bf29c64c4ff1a799dfc8b67",
+  "expected": {
+    "skipped": [
+      {
+        "branch": "archon/task-pbi-merge-queue-00000006",
+        "reason": "has uncommitted changes"
+      },
+      {
+        "branch": "archon/task-pbi-build-queue-00000007",
+        "reason": "failed run 00000007 has 1 unpushed commit(s)"
+      },
+      {
+        "branch": "archon/task-pbi-build-queue-00000008",
+        "reason": "failed run 00000008 has 1 unpushed commit(s)"
+      },
+      {
+        "branch": "archon/task-pbi-build-queue-00000009",
+        "reason": "failed run 00000009 has 1 unpushed commit(s)"
+      },
+      {
+        "branch": "archon/task-pbi-build-queue-0000000a",
+        "reason": "has uncommitted changes"
+      },
+      {
+        "branch": "archon/task-pbi-refine-work-0000000b",
+        "reason": "has uncommitted changes"
+      }
+    ],
+    "failed": [
+      {
+        "branch": "archon/task-pbi-build-queue-00000001",
+        "error": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms"
+      },
+      {
+        "branch": "archon/task-pbi-build-queue-00000002",
+        "error": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms"
+      },
+      {
+        "branch": "archon/task-pbi-build-queue-00000003",
+        "error": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms"
+      },
+      {
+        "branch": "archon/task-pbi-refine-queue-00000004",
+        "error": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms"
+      },
+      {
+        "branch": "archon/task-pbi-build-queue-00000005",
+        "error": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms"
+      }
+    ]
+  },
+  "provider": {
+    "ok": true,
+    "projects": [
+      {
+        "worktrees": [
+          {
+            "branchName": "archon/task-pbi-merge-queue-00000006",
+            "reason": "has uncommitted changes",
+            "outcome": "skipped"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-00000007",
+            "reason": "failed run 00000007 has 1 unpushed commit(s)",
+            "outcome": "skipped"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-00000008",
+            "reason": "failed run 00000008 has 1 unpushed commit(s)",
+            "outcome": "skipped"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-00000009",
+            "reason": "failed run 00000009 has 1 unpushed commit(s)",
+            "outcome": "skipped"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-0000000a",
+            "reason": "has uncommitted changes",
+            "outcome": "skipped"
+          },
+          {
+            "branchName": "archon/task-pbi-refine-work-0000000b",
+            "reason": "has uncommitted changes",
+            "outcome": "skipped"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-00000001",
+            "reason": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms",
+            "outcome": "failed"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-00000002",
+            "reason": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms",
+            "outcome": "failed"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-00000003",
+            "reason": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms",
+            "outcome": "failed"
+          },
+          {
+            "branchName": "archon/task-pbi-refine-queue-00000004",
+            "reason": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms",
+            "outcome": "failed"
+          },
+          {
+            "branchName": "archon/task-pbi-build-queue-00000005",
+            "reason": "Command failed: git -C C:\\fixture\\repository ls-remote --quiet -- origin\ntimed out after 10000 ms",
+            "outcome": "failed"
+          }
+        ],
+        "unknownPlatform": [],
+        "containers": {
+          "errors": []
+        }
+      }
+    ],
+    "totals": {
+      "failed": 5
+    }
+  }
+}
