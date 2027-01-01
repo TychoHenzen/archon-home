@@ -17,30 +17,38 @@ export function validateRequest(request) {
 }
 
 function checkOwner(request, state) {
-  const { owner, environment, checkout, live } = state;
+  const { owner, environment } = state;
   requireThat(owner.id === request.owner && owner.status === "cancelled", "owner is not the exact canceled run");
   requireThat(Number(owner.issue) === request.issue && owner.worktreeLive, "owner issue or retained checkout differs");
   requireThat(/^pbi-(?:build|merge|refine)-work$/u.test(owner.workflow), "not an agent-owned delivery worker");
   requireThat(owner.envId && owner.envId === environment.id, "owned environment mismatch");
+}
+
+function checkCheckout(request, { owner, environment, checkout, live }) {
   requireThat(owner.path === checkout.path && environment.path === checkout.path, "worktree path mismatch");
-  requireThat(checkout.linked && checkout.branch.startsWith(`codex/${request.issue}-`), "not the linked delivery worktree");
+  requireThat(checkout.linked, "not the linked delivery worktree");
+  requireThat(checkout.branch.startsWith(`codex/${request.issue}-`), "unexpected delivery branch");
   requireThat(!live, "newer, paused or active owner exists");
 }
 
-function checkReplacement(request, state) {
-  const { pull, checkout, comparison } = state;
-  requireThat(pull.open && pull.draft && pull.sameRepository && pull.defaultBase,
-    "replacement is not an open same-repository default-branch draft");
+function checkPull(request, { pull, checkout }) {
+  requireThat(pull.open && pull.draft, "replacement is not an open draft");
+  requireThat(pull.sameRepository && pull.defaultBase, "replacement repository or base differs");
   requireThat(pull.issue === request.issue && pull.branch === checkout.branch, "replacement scope differs");
-  requireThat(pull.head === request.head && pull.remoteHead === request.head, "replacement head changed");
   requireThat(pull.unreviewed && pull.green, "replacement must be unreviewed and exact checks green");
-  requireThat(comparison.base === checkout.head && comparison.mergeBase === checkout.head && comparison.descendant,
-    "replacement does not contain the retained HEAD");
 }
 
+function checkReplacement(request, { pull, checkout, comparison }) {
+  requireThat(pull.head === request.head && pull.remoteHead === request.head, "replacement head changed");
+  requireThat(comparison.base === checkout.head && comparison.mergeBase === checkout.head,
+    "replacement does not contain the retained HEAD");
+  requireThat(comparison.descendant, "replacement ancestry is not verified");
+}
 export function planRetention(request, state) {
   validateRequest(request);
   checkOwner(request, state);
+  checkCheckout(request, state);
+  checkPull(request, state);
   checkReplacement(request, state);
   const { checkout, owner, environment, pull, comparison } = state;
   const branch = `retained/${request.issue}-canceled-${owner.id.slice(0, 8)}-${checkout.head.slice(0, 12)}`;
@@ -55,5 +63,6 @@ export function verifyAuthority(preview, authoritySha) {
 
 export function verifyRetained(before, after, branch) {
   const expected = { ...before, branch, retainedExists: true };
-  requireThat(isDeepStrictEqual(expected, after), "retained checkout content or identity changed; stop without fallback");
+  requireThat(isDeepStrictEqual(expected, after),
+    "retained checkout content or identity changed; stop without fallback");
 }

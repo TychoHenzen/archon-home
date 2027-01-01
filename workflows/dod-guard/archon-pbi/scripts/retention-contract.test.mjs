@@ -12,7 +12,8 @@ const oldHead = "0921842ec74b8df2d790d3e6e3ca40c911876f25";
 const branch = "codex/253-m5-recovery-contextual-eva-interaction-and-visual-sui";
 const path = "C:/fixture/owned-worktree";
 const state = () => ({
-  owner: { id: request.owner, status: "cancelled", workflow: "pbi-build-work", issue: "253", worktreeLive: true, envId: "env", path },
+  owner: { id: request.owner, status: "cancelled", workflow: "pbi-build-work",
+    issue: "253", worktreeLive: true, envId: "env", path },
   environment: { id: "env", path },
   checkout: { path, head: oldHead, branch, linked: true, retainedExists: false, files: ["placeholder"],
     diffSha: "before", stagedSha: "empty" },
@@ -28,7 +29,8 @@ test("same holder skips and same-HEAD retention allows the normal queue to pick"
   const readiness = new Map([[253, { ready: true, reason }]]);
   const held = new Map([[branch, path]]);
   assert.deepEqual(pickRoot("merge", classified, { readiness, held }), {
-    issue: null, reason: `#253's branch ${branch} is checked out in ${path} until the run there closes or that worktree is removed`,
+    issue: null, reason: `#253's branch ${branch} is checked out in ${path} ` +
+      "until the run there closes or that worktree is removed",
   });
   const { plan } = planRetention(request, state());
   assert.deepEqual(pickRoot("merge", classified, { readiness, held: new Map([[plan.branch, path]]) }), {
@@ -58,5 +60,6 @@ test("authority binds all dirty evidence and post-switch verification refuses da
   assert.throws(() => verifyAuthority(planRetention(request, changed), preview.authoritySha), /preview changed/u);
   const after = { ...initial.checkout, retainedExists: true, branch: preview.plan.branch };
   verifyRetained(initial.checkout, after, preview.plan.branch);
-  assert.throws(() => verifyRetained(initial.checkout, { ...after, files: [] }, preview.plan.branch), /content or identity changed/u);
+  assert.throws(() => verifyRetained(initial.checkout, { ...after, files: [] }, preview.plan.branch),
+    /content or identity changed/u);
 });

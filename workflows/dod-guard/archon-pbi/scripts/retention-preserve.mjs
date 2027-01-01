@@ -16,7 +16,7 @@ function copyFile(path, dest, file) {
   if (digest(readFileSync(target)) !== file.sha256) throw new Error("retention copy differs from preview");
 }
 
-function saveDiff(path, dest, name, args, expected) {
+function saveDiff(path, dest, { name, args, expected }) {
   const bytes = git(path, args, "buffer");
   if (digest(bytes) !== expected) throw new Error("retention diff differs from preview");
   writeFileSync(resolve(dest, name), bytes, { flag: "wx" });
@@ -25,13 +25,19 @@ function saveDiff(path, dest, name, args, expected) {
 export function preserve(root, dest, preview) {
   const { checkout } = preview.plan;
   const absolute = resolve(dest);
-  if (realpathSync(dirname(absolute)) !== dirname(absolute) || inside(root, absolute) || inside(checkout.path, absolute)) {
+  const parentIsReal = realpathSync(dirname(absolute)) === dirname(absolute);
+  if (!parentIsReal || inside(root, absolute) || inside(checkout.path, absolute)) {
     throw new Error("evidence directory must be outside both checkouts in an existing non-symlink parent");
   }
   mkdirSync(absolute);
   for (const file of checkout.files) copyFile(checkout.path, absolute, file);
-  saveDiff(checkout.path, absolute, "unstaged.diff", ["diff", "--binary"], checkout.diffSha);
-  saveDiff(checkout.path, absolute, "staged.diff", ["diff", "--cached", "--binary"], checkout.stagedSha);
+  saveDiff(checkout.path, absolute, {
+    name: "unstaged.diff", args: ["diff", "--binary", "--no-ext-diff", "--no-textconv"], expected: checkout.diffSha,
+  });
+  saveDiff(checkout.path, absolute, {
+    name: "staged.diff", args: ["diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv"],
+    expected: checkout.stagedSha,
+  });
   writeFileSync(resolve(absolute, "before.json"), `${JSON.stringify(preview, null, 2)}\n`, { flag: "wx" });
   return absolute;
 }

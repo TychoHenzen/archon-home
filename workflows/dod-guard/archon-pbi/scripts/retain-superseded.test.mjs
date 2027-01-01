@@ -24,11 +24,13 @@ function fixture(t) {
   writeFileSync(join(path, "untracked.txt"), "untracked\n");
   const request = { intent: "superseded", repository: "owner/repo", issue: 253, pull: 258,
     owner: ownerId, head: "0455154efa326393728c2ddcf9cb7ceeaf6ece8f" };
-  const owner = { id: ownerId, status: "cancelled", workflow: "pbi-build-work", issue: "253", worktreeLive: true, envId: "env", path };
+  const owner = { id: ownerId, status: "cancelled", workflow: "pbi-build-work",
+    issue: "253", worktreeLive: true, envId: "env", path };
   const read = () => ({ owner, environment: { id: "env", path }, live: false,
     checkout: checkoutOf(root, owner, request),
     pull: { head: request.head, remoteHead: request.head, branch, issue: 253, open: true, draft: true,
-      sameRepository: true, defaultBase: true, green: true, unreviewed: true }, comparison: { base: old, mergeBase: old, descendant: true },
+      sameRepository: true, defaultBase: true, green: true, unreviewed: true },
+    comparison: { base: old, mergeBase: old, descendant: true },
   });
   const evidenceDir = join(realpathSync(scratch(t, "retention-evidence-")), "proof");
   return { root, path, request, old, read, evidenceDir };
@@ -37,8 +39,8 @@ function fixture(t) {
 test("retention preserves actual dirty and staged files, index diff, local branch and backup", (t) => {
   const f = fixture(t);
   const preview = previewRetention(f.root, f.request, f.read);
-  const result = applyRetention(f.root, f.request, { authoritySha: preview.authoritySha, evidenceDir: f.evidenceDir }, {
-    read: f.read,
+  const result = applyRetention(f.root, f.request, {
+    authoritySha: preview.authoritySha, evidenceDir: f.evidenceDir, deps: { read: f.read },
   });
   assert.equal(result.checkout.head, f.old);
   assert.equal(git(f.path, ["rev-parse", "HEAD"]).trim(), f.old);
@@ -56,8 +58,10 @@ test("changes after preview refuse before preservation or switch", (t) => {
   const f = fixture(t);
   const preview = previewRetention(f.root, f.request, f.read);
   writeFileSync(join(f.path, "untracked.txt"), "changed\n");
-  assert.throws(() => applyRetention(f.root, f.request, { authoritySha: preview.authoritySha, evidenceDir: f.evidenceDir }, {
-    read: f.read, preserve: () => assert.fail("unexpected preserve"), switch: () => assert.fail("unexpected switch"),
+  assert.throws(() => applyRetention(f.root, f.request, {
+    authoritySha: preview.authoritySha, evidenceDir: f.evidenceDir,
+    deps: { read: f.read, preserve: () => assert.fail("unexpected preserve"),
+      switch: () => assert.fail("unexpected switch") },
   }), /preview changed/u);
   assert.equal(git(f.path, ["branch", "--show-current"]).trim(), branch);
 });
