@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { planRetention, verifyAuthority, verifyRetained } from "./retention-contract.mjs";
 import { pickRoot } from "./route-next.mjs";
+
+const historicalArchive = JSON.parse(readFileSync(fileURLToPath(
+  new URL("./fixtures/retention-archive.json", import.meta.url),
+), "utf8"));
 
 // Exact issue/heads from the canceled-holder case; paths are illustrative.
 const request = {
@@ -20,6 +26,22 @@ const state = () => ({
   pull: { head: request.head, remoteHead: request.head, branch, issue: 253, open: true, draft: true,
     sameRepository: true, defaultBase: true, green: true, unreviewed: true },
   comparison: { base: oldHead, mergeBase: oldHead, descendant: true }, live: false,
+});
+
+test("historical archive replay preserves the nine backups and dirty checkout evidence", () => {
+  const { before, after } = historicalArchive;
+  assert.equal(before.checkout, after.checkout);
+  assert.equal(before.head, after.head);
+  assert.equal(before.branch, "delivery-branch");
+  assert.equal(after.branch, "retained-branch");
+  assert.equal(after.files.length, 9);
+  assert.deepEqual(after.files, before.files);
+  assert.equal(new Set(after.files.map(({ alias }) => alias)).size, 9);
+  assert(after.files.every(({ sha256, bytes }) => /^[a-f0-9]{64}$/u.test(sha256) && bytes > 0));
+  assert.equal(before.stagedDiffSha256, after.stagedDiffSha256);
+  assert.equal(before.unstagedDiffSha256, after.unstagedDiffSha256);
+  assert.deepEqual(historicalArchive.checkoutBranchesAfter, ["retained-branch"]);
+  assert.equal(historicalArchive.checkoutBranchesAfter.includes("delivery-branch"), false);
 });
 
 test("same holder skips and same-HEAD retention allows the normal queue to pick", () => {
