@@ -107,7 +107,7 @@ export function readParks({ bound, budget, budgetedRun, listed, context }) {
       "park repository",
       false,
       () => {
-        const result = parkedIn(budgetedRun, repository, listed, (park) => entries.push(park));
+        const result = parkedIn(budgetedRun, repository, { runs: listed, onPark: (park) => entries.push(park) });
         complete &&= result.complete;
         return true;
       },

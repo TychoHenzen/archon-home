@@ -29,7 +29,13 @@ function fake(args) {
   const said = args.join(" ");
   const listed = readFileSync(process.env.FAKE_GH_REPLIES, "utf8");
   const reply = JSON.parse(listed).find(([text]) => said.includes(text));
-  return { status: 0, stdout: reply ? reply[1] : "", stderr: "" };
+  if (!reply) return { status: 0, stdout: "", stderr: "" };
+  // A sequence is useful when the provider readback changes after a mutation.
+  const responses = reply[1];
+  if (!Array.isArray(responses)) return { status: 0, stdout: responses, stderr: "" };
+  const count = readFileSync(process.env.FAKE_GH_LOG, "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line).args.join(" ")).filter((call) => call.includes(reply[0])).length;
+  return { status: 0, stdout: responses[Math.min(count - 1, responses.length - 1)], stderr: "" };
 }
 
 childProcess.spawnSync = (command, args, ...rest) =>

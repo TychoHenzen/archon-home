@@ -10,34 +10,35 @@ function readComments(dir, repository, pr) {
   return file;
 }
 
-function pendingLabels(dir, repository, pr, reviewId) {
+function pendingLabels(context) {
+  const { dir, repository, pr, reviewId, head } = context;
   const comments = readComments(dir, repository, pr);
   const edits = at(dir, "edits.json");
-  findings(["label", `--review-id=${reviewId}`, `--comments=${comments}`, `--out=${edits}`]);
+  findings(["label", `--review-id=${reviewId}`, `--comments=${comments}`, `--out=${edits}`, `--head=${head}`]);
   return readJson(edits);
 }
 
-function writeLabel(dir, repository, pr, edit) {
+function writeLabel({ dir, repository }, edit) {
   const file = at(dir, "edit.json");
   writeJson(file, { body: edit.body });
   gh(["api", "--method", "PATCH", `repos/${repository}/pulls/comments/${edit.id}`, "--input", file]);
 }
 
-export function labelComments(dir, repository, pr, reviewId) {
+export function labelComments(context) {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const edits = pendingLabels(dir, repository, pr, reviewId);
+    const edits = pendingLabels(context);
     if (edits.length === 0) {
       return;
     }
     for (const edit of edits) {
       try {
-        writeLabel(dir, repository, pr, edit);
+        writeLabel(context, edit);
       } catch {
         break;
       }
     }
   }
-  const left = pendingLabels(dir, repository, pr, reviewId);
+  const left = pendingLabels(context);
   if (left.length > 0) {
     throw new Error(`comments still lack their visible id: ${left.map((edit) => edit.id).join(", ")}`);
   }

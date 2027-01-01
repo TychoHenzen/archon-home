@@ -27,79 +27,23 @@
 // its direction (retry.mjs).
 
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { adviceOn, deleteComment, dropAdvice } from "./advice.mjs";
-import { UNASKED, WAITING, awaitedOf, holdOf, retryNote } from "./parks.mjs";
-import { issueOpen, postComment, readAnswer } from "./answers.mjs";
+import { deleteComment } from "./advice.mjs";
+import { issueComments, issueOpen, postComment, readAnswer } from "./answers.mjs";
 import { putQuestion } from "./ask.mjs";
+import { reviewReentryBlock } from "./review-plan-reentry.mjs";
+import { reaskPlan } from "./reask-plan.mjs";
+import { emptySweepReport } from "./reask-report.mjs";
 import { oneLine } from "./route.mjs";
+import { sweepOne } from "./reask-actions.mjs";
+export { planOfPark, reaskPlan, releaseNote } from "./reask-plan.mjs";
 
 const { parkIssue } = await importDodGuard("skills", "goal-sdlc", "scripts", "park.mjs");
-const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
 // What the sweep does with a park, read from who wrote it. askOwner's parks
 // carry the question after WAITING, or as the whole first line when it went
 // on the issue; holdUntil's name the issue they wait for; holdIssue's say
 // whether the one retry is spent. Any other park is released, and `held`
 // keeps what it said for the note on the issue.
-export function planOfPark({ blocked, unblocksWhen }) {
-  const hold = holdOf(blocked);
-  if (hold) {
-    return hold.stuck ? { act: "keep" } : { act: "retry", reason: hold.reason };
-  }
-  if (blocked.startsWith(WAITING)) {
-    return { act: "ask", question: blocked.slice(WAITING.length) };
-  }
-  if (unblocksWhen === UNASKED) {
-    return { act: "ask", question: blocked };
-  }
-  const wait = awaitedOf(blocked);
-  return wait ? { act: "wait", on: wait.on } : { act: "release", held: { blocked, unblocksWhen } };
-}
-
-// Each open, parked root that no live pbi-ask run asks about, with its newest
-// park's comment id and what to do with it. `groups` are classify's, `issues`
-// the snapshot's, and `asking` the issue numbers a live pbi-ask run asks
-// about. A root whose question waits in Archon is left alone whoever wrote
-// its park: the owner's answer releases it.
-export function reaskPlan({ groups, issues, asking }) {
-  const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
-  const plan = [];
-  for (const { rootIssueNumber: number } of groups) {
-    const issue = byNumber.get(number);
-    const park = parkedRecords(issue?.comments).at(-1);
-    if (issue?.state === "open" && park && !asking.has(number)) {
-      const step = { number, parkId: park.commentId, ...planOfPark(park) };
-      plan.push(withAdvice(step, issue.comments));
-    }
-  }
-  return plan;
-}
-
-// A retry quotes the reason in the newest advice comment after its park,
-// and removes every advice comment, an earlier hold's too, as `adviceIds`.
-function withAdvice(step, comments) {
-  const advice = step.act === "retry" ? adviceOn(comments) : [];
-  if (advice.length === 0) {
-    return step;
-  }
-  const own = advice.filter(({ id }) => Number(id) > Number(step.parkId));
-  const reason = own.at(-1)?.reason ?? step.reason;
-  return { ...step, reason, adviceIds: advice.map(({ id }) => id) };
-}
-
-// The comment a released issue gets, so its history still says why it was
-// held once the park comment is gone.
-export function releaseNote({ blocked, unblocksWhen }) {
-  return [
-    "## Released from hold",
-    "The build queue released this issue. Its hold asked no question the workflow wrote for the owner, " +
-      "so the issue goes back to its queue. If it stops again, the workflow decides how to go on, " +
-      "and asks the owner only what the owner alone can answer.",
-    `The hold said: ${oneLine(blocked, "not stated")}`,
-    `It was to come off when: ${oneLine(unblocksWhen, "not stated")}`,
-  ].join("\n\n") + "\n";
-}
-
 const DEPS = {
   answer: readAnswer,
   put: putQuestion,
@@ -108,68 +52,9 @@ const DEPS = {
   note: postComment,
   drop: deleteComment,
   now: Date.now,
+  comments: issueComments,
+  reviewReentryBlock,
 };
-
-function unpark(deps, repository, number) {
-  const released = deps.park({ action: "unpark", repository, issue: number });
-  if (!released.ok) {
-    throw new Error(released.problem ?? "the park is still on the issue");
-  }
-}
-
-// Releases a first quiet hold with a note that quotes its whole reason, then
-// removes the advice comments, whose reason the note now carries.
-function retryHold(step, repository, deps) {
-  unpark(deps, repository, step.number);
-  try {
-    deps.note(repository, step.number, retryNote(step.reason));
-  } catch (error) {
-    // ASSUMPTION: without the note the next hold reads as a first one, so
-    // the root gets one more retry, never a question. The advice stays, so
-    // the next run still reads all of the reason.
-    const said = oneLine(error.message);
-    const problem = `released, but the note saying so was not posted: ${said}`;
-    return { key: "retried", problem };
-  }
-  const stayed = dropAdvice(deps, repository, step.adviceIds ?? []);
-  const kept = "released, but the comment with the hold's whole reason stayed";
-  return { key: "retried", problem: stayed && `${kept}: ${stayed}` };
-}
-
-// One planned park, done. Returns the report key it goes under, and a
-// problem that did not stop it.
-function sweepOne(step, { repository, cwd }, deps) {
-  const { number } = step;
-  if (step.act === "keep") {
-    return { key: "stuck" };
-  }
-  if (step.act === "retry") {
-    return retryHold(step, repository, deps);
-  }
-  if (step.act === "wait") {
-    if (step.open ?? deps.isOpen(repository, step.on)) {
-      return { key: "waiting" };
-    }
-    unpark(deps, repository, number);
-    return { key: "unparked" };
-  }
-  if (step.act === "release") {
-    unpark(deps, repository, number);
-    try {
-      deps.note(repository, number, releaseNote(step.held));
-      return { key: "released" };
-    } catch (error) {
-      return { key: "released", problem: `released, but the note saying why was not posted: ${oneLine(error.message)}` };
-    }
-  }
-  const answer = deps.answer(repository, number);
-  if (!answer || Number(answer.id) < Number(step.parkId)) {
-    deps.put({ repository, issue: number, question: step.question, cwd });
-    return { key: "asked" };
-  }
-  unpark(deps, repository, number);
-  return { key: "unparked" };
-}
 
 // ASSUMPTION: the reask node runs under a timeout of 10 minutes, and
 // putQuestion takes up to about a minute per question. Counted from the
@@ -189,15 +74,15 @@ export const BUDGET_MS = 8 * 60_000;
 // at or after `deadline`. The report names issues by number under keys of
 // its own; daily-review reads a top-level `issue`, `state` or `reason` as a
 // queue's pick.
-export function sweep({ plan, repository, cwd, deadline }, deps = DEPS) {
-  const report = { asked: [], unparked: [], released: [], retried: [], stuck: [], waiting: [], problems: [], later: [] };
+export function sweep({ plan, repository, cwd, deadline, reviewBlocked = () => true }, deps = DEPS) {
+  const report = emptySweepReport();
   for (const step of plan) {
     if (deps.now() >= deadline) {
       report.later.push(step.number);
       continue;
     }
     try {
-      const { key, problem } = sweepOne(step, { repository, cwd }, deps);
+      const { key, problem } = sweepOne(step, { repository, cwd }, { ...deps, reviewBlocked });
       report[key].push(step.number);
       if (problem) {
         report.problems.push(`#${step.number}: ${problem}`);

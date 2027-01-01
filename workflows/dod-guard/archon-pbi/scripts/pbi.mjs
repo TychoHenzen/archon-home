@@ -7,12 +7,13 @@
 // of its own that loads none of the modules these commands load (pbi-report.mjs).
 import { runCli } from "../../archon-shared/scripts/cli.mjs";
 import { reaskOf } from "./reask-tick.mjs";
+import { reviewReaskOf } from "./review-reask-tick.mjs";
 import { nextQuestion } from "./questions.mjs";
 import { answerCommand, gateCommand, questionCommand, recordAnswersCommand } from "./pbi-ask.mjs";
 import { closeCommand } from "./pbi-close.mjs";
 import { pickCommand } from "./pbi-pick.mjs";
 import { queuePreflight } from "./pick-checks.mjs";
-import { busyReason } from "./runs.mjs";
+import { reaskBusy } from "./runs.mjs";
 import { fitCommand, routeCommand } from "./pbi-route.mjs";
 import { actCommand, settleCommand } from "./pbi-settle.mjs";
 import { leftCommand, nextCommand, recordCommand, statusCommand, tasksCommand } from "./pbi-tasks.mjs";
@@ -26,7 +27,8 @@ runCli({
   commands: {
     preflight: (args) => JSON.stringify(queuePreflight(args)),
     pick: pickCommand,
-    reask: (args) => JSON.stringify(reaskOf(args, { busy: busyReason })),
+    reask: (args) => JSON.stringify(reaskOf(args, { busy: reaskBusy })),
+    "review-reask": (args) => JSON.stringify(reviewReaskOf(args)),
     route: routeCommand,
     fit: fitCommand,
     close: closeCommand,

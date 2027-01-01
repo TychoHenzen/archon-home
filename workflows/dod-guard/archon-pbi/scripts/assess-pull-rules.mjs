@@ -1,0 +1,99 @@
+import {
+  checkpointAtHead,
+  declaresOrdinary,
+  failedChecks,
+  ORDINARY_DECLARATION,
+  partly,
+  threadWithoutComment,
+  unresolvedThreads,
+} from "./assess-reading.mjs";
+import { reviewAssessment } from "./assess-review-evidence.mjs";
+import { decided, short, undecided } from "./assess-verdicts.mjs";
+
+function mergeRule(state) {
+  const { pull } = state;
+  if (pull.mergeable === "CONFLICTING") {
+    return decided("conflict-triage", state, `#${pull.number} conflicts with its base`);
+  }
+  if (pull.mergeable !== "MERGEABLE") {
+    return undecided(`GitHub reports #${pull.number}'s mergeability as ${pull.mergeable}`);
+  }
+  return null;
+}
+
+function checkpointRule(state) {
+  const { facts, pull } = state;
+  const converged = checkpointAtHead(facts, pull.headRefOid);
+  if (typeof converged === "string") {
+    return undecided(`#${facts.issue}'s handoff could not be read: ${converged}`);
+  }
+  if (!converged && pull.isDraft === false) return undecided(`#${pull.number} needs a checkpoint at ${short(pull.headRefOid)} before completion`);
+  const reason = `the handoff has no preflight checkpoint at ${short(pull.headRefOid)}`;
+  return converged ? null : decided("submit-draft-pr", state, reason);
+}
+
+function declarationRule(state) {
+  if (state.pull.isDraft === false && !declaresOrdinary(state.pull)) {
+    const incomplete = wholeReadRule(state);
+    if (incomplete) return incomplete;
+    const reason = `Ready PR #${state.pull.number} needs ordinary convergence evidence before completion`;
+    return reviewRule(state) ?? threadRule(state) ?? checkRule(state) ?? undecided(reason);
+  }
+  const reason = `#${state.pull.number}'s Convergence lacks "${ORDINARY_DECLARATION}"`;
+  return declaresOrdinary(state.pull) ? null : decided("submit-draft-pr", state, reason);
+}
+
+const convergenceRule = (state) => (state.path === "structured" ? checkpointRule(state) : declarationRule(state));
+
+function wholeReadRule({ facts, pull }) {
+  const missing = partly(pull, facts.checks);
+  return missing ? undecided(missing) : null;
+}
+
+function reviewRule(state) {
+  const assessment = reviewAssessment(state.pull);
+  if (!assessment.found) {
+    const reason = `#${state.pull.number} converged at ${short(state.pull.headRefOid)} and has no review-pr review`;
+    return decided("review-pr", state, reason);
+  }
+  return assessment.reason ? undecided(assessment.reason) : null;
+}
+
+function threadRule(state) {
+  const { pull } = state;
+  const threads = unresolvedThreads(pull);
+  if (threads === null) {
+    return undecided(threadWithoutComment(pull));
+  }
+  if (threads.length === 0) {
+    return null;
+  }
+  const findings = threads.join(" ");
+  const reason = `#${pull.number} is reviewed and has unresolved threads: ${findings}`;
+  return decided("fix-pr-review", { ...state, findings }, reason);
+}
+
+function checkRule(state) {
+  const { facts, pull } = state;
+  const failed = failedChecks(facts.checks);
+  if (failed.length === 0) {
+    return null;
+  }
+  return decided("repair-check", state, `required checks failed at ${short(pull.headRefOid)}: ${failed.join(", ")}`);
+}
+
+const pullRulesInOrder = [mergeRule, convergenceRule, wholeReadRule, reviewRule, threadRule, checkRule];
+
+export function pullRules(state) {
+  const { pull, branch } = state;
+  if (pull === null) {
+    return decided("submit-draft-pr", state, `${branch.name} has no open pull request`);
+  }
+  for (const rule of pullRulesInOrder) {
+    const verdict = rule(state);
+    if (verdict) {
+      return verdict;
+    }
+  }
+  return decided("complete-pr", state, `#${pull.number} is reviewed and has no unresolved review thread`);
+}
