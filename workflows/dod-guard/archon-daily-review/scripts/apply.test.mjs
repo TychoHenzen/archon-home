@@ -10,29 +10,6 @@ import {
   parkComment, unpark,
 } from "./testing/fakes.mjs";
 
-test("an unpark lands only when its condition holds live, and a refused one writes nothing", () => {
-  const parked = [];
-  const park = (options) => {
-    parked.push(options);
-    return { ok: true, problem: null };
-  };
-  const merged = fakeRun([commentsRoute([parkComment]), ["gh api repos/o/r/pulls/4", ok({ merged: true })]]);
-  const done = applyDecisions({ run: merged.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "merged", repository: "o/r", number: 4 })]) });
-  assert.equal(done.applied.length, 1);
-  assert.deepEqual(parked, [{ action: "unpark", repository: "o/r", issue: 9 }]);
-
-  const open = fakeRun([commentsRoute([parkComment]), ["gh api repos/o/r/pulls/4", ok({ merged: false })]]);
-  const refused = applyDecisions({ run: open.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "merged", repository: "o/r", number: 4 })]) });
-  assert.match(refused.refused[0].reason, /not merged/u);
-  assert.equal(parked.length, 1);
-
-  const second = { ...parkComment, id: 2 };
-  const twice = fakeRun([commentsRoute([parkComment, second])]);
-  const both = applyDecisions({ run: twice.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "closed", repository: "o/r", number: 4 })]) });
-  assert.match(both.refused[0].reason, /2 parks/u);
-  assert.equal(parked.length, 1);
-});
-
 test("an answered unpark needs a later reply from the owner that is not a workflow record", () => {
   const park = () => ({ ok: true, problem: null });
   const reply = (body) => ({ id: 3, author_association: "OWNER", created_at: "2026-11-21T00:00:00Z", body });

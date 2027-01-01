@@ -11,20 +11,45 @@ const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
 export const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
-const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
+const REFERENCE = new RegExp(
+  [
+    String.raw`https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(?:issues|pull)\/(\d+)\b`,
+    String.raw`([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)\b`,
+    String.raw`(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b`,
+  ].join("|"),
+  "giu",
+);
 const PARK_LIMIT = 100;
 
 export function itemState(run, repository, number) {
   const reply = run("gh", ["api", `repos/${repository}/issues/${number}`]);
-  if (reply.status !== 0) return { number, state: "unknown" };
-  const item = JSON.parse(reply.stdout);
+  return itemStateFromReply(reply, repository, number);
+}
+
+function itemStateFromReply(reply, repository, number) {
+  if (reply.status !== 0) return unknownItem(repository, number);
+  const item = parseItem(reply.stdout);
+  if (!item || typeof item.state !== "string") return unknownItem(repository, number);
   return {
+    repository,
     number,
     kind: item.pull_request ? "pull request" : "issue",
     state: item.state,
     merged: Boolean(item.pull_request?.merged_at),
     title: clip(item.title, 120),
   };
+}
+
+function unknownItem(repository, number) {
+  return { repository, number, state: "unknown" };
+}
+
+function parseItem(stdout) {
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    return null;
+  }
 }
 
 // The parks on one issue's comments, each with every later comment by someone
@@ -39,9 +64,23 @@ export function parksOn(comments, { repository, issue, title }) {
   });
 }
 
-function referencesOf({ issue, blocked, unblocksWhen }) {
-  const numbers = [...`${blocked}\n${unblocksWhen}`.matchAll(REFERENCE)].map((match) => Number(match[1]));
-  return [...new Set(numbers)].filter((number) => positive(number) && number !== issue).slice(0, 6);
+function referenceFromMatch(match, repository) {
+  if (match[1]) return { repository: `${match[1]}/${match[2]}`, number: Number(match[3]) };
+  if (match[4]) return { repository: match[4], number: Number(match[5]) };
+  return { repository, number: Number(match[6]) };
+}
+
+function referencesOf({ repository, issue, blocked, unblocksWhen }) {
+  const matches = [...`${blocked}\n${unblocksWhen}`.matchAll(REFERENCE)];
+  const references = matches
+    .map((match) => referenceFromMatch(match, repository))
+    .filter(({ repository: itemRepository, number }) =>
+      positive(number) && (itemRepository !== repository || number !== issue),
+    );
+  const unique = new Map(
+    references.map((reference) => [`${reference.repository}#${reference.number}`, reference]),
+  );
+  return [...unique.values()].slice(0, 6);
 }
 
 function collectionFor(park, runs) {
@@ -57,7 +96,7 @@ function collectPark(run, park, { runs, parks, onPark }) {
   const collected = collectionFor(park, runs);
   parks.push(collected);
   onPark(collected);
-  collected.references = referencesOf(park).map((reference) => itemState(run, park.repository, reference));
+  collected.references = referencesOf(park).map(({ repository, number }) => itemState(run, repository, number));
   collected.referencesComplete = true;
 }
 
