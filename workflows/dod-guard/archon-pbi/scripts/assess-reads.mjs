@@ -5,6 +5,7 @@ import { ghCalls } from "../../archon-shared/scripts/gh-read.mjs";
 import { declaresOrdinary } from "./assess-reading.mjs";
 import { LINKED_PULL_QUERY, linkedOrdinaryPull } from "./assess-linked.mjs";
 import { PULLS_QUERY, CHECKS_QUERY } from "./assess-queries.mjs";
+import { completePullReview } from "./assess-review-pages.mjs";
 export { PULLS_QUERY, CHECKS_QUERY } from "./assess-queries.mjs";
 
 // ASSUMPTION: GitHub works out a new head's mergeability within a few seconds;
@@ -17,7 +18,9 @@ function graphql(gh, query, fields) {
   for (const [name, value] of Object.entries(fields)) {
     args.push(typeof value === "number" ? "-F" : "-f", `${name}=${value}`);
   }
-  return JSON.parse(gh(args)).data.repository;
+  const read = JSON.parse(gh(args));
+  if (read.errors?.length || !read.data?.repository) throw new Error("GitHub returned an incomplete review read");
+  return read.data.repository;
 }
 
 function readPulls(gh, { repository, branch }, wait) {
@@ -27,7 +30,8 @@ function readPulls(gh, { repository, branch }, wait) {
       (pull) => !pull.isCrossRepository,
     );
     if (read >= MERGEABLE_READS || !pulls.some((pull) => pull.mergeable === "UNKNOWN")) {
-      return pulls;
+      const readPage = (query, fields) => graphql(gh, query, { owner, name, ...fields }).pullRequest;
+      return pulls.map((pull) => completePullReview(pull, readPage));
     }
     wait(MERGEABLE_WAIT_MS);
   }
