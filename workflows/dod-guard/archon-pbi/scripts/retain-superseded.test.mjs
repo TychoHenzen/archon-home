@@ -65,3 +65,15 @@ test("changes after preview refuse before preservation or switch", (t) => {
   }), /preview changed/u);
   assert.equal(git(f.path, ["branch", "--show-current"]).trim(), branch);
 });
+
+test("a new owner after the private backup refuses without switching", (t) => {
+  const f = fixture(t);
+  const preview = previewRetention(f.root, f.request, f.read);
+  let reads = 0;
+  const read = () => ({ ...f.read(), live: ++reads > 1 });
+  assert.throws(() => applyRetention(f.root, f.request, {
+    authoritySha: preview.authoritySha, evidenceDir: f.evidenceDir,
+    deps: { read, preserve: () => f.evidenceDir, switch: () => assert.fail("unexpected switch") },
+  }), /active owner/u);
+  assert.equal(git(f.path, ["branch", "--show-current"]).trim(), branch);
+});

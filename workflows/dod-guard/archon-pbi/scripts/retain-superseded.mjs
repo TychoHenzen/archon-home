@@ -24,20 +24,23 @@ const defaults = {
   ref: (root, name) => text(root, ["rev-parse", `refs/heads/${name}`]),
 };
 
+function verifyReleasedRefs({ root, checkout, branch }, tools) {
+  const held = tools.held(root);
+  if (held.has(checkout.branch) || !held.has(branch)) throw new Error("delivery branch release could not be verified");
+  if (tools.ref(root, checkout.branch) !== checkout.head) {
+    throw new Error("delivery branch ref changed after retention");
+  }
+}
+
 function verifyRelease({ root, request, checkout, branch }, tools) {
   const after = tools.read(root, request);
   verifyRetained(checkout, after.checkout, branch);
   if (after.pull.head !== request.head || after.pull.remoteHead !== request.head) {
     throw new Error("replacement head changed after retention; stop without fallback");
   }
-  const held = tools.held(root);
-  if (held.has(checkout.branch) || !held.has(branch)) throw new Error("delivery branch release could not be verified");
-  if (tools.ref(root, checkout.branch) !== checkout.head) {
-    throw new Error("delivery branch ref changed after retention");
-  }
+  verifyReleasedRefs({ root, checkout, branch }, tools);
   return after.checkout;
 }
-
 export function applyRetention(root, request, { authoritySha, evidenceDir, deps = {} }) {
   const tools = { ...defaults, ...deps };
   const preview = previewRetention(root, request, tools.read);
