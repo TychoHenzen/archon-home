@@ -4,6 +4,7 @@
 
 let serial = 0;
 export function run({
+  id: suppliedId,
   workflow = "pbi-build-queue",
   status = "completed",
   binding = "b-build",
@@ -14,7 +15,7 @@ export function run({
   inputs = {},
 } = {}) {
   serial += 1;
-  const id = `00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`;
+  const id = suppliedId ?? `00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`;
   const ended = status === "completed" || status === "failed";
   const end = () => new Date(Date.parse(at) + minutes * 60_000).toISOString();
   const start = binding ? { bindingId: binding } : undefined;

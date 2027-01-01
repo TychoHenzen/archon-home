@@ -122,6 +122,10 @@ digest shows it. Read every `workflows` row with a `binding` and the digest's
   twice its interval and 2 hours (`lastStartedAt` is its newest start, null
   when no run read reached it, and `stoppedHours` says for how long). A stage
   the repository's dispatch run leaves out is never `stopped`.
+- A row with `activeWorkers` names pending or running worker runs for its
+  queue. Report each worker's run id with the queue's `lastStartedAt`, and say
+  the worker is active so an old queue start is not mistaken for a stopped
+  scheduler.
 - A run in `stuck` has been pending or running for over 8 hours, and `binding`
   names the binding that started it, or is null for a worker run its queue
   started: a binding whose capacity is full skips every fire while its run

@@ -7,6 +7,7 @@ import { leftOut } from "./left-out.mjs";
 import { bindingOf } from "./run-nodes.mjs";
 import { hoursOf, startedOf } from "./run-stuck.mjs";
 import { taskNameOf } from "./scheduled-tasks.mjs";
+import { workerOf } from "../../archon-shared/scripts/worker.mjs";
 
 // ASSUMPTION: a binding is stopped when its newest run is older than twice its
 // interval and than 2 hours. Idle queues start once an hour (the dispatch
@@ -61,8 +62,16 @@ function quietness({ id, intervalSeconds }, { runs, out, reach, now }) {
   return { newest, age, stopped: timed && isStopped(intervalSeconds, age, { reach, now }) };
 }
 
+function activeWorkers(workflow, live) {
+  const worker = workerOf(workflow);
+  if (!worker) return [];
+  return live
+    .filter((run) => run.workflow_name === worker && ["pending", "running"].includes(run.status))
+    .map(({ id, status, started_at }) => ({ id, status, startedAt: started_at }));
+}
+
 // One state per binding that Archon can start: when it last started a run,
-// whether it has stopped, for how many hours, and its Windows task.
+// whether it has stopped, for how many hours, its active workers and Windows task.
 // `runs` are the listing, newest first and back to its oldest run, and `live`
 // the pending and running runs, whenever they began. A live run is a start for
 // a binding's newest run but says nothing of how far the listing reaches.
@@ -74,12 +83,14 @@ export function bindingStates({ bindings, runs, live = [], now, tasks }) {
     .filter(({ problem }) => !problem)
     .map((binding) => {
       const { newest, age, stopped } = quietness(binding, read);
+      const workers = activeWorkers(binding.workflow, live);
       return {
         binding: binding.id,
         workflow: binding.workflow,
         lastStartedAt: newest?.started_at ?? null,
-        stopped,
-        stoppedHours: stopped && age !== null ? hoursOf(age) : null,
+        stopped: stopped && workers.length === 0,
+        stoppedHours: stopped && workers.length === 0 && age !== null ? hoursOf(age) : null,
+        activeWorkers: workers,
         task: taskOf(tasks, binding.id),
       };
     });
