@@ -33,6 +33,7 @@ test("prepare exposes tracked checkout and pinned guidance reads with run artifa
   const manifest = JSON.parse(readFileSync(join(artifacts, "refine-files.json"), "utf8"));
 
   assert.equal(input.body, "source");
+  assert.equal(input.requestQuote, null);
   assert.deepEqual(input.refineRequests, [{ commentId: 7, reason: "clarify the scope" }]);
   assert.deepEqual(requestCalls, [{
     dodGuard,

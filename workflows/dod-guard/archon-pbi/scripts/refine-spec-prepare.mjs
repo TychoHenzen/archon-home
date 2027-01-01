@@ -1,5 +1,6 @@
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { requestQuoteOf } from "./refine-spec-quote.mjs";
 import { writePreparationManifest } from "./refine-spec-manifest.mjs";
 import { gh, refineRequestAction } from "./refine-spec-runtime.mjs";
 
@@ -37,6 +38,7 @@ function preparedInput(context) {
     throw new Error(`Could not read refine requests for issue #${context.issue}`);
   }
   input.refineRequests = requestResult.requests;
+  input.requestQuote = requestQuoteOf(input.body);
   return input;
 }
 
