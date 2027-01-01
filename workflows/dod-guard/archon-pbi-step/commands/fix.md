@@ -18,6 +18,4 @@ Direction for this step (empty means none; follow it as the stage rules'
 Carry out each per-finding fix plan yourself. Its "Rebind the handoff" section
 rewrites the checkpoint at the new head, so run no submit-draft-pr after it.
 
-Declare `advanced` once every named finding is fixed or declined with
-evidence and its thread is resolved. Declare `blocked` on any stop the skill
-names.
+Every originally selected finding is actionable regardless of severity. Do not skip a MINOR finding, defer an original finding merely to satisfy the step budget, or start a second formal review. Declare `advanced` once every named finding is fixed or legitimately declined with evidence and its thread is resolved; the next route rereads outstanding threads. Declare `blocked` on any genuine stop the skill names, preserving all verified fixes and unresolved original threads.
