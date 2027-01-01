@@ -1,5 +1,6 @@
 // The failed runs nothing has picked up, as the digest lists them: each with
 // its issue's state, whether anybody still needs it, and its worktree.
+import { untilCollectionDeadline } from "./collection-budget.mjs";
 import { REPOSITORY } from "./decisions.mjs";
 import { itemState } from "./issues.mjs";
 import { runEntry, staleOf, worktreeState } from "./run-entries.mjs";
@@ -27,6 +28,17 @@ function openEntry(r, { run, git, now, known, repositoryOfRun }) {
   };
 }
 
+function openEntries(runs, context, inTime) {
+  const entries = [];
+  for (const r of runs) {
+    if (!inTime()) break;
+    const entry = untilCollectionDeadline(() => openEntry(r, context));
+    if (entry === null) break;
+    entries.push(entry);
+  }
+  return entries;
+}
+
 // The newest open runs, up to OPEN_LIMIT, as Archon listed them (`runs`) and as
 // the digest lists them (`entries`), which stop once `inTime()` is false. A
 // listing as long as its limit may have left runs out and cannot tell, so
@@ -34,23 +46,9 @@ function openEntry(r, { run, git, now, known, repositoryOfRun }) {
 // `listing(limit)` lists the newest `limit` open runs; `context` is what an
 // entry is built from.
 export function readOpen(listing, context, inTime) {
-  let runs;
-  try {
-    runs = listing(OPEN_LIMIT);
-  } catch (error) {
-    if (!error?.collectionDeadline) throw error;
-    return { runs: [], entries: [], read: { complete: false, runsRead: 0 } };
-  }
-  const entries = [];
-  for (const r of runs) {
-    if (!inTime()) break;
-    try {
-      entries.push(openEntry(r, context));
-    } catch (error) {
-      if (!error?.collectionDeadline) throw error;
-      break;
-    }
-  }
+  const runs = untilCollectionDeadline(() => listing(OPEN_LIMIT));
+  if (runs === null) return { runs: [], entries: [], read: { complete: false, runsRead: 0 } };
+  const entries = openEntries(runs, context, inTime);
   const complete = runs.length < OPEN_LIMIT && entries.length === runs.length;
   return { runs, entries, read: { complete, runsRead: entries.length } };
 }

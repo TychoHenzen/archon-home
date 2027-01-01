@@ -6,6 +6,18 @@ import { git } from "./refs.mjs";
 
 export const GATE = "packages/quality-guard/skills/quality-refactor/scripts/quality-pr-gate.mjs";
 
+export class ToolExitError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function toolFailure({ result, tool, args, detail }) {
+  const message = `${tool} ${args[0]} failed: ${detail || `exit ${result.status}`}`;
+  return result.error || result.signal ? new Error(message) : new ToolExitError(message, result.status);
+}
+
 export function runTool(repo, tool, args) {
   const result = spawnSync(tool, args, {
     cwd: repo, encoding: "utf8", windowsHide: true, timeout: 120_000,
@@ -13,7 +25,7 @@ export function runTool(repo, tool, args) {
   const detail = result.error?.message ||
     [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
   if (result.status !== 0) {
-    throw new Error(`${tool} ${args[0]} failed: ${detail || `exit ${result.status}`}`);
+    throw toolFailure({ result, tool, args, detail });
   }
   return result.stdout.trim();
 }

@@ -13,11 +13,11 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { importDodGuard } from "../../archon-shared/scripts/dod-guard.mjs";
-import { ghLimits, withinBudget } from "../../archon-shared/scripts/gh-budget.mjs";
+import { withPickBudget } from "./pick-budget.mjs";
 import { fullSnapshot } from "./closure-run.mjs";
-import { inTime, isOutOfTime, timeoutFor, waitingFor } from "./deadline.mjs";
+import { inTime, isOutOfTime } from "./deadline.mjs";
 import { patchedSnapshot, reads } from "./pick-changes.mjs";
-import { savePatched } from "./pick-save.mjs";
+import { coversRoots, savePatched } from "./pick-save.mjs";
 import { classify, readinessOf } from "./queue.mjs";
 import { ghPulls } from "./open-pulls.mjs";
 import { comparable, isAged, probe, readStored, storeDir, storeEntry, unchanged } from "./unchanged.mjs";
@@ -36,27 +36,10 @@ function probed(repository, deadline, { gh, probeSpawn: spawn }) {
   }
 }
 
-// The pick's decision. `decide({ classified, verdicts })` is pickFrom's. The
-// pick's `deadline` (deadline.mjs) bounds the whole read, as it does in
-// queue.mjs readQueue: no read starts after it, and it throws OutOfTime.
-// `seams` are the tests': `gh` answers the change query and the read of the
-// changed issues, `details` and `annotate` stand in for details.mjs
-// readDetails and closure-run.mjs reannotate, `take` takes the whole
-// snapshot as closure-run.mjs fullSnapshot does, `readPulls` is ghPulls's,
-// `store` the folder the snapshots are saved in ("" for none), `now` the
-// clock, and `limits` gh-budget.mjs's.
+// Apply one deadline and GitHub budget to the cached or whole Project read.
+// The test seams substitute reads, the cache store and the clock.
 export function pickQueue(options, seams = {}) {
-  const { deadline = null } = options;
-  const limits = (original) => {
-    try {
-      return waitingFor(deadline, "the GitHub rate-limit check", () =>
-        (seams.limits ?? ghLimits)({ timeout: timeoutFor(deadline) || undefined, spawn: seams.budgetSpawn }));
-    } catch (error) {
-      throw original && isOutOfTime(error) ? original : error;
-    }
-  };
-  const recheck = (error) => !isOutOfTime(error) && (deadline === null || Date.now() < deadline);
-  return withinBudget(() => pickRead(options, seams), { limits, recheck });
+  return withPickBudget(options, seams, () => pickRead(options, seams));
 }
 
 function pickRead(options, seams) {
@@ -80,6 +63,12 @@ function trusted({ queue, apply = true }, { saved, at, today, looked }) {
 // The pick on `snapshot` when it finds nothing to do there, or null.
 function idleOn({ repository, flow = "plan", decide }, snapshot, saved) {
   const classified = classify(snapshot, { flow, repository });
+  // Unparking can create an in-progress root even when all open PRs stayed
+  // the same. Missing readiness would wrongly route it to the build queue.
+  if (!coversRoots(classified, saved.verdicts)) {
+    reads("the in-progress roots changed; their merge readiness must be read");
+    return null;
+  }
   const picked = decide({ classified, verdicts: new Map(saved.verdicts) });
   return picked.state === "idle" ? picked : null;
 }

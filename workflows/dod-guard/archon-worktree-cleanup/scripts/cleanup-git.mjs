@@ -33,7 +33,10 @@ const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
 
 // One run of the command, and what it printed.
 function runOnce(command, args, { cwd, spawn, timeout }) {
-  const result = spawn(command, args, { cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...(timeout === undefined ? {} : { timeout }) });
+  const result = spawn(command, args, {
+    cwd, env: gitEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+    ...(timeout === undefined ? {} : { timeout }),
+  });
   if (result.error) {
     throw Object.assign(new Error(`${command} did not start: ${result.error.message}`), { code: result.error.code });
   }

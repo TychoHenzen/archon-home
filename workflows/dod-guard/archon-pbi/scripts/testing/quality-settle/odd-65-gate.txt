@@ -1,0 +1,14 @@
+kubejs/server_scripts/ev_motor.js:5 line-length: line is 105 chars (width 80)
+kubejs/server_scripts/extended_crafting.js:27 function-length: big() is 51 lines
+kubejs/server_scripts/extended_crafting.js:60 line-length: line is 84 chars (width 80)
+kubejs/server_scripts/extended_crafting.js:71 line-length: line is 84 chars (width 80)
+scripts/quests/chapters/ev.py:1 file-length: file is 116 lines
+scripts/quests/chapters/ev.py:19 line-length: line is 122 chars (width 120)
+scripts/test-turtles/sites.py:125 else-branch: fields() has 1 if/else branch(es); review whether a guard clause or polymorphism reads better
+scripts/test_checks.py:1343 complexity: test_the_ev_motor_field_site_runs_two_batches_with_five_projector_spacing() cyclomatic complexity 7
+scripts/test_checks.py:1602 line-length: line is 121 chars (width 120)
+scripts/test_checks.py:1790 complexity: test_the_ev_motor_core_uses_all_five_layers_and_has_no_small_field_bypass() cyclomatic complexity 7
+scripts/test_ev_parts.py:1 file-length: file is 123 lines
+scripts/test_ev_parts.py:89 line-length: line is 122 chars (width 120)
+quality-pr-gate: 12 new finding(s) block this pull request
+quality-pr-gate: Pre-existing quota NOT met: remove 1 medium/high finding(s) that were already in the changed files (removed 0 medium/high and 0 low; 56 medium/high and 0 low were there).

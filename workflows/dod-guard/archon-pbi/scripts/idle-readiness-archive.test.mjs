@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { scratch } from "../../archon-shared/scripts/testing.mjs";
+import { pickQueue } from "./pick-queue.mjs";
+import { legacyPicker } from "./testing/archived-cache-history.mjs";
+import { replay } from "./testing/archived-cache-replay.mjs";
+const archive = new URL("testing/fixtures/archived-cache-256/cache.json", import.meta.url);
+
+test("the archived #256/#257 cache replays the old idle and corrected whole-read picker", async (t) => {
+  const before = readFileSync(archive);
+  const fixture = JSON.parse(before);
+  const { old, fixed, sha256 } = fixture;
+  assert.equal(sha256.old, "98b19533daac8199cafed72f18f39188f8b94b2afc429e23219c02e64331a736");
+  assert.equal(sha256.fixed, "5aad9874ae0e34c3e33f58daa01921a1836cb4ccfc7f50a8c6a8f6d115064d84");
+  assert.equal(old.at, "2026-12-31T09:54:10.497Z");
+  assert.deepEqual(old.snapshot.issues[0].comments.map(({ body }) => body.length), [623, 649]);
+  assert.deepEqual(fixed.snapshot.issues[0].comments, [old.snapshot.issues[0].comments[1]]);
+  assert.equal(old.snapshot.pullRequests[0].number, 257);
+  assert.deepEqual(old.snapshot.pullRequests, fixed.snapshot.pullRequests);
+  const legacy = replay(await legacyPicker(), fixture, scratch(t, "archived-old-"));
+  assert.equal(legacy.picked.state, "idle");
+  assert.equal(legacy.whole, 0);
+  assert.equal(legacy.verdict, null);
+  const corrected = replay(pickQueue, fixture, scratch(t, "archived-fixed-"));
+  assert.equal(corrected.picked.state, "preview");
+  assert.equal(corrected.picked.issue, 256);
+  assert.equal(corrected.whole, 1);
+  assert.deepEqual(corrected.verdict, fixed.verdicts[0][1]);
+  assert.deepEqual(readFileSync(archive), before, "the archived source fixture bytes remain unchanged");
+});
