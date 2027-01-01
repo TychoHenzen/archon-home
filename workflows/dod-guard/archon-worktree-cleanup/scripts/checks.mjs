@@ -3,8 +3,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isRemoteTimeout, remoteCheckReader } from "./remote-check.mjs";
 
-// Only merge, worktree-list and direct local-ref read errors are retryable.
+// Only merge, worktree-list, direct local-ref and exact remote timeout errors are retryable.
 const CHECK_ERROR = /^(?:merge check failed: |Command failed: git -C .+? worktree list\b)/u;
 
 const BRANCH_CHECK = new RegExp(
@@ -13,7 +14,7 @@ const BRANCH_CHECK = new RegExp(
   "u",
 );
 
-export const isCheckError = (error) => CHECK_ERROR.test(error) || BRANCH_CHECK.test(error);
+export const isCheckError = (error) => CHECK_ERROR.test(error) || BRANCH_CHECK.test(error) || isRemoteTimeout(error);
 
 // Repeat only named reads; show-ref drops --quiet so git reports what it found.
 const READS = [
@@ -33,21 +34,25 @@ export const NO_READ = "Archon's error names no git read this run can repeat, so
 
 // Git's answer now to the read the error names: what git printed, or that the
 // read succeeds now.
+function readAnswer(git, read, match) {
+  const args = ["-C", match[1], ...read.args(match)];
+  try {
+    const result = git(undefined, args);
+    if (result.status === 0) return read.passed(match);
+    return `git ${args.join(" ")} exited with code ${result.status}: ${result.stderr.trim() || "it printed nothing"}`;
+  } catch (failure) {
+    return failure.message;
+  }
+}
+
 export function gitAnswer(git, error) {
   for (const read of READS) {
     const match = read.pattern.exec(error);
-    if (!match) continue;
-    const args = ["-C", match[1], ...read.args(match)];
-    try {
-      const result = git(undefined, args);
-      if (result.status === 0) return read.passed(match);
-      return `git ${args.join(" ")} exited with code ${result.status}: ${result.stderr.trim() || "it printed nothing"}`;
-    } catch (failure) {
-      return failure.message;
-    }
+    if (match) return readAnswer(git, read, match);
   }
   return NO_READ;
 }
+export const createGitAnswer = (git) => remoteCheckReader(git, (error) => gitAnswer(git, error));
 
 // Every run on this machine reads and writes the same file, because every run
 // checks every registered project's worktrees.
