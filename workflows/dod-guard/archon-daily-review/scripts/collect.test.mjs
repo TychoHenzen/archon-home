@@ -71,6 +71,7 @@ test("gather builds the digest from Archon's runs, the bindings and the parked i
   assert.equal(digest.failureGroups[0].runs.length, 1);
   assert.equal(digest.bindings[0].repository, "o/r");
   assert.deepEqual(digest.parks[0].references, [{
+    repository: "o/r",
     number: 4,
     kind: "pull request",
     state: "closed",

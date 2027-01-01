@@ -11,14 +11,22 @@ const { parkedRecords } = await importDodGuard("lib", "parked-record.mjs");
 
 export const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
-const REFERENCE = /(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
+const REFERENCE =
+  /https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/(?:issues|pull)\/(\d+)\b|([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)\b|(?:#|\b(?:PR|pull request|issue)\s+#?)(\d+)\b/giu;
 const PARK_LIMIT = 100;
 
 export function itemState(run, repository, number) {
   const reply = run("gh", ["api", `repos/${repository}/issues/${number}`]);
-  if (reply.status !== 0) return { number, state: "unknown" };
-  const item = JSON.parse(reply.stdout);
+  if (reply.status !== 0) return { repository, number, state: "unknown" };
+  let item;
+  try {
+    item = JSON.parse(reply.stdout);
+  } catch {
+    return { repository, number, state: "unknown" };
+  }
+  if (!item || typeof item.state !== "string") return { repository, number, state: "unknown" };
   return {
+    repository,
     number,
     kind: item.pull_request ? "pull request" : "issue",
     state: item.state,
@@ -39,9 +47,17 @@ export function parksOn(comments, { repository, issue, title }) {
   });
 }
 
-function referencesOf({ issue, blocked, unblocksWhen }) {
-  const numbers = [...`${blocked}\n${unblocksWhen}`.matchAll(REFERENCE)].map((match) => Number(match[1]));
-  return [...new Set(numbers)].filter((number) => positive(number) && number !== issue).slice(0, 6);
+function referencesOf({ repository, issue, blocked, unblocksWhen }) {
+  const references = [];
+  for (const match of `${blocked}\n${unblocksWhen}`.matchAll(REFERENCE)) {
+    const qualifiedRepository = match[1] ? `${match[1]}/${match[2]}` : match[4] ?? repository;
+    const number = Number(match[1] ? match[3] : match[4] ? match[5] : match[6]);
+    if (!positive(number) || (qualifiedRepository === repository && number === issue)) continue;
+    if (!references.some((reference) => reference.repository === qualifiedRepository && reference.number === number)) {
+      references.push({ repository: qualifiedRepository, number });
+    }
+  }
+  return references.slice(0, 6);
 }
 
 function collectionFor(park, runs) {
@@ -57,7 +73,7 @@ function collectPark(run, park, { runs, parks, onPark }) {
   const collected = collectionFor(park, runs);
   parks.push(collected);
   onPark(collected);
-  collected.references = referencesOf(park).map((reference) => itemState(run, park.repository, reference));
+  collected.references = referencesOf(park).map(({ repository, number }) => itemState(run, repository, number));
   collected.referencesComplete = true;
 }
 

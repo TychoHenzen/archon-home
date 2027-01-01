@@ -26,6 +26,11 @@ test("an unpark lands only when its condition holds live, and a refused one writ
   assert.match(refused.refused[0].reason, /not merged/u);
   assert.equal(parked.length, 1);
 
+  const unreadable = fakeRun([commentsRoute([parkComment]), ["gh api repos/o/r/pulls/4", { status: 1, stdout: "", stderr: "not found" }]]);
+  const unknown = applyDecisions({ run: unreadable.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "merged", repository: "o/r", number: 4 })]) });
+  assert.match(unknown.refused[0].reason, /could not be read/u);
+  assert.equal(parked.length, 1);
+
   const second = { ...parkComment, id: 2 };
   const twice = fakeRun([commentsRoute([parkComment, second])]);
   const both = applyDecisions({ run: twice.fn, git: runGit, park, digest: digestOf(), decisions: decisionsOf([unpark({ type: "closed", repository: "o/r", number: 4 })]) });
