@@ -70,9 +70,11 @@ before this session:
 - A `workflows` row with a binding also gives `lastStartedAt` (the start of
   the binding's newest run, from before the window too, or null when no run
   read reached it), `stopped` (no run for longer than the policy's bound),
-  `stoppedHours` (how long, or null) and `task`: `{ name, enabled }` of the
-  Windows scheduled task named for the binding, or null. A binding that
-  started no run in the window still has a row, with `runs: 0`.
+  `stoppedHours` (how long, or null), `activeWorkers` (pending or running
+  worker runs for that queue, each with its run `id`, `status` and
+  `startedAt`) and `task`: `{ name, enabled }` of the Windows scheduled task
+  named for the binding, or null. A binding that started no run in the window
+  still has a row, with `runs: 0`.
 - `stuck`: the runs that are pending or running for over 8 hours, however
   long ago they began, each with its `binding`, `status`, `project` and
   `ageHours`. `scheduledTasksRead` says whether the Windows tasks were read.

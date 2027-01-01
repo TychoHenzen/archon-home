@@ -53,6 +53,19 @@ test("Keeps: a binding that started a run in the window keeps its counts and is 
   assert.doesNotMatch(collected(digest).reason, /stopped/u);
 });
 
+test("Keeps: a disabled dispatcher with no starts is still reported as stopped", (t) => {
+  const { digest } = digestOver(t, [], {
+    now: Date.parse("2027-01-01T13:23:00Z"),
+    bindings: [DISPATCH],
+    tasks: [{ name: "Archon-dod-guard-pbi-dispatch", enabled: false }],
+  });
+
+  const dispatch = rowOf(digest, DISPATCH.id);
+  assert.equal(dispatch.lastStartedAt, null);
+  assert.equal(dispatch.stopped, true);
+  assert.deepEqual(dispatch.task, { name: "Archon-dod-guard-pbi-dispatch", enabled: false });
+});
+
 test("a stage the dispatch run leaves out is never stopped", (t) => {
   const dispatch = { ...DISPATCH, inputs: { stages: "merge build" } };
   const cleanup = { id: "dod-guard-worktree-cleanup", workflow: "worktree-cleanup", seconds: 900 };

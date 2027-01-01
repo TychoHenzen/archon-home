@@ -30,13 +30,14 @@ const newest = (all, limits) => (said) => {
   return ok({ runs: all.slice(0, limit) });
 };
 
-function archonWith({ runs, open, limits, live }) {
+function archonWith({ runs, open, limits, live, projects }) {
   return fakeRun([
     [`${RUNS} --open`, newest(open)],
     [`${RUNS} --status`, () => ok({ runs: live })],
     [`${RUNS} --limit`, newest(runs, limits)],
     ["archon workflow list --json", ok(WORKFLOWS)],
-    ["archon project list --json", ok({ projects: [] })],
+    ["archon project list --json", ok({ projects })],
+    ["gh search issues --repo o/r --state open dod-guard-parked --json number,title --limit 100", ok([])],
   ]);
 }
 
@@ -48,10 +49,10 @@ function archonWith({ runs, open, limits, live }) {
 // default none passes. The returned `limits` are the limits the window's reads
 // asked for.
 export function digestOver(t, runs, options = {}) {
-  const { hours = 24, open = [], live = [], clock = () => 0, bindings = [], tasks, now = NOW } = options;
+  const { hours = 24, open = [], live = [], clock = () => 0, bindings = [], tasks, now = NOW, projects = [] } = options;
   const limits = [];
   const digest = gather({
-    run: archonWith({ runs, open, limits, live }).fn,
+    run: archonWith({ runs, open, limits, live, projects }).fn,
     git: runGit,
     triggersDir: triggersFor(t, bindings),
     packDir: initRepo(t, "rw-pack-"),

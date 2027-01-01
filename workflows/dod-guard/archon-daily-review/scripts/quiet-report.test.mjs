@@ -33,6 +33,8 @@ test("a machine whose tasks cannot be read gives no task and says so", (t) => {
 test("E4: the policy tells the review to report each stopped repository, naming the run to cancel or the task", () => {
   const policy = text("../policy.md");
   assert.match(policy, /one finding per repository/u);
+  assert.match(policy, /activeWorkers/u);
+  assert.match(policy, /worker's run id with the queue's `lastStartedAt`/u);
   assert.match(policy, /`stopped`/u);
   assert.match(policy, /`stuck`/u);
   assert.match(policy, /run to cancel/u);

@@ -1,0 +1,51 @@
+{
+  "sourceDigest": "8dcb43ef-caab-4f70-ae32-1d1a5e740cbd",
+  "sourceSha256": "A45A35C818F5192485ABF544416DBA756EFF03EC3E2CD204BE83F03E7515850A",
+  "window": {
+    "from": "2026-12-31T13:34:19.036Z",
+    "to": "2027-01-01T13:34:19.036Z",
+    "hours": 24,
+    "complete": true,
+    "runsRead": 796
+  },
+  "bindings": [
+    {
+      "id": "dod-guard-pbi-build-queue",
+      "workflow": "pbi-build-queue",
+      "repository": "TychoHenzen/dod-guard",
+      "intervalSeconds": 900
+    },
+    {
+      "id": "write-off-pbi-build-queue",
+      "workflow": "pbi-build-queue",
+      "repository": "TychoHenzen/write-off",
+      "intervalSeconds": 900
+    }
+  ],
+  "rows": [
+    {
+      "binding": "write-off-pbi-build-queue",
+      "lastStartedAt": "2027-01-01T08:25:26Z",
+      "stopped": true,
+      "stoppedHours": 5
+    },
+    {
+      "binding": "dod-guard-pbi-build-queue",
+      "lastStartedAt": null,
+      "stopped": true,
+      "stoppedHours": null
+    }
+  ],
+  "worker": {
+    "id": "19e87e99-1c61-40a3-80fd-c7178e171c63",
+    "workflow_name": "pbi-build-work",
+    "status": "running",
+    "started_at": "2027-01-01T08:27:03Z",
+    "codebase_id": "5df3d0c1cff3bab969088ce5267b45b7"
+  },
+  "project": {
+    "id": "5df3d0c1cff3bab969088ce5267b45b7",
+    "kind": "repo",
+    "key": "TychoHenzen/write-off"
+  }
+}
